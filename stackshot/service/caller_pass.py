@@ -310,13 +310,10 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
                 options = [{"label": APPROVE, "line": "Let this key do everything this item lists", "recommended": False},
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
                 then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
-                _writes.QUESTION.on = True
-                try:
+                with _writes.question_write():
                     gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=then,
                                                           needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp},
                                                           **({"mover": _members.first_name()} if _mgates.many() else {}))      # several members: a decision names one, and the owner's answer is the one that counts (_decision_of)
-                finally:
-                    _writes.QUESTION.on = False
             shown = _gh.shown(gid)
             _keys.set_item(fp, shown, gid, _key_card.seal(_svcstore._load(gid)))
         return shown
@@ -419,12 +416,9 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
 def _close(gid: str, fp: str, outcome: str, reason: str) -> None:
     max_lines, line_max = _description_limits()
     desc = _bt.bullets(f"The caller key {_keys.short(fp)}: {reason}", max_lines, line_max)
-    _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True       # a script's row: no alarm-word judgement, no page owed, no session told
-    try:
+    with _writes.script_write():      # a script's row: no alarm-word judgement, no page owed, no session told
         with _writes.key_write():
             _update_svc._update(gid, outcome_text=desc, status="completed", outcome=outcome, reason=reason, sender=BY)
-    finally:
-        _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
 
 
 # ----------------------------------------------------------------------------- the claim and the pass

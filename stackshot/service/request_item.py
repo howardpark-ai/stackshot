@@ -271,13 +271,9 @@ def _create(subject: str, by: str, mover: str, project: str, said: str, record: 
     desc = "\n".join((f"- {asker} handed this to {mover} by message",
                       "- The request is in the message; the title is the first sentence of it",
                       "- Finished when what was asked is done and the close says what came of it"))
-    had = _writes.terminal_row()
-    _writes.TERMINAL_ROW.on = True      # filed by the server: it owes no page, and nobody is charged for it
-    try:
+    with _writes.row_write():      # filed by the server: it owes no page, and nobody is charged for it
         gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=project, owner=by, next=_next_line(mover, said),
                                               mover=mover, by=f"{by} (by message)", extra={KEY: record}, told_by_caller=True)
-    finally:
-        _writes.TERMINAL_ROW.on = had
     return gid
 
 

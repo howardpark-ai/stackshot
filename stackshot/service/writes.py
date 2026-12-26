@@ -7,8 +7,8 @@ records the change where others read it (the For you list, the Landed list, the 
 means and is kept as it was in server.py.
 
 What a write must do differently from the usual one is the `WriteContext` passed to `save`: `settle`. It was a thread-local flag set around the save (`_NO_SETTLE`); it is an argument now, so
-nothing a save does depends on what else the thread did before it. The per-write flags the gates read (`SESSION_NEXT`, `CLOSE_TOOL`, `QUESTION`, `COLD_ASK`, `REFORMAT`, `TERMINAL_ROW`) live here too, as thread-locals the routes and tools set
-with `.on` around a write (`session_write` is the create and update tools' own); they are read by the create and update tools and the gates, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
+nothing a save does depends on what else the thread did before it. The per-write flags the gates read (`SESSION_NEXT`, `CLOSE_TOOL`, `QUESTION`, `COLD_ASK`, `REFORMAT`, `TERMINAL_ROW`) live here too, as thread-locals a route or tool sets
+around a write with the managers below (`script_write`, `session_write` and the like, each restoring what it found); they are read by the create and update tools and the gates, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
 `MENTIONED`, `HO_STATE`) are on service/telling.py. `RELEASED_READS` holds what one request, write or pass has read of another repository's checkout (released_live.reading sets it and restores it).
 
 The steps that still read server.py's own code (the mover's settling, his step, the ask record, the three hand-off steps, the phase, the search index, the
@@ -56,14 +56,14 @@ from stackshot.service.store import _path
 
 ITEM_LOCK = _xlock.XLock("item")      # a session's update and a failed delivery's record read, change and save an item under it
 
-# The per-write flags: set (`.on`) by a route or a tool around its write, read by the gates and the create and update services while that write runs. A flag is never rebound, so a name taken from this module stays the flag.
+# The per-write flags: set by a route or a tool around its write (the managers below), read by the gates and the create and update services while that write runs. A flag is never rebound, so a name taken from this module stays the flag.
 SESSION_NEXT = threading.local()  # around the create and update tools' own calls: only a session's write is judged by the write checks of Next (N1, N3, N6; next_rules.py), and by the bare-URL check; a script's, the re-bullet route's and the minute loop's writes are not
 TERMINAL_ROW = threading.local()  # set by the terminal-prompt and job-gap routes around their writes: the row is a script's notification of its own, so it owes no page and no session is told of it (create_item, _update, the tell_* notices; a job-gap item's builder is told by the needs notice of its create, which this does not stop)
 QUESTION = threading.local()     # set by the script question route around its create: guard 11 (alarming words) does not judge a headless run's own question text, so it is never stranded on a wording refusal
-COLD_ASK = threading.local()     # set by the cold call's own write (service/handoff_cold.py, `cold_write`, in a try/finally) and by nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
+COLD_ASK = threading.local()     # set by the cold call's own write (service/handoff_cold.py, `cold_write`) and by nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
 CLOSE_TOOL = threading.local()   # around the complete tool's own call: its close is a session's, so it ticks only the sender's own open steps (read by the update with `close_tool()`)
 REFORMAT = threading.local()    # set by the re-bullet route around its update: a description written in bullets with the same content is a filing edit, no state change
-KEY_ITEM = threading.local()     # set by the key enrollment's own close (service/caller_pass.py, `key_write`, in a try/finally around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
+KEY_ITEM = threading.local()     # set by the key enrollment's own close (service/caller_pass.py, `key_write`, around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
 RELEASED_READS = threading.local()   # `.now`: what the request, write or pass running on this thread has read of the [released.repos] checkouts (released_live.reading sets it round that work and restores it)
 
 
@@ -98,36 +98,56 @@ def terminal_row() -> bool:
 
 
 @contextlib.contextmanager
+def _marked(*flags: threading.local):
+    """Sets each flag for the thread running the block; on exit each is back to what it was, whatever the block does."""
+    was = [getattr(flag, "on", False) for flag in flags]
+    for flag in flags:
+        flag.on = True
+    try:
+        yield
+    finally:
+        for flag, before in zip(flags, was):
+            flag.on = before
+
+
 def close_write():
-    """Marks the complete tool's own call (CLOSE_TOOL); restored on exit."""
-    was = getattr(CLOSE_TOOL, "on", False)
-    CLOSE_TOOL.on = True
-    try:
-        yield
-    finally:
-        CLOSE_TOOL.on = was
+    """Marks the complete tool's own call (CLOSE_TOOL)."""
+    return _marked(CLOSE_TOOL)
 
 
-@contextlib.contextmanager
 def cold_write():
-    """Marks the cold call's own write (COLD_ASK) for the thread running it; restored on exit, whatever the write does. Only service/handoff_cold.py uses it."""
-    was = getattr(COLD_ASK, "on", False)
-    COLD_ASK.on = True
-    try:
-        yield
-    finally:
-        COLD_ASK.on = was
+    """Marks the cold call's own write (COLD_ASK). Only service/handoff_cold.py uses it."""
+    return _marked(COLD_ASK)
 
 
-@contextlib.contextmanager
 def key_write():
-    """Marks the key enrollment's own write to the item that asks about a key (KEY_ITEM); restored on exit."""
-    was = getattr(KEY_ITEM, "on", False)
-    KEY_ITEM.on = True
-    try:
-        yield
-    finally:
-        KEY_ITEM.on = was
+    """Marks the key enrollment's own write to the item that asks about a key (KEY_ITEM)."""
+    return _marked(KEY_ITEM)
+
+
+def session_write():
+    """Marks the create or update tool's own call as a session's write for the write checks of Next (SESSION_NEXT)."""
+    return _marked(SESSION_NEXT)
+
+
+def script_write():
+    """Marks a script route's write: no alarm-word judgement (QUESTION), no page owed and no session told (TERMINAL_ROW)."""
+    return _marked(QUESTION, TERMINAL_ROW)
+
+
+def question_write():
+    """Marks a create whose own words are not judged for alarming ones (QUESTION); the item is otherwise told of as usual."""
+    return _marked(QUESTION)
+
+
+def row_write():
+    """Marks a write of a script's or the server's own row (TERMINAL_ROW): no page owed, no session told."""
+    return _marked(TERMINAL_ROW)
+
+
+def reformat_write():
+    """Marks the re-bullet update (REFORMAT)."""
+    return _marked(REFORMAT)
 
 
 def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
@@ -137,16 +157,6 @@ def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
         raise ToolError(f"Refused: {_gh.shown(gid)} asks {_members.first_name()} whether to trust a caller's key, and only the server writes it: no session rewords, hands on, confirms, closes or reopens it. "
                         f"{_members.first_name()} answers it with its buttons, and the server closes it. On the server box `stackshot client keys approve` or `keys revoke` settles the key too.")
 
-
-@contextlib.contextmanager
-def session_write():
-    """Marks the create or update tool's own call as a session's write for the write checks of Next (SESSION_NEXT); restored on exit."""
-    was = getattr(SESSION_NEXT, "on", False)
-    SESSION_NEXT.on = True
-    try:
-        yield
-    finally:
-        SESSION_NEXT.on = was
 
 SETTLE_NAMED = "named"      # settle: an update that names the mover itself: the save's mover settling leaves it as the write has it, and his step on the checklist still follows the stored fields
 SETTLE_QUIET = "quiet"      # settle: a write that only files, re-bullets or confirms: no mover is settled and no hand-off record is ended

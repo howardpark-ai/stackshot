@@ -118,14 +118,11 @@ def _question(machine: str, body: dict[str, Any], written: str = "") -> tuple[in
         return 400, {"error": why}
     try:
         with _QUESTION_LOCK:       # the check of the request map and the write are one step, so two calls with one triple file one item
-            _writes.QUESTION.on = True
-            try:
+            with _writes.question_write():
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
                 member = (_mg.named_in(_os.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
                 gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=then, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
                                            by=f"{written} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
-            finally:
-                _writes.QUESTION.on = False
         meta = _svcstore._load(gid).get("metadata") or {}
     except ToolError as e:
         return 400, {"error": str(e)}
@@ -164,12 +161,9 @@ def _question_close(machine: str, body: dict[str, Any], written: str = "") -> tu
             moot = reason.lower().startswith("moot")
             reason = reason or _CLOSE_REASON_DEFAULT
             text = _terminal._terminal_bullets(f"{'Dropped' if moot else 'Closed'} by {written or sender} (a script on {machine}): {reason}")
-            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True      # a script's write: no alarm-word judgement, no session told
-            try:
+            with _writes.script_write():      # a script's write: no alarm-word judgement, no session told
                 with _writes.close_write():
                     _update_svc._update(gid, outcome_text=text, status="completed", outcome="dropped" if moot else "done", reason=reason, sender=f"{written or sender} (a script on {machine})")
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
     return 200, {"item": _gh.shown(gid), "closed": True, "note": f"{_gh.shown(gid)} closed"}
