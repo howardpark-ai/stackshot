@@ -1,0 +1,50 @@
+exit 0
+## steps
+git remote
+python3 config.py
+say release of PR #N starts in <path> (example-owner/stackshot)
+gh pr view
+say PR #N: a change (head <sha>)
+call systemd-run review
+say codex review of PR #N started in its own unit salamander-codex-review-N-<sha> (output <path>); the release does not wait for it
+call salamander ci-runs
+say checks pass
+git cat-file
+git cat-file
+git cat-file
+git archive
+python3 review_gate.py
+gh api graphql mergeQueue
+gh api graphql enqueuePullRequest
+say enqueued: the merge queue accepted the head <sha>
+gh api graphql mergeQueueEntry
+say merged by the merge queue as <sha>, N min after the enqueue
+gh pr list
+gh api repos/example-owner/stackshot/git/ref/heads/agent/topic
+git fetch
+git cat-file
+say deploy lock taken
+git rev-parse
+git merge-base
+git merge-base
+git cat-file
+say not deployed at the merge: the deploy waits for main's tests and goes out only on a commit whose run on main passed
+call salamander ci-runs
+git fetch
+say main's tests pass at <sha> (run N)
+say deploy lock taken
+git rev-parse
+call deploy local
+git rev-parse
+git cat-file
+git merge-base
+say done: <sha>, restarted stackshot.service 
+say suitemap warm: no [release] suitemap_warm_cmd is set, nothing started
+gh api repos/example-owner/stackshot/pulls
+say session pick: nothing (from server.py)
+client message
+say items of PR #N: closed aN
+## deployed
+0106c0de0106c0de0106c0de0106c0de0106c0de
+## messages
+message | projects/example | [release] PR #23 merged and deployed — a change — main at 0106c0d, restarted: stackshot.service , healthz ok; the deploy waited for main's tests; sessions: nothing (from server.py) · log @D@/releases/pr-23.log | --sender | release | --release | green | --pr | https://github.com/example-owner/stackshot/pull/23

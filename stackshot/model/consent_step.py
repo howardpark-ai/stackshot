@@ -19,6 +19,7 @@ from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
 from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
+from stackshot.core.text import one_line
 
 KEY = "consent_step"                  # metadata: the text of the checklist line this step made, while it is open
 LABEL_A = "My personal board watches"
@@ -84,7 +85,7 @@ def step_text(c: dict[str, str]) -> str:
 
 def new_record(gid: str, member: str, anchor: str, event: str, offer_a: bool = False) -> dict[str, str]:
     """The record of a new ask; `offer_a` (the member has a personal board) adds the offer marker, which is the only thing that lets the member answer A."""
-    cond = " ".join(str(event or "").split())[:_CONDITION_MAX] or "a change"
+    cond = one_line(event)[:_CONDITION_MAX] or "a change"
     rec = {"source": source_words(anchor), "condition": cond, "item": str(gid), "member": member, "state": "asked", "may_cross": "none"}
     if offer_a:
         rec[_consent.OFFER] = "A"

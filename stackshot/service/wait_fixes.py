@@ -58,6 +58,7 @@ from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_end as _we
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line
 
 
 def _wake_alone_on_agent(meta: dict[str, Any]) -> bool:
@@ -116,7 +117,7 @@ def _date_only_wait(item: dict[str, Any], meta: dict[str, Any], next_after: Any,
         if not found:
             return "", ""
         day = _wakes.wake_at(w["wake"]).date().isoformat()
-        why = " ".join(str(reason or "").split())
+        why = one_line(reason)
         for text in ((f"{why[:240]} (wake {day})" if why else ""), f"the only open step is timed ({found[0]}), wake {day}"):
             if not text:
                 continue

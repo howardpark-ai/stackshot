@@ -6,6 +6,7 @@ restarted.
   2  one list   a rule added to the map alone reaches both
   3  shape      the map names only units deploy.sh knows
   4  --repo     in another repository's release nothing of this map applies and its deploy.sh is not run
+  5  boards     follow_local restarts the per-board puller units deploy.sh restarts after the main one; a failed one is a warning
 
     tests/run-suite restart_map        -> exit 0 / 1"""
 import concurrent.futures, os, pathlib, shutil, subprocess, sys, tomllib
@@ -35,15 +36,20 @@ assert FOLLOW.startswith("follow_local() {"), "release.sh has no follow_local"
 STUBS = """set -u
 trace() { :; }
 git() { case "$1" in diff) cat "$T_LIST" ;; rev-parse) echo 0123456 ;; esac; }
-systemctl() { echo "systemctl $*"; }
+systemctl() {
+    case "$2" in
+        list-units) case "${@: -1}" in 'stackshot-puller-*.service') for b in ${T_BOARDS:-}; do echo "stackshot-puller-$b.service loaded active running x"; done ;; esac ;;
+        restart) echo "systemctl $*"; [ "$3" != "stackshot-puller-${T_FAIL:-}.service" ] ;;
+    esac
+}
 FOLLOW_SKIPPED_RC=75; OTHER="${T_OTHER:-}"; HERE="$PWD"
 """
 
 
-def follow(root, files, other=""):
+def follow(root, files, other="", boards="", fail=""):
     """what release.sh's follow_local prints when the move of the checkout changes `files`"""
     (T / "list").write_text("".join(f + "\n" for f in files))
-    r = subprocess.run(["bash", "-c", STUBS + FOLLOW + "follow_local 0123456789abcdef\n"], cwd=root, env={**os.environ, "T_LIST": str(T / "list"), "T_OTHER": other}, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["bash", "-c", STUBS + FOLLOW + "follow_local 0123456789abcdef\n"], cwd=root, env={**os.environ, "T_LIST": str(T / "list"), "T_OTHER": other, "T_BOARDS": boards, "T_FAIL": fail}, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, (files[:3], r.returncode, r.stderr)
     return r.stdout
 
@@ -76,6 +82,17 @@ other = T / "other"; other.mkdir()
 (other / "deploy.sh").write_text('#!/bin/sh\ntouch ran\n')
 out = follow(other, ["stackshot/fleet/puller.py"], other="1")
 check("another repository's release restarts nothing here and does not run its deploy.sh", "systemctl" not in out and not (other / "ran").exists(), out)
+
+listed = subprocess.run(["sed", "-n", "/^board_puller_units() {/,/^}/p", str(STACK / "deploy.sh")], capture_output=True, text=True, check=True).stdout
+units = subprocess.run(["bash", "-c", STUBS + listed + "board_puller_units\n"], env={**os.environ, "T_BOARDS": "a b"}, capture_output=True, text=True, timeout=60, check=True).stdout.split()
+check("deploy.sh lists the board pullers the stub has", units == ["stackshot-puller-a.service", "stackshot-puller-b.service"], units)
+out = follow(STACK, ["stackshot/fleet/puller.py"], boards="a b")
+check("release.sh restarts every board puller deploy.sh restarts", all(f"local: restarted {u}" in out for u in units), out)
+out = follow(STACK, ["stackshot/fleet/puller.py"], boards="a b", fail="a")
+check("a board puller that cannot be restarted is a warning, and the next one is still restarted",
+      "WARNING: stackshot-puller-a.service could not be restarted" in out and "local: restarted stackshot-puller-b.service" in out and "local: restarted stackshot-puller-a.service" not in out, out)
+out = follow(STACK, ["docs/a.md"], boards="a b")
+check("no board puller is restarted when the puller's files did not move", "stackshot-puller-" not in out, out)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

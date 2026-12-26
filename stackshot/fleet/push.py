@@ -64,6 +64,8 @@ from stackshot.fleet import fleet as _fleet  # noqa: E402  — publisher(): the 
 from stackshot.fleet import inbox as _inbox  # noqa: E402  — label(): the `from:` line
 from stackshot.fleet import stale_notice as _stale  # noqa: E402  — the screen a queued notice passes before delivery
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  — a permanent session id → the session's name now
+from stackshot.core import atomic as _atomic  # noqa: E402
+from pathlib import Path as _Path
 
 SRC = "msg" if os.environ.get("ANCHOR_PUSH_SOURCE") == "msg" else "hub"
 KIND = _inbox.clean_kind(os.environ.get("ANCHOR_PUSH_KIND"))     # the front gate's kind of the notice this process pushes (telling.tell_woken sets it): stored on the line, "" for a sender that gives none
@@ -491,10 +493,7 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
             for _row, why in dropped:
                 print(f"dropped a stale notice for {name}: {why}")      # stdout: the sender's retry logs a flush's stdout, never its stderr
             if keep:
-                tmp = qf + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.write("".join(json.dumps(r) + "\n" for r in keep))
-                os.replace(tmp, qf)
+                _atomic.write_text(_Path(qf), "".join(json.dumps(r) + "\n" for r in keep), tmp=_Path(qf + ".tmp"))
             else:
                 os.remove(qf)
     if not keep:
@@ -506,10 +505,7 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
         left = [e for i, e in enumerate(keep) if i not in set(filed)]      # a failed filing leaves the lines it did not reach: they go out as a turn, the filed ones never twice
         with _queue_lock():
             if left:
-                tmp = qf + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.write("".join(json.dumps(r) + "\n" for r in left))
-                os.replace(tmp, qf)
+                _atomic.write_text(_Path(qf), "".join(json.dumps(r) + "\n" for r in left), tmp=_Path(qf + ".tmp"))
             else:
                 os.remove(qf)
         print(f"filed {len(filed)} as an fyi → {name}")
