@@ -390,7 +390,7 @@ def part_audit_front_turn():
     res = AR.dates_pass(now=now, items=late, anchors={}, env=env(), dry=False)
     check("5 the dates pass: a past wake on such an item (`stale`) is held the same way, not marked", res.get("findings", 0) == 1 and msgs() == [("demo-main", False, True)], (res, sent))
     from stackshot.audit import wait_loops as WL
-    def run_env(): return env(clock=lambda: 0.0, orphans=lambda apply: {"checked": True, "applied": apply, "read": 0, "found": 0, "moved": [], "left": []})
+    def run_env(): return env(clock=lambda: 0.0, push=lambda to, text: (True, "[200] ok"), orphans=lambda apply: {"checked": True, "applied": apply, "read": 0, "found": 0, "moved": [], "left": []})
     clear_state()
     real_judge = AR.judge          # the model stage is stood in for: it adds one finding about the item, as a call of the judge would
     def judged(*args, **kw):
