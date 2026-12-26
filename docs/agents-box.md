@@ -23,6 +23,9 @@ For a board that does not use it, `agentbox.withheld()` is true and nothing is s
 | a command (`argv`, `run`): the session list, `chat delivered`, the spawn request, the model call, the Slack command | not started. The autospawn pass does nothing, a model call reads as "could not start", and an urgent For you row stays on the list with no Slack post |
 | a copied folder or file: the session links and registry, the CLI's pane registry, the prompt stamps, the lane files | reads as empty or absent |
 | a transcript lookup | finds none, so a `said` entry is stored unchecked |
+| an `ssh` entry of `[released.repos]`, one that names the server itself included | not used: no ssh call and no read. A release report for that repository is refused with `the checkout of <owner/repo> cannot be read`, a wait on it stays stored and is not settled from that checkout, and the entry admits no repository name to a member who is no admin |
+
+This does not close every way to another machine. A `[runners]` table in the board's own config file (or its `include` base) still has the runners page run `ssh` to the boxes it names, and its button run `switch_script`. A `[released.repos]` entry with a local path, the instance config's included, is still read on the server. And with no `[agents_box] ssh` (or one that names the server itself) no board is withheld, so `ssh` entries are used on every board.
 
 The server's relay to the owner's web app (`[sessions_proxy]`, `[sala_app]`) is not part of `[agents_box]` and has its own admission.
 

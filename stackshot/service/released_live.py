@@ -26,6 +26,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
+from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
 from stackshot.model import member_gates as _mgates
@@ -109,7 +110,9 @@ def own_machine(host: str) -> bool:
 
 def where(co: "_cfg.RemoteCheckout") -> tuple[str, str]:
     """How a checkout whose entry names a machine is reached now: (the word ssh takes as its host, the path as it is sent there), or ("", the path here) for a host that is this machine (own_machine).
-    Raises OSError when the entry's host cannot be named (a role word whose lookup does not answer)."""
+    Raises OSError when the entry's host cannot be named (a role word whose lookup does not answer), and on a board the agents' box is withheld from (agentbox.withheld)."""
+    if _ab.withheld():      # the ssh would sign in with the operator's account; asked before the host, so an entry naming this machine is not read either
+        raise OSError("this board reads no checkout over ssh")
     host = _cfg.ssh_target(co.ssh)
     if not host:
         raise OSError(f"no host is known for {co.ssh!r}")
