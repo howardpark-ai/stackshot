@@ -40,7 +40,8 @@ machines, five receivers, long paths, code and links; no live store, no network)
     Runners (with its Disable / Enable buttons), at 390 px with touch emulation and at 1280 px, light and dark, the summary panel open and closed: every `.b` computes to the secondary look (1 px solid --ibd outline, no fill,
     --fg text, 13 px, 8 px corners, 32 px tall, 44 px on a coarse pointer; a disabled one at 45% opacity, a flat grey one in the dark theme) and the composer's Send, the one `.b.main`, to the main look (a solid --acc fill, --on-acc text, 600 weight, a disabled
     one at 50%), and the Done chip `.b.done` to the same fill, text and weight (a disabled one at 45%); none keeps the old Primary, Standard or Quiet class or fill, none runs past the screen or its card; on hover the outline firms up to --fg and a light fill appears (the main one darkens or lightens its fill;
-    pressed .on and .warn buttons keep their own edge colour).
+    pressed .on and .warn buttons keep their own edge colour). Two are drawn their own way: the paperclip `.attach-btn` is a bare muted glyph with no outline or fill (--fg on hover), and the composer's Send arrow is 30 px square
+    with a 44 px press area.
     tests/run-suite phone_width_check     → exit 0 / 1
     (once per machine, the browser itself: uvx playwright@1.63.0 install chromium)"""
 import json, os, re, sys, time, pathlib, tempfile, datetime
@@ -1098,7 +1099,9 @@ with sync_playwright() as p:
         pg.hover("#panel-open"); pg.click("#panel-open"); pg.wait_for_timeout(200)
         pg.reload(); pg.wait_for_timeout(200); check(f"{tag}: pinned by hand, then a reload: it is pinned (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel"), pg.evaluate(CLS))
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(300); check(f"{tag}: unpinned by hand, then a reload", closed(pg))
-        pg.reload(); pg.wait_for_timeout(200); check(f"{tag}: ... it is pinned again (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and pg.evaluate("localStorage.length") == 0, pg.evaluate(CLS))
+        pg.reload(); pg.wait_for_timeout(200)
+        kept = pg.evaluate("Object.keys(localStorage).filter(k => !k.startsWith('stackshot.fold.'))")      # the folds opened above are remembered, and nothing else is
+        check(f"{tag}: ... it is pinned again (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and kept == [], (pg.evaluate(CLS), kept))
         pg2 = ctx.new_page(); pg2.goto(BOARD + "#anchorhub"); pg2.wait_for_timeout(300)
         check(f"{tag}: a link to #anchorhub pins the panel and shows it", pg2.evaluate(CLS) == ["panel-pin"] and pg2.evaluate(VIS, "#anchorhub"), pg2.evaluate(CLS))
         ctx.close()
@@ -1594,15 +1597,17 @@ with sync_playwright() as p:
         out.push({tag: el.tagName.toLowerCase(), id: el.id, cls: el.className, text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 20), vis: s.visibility === 'visible', inPanel: !!el.closest('#panel'),
           w: r.width, h: r.height, left: r.left, right: r.right, bw: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth], bs: [s.borderTopStyle, s.borderRightStyle, s.borderBottomStyle, s.borderLeftStyle],
           bc: s.borderTopColor, bg: s.backgroundColor, bgAlpha: alpha(s.backgroundColor), color: s.color, fs: s.fontSize, fw: s.fontWeight, radius: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius],
-          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), send: el.classList.contains('sendbtn'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
+          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), send: el.classList.contains('sendbtn'), attach: el.classList.contains('attach-btn'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
           sw: el.scrollWidth, cw: el.clientWidth, cardL: br ? br.left : null, cardR: br ? br.right : null, old: el.matches('.pri, .std, .qt, .sm, .xs')});
       }
       return {pOpen, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, coarse: matchMedia('(pointer: coarse)').matches, line: col('var(--line)'), mut: col('var(--mut)'), fg: col('var(--fg)'), ibd: col('var(--ibd)'), accent: col('var(--acc)'), onAcc: col('var(--on-acc)'), btns: out};
     }"""
-    seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0, "send": 0}
+    seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0, "send": 0, "clip_hover": 0}
     # the composer's Send arrow is drawn 30 px square; its press area is 44 px, so a tap 21.5 px from its middle, on all four sides, still lands on it
-    PRESS = """() => { const out = [...document.querySelectorAll('.b.sendbtn')].filter(el => el.getClientRects().length && el.checkVisibility({checkVisibilityCSS: true})).map(el => { el.scrollIntoView({block: 'center'}); const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-      return {w: r.width, h: r.height, miss: [[-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => { const t = document.elementFromPoint(x + dx, y + dy); return !(t && el.contains(t)); })}; });
+    # (a greyed arrow takes no pointer events, and send_js.py reads the press for it: they are turned on while the area is measured)
+    PRESS = """() => { const out = [...document.querySelectorAll('.b.sendbtn')].filter(el => el.getClientRects().length && el.checkVisibility({checkVisibilityCSS: true})).map(el => { el.scrollIntoView({block: 'center'}); const was = el.style.pointerEvents; el.style.pointerEvents = 'auto'; const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const miss = [[0, 0], [-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => { const t = document.elementFromPoint(x + dx, y + dy); return !(t && el.contains(t)); });
+      el.style.pointerEvents = was; return {w: r.width, h: r.height, miss}; });
       window.scrollTo(0, 0); return out; }"""
     for nm, f in BTN_FILES.items():
         for scheme in ("light", "dark"):
@@ -1618,11 +1623,13 @@ with sync_playwright() as p:
                     check(f"{tag}: the page has buttons and the pointer is {'coarse' if touch else 'fine'}", len(bt) >= 1 and d["coarse"] == touch, (len(bt), d["coarse"]))
                     bad = lambda pred: [(b["id"] or b["text"], b["cls"]) for b in bt if not pred(b)]
                     solid = lambda b: b["main"] or b["done"]      # the two accent-filled looks: the composer's Send (.b.main) and the Done chip (.b.done: a step's Done, a decision's Confirm)
-                    flat = lambda b: scheme == "dark" and b["dis"] and "on" not in b["cls"].split() and "busy" not in b["cls"].split()      # the dark theme draws a disabled button flat: --dis-bg fill, --dis-fg text, full opacity (the pressed and the busy ones keep their own look)
-                    check(f"{tag}: every button has a 1 px solid outline on all four sides", not bad(lambda b: b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4), bad(lambda b: b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4))
-                    check(f"{tag}: the outline is --ibd, 3:1 on the page (a main, Done, pressed, warn or open-panel button keeps its own edge; a disabled one in the dark theme has the flat fill's edge)", not bad(lambda b: b["on"] or solid(b) or flat(b) or b["bc"] == d["ibd"]), bad(lambda b: b["on"] or solid(b) or flat(b) or b["bc"] == d["ibd"]))
+                    flat = lambda b: scheme == "dark" and b["dis"] and not b["attach"] and "on" not in b["cls"].split() and "busy" not in b["cls"].split()      # the dark theme draws a disabled button flat: --dis-bg fill, --dis-fg text, full opacity (the pressed and the busy ones keep their own look)
+                    check(f"{tag}: every button has a 1 px solid outline on all four sides", not bad(lambda b: b["attach"] or b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4), bad(lambda b: b["attach"] or b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4))
+                    clips = [b for b in bt if b["attach"]]
+                    check(f"{tag}: the paperclip is a bare glyph: no outline, no fill, muted text", all(b["bw"] == ["0px"] * 4 and b["bgAlpha"] == 0 and b["color"] == d["mut"] for b in clips), [(b["bw"], b["bg"], b["color"], d["mut"]) for b in clips])
+                    check(f"{tag}: the outline is --ibd, 3:1 on the page (a main, Done, pressed, warn or open-panel button keeps its own edge; a disabled one in the dark theme has the flat fill's edge)", not bad(lambda b: b["on"] or b["attach"] or solid(b) or flat(b) or b["bc"] == d["ibd"]), bad(lambda b: b["on"] or b["attach"] or solid(b) or flat(b) or b["bc"] == d["ibd"]))
                     check(f"{tag}: no fill at rest but the main button's and the Done chip's (a pressed button has a light tint, a disabled one in the dark theme the flat grey)", not bad(lambda b: b["on"] or solid(b) or flat(b) or b["bgAlpha"] == 0), [(b["id"] or b["text"], b["bg"]) for b in bt if not (b["on"] or solid(b) or flat(b) or b["bgAlpha"] == 0)])
-                    check(f"{tag}: the text is --fg at full strength, the main button's and the Done chip's --on-acc on a solid --acc fill (a disabled button in the dark theme is the flat grey text)", not bad(lambda b: b["on"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"])), [(b["id"] or b["text"], b["color"], b["bg"], d["fg"]) for b in bt if not (b["on"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"]))])
+                    check(f"{tag}: the text is --fg at full strength, the main button's and the Done chip's --on-acc on a solid --acc fill (a disabled button in the dark theme is the flat grey text)", not bad(lambda b: b["on"] or b["attach"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"])), [(b["id"] or b["text"], b["color"], b["bg"], d["fg"]) for b in bt if not (b["on"] or b["attach"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"]))])
                     check(f"{tag}: 13 px (the title bar's icon buttons draw a glyph, not text), weight 400 (600 on the main one and the Done chip), 8 px corners", not bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if solid(b) else "400") and b["radius"] == ["8px"] * 4), bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if solid(b) else "400") and b["radius"] == ["8px"] * 4))
                     floor = 44 if touch else 32
                     check(f"{tag}: at least {floor} px tall{'' if not touch else ' (the tap target)'}, an icon button {floor} px square", not bad(lambda b: b["send"] or b["h"] >= floor - 0.01 and (not b["ico"] or abs(b["w"] - floor) < 0.01 and abs(b["h"] - floor) < 0.01)), [(b["id"] or b["text"], round(b["h"], 1), round(b["w"], 1)) for b in bt if not (b["send"] or b["h"] >= floor - 0.01)])
@@ -1638,7 +1645,7 @@ with sync_playwright() as p:
                     check(f"{tag}: the page does not scroll sideways", d["sw"] <= d["vw"], (d["sw"], d["vw"]))
                     if step == 0 and not touch:         # hover: the outline firms up to --fg, a light fill appears (the main button: its fill moves toward --fg)
                         picks = pg.evaluate("""() => { const o = []; for (const el of document.querySelectorAll('.b')) { const s = getComputedStyle(el), r = el.getBoundingClientRect(), p = document.getElementById('panel'), inP = !!el.closest('#panel');
-                          if (el.disabled || !r.width || s.visibility !== 'visible' || el.classList.contains('main') || el.classList.contains('done') || el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open' || (inP && getComputedStyle(p).visibility !== 'visible')) continue;
+                          if (el.disabled || !r.width || s.visibility !== 'visible' || el.classList.contains('main') || el.classList.contains('done') || el.classList.contains('attach-btn') || el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open' || (inP && getComputedStyle(p).visibility !== 'visible')) continue;
                           el.setAttribute('data-hv', String(o.length)); o.push(el.id || el.textContent.trim().slice(0, 16)); if (o.length >= 4) break; } return o; }""")
                         for k, lab in enumerate(picks):
                             pg.hover(f'[data-hv="{k}"]'); pg.wait_for_timeout(260)
@@ -1653,6 +1660,12 @@ with sync_playwright() as p:
                             check(f"{tag}: hover on the main Send moves its solid fill off --acc and keeps the --on-acc label", before == d["accent"] and after[0] != d["accent"] and after[1] == d["onAcc"], (before, after, d["accent"]))
                             pg.mouse.move(1, 1); pg.wait_for_timeout(40)
                     if step == 0 and not touch:
+                        clip = next((x for x in pg.query_selector_all(".b.attach-btn:not(:disabled)") if x.is_visible()), None)
+                        if clip:
+                            clip.hover(); pg.wait_for_timeout(260); seen_btn["clip_hover"] += 1
+                            h = clip.evaluate("e => { const s = getComputedStyle(e), m = s.backgroundColor.match(/[\\d.]+/g).map(Number); return [s.color, s.borderTopWidth, m.length > 3 ? m[3] : 1]; }")
+                            check(f"{tag}: hover on the paperclip turns its glyph --fg, still with no outline or fill", h == [d["fg"], "0px", 0], (h, d["fg"]))
+                            pg.mouse.move(1, 1); pg.wait_for_timeout(40)
                         dn_ = next((x for x in pg.query_selector_all(".b.done:not(:disabled)") if x.is_visible()), None)
                         if dn_:
                             look = "e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]"
@@ -1678,9 +1691,9 @@ with sync_playwright() as p:
                     if HSHOTS and step == 0 and scheme == "light" and nm in ("item (decision)", "runners"):
                         pg.screenshot(path=os.path.join(HSHOTS, f"buttons-{re.sub(chr(32), '-', nm)}-{w}.png"), full_page=True)
                 ctx.close()
-    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
-          {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
-          and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES) and seen_btn["done_hover"] > 0 and seen_btn["send"] > 0, (sorted(seen_btn["labels"]), sorted(seen_btn["states"]), seen_btn["done_hover"], seen_btn["send"]))
+    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's panel button and Search, the paperclip, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
+          {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Summary panel", "Attach files", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
+          and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES) and seen_btn["done_hover"] > 0 and seen_btn["send"] > 0 and seen_btn["clip_hover"] > 0, (sorted(seen_btn["labels"]), sorted(seen_btn["states"]), seen_btn["done_hover"], seen_btn["send"], seen_btn["clip_hover"]))
     # ---- the color tool (shared/colortool.js, stackshot's settings in ui/colortool.py): on every page a Colors button (a bare two-color circle split by a diagonal line, no text, no frame) at the very bottom of the side panel, on the dark theme only. At 360, 390 and 412 px (touch)
     # and 800, 1100 and 1440 px it overlaps no other fixed control (the reload and Back to top buttons, the title bar's theme and panel buttons); the panel it opens is fixed in the page body, opens upward from the button, lies above the reload and Back to top
     # buttons, is not clipped by the side panel, stays inside the screen with its own scroll (at 360 px too) and holds the 14 fields (a color input and a hex box each) in boxes whose headings are the side panel's section style in the link color with the fields indented,
