@@ -91,6 +91,7 @@ store, no network, no server socket.
 
     tests/run-suite decision_gates        -> exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time, datetime as dt
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -207,7 +208,7 @@ def part_lettered_alternatives():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     DESC = "- Goal: The side panel's left line\n- It lives in the board's stylesheet\n- Done when the line is picked"
     ASKB = lambda decide, rec="yes": f"Decide: {decide} · Recommend: {rec} · Stakes: the panel looks different · By: no date"
     LABELS = [{"label": "Full height", "line": "Full height, as now.", "recommended": True}, {"label": "Below cards", "line": "Starts below the cards.", "recommended": False}]
@@ -407,6 +408,7 @@ def part_option_label_letter():
     from stackshot.model import cold_call as _cc
     check("the cold call's rubric says a label is a name with no letter in front", "A label is a name with no letter in front" in _cc.RUBRIC, _cc.RUBRIC[-300:])
     check("the cold call's rubric teaches the same By as the create tool: a real date from outside, never a buffer, else `By: no date`", "never a buffer you made up; with none, write" in _cc.RUBRIC and "By: no date" in _cc.RUBRIC and "<a date or" not in _cc.RUBRIC, _cc.RUBRIC[-900:])
+    check("the cold call's rubric says an option says what happens, leaves the owner unnamed as its subject and names an account by its service and sign-in", "An option says what happens" in _cc.RUBRIC and "service and sign-in" in _cc.RUBRIC, _cc.RUBRIC[-900:])
     check("…and the stall call, which never asks, is unchanged","A label is a name" not in _cc.STALL_RUBRIC)
     return ran, fails
 
@@ -438,7 +440,7 @@ def part_decision_stance():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.service import writes
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -599,7 +601,7 @@ def part_open_question_ask():
     from stackshot.service import telling
     from stackshot.service import writes
     from stackshot.web.ui import render as r2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -763,7 +765,7 @@ def part_own_step_decision():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     O = _own_members.first_name()
     DESC = "- Goal: The release of the fruit sorter\n- It lives in the sorter repo\n- Done when the release is out"
     YESNO = [{"label": "Yes", "line": "The step is done.", "recommended": True}, {"label": "No", "line": "The step is not done yet.", "recommended": False}]
@@ -951,7 +953,7 @@ def part_decision_mockup():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.web.ui import render as r2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)

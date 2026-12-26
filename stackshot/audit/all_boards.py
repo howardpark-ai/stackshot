@@ -7,7 +7,7 @@ findings sent from its own server) as when the board had a unit, and one board's
 `[audit] enabled = false` is left out, and a run already in progress on a board is skipped (exit 0), as the cue's own guard says.
 
   run(runner=None, boards=None, dry=False)   -> [(board name, exit code | None, text)]
-  after_scans(runner=None, boards=None, dry=False) -> [(board name, scan, exit code | None, text)]: the three scans the unit runs after the audit (SCANS), for each board, one process each, with that board's own config
+  after_scans(runner=None, boards=None, dry=False) -> [(board name, scan, exit code | None, text)]: the three scans the unit runs after the audit (SCANS), for each board, one process each, with that board's own config; then MAIN_SCANS, once, with the main board's
   main(argv)                                 `audit.py boards [--after-scans] [--dry-run]` -> 0 once every board it was asked to run has run (a board whose run failed or timed out is named on stderr and counted in the last line, and does not
                                              fail the run, so the unit's scans after it still happen); 1 only when the runner cannot run (the board list cannot be read, or it holds no board); 2 for a usage error
 """
@@ -27,6 +27,10 @@ SCANS: list[tuple[str, list[str], float]] = [
     ("rulebook scan", ["scan", "--weekly"], 300.0),
     ("refusals", ["refusals"], 120.0),
     ("catches", ["catches"], 120.0),
+]
+# run once a run, after the scans, under the main board's config: each reads every board itself and says one thing for all of them
+MAIN_SCANS: list[tuple[str, list[str], float]] = [
+    ("crossings", ["crossings"], 180.0),
 ]
 
 
@@ -65,20 +69,19 @@ def _scan_one(board: Any, scan: tuple[str, list[str], float]) -> tuple[int | Non
 
 
 def after_scans(runner: Callable[[Any, tuple[str, list[str], float]], tuple[int | None, str]] | None = None, boards: list[Any] | None = None, dry: bool = False) -> list[tuple[str, str, int | None, str]]:
-    """Every scan of SCANS for every board in `boards` (default `boards.listing()[0]`), one board after the other. A scan that fails, times out or cannot start never stops the next scan or the next board."""
+    """Every scan of SCANS for every board in `boards` (default `boards.listing()[0]`), one board after the other, then MAIN_SCANS for the main board. A scan that fails, times out or cannot start never stops the next scan or the next board."""
     runner = runner or _scan_one
     todo = boards if boards is not None else _boards.listing()[0]
     out: list[tuple[str, str, int | None, str]] = []
-    for b in todo:
-        for scan in SCANS:
-            if dry:
-                out.append((b.name, scan[0], 0, f"would run with {b.config or 'the environment config'}"))
-                continue
-            try:
-                code, text = runner(b, scan)
-            except Exception as e:  # noqa: BLE001  — one scan never stops the others
-                code, text = None, f"{e.__class__.__name__}: {e}"
-            out.append((b.name, scan[0], code, text))
+    for b, scan in [(b, s) for b in todo for s in SCANS] + [(b, s) for b in todo if b.main for s in MAIN_SCANS]:
+        if dry:
+            out.append((b.name, scan[0], 0, f"would run with {b.config or 'the environment config'}"))
+            continue
+        try:
+            code, text = runner(b, scan)
+        except Exception as e:  # noqa: BLE001  — one scan never stops the others
+            code, text = None, f"{e.__class__.__name__}: {e}"
+        out.append((b.name, scan[0], code, text))
     return out
 
 

@@ -33,7 +33,7 @@ from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
-from stackshot.fleet.sessions_registry import _role_name, _session_label
+from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import canvas_field as _cf
 from stackshot.model import activity as _activity
@@ -58,7 +58,7 @@ from stackshot.model import steps as _steps
 from stackshot.model import timeline as _timeline
 from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
-from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_of, goal_words, stated_goal
+from stackshot.model.bullet_text import _clip_line, goal_of, stated_goal
 from stackshot.model.ids import _norm_id, name_read as _name_read
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _observers_of, _needs_sessions, _needs_store, _waits_decision
 from stackshot.projects import pages as _pages
@@ -80,16 +80,12 @@ from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
 from stackshot.service.update_args import UpdateArgs
 from stackshot.service import update_hooks as _update_hooks
-from stackshot.service.update_close import (CLOSE_DEFAULT_ARGS, CLOSE_REASON_DEFAULT, CLOSE_REASON_DROPPED, CLOSE_TEXT_DEFAULT, CLOSE_TEXT_DROPPED, SERVER_ARGS,  # noqa: F401  (re-exported: the names of update)
-                                            _arg_passed, _close_default, close_extra_args)
-from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (re-exported: the names of update)
-from stackshot.service.update_notes import (RETIRED_NOTE, _DROPPED_NOTE_MAX, _DROPPED_NOTE_LINE_MAX, _DROPPED_NOTE_LINK_MAX, _retired_note,
-                                            _next_names_session, _server_step_reworded, _with_lines, _left_out, _dropped_line_shown,
-                                            _dropped_lines_note, _goal_moved_note, _mark_next_stale, _handoff_to, _contact_after_move,
-                                            _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note)  # noqa: F401  (re-exported: the names of update)
-from stackshot.service.update_waits import (_STALE_WAIT_NOTE_MAX, _wait_is_bare, _parked, _wait_as_stored, _parked_with_end, _old_holder_goes,
-                                            _wait_refs, _list_end_words, _list_plan, _list_note, _stale_wait_notes, _doing_wait_note, _wait_tells,
-                                            _fix_loose_reason, _reads_time_wait, _basis_frame, _basis_end_day)  # noqa: F401  (re-exported: the names of update)
+from stackshot.service.update_close import _close_default, close_extra_args
+from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (install: web/wiring.py fills the hooks through this module)
+from stackshot.service.update_notes import (_retired_note, _server_step_reworded, _with_lines, _left_out, _dropped_lines_note, _goal_moved_note, _mark_next_stale,
+                                            _handoff_to, _contact_after_move, _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note)
+from stackshot.service.update_waits import (_wait_is_bare, _parked, _wait_as_stored, _parked_with_end, _old_holder_goes, _list_end_words, _list_plan, _list_note,
+                                            _stale_wait_notes, _doing_wait_note, _wait_tells, _fix_loose_reason, _basis_frame, _basis_end_day)
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
 from stackshot.waits import park_step as _park_step
@@ -168,7 +164,7 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 
 
 @_faults.collected
-@_shell_links.on_update
+@_shell_links.on_write
 def update_unlocked(call: UpdateArgs) -> str:
     """The update tool; its description is _UPDATE_DESC (+ _WAIT_FORM). The caller checks the identity (_who): the update and
     complete tools do, the client API's recycle-due write is proved by its machine token instead."""
@@ -366,6 +362,11 @@ def update_unlocked(call: UpdateArgs) -> str:
         meta.pop("after", None)
         if _uw.kind_of(meta) == "item" and not wait_kind.strip() and not clear_wait and was_until and _uw.date_of(meta):
             meta.pop("wait_kind", None)                  # the wait on the item ended with its link; the date it carried stays as a wait on the date alone
+            named = meta.get("wait_basis")               # a day the caller's wait_basis names is the caller's, though the server stored it: it stays
+            if _uw.date_of(meta) == mark_was and not (wake or call.ask_by.strip() or hold or (isinstance(named, dict) and named.get("wake") == mark_was)):      # unless the date is the backstop the server stored for that wait and the call gives no wait of its own: it goes with the link
+                for k_ in _uw.LEGACY_FIELDS:
+                    meta.pop(k_, None)
+                mark_was = ""
         h.wait_end_sent_back(meta, (_we.ITEM,))          # a wait the server set from the line's words, sent back: the server leaves that line alone
     elif after_set:
         if (got_after := fc.call(_gates.gate_after, after, gid)) is not None:
@@ -1091,7 +1092,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     fc.call(_gates.gate_ask_on_wait, gid, item, meta, was_needs, closing)           # a decision asked of the owner on an item that still waits: the clear_wait hint
     watch_note = fc.call(h.watch_on_write, gid, item_was, meta, model_set, model_drop, debtor, call.sender.strip(), default="")   # the wait's record, the arrival that was shown
     refiled = bool(call.project) and _pages.norm(call.project) != _pages.norm((item_was.get("metadata") or {}).get("project"))      # a project change: judged against the boards (an item already filed there is not)
-    fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled)
+    fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled, sender=call.sender.strip())
     lifted = "" if (ask or clear_ask or item.get("status") == "completed") else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
     led.lifted(meta)
     if lifted and own_links and meta.get("ask") != ask_was:                  # the ask this call sets by the first line of next is judged as an ask given as a parameter is

@@ -6,7 +6,7 @@
 The board's own browser sign-in says who is calling (or, when that names nobody, the sala app's cookie, which sala's verify answers: web/sala_owner.py), so the check is made here and not at the edge (the edge's `forward_auth` answers a connector's bearer token, never a browser's cookie).
   * signed out: a browser is sent to the sign-in and comes back to the address it asked for, a script gets the plain 401 (`_ui_guard`'s rule);
   * signed in and not the instance's owner (`members.is_instance_admin_email`: the people who run the main board, on every board of the instance; on a board of several members that is the first one unless `admin = true` marks others): 403;
-  * the owner: the request goes on with two headers the manager trusts, `X-Forwarded-User: <the owner's sign-in address>` and `X-Stackshot-Proxy-Key: <the key>`. The key is read from
+  * the owner: the request goes on with two headers the manager trusts, `X-Forwarded-User: <the owner's sign-in address>` and `X-Stackshot-Proxy-Key: <the key>`, and with the visitor's address as `X-Forwarded-For` (`forwarded_for`). The key is read from
     `key_file` and read again whenever the file's modification time (or size, or identity) changes, so a rotation needs no restart. A missing, unreadable, empty or too weak file
     answers 403 for every request and the key header is never sent empty. The key is never logged, never put in an answer and never kept anywhere but in this module's memory.
 
@@ -19,7 +19,7 @@ connection headers of the answer are dropped. `/sessions/api/upload` (the page's
 The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any other address, its page by the HTTP route and its socket (`/sessions/tty/ws`) by `sessions_socket`. The socket, for the owner alone and checked before it is accepted:
   * an `Origin` that is missing, `null` or not the `Host` the browser used is refused (1008, which a browser sees as a 403 on the upgrade) before the manager is contacted, and so is a signed-out caller, a member who is no owner, a bad key file and a read-only standby copy
     (the terminal takes input, so it is off there);
-  * the manager gets the owner's address and the key as the same two headers, `X-Forwarded-Prefix`, and the `Origin` in its own name; the browser's cookie, authorization and any identity or key header it sent never go;
+  * the manager gets the owner's address and the key as the same two headers, `X-Forwarded-Prefix`, the visitor's address as `X-Forwarded-For`, and the `Origin` in its own name; the browser's cookie, authorization and any identity or key header it sent never go;
   * the subprotocol the manager chooses from the browser's offer (ttyd's `tty`) is the one accepted; text and binary frames go both ways without a size cap; a socket with no frame in either direction for WS_IDLE_SECONDS is closed;
     when either side closes, the other is closed with the same code.
 
@@ -42,6 +42,7 @@ from __future__ import annotations
 from stackshot.core import timing as _timing
 
 import asyncio
+import ipaddress
 import os
 import re
 import ssl
@@ -303,6 +304,21 @@ def _ssl_context(cert_file: str) -> ssl.SSLContext:
     return ctx
 
 
+def caller_address(conn: HTTPConnection) -> str:
+    """The address the connection comes from, as uvicorn gives it (`conn.client`; no header is read here), or "" when that is no IP address."""
+    host = conn.client.host if conn.client else ""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return ""
+
+
+def forwarded_for(conn: HTTPConnection) -> tuple[tuple[str, str], ...]:
+    """`X-Forwarded-For: <caller_address>` for a request passed on to the listener, which would otherwise take this server for the visitor; nothing without an address. Always ours: what the caller sent never goes on."""
+    address = caller_address(conn)
+    return (("X-Forwarded-For", address),) if address else ()
+
+
 def _forward_headers(request: Request, s: _conf.Settings, who: str, key: str) -> dict[str, str]:
     h = {k: v for k, v in ((n, request.headers.get(n)) for n in FORWARD) if v}
     h["host"] = s.host
@@ -310,6 +326,7 @@ def _forward_headers(request: Request, s: _conf.Settings, who: str, key: str) ->
     h[KEY_HEADER] = key
     h[PREFIX_HEADER] = PREFIX      # always ours: a value the browser sent is not in FORWARD and never goes on
     h.update(_chat_root_headers(s))
+    h.update(forwarded_for(request))
     if request.headers.get("origin"):
         h["origin"] = f"https://{s.host}"
     return h
@@ -498,7 +515,7 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
         return _text(403, "cross-origin request refused")
     if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
-        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX), *_chat_root_headers(s)), own_origin=True, methods=METHODS)
+        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX), *_chat_root_headers(s), *forwarded_for(request)), own_origin=True, methods=METHODS)
         answer = await _relay.relay(request, path, route, _relay_settings(s))
         if isinstance(answer, StreamingResponse):
             answer.body_iterator = _while_it_stands(answer.body_iterator, _Account(request, who))
@@ -576,7 +593,7 @@ async def sessions_socket(ws: WebSocket) -> None:
     try:      # the name in the certificate is the URI's host (the Host header, the TLS server name and the certificate check); the address in `url` is where the connection goes
         up = await _wsc.connect(f"wss://{s.host}{path}{query}", host=target.hostname, port=target.port or 443, ssl=_ssl_context(os.environ.get("SSL_CERT_FILE", "")),
                                 origin=f"https://{s.host}", subprotocols=list(ws.scope.get("subprotocols") or []) or None,
-                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX, **dict(_chat_root_headers(s))}, proxy=None, compression=None, max_size=None,
+                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX, **dict(_chat_root_headers(s)), **dict(forwarded_for(ws))}, proxy=None, compression=None, max_size=None,
                                 open_timeout=s.timeout_seconds)
     except Exception as e:  # noqa: BLE001  (a connection, certificate, handshake or timeout failure: one sentence, the class only)
         print(f"sessions_proxy: the sessions manager did not take the socket ({e.__class__.__name__})", file=sys.stderr, flush=True)

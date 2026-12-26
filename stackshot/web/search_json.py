@@ -24,6 +24,7 @@ from stackshot.web import search as _s
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui import search as _page
 from stackshot.web.ui import under
+from stackshot.core.text import one_line
 
 log = logging.getLogger("stackshot.search_json")
 PATH = "/frontdoor/search"
@@ -33,7 +34,7 @@ _TEXTS = ("id", "title", "line", "href")
 
 
 def query_of(text: Any) -> str:
-    return " ".join(str(text or "").split())[:_s.MAX_Q]
+    return one_line(text)[:_s.MAX_Q]
 
 
 def limit_of(text: Any) -> int:

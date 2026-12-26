@@ -32,6 +32,7 @@ meanwhile (many items or many ticks, each look costing a handshake, would otherw
 The box is the instance owner's machine. A board of the instance whose members do not include him (`members.shares_member` with the instance config: a member's board; a board he shares with
 others is not one) is `withheld` from it, and this module is where that holds, for every caller: nothing is started (`argv` and `run` raise `BoxError`), a copied path reads as an empty folder,
 a lookup of transcripts finds none, and `down()` is true. Never the fallback to this machine: `host()` stays set, so no caller reads the server's own files instead.
+An `ssh` entry of [released.repos] does not come through here (it is plain ssh): service/released_live.py `where` refuses it on a withheld board.
 
 One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 255, a timeout) every other read and lookup is answered from what is held, at once, until
 `retry_seconds` are over, and then one call (the probe) goes through for all of them.

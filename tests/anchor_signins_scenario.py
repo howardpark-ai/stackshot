@@ -6,7 +6,7 @@ Offline and hermetic: real files in a scratch folder, made-up people and address
 import json, logging, os, pathlib, re, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 OPERATOR, OTHER, APART = "olive@example.org", "pat@example.org", "sam@example.net"
 PROJECT = "projects/alpha"
@@ -26,7 +26,7 @@ def server_side(who: str) -> None:
     from stackshot.web.tools import anchors as tool, route as route_tool
     from stackshot.anchors import anchors as anc
     from stackshot.service import pr_link, wait_gates
-    _web_publish._publish = tool._publish = route_tool._publish = lambda: None
+    _env.no_publish()
     stored = lambda: [e["url"] for e in anc.load().get(PROJECT, [])]
     out: dict = {}
 

@@ -12,7 +12,7 @@ Covers, on the real app with Google sign-in on, a path prefix and the `/` shell:
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK); sys.path.insert(0, SCR); sys.path.insert(0, os.path.join(STACK, "tools"))
-import _page_files, _scratch, _instance, live_guard  # noqa: E402
+import _page_files, _scratch, _instance, live_guard, _env  # noqa: E402
 
 tmp = _scratch.mkdtemp(prefix="page-assets-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -90,7 +90,7 @@ from stackshot.web import server, publish as _web_publish, uiprefs as _uiprefs  
 from stackshot.web.auth import render_cookie as _render_cookie, signin as _signin  # noqa: E402
 from stackshot.service import store as _svcstore, writes as _writes  # noqa: E402
 
-_web_publish._publish = lambda: None
+_env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"
 with _writes.ITEM_LOCK:

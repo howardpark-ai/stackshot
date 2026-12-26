@@ -1110,6 +1110,13 @@ check("sense: the context is bounded", all(len(sy) < len(tr.SYSTEM) + 1_200 + 60
 reset(); one = put(1, "Plan the FHE School 2027 trip", next=SCHOOL)
 fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} " + re.sub(f"{tr._OPEN}\\d+{tr._CLOSE}", "", x) for n, x in sent_lines(u))); t = translator(fake); run(t, "a1", one)
 check("sense: an answer that drops the event name is rejected, never stored", cache_of("a1")["strings"] == {}, cache_of("a1"))
+# an option says what a choice does: the model is told so, or it writes some options as questions
+reset(); one = put(1, "Pick the sign-in", ask="Decide: which account signs in", options=[{"label": "Move the sign-in", "line": "Move the sign-in to the board account and drop the old one.", "recommended": True}, {"label": "Keep both", "line": "Keep the old account and add the board account beside it.", "recommended": False}])
+fake = Fake(); t = translator(fake); run(t, "a1", one)
+told = lambda text: [("is an option of a decision" in sy) for sy, us in fake.calls if text in us]
+check("option: each option label and line is sent with the word that it is a statement, never a question",
+      all(told(x) and all(told(x)) for x in ("Move the sign-in", "drop the old one", "Keep both", "beside it")), [(us, "option of a decision" in sy) for sy, us in fake.calls])
+check("option: the subject and the ask are not told so", told("Pick the sign-in") == [False] and told("which account signs in") and not any(told("which account signs in")), [(us, "option of a decision" in sy) for sy, us in fake.calls])
 # Dana's board answer
 DANA = "Dana's board answer on the booth layout is no option, so it stays as it is."
 reset(); one = put(1, "Pick the booth layout", reason=DANA)

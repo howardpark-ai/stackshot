@@ -554,7 +554,7 @@ runs on every box.
                                 once, by hand: every open decision whose ask links a canvas of its board gets the canvas field set and the link
                                 taken out of the ask (the Decide part stays); an ask that is no ask without the link, or a canvas that is not on
                                 the board, is listed as manual and left. Without --apply it is a dry run: before and after of each ask, nothing
-                                written. Exit 0 · 1 refused or not reached. (tools/decision_canvas_migrate.py runs it on every board.)
+                                written. Exit 0 · 1 refused or not reached.
   client.py repoint <from> <to> [--apply]
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a
@@ -2552,8 +2552,8 @@ def _usage() -> str:
     """The module's usage text with the member the sentence is about named (@MEMBER@: the name on a board of one member, "the item's member" on a board of several; @FIRST@: ", <name>" on a board of one, nothing on several) and, when the owner runs steps in PowerShell or in sala's Shell ([steps] owner_shell), where a command runs (@WHERE@)."""
     alone = len(_members.members()) == 1
     mode = _cfg.owner_shell_mode()
-    host = str(_cfg.get("steps", "bash_host", default="") or "").strip()
-    name = str(_cfg.get("steps", "shell_name", default="") or "").strip()
+    host = _cfg.STEPS_BASH_HOST.value()
+    name = _cfg.STEPS_SHELL_NAME.value()
     never = "never a `! ` line, the pane form, which the server refuses"
     if mode == "sala-shell":
         place = "sala's Shell" + (f" (the session `{name}`)" if name else "")

@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core.text import one_line
 
 DEFAULT_HOURS = 6.0
 _HEAD = re.compile(r"^(?:\[for [^\]\n]{1,60}\]\s*)?\[stackshot\] ")     # the server's own notices; a session's message opens "[stackshot message]"
@@ -156,7 +157,7 @@ def screen(rows: list[dict[str, Any]], recipient: Iterable[str] = (), now: float
         why = _why_stale(kind, str(row.get("text") or ""), items, rec) if items else ""     # type: ignore[arg-type]
         if why:
             drop[i] = why; continue
-        live.append((i, (kind, tuple(sorted(shown)) or " ".join(str(row.get("text") or "").split()))))
+        live.append((i, (kind, tuple(sorted(shown)) or one_line(row.get("text")))))
     newest: dict[tuple[Any, ...], int] = {}
     for i, key in live:
         if key in newest:

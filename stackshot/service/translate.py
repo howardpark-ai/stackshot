@@ -95,6 +95,9 @@ def item_roles(item: dict[str, Any]) -> dict[str, str]:
     return {s.strip(): role for s, role in found if isinstance(s, str) and s.strip()}
 
 
+# Told with each option label and line, which the model cannot tell from any other line: unsaid, it writes some of them as questions.
+OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as a statement or a noun-form label, never as a question, and keep who acts and which side connects to which."
+
 CANVAS_TAGS = f"""
 
 Some lines of this message are sentences of a page that hold marks such as {chr(0x27E6)}+1{chr(0x27E7)}, {chr(0x27E6)}-1{chr(0x27E7)} and {chr(0x27E6)}=2{chr(0x27E7)}. Translate each such line as one whole sentence. A pair {chr(0x27E6)}+1{chr(0x27E7)} and {chr(0x27E6)}-1{chr(0x27E7)} stands around words that carry a link, a tooltip or a style: copy both into the same line, {chr(0x27E6)}+1{chr(0x27E7)} right before the Korean words that mean the words between them and {chr(0x27E6)}-1{chr(0x27E7)} right after them, and move the pair where the Korean sentence needs it. A pair inside another pair stays inside it. A mark like {chr(0x27E6)}=2{chr(0x27E7)} stands for something left as written, such as code or an image: copy it once, where the sentence needs it."""
@@ -500,6 +503,7 @@ class Prepared:
     events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
     role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
+    option: bool = False        # the string is an option's label or line
 
     def system(self) -> str:
         """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
@@ -513,6 +517,8 @@ class Prepared:
             out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
         if any(_cnodes.has_tags(text) for _, text, _ in self.sent):
             out += CANVAS_TAGS
+        if self.option:
+            out += OPTION_NOTE
         if self.fixes:
             out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
             out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
@@ -770,13 +776,14 @@ class Translator:
         names = item_names(item) + events
         labels = short_labels(item)
         roles = item_roles(item)
+        options = {s.strip() for s in _shown_labels(item) + [o.get("line") for o in _all_options(item)] if isinstance(s, str)}
         for source in item_strings(item):
             if not wants(source) and source not in labels:
                 continue
-            done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, "")) and done
+            done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, ""), option=source in options) and done
         return done
 
-    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None, *, context: str = "", events: tuple[str, ...] = (), role: str = "") -> bool:
+    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None, *, context: str = "", events: tuple[str, ...] = (), role: str = "", option: bool = False) -> bool:
         """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
         k = key(source)
         have = _read(cache_dir() / f"{gid}.json")
@@ -787,7 +794,7 @@ class Translator:
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
         prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
-        prepared.context, prepared.events, prepared.role = context, events, role
+        prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
         prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)

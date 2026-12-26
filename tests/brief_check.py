@@ -22,7 +22,7 @@ board's cookie then checks that:
 import hashlib, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
 from decimal import Decimal
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="briefchk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("BRIEF_SHOTS", "")
 EMAIL = "oliver@example.org"
@@ -93,7 +93,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import answer as answer_svc, telling
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 answer_svc._answer_deliver = lambda *a, **k: []

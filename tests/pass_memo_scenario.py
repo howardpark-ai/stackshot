@@ -77,7 +77,7 @@ try:
     from stackshot.core import filecache as FC
 except ImportError:                                  # before the change: every check that needs them fails, by name
     PM = FC = None
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 handoff_svc.CLI_SESSIONS = T / "cli"
 PASS_OVER = threading.Event(); PASS_OVER.set()

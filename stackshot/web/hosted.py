@@ -17,6 +17,7 @@ page makes no GitHub call). The server's schedule refreshes it (runners.tick →
 from __future__ import annotations
 
 import re
+import sys
 import threading
 from typing import Any
 
@@ -26,6 +27,7 @@ from stackshot.web import ghfeed as _feed
 from stackshot.web import runners as _r
 
 LIVE = False
+_r.HOSTED = sys.modules[__name__]      # the runners page draws and ticks this section; runners.py imports nothing of it
 CACHE_S = 600.0          # the jobs of a repo are read again after this long, on the server's schedule (it runs with nobody watching, so it is slow: each read counts against the hourly cap)
 FAIL_S = 30.0            # a part whose read failed is tried again after this long
 REPO_S = 1800.0          # the repo (private or not, owner) and the plan are kept this long

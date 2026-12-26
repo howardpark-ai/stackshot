@@ -33,6 +33,7 @@ from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 
 # A close carries how the item ended, like an issue tracker's closed issue. Before, a completed
@@ -97,7 +98,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
     for e in said_l:
         try:
             if e.get("checked") and e.get("tag") == "Acked-by" and float(e.get("ts") or 0) >= now - within_days * 86400.0:
-                said_hits.append(("a checked said entry", " ".join(str(e.get("quote") or "").split()), f"{_model.item_name(item.get('metadata'))}'s words, an Acked-by said entry checked against a transcript"))
+                said_hits.append(("a checked said entry", one_line(e.get("quote")), f"{_model.item_name(item.get('metadata'))}'s words, an Acked-by said entry checked against a transcript"))
         except (TypeError, ValueError):
             continue
     answers = (item.get("metadata") or {}).get("answers")
@@ -107,7 +108,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
         try:
             if isinstance(a, dict) and a.get("via") != "mail" and _mgates.owners(a) and (a.get("text") or a.get("choice")) and float(a.get("ts") or 0) >= clock - 0.5:      # a "mail" answer is the server settling a send step on a mail he sent: no word of his; nor is another member's record the owner's word
                 via = "the board" if a.get("via") in ("board", "app") else "GitHub"
-                ans_hits.append(("a board answer", " ".join(str(a.get("text") or a.get("choice_line") or "").split()), f"{_members.first_name()}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
+                ans_hits.append(("a board answer", one_line(a.get("text") or a.get("choice_line")), f"{_members.first_name()}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
         except (TypeError, ValueError):
             continue
     hits = said_hits + ans_hits
@@ -160,7 +161,7 @@ def _no_ping(text: str) -> str:
 def _script_sender(body: dict[str, Any], machine: str) -> str:
     """The `sender` of a cap-words call (required: the session that ran the job, as every client call's sender is its own word; the machine token proves
     the machine) → "<sender> via a script on <machine>", which the record keeps as who recorded it."""
-    sender = " ".join(str(body.get("sender") or "").split())
+    sender = one_line(body.get("sender"))
     if not sender or len(sender) > 80:
         raise ToolError("Refused: sender is required, the name of the session that runs this job (at most 80 characters)")
     return f"{sender} via a script on {machine}"
@@ -267,7 +268,7 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     if not machine or machine not in allowed:
         raise ToolError("Refused: the re-bullet pass writes only from the server box (a machine in [model] rebullet_machines; none is set when the list is empty)")
     by = _script_sender(spec, machine)
-    if " ".join(str(spec.get("sender") or "").split()).casefold() in _mg.Ctx().roster():
+    if one_line(spec.get("sender")).casefold() in _mg.Ctx().roster():
         raise ToolError("Refused: sender names a session; the pass writes as itself (rebullet), never as a session")
     gid = _norm_id(str(spec.get("item") or ""))
     old, new = spec.get("old"), spec.get("description")

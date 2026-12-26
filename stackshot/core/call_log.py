@@ -56,6 +56,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
 from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line
 
 COUNTED = ("create", "update", "complete", "confirm", "message")      # the write tools whose calls get a correction pass and are counted in the weekly report (every other tool's calls are logged too: see `record`)
 TOOL_MAX = 30                                                         # characters of a tool's name kept
@@ -99,7 +100,7 @@ def end(token: Any) -> list[tuple[str, str]]:
 
 
 def _h(text: Any) -> str:
-    return hashlib.sha1(" ".join(str(text or "").split()).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha1(one_line(text).encode("utf-8")).hexdigest()[:16]
 
 
 def fixed(kind: str, note: str, **detail: Any) -> None:

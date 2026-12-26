@@ -10,7 +10,7 @@ Covers:
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="item-view-cost-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -92,7 +92,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _ab.TIMEOUT_SECONDS = 60.0      # a slow machine must not turn the board's rows into "slow"
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"

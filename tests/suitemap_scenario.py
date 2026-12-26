@@ -318,6 +318,22 @@ write("tests/x_scenario.py", "print('skipped: the real Caddy check (no caddy on 
 r, q, x = tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": "1"}), tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": ""}), tool("run", "-T", "120", "x", env={"SUITE_REQUIRE_TOOLS": "1"})
 check("run: with SUITE_REQUIRE_TOOLS=1 a suite that exits 0 after a skip line fails and is named with the line; without it, and for an allowed skip, it passes",
       r.returncode == 1 and "::error::y skipped checks" in r.stdout and "no frobnicator" in r.stdout and q.returncode == 0 and x.returncode == 0, (r.returncode, q.returncode, x.returncode, r.stderr[-600:]))
+# every form a suite has said "left out" in fails; a check's result line and a log line of the code under test that hold the word do not
+def skip_run(line):
+    write("tests/y_scenario.py", f"print({line!r})")
+    return tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": "1"}).returncode
+left_out = ["note: node is not installed; the script's checks were skipped", "note: node is not installed; the script was not run",
+            "note: this server has no frobnicator; the extension skip is pinned by the text only", "no frob on PATH: the frob run is skipped",
+            "replay: skipped (FROB_STORE names no store here)", "SKIPPED: the frob checks", "Skipped: the frob checks"]
+said = ["ok   a binary that prints no version is skipped", "board nostore skipped: its store is no readable folder", "watch: a92 skipped this pass: RuntimeError: disk",
+        "                                SKIPPED from the environment, so the hook line needs none", "ok: frob scenario, 3 checks, 1 part skipped"]
+got = {l: skip_run(l) for l in left_out + said}
+check("run: with SUITE_REQUIRE_TOOLS=1 every way a suite says it left a check out fails it, and a result or log line holding the word does not",
+      got == {**{l: 1 for l in left_out}, **{l: 0 for l in said}}, got)
+allowed = ["no caddy on PATH: the Caddy run is skipped", "replay: skipped (PHASE_REPLAY_STORE names no store here)",
+           "skipped: the pgvector prepare check (this server has no pgvector)", "skipped: the measured run's cancel check (strace is missing, or this run is already traced)"]
+got = {l: skip_run(l) for l in allowed}
+check("run: an expected skip on SKIPS_ALLOWED passes", got == {l: 0 for l in allowed}, got)
 for n in "xy": (R / "tests" / f"{n}_scenario.py").unlink()
 MAP = T / "map.json"
 r = tool("measure", "--map", str(MAP), "-T", "120")
@@ -335,7 +351,7 @@ if use_strace:
           "docs" in S["c"].get("dirs", []) and all("" in S[x].get("dirs", []) for x in "abz"), {x: S[x].get("dirs") for x in "abcz"})
     check("map (strace): a and b import mod.py, which is not a text read for them", "mod.py" not in S["a"].get("whole", []) + S["b"].get("whole", []), (S["a"].get("whole"), S["b"].get("whole")))
 else:
-    print("note: strace off (missing, or this process is already traced): the file half is checked on a written log below")
+    print("skipped: the strace checks of the map (strace is missing, or this run is already traced); the file half is checked on a written log below")
     # the file half of the map as strace would give it, so the selection rules below still have it
     S["a"].update(files=["data.txt"], whole=[], dirs=["", "tests"]); S["b"].update(files=["helper.sh"], whole=[], dirs=["", "tests"])
     S["c"].update(files=[], whole=["mod.py"], dirs=["docs"]); S["z"].update(files=[], whole=[], dirs=["", "tests"])
@@ -2643,7 +2659,7 @@ if use_strace:
     check("a cancel of the measured run (strace inside timeout, which blocks fatal signals): the traced suite still ends at once and cleans up",
           c["pid"] != "0" and c["rc"] == 130 and c["secs"] < 7.5 and c["gone"] and not c["left"] and not c["after"] and not (K / "m.json").exists(), c)
 else:
-    print("suitemap: the measured run's cancel is not checked here: strace is missing, or this run is already traced", file=sys.stderr)
+    print("skipped: the measured run's cancel check (strace is missing, or this run is already traced)")
 
 # [ahead tail b]
 # ---- the docstring tripwire (Wed Nov 11th 2026). A docstring-only change of an undecorated function selects by name (tests/suitemap.py, *Docstrings*): that
@@ -2721,6 +2737,8 @@ DOCUSE_ALLOW = {
     ("tests/frontdoor_caller_only_scenario.py", ".add_tool("): (1, "the registration of one generated stand-in tool for each name of the classified catalog in the throwaway FastMCP stand-in brain the caller-only front door scenario runs against; no docstring is read, the description is given in the call"),
     ("tests/frontdoor_caller_only_scenario.py", ".from_function("): (1, "the same registration: the stand-in tool made from a function by name, with its description given in the call"),
     ("tests/frontdoor_pages_scenario.py", "@.tool"): (7, "the seven tools of the throwaway FastMCP stand-in brain the page-written front door scenario runs against; no docstring is read, a client lists their descriptions from the stand-in"),
+    ("tests/frontdoor_board_scenario.py", "@.tool"): (1, "a probe tool added to the real board for two checks and removed after them, which answers who the call is for and whether it is held; no docstring is read"),
+    ("tests/frontdoor_member_rules_scenario.py", ".tool("): (1, "the registration of the stand-in tools of the throwaway FastMCP boards and brains the member rules scenario runs against; no docstring is read, the tools have none"),
     ("tests/frontdoor_scenario.py", "@.tool"): (15, "the fifteen tools of the throwaway FastMCP stand-ins (five of a board, five of a brain, two of a board with a clashing argument name, three of two boards with uneven tool sets) the front door is tested against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/frontdoor_skills_scenario.py", "@.tool"): (8, "the eight tools of the throwaway FastMCP stand-in brain the shared skills front door scenario runs against (one is deliberately in no classification table); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/create_mockup_number_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
@@ -2836,7 +2854,8 @@ def ann_forms(src):
 ANNUSE_ALLOW = {
     ("stackshot/web/app.py", "wraps"): (1, "functools.wraps once: the standby wrapper of custom_route, a decorator's wrapper"),
     ("stackshot/model/faults.py", "wraps"): (1, "functools.wraps once: `collected`, the decorator of update_unlocked and create_item, keeps the signature of the write it wraps visible; nothing evaluates an annotation, and the writes are called by name, never reached through a variable"),
-    ("stackshot/service/shell_links.py", "wraps"): (2, "functools.wraps twice: `on_write` (create_item) and `on_update` (update_unlocked), the wrappers that rewrite a write's text arguments; nothing evaluates an annotation, and the writes are called by name"),
+    ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and the create write that rewrites their text arguments; nothing evaluates an annotation, and the writes are called by name"),
+    ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item be called by its object or flat and keeps its signature visible; nothing evaluates an annotation, and the write is called by name"),
     ("stackshot/core/timing.py", "wraps"): (2, "functools.wraps twice: the two wrappers of `timed` (plain and async); nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
     ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (2, "hasattr(endpoint, '__wrapped__') twice: whether a route is wrapped, nothing is evaluated"),
 }
