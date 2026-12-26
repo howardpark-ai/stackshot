@@ -66,6 +66,10 @@ def of(url: str, cfg: dict[str, Any] | None = None) -> str:
     mine = own(cfg)
     if mine and str(_cfg.get("server", "port", cfg=cfg)) == str(port):
         return mine
+    for table, default in (("frontdoor", 8020), ("frontdoor_signin", 8021)):      # the defaults of their listen_port
+        path = path_of(_cfg.get(table, "socket", cfg=cfg))
+        if path and str(_cfg.get(table, "listen_port", cfg=cfg) or default) == str(port):
+            return path
     rows = _cfg.get("frontdoor", "backends", cfg=cfg)
     for r in rows if isinstance(rows, list) else []:
         if isinstance(r, dict) and r.get("kind", "board") == "board" and _port(str(r.get("url") or "")) == port:
@@ -177,26 +181,26 @@ class Refused(Exception):
     """The server does not start on this socket."""
 
 
-def listen(path: str) -> socket.socket:
+def listen(path: str, key: str = "[server] socket") -> socket.socket:
     """Bind and listen on `path`: its folder is made 0700 when missing and must be this account's alone, the folders above it must be what a client sends over (`distrust`), and a
     socket file that nothing listens on is replaced."""
     if why := problem(path):
-        raise Refused(f"[server] socket {path} {why}")
+        raise Refused(f"{key} {path} {why}")
     folder = Path(path).parent
     for missing in reversed([f for f in (folder, *folder.parents) if not f.exists()]):
         missing.mkdir(mode=0o700, exist_ok=True)          # the parents too: under a umask of 002 they would else be writable by the group
     st = folder.stat()
     if st.st_uid != os.geteuid() or st.st_mode & 0o077:
-        raise Refused(f"the folder {folder} of [server] socket must belong to this account and be closed to group and others (chmod 700)")
+        raise Refused(f"the folder {folder} of {key} must belong to this account and be closed to group and others (chmod 700)")
     if why := distrust(path):
-        raise Refused(f"[server] socket {path}: {why}, so no client would send anything over it")
+        raise Refused(f"{key} {path}: {why}, so no client would send anything over it")
     try:
         there = os.lstat(path)
     except FileNotFoundError:
         there = None
     if there is not None:
         if not stat.S_ISSOCK(there.st_mode):
-            raise Refused(f"[server] socket {path} exists and is not a socket")
+            raise Refused(f"{key} {path} exists and is not a socket")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
             probe.settimeout(2)
             try:
@@ -227,10 +231,12 @@ def take(path: str) -> socket.socket:
         sys.exit(1)
 
 
-def wrap(mcp: Any) -> None:
-    """With `[server] socket` set, make `mcp`'s HTTP app a `UnixPeer` one; nothing without it."""
-    if own():          # the outermost wrapper: every guard inside it sees the caller's address
-        plain, address = mcp.http_app, (str(_cfg.CFG["server"]["host"]), int(_cfg.CFG["server"]["port"]))
+def wrap(mcp: Any, address: tuple[str, int] | None = None) -> None:
+    """With `address` given, or `[server] socket` set, make `mcp`'s HTTP app a `UnixPeer` one; nothing without them."""
+    if address is None and own():
+        address = (str(_cfg.CFG["server"]["host"]), int(_cfg.CFG["server"]["port"]))
+    if address:          # the outermost wrapper: every guard inside it sees the caller's address
+        plain = mcp.http_app
         mcp.http_app = lambda *a, **kw: UnixPeer(plain(*a, **kw), address)
 
 

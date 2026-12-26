@@ -31,6 +31,7 @@ request_item_senders = []                           # the agents whose hand-off 
 #                                                   # the caller's identity header. A separate program: the board server does not read this table. Restart-only, except members_file, which is read at each request
 # listen_host = "127.0.0.1"                         # the address it listens on; keep the loopback address and let the proxy connect to it (anything else is named in the config notes). Restart-only
 # listen_port = 8020                                # a whole number from 1 to 65535 (anything else reads as 8020). Restart-only
+# socket = ""                                       # a Unix socket the front door listens on in place of listen_port, in a folder only its account can enter (docs/front-door.md, "The board on a Unix socket"). "" = the port. Restart-only
 # identity_header = "x-forwarded-user"              # REQUIRED: the header the proxy sets from its sign-in check (never Authorization, Cookie or X-Api-Key). Restart-only
 # identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # the secret the identity sent to a backend is signed with (private to the owner, mode 600; 16 characters or more). Restart-only
 # members_file = "~/.config/stackshot/frontdoor-members.json"           # REQUIRED: JSON {"alice": ["main", "side"], "bob": ["main", "brain"]}, member -> the names of the backends the member is on. Live (read at each request)
@@ -75,6 +76,7 @@ request_item_senders = []                           # the agents whose hand-off 
 
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
+# socket = ""                                       # the same for the sign-in service; the splitter then reaches it on the socket (run ./install.sh units). "" = the port. Restart-only
 # board_verify_url = "http://127.0.0.1:8010/frontdoor/verify"  # REQUIRED: the token check of a board that sets [behind_frontdoor] verify_secret_file
 # board_verify_urls = { south = "http://127.0.0.1:8011/frontdoor/verify" }  # optional: other boards' token checks, asked in this order for a token board_verify_url's board refuses (the same verify secret); default none
 # verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"  # REQUIRED: the same value as that board's verify_secret_file (private to the owner, mode 600; 16 characters or more); read at each request

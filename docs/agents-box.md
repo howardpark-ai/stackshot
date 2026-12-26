@@ -52,6 +52,21 @@ Transcripts are too large to copy. The `said` check (`[said] transcripts`, `<roo
 
 No ssh call is made while a write of an item holds the item lock: a slow or silent box would otherwise hold up every write of every item for as long as the call takes. The `said` lookups (the copy of the session registry and the transcripts) are made first, before the lock is taken (`update.said_preread`, which runs the gate once without effect and keeps the answers for that write); the gate under the lock reads only those answers and the copy already held, and a lookup the write did not make beforehand is a refusal with the plain reason ("send the call again"), never an ssh call. A box that does not answer therefore costs the one write that needed it, not the board. A copy of the registry that left a file out for being larger than `max_file_bytes` is no whole registry: the `said` check refuses on it, naming the file, rather than resolve a name from the rest. An empty answer to a transcript lookup (a session the box has no file for) is kept for `cache_seconds` like any other.
 
+## Every command line the server sends there
+
+The list an account or a key that is limited to fixed commands on that box has to allow. `tests/agents_box_commands_scenario.py` fails when the code gains or loses a call site and this table does not. Each arrives as `sh -c '<script>'`: the script sets `PATH` (`[agents_box] path_prepend`), and then runs the command, under `timeout -k 5 <seconds>` when one is given. Nothing here limits a key by itself.
+
+| Sent from | Command on the box | Standard input |
+|---|---|---|
+| `stackshot/anchors/anchors.py` | `<sala> sessions --json` | none |
+| `stackshot/anchors/anchors.py` | `<sala> chat delivered --session <session> --json <ids>` | none |
+| `stackshot/service/autospawn.py` | `<sala> op spawn --auto --item <board>#<n> --project <page> --lead <name> --from stackshot-auto` | none |
+| `stackshot/router/router.py` | the `[router] command` model call (on `[audit] lane` when one is set), in `mktemp -d` under `$TMPDIR`, removed when it ends | the prompt |
+| `stackshot/service/foryou_slack.py` | the words of `[for_you] slack_command` | the text of the post |
+| `stackshot/core/agentbox.py` | `python3 -c 'import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())'` | the request, then the box's reader program |
+
+The last row runs whatever program arrives on standard input, so allowing it allows any program. A key that is to be limited needs that reader installed on the box as a file, with the request alone on standard input.
+
 ## A box that does not answer
 
 Every call has a time limit. The first call that cannot connect (ssh's exit 255, a timeout) marks the box as down for the whole mirror, not for one folder: for `retry_seconds` every other read and lookup is answered from what is held, at once, without waiting for a timeout of its own, and then one call (the probe) goes through for all of them. The log says it in one line when the box goes down (`agents box: …`) and one when it answers again, not one per folder; a script that failed or a file that was left out is logged separately, at most once a minute for the same text, and does not count as down.

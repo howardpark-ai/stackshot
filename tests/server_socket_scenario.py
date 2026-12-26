@@ -132,7 +132,7 @@ with Server(ON, lambda: over(SOCK) == 200) as srv:
         async with httpx2.AsyncClient(mounts=ls.mounts([URL + "/frontdoor/verify"]), trust_env=False) as c:
             signin = (await c.get(URL + "/healthz")).status_code
         health = await backend._status_of(URL + "/healthz", 5)
-        async with Client(StreamableHttpTransport(URL + "/mcp", httpx_client_factory=backend._factory(URL + "/mcp"))) as c:
+        async with Client(StreamableHttpTransport(URL + "/mcp", httpx_client_factory=backend.client_factory(URL + "/mcp"))) as c:
             tools = [t.name for t in await c.list_tools()]
         return signin, health, tools
     signin, health, tools = asyncio.run(readers())
@@ -348,7 +348,7 @@ def health():
     try: return asyncio.run(backend._status_of(URL + "/healthz", 5))
     except OSError: return 0
 async def by_mcp_client():
-    async with backend._factory(URL + "/mcp")(follow_redirects=True) as c:
+    async with backend.client_factory(URL + "/mcp")(follow_redirects=True) as c:
         return (await c.get(URL + "/mcp")).status_code
 try:
     with Listener(kept, moved_on, answer(b"200 OK")) as srv:

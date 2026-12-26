@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 from stackshot.core import board_names as _board_names
 from stackshot.core import config as _cfg
+from stackshot.core import local_socket as _local
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8020
@@ -80,6 +81,7 @@ class Settings:
     backend_timeout_seconds: float = DEFAULT_BACKEND_TIMEOUT_SECONDS      # how long one call to a backend waits for it (its handshake, its tool list, its instructions)
     preface: str = DEFAULT_PREFACE
     backends: tuple[Backend, ...] = ()
+    socket: str = ""              # the Unix socket the front door listens on in place of its port, "" = TCP
 
     def boards(self) -> tuple[Backend, ...]:
         return tuple(b for b in self.backends if b.kind == "board")
@@ -247,7 +249,10 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         out.append(f"[frontdoor] listen_host = {str(host)[:60]!r} is not a host name or address, so {DEFAULT_HOST} is used")
         host = DEFAULT_HOST
     host = _text(host)
-    if host not in _LOOPBACK:
+    raw_socket = t.get("socket", "")
+    if not isinstance(raw_socket, str):
+        out.append(f"[frontdoor] socket = {str(raw_socket)[:60]!r} is not a path, so the front door listens on its port")
+    if host not in _LOOPBACK and not _local.path_of(raw_socket):
         out.append(f"[frontdoor] listen_host = {host!r} is not the loopback address: a connection that did not come through the reverse proxy could send the identity header itself "
                    f"and be taken for any member; listen on {DEFAULT_HOST} and let the proxy connect to it")
     port = t.get("listen_port", DEFAULT_PORT)
@@ -321,7 +326,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
             backends.append(be)
         if raw and not backends:
             out.append("[frontdoor] has no usable backend, so the front door does not start")
-    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends)), out
+    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket)), out
 
 
 def blocking(settings: Settings) -> list[str]:
