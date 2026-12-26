@@ -12,7 +12,7 @@ What a user can do with stackshot, and how to drive it. Read this index, then th
 
 - Each journey creates the items it needs and does not rely on another journey having run.
 - Reach pages by route and forms by their class (`form.ianswer`) and field names, not by position.
-- Make new items with `sample(...)` for subject and description: the store refuses an item whose subject and first bullet do not open with a finished outcome.
+- Make new items with `sample(...)` for subject and description: the store refuses an item whose first bullet states no goal.
 - Run every command from the checkout root, through `tests/run-suite`.
 
 ## Proof and skip reporting

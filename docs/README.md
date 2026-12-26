@@ -9,6 +9,15 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Install](install.md): The three install commands in one place, with a pointer to the full walk-through.
 - [The Windows client](windows.md): How a Windows machine runs Claude Code as a client: the token, the puller and the hooks.
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
+- [Releases](release.md): How `release.sh` releases a pull request: its commands and steps, the queues, pauses, checks and the session pick.
+- [Branches, reviews and records](branch-model.md): The branch model, builder routing, the second review and where work is recorded.
+- [Commit, PR and page text](commit-text.md): What commit messages, branch names, PR text and page strings may carry.
+- [Testing](testing.md): What to run before a push, suite cleanup, how CI picks suites and the weekly report.
+- [CI operations](ci-operations.md): Where CI runs, the fast lane, GitHub's call budget and the merge queue's replay cases.
+- [Tool text](tool-text.md): The gates on the text that tools show to a model.
+- [Layout and dependencies](layout.md): Where code goes, the dependencies and the generated files.
+- [Operating a live instance](operations.md): When the stall pass misfires, and where the instance's data lives.
+- [Shell style](shell-style.md): How new and changed lines of the shell scripts are written.
 - [Test baseline before the refactor](test-baseline.md): Each suite's check count and run time before the structural changes started, with the commit and CI run they came from.
 - [The deploy unit](deploy-unit.md): The fixed systemd unit that deploys the commit a deploy request ref names (off by default), the request format, its records and the commands a release runs on the server over ssh.
 - [CI: the tests workflow](ci.md): What `tests.yml` runs for each event and why: the gate, the suite selection, the merge queue, the shards, the fast lane and where the jobs run.
