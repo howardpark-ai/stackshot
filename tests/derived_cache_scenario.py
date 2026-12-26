@@ -25,7 +25,7 @@ no live store, no network).
      since (identical to the whole walk, checked against it at every step, a rename and a rewritten history included); the same HEAD asks git nothing.
   3  the page times of a brain (pages.git_times): the walk of every commit is made once per HEAD; a new commit is read on the next call.
 
-Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all, service/items and the brief tool) - made-up data in a temp store.
+Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all, service/items, the brief tool, anchors.items_read and render.load_dir) - made-up data in a temp store.
 
   1  the same results as each reader's own walk gave, over a board with test items, legacy items, files that cannot be read, stray names and links
   2  two reads with no write between open no item file; a write by any process is seen at the next read; each caller gets its own objects; cached=False reads every file
@@ -638,6 +638,52 @@ def part_item_reads():
         check("a write between two reads is seen: the files written are the ones opened", opens(NR.load_all) == sorted(["a1", "a17", "a18", *BAD]), opens(NR.load_all))
         same("after a replace, an add, a removal and a write through a link")
         check("…and by the scan of the open items", SI.open_items() == old_open(), [g for g, _p, _i in SI.open_items()])
+
+        # the anchors' read of every board and the renderer's read of one letter folder
+        import glob
+        from stackshot.anchors import anchors as ANC
+        from stackshot.web import render as WR
+        from stackshot.web.ui import render_state as RS
+
+        def old_items_read():      # anchors.items_read as it was
+            out, failed = [], []
+            for f in glob.glob(str(ANC.STORE / "?" / "*.json")):
+                name = os.path.basename(f)
+                if name in ("machine.json", "sessions.json"): continue
+                try:
+                    with open(f, encoding="utf-8") as fh: t = json.load(fh)
+                except Exception:
+                    failed.append(f"{os.path.basename(os.path.dirname(f))}/{name}"); continue
+                if not isinstance(t, dict) or "id" not in t or CS.is_test(t): continue
+                t["gid"] = f"{os.path.basename(os.path.dirname(f))}{t['id']}"
+                out.append(t)
+            return out, sorted(failed)
+
+        def old_load_dir(d, test=False):      # web/render.load_dir as it was
+            out = {}
+            for p in sorted(glob.glob(os.path.join(d, "*.json"))):
+                if os.path.basename(p).startswith("."): continue
+                try: t = json.load(open(p, encoding="utf-8"))
+                except Exception: continue
+                if not isinstance(t, dict) or "id" not in t: continue
+                if not test and CS.is_test(t): continue
+                t["_path"] = p; out[str(t.get("id"))] = t
+            return out
+
+        (T / "store/a/machine.json").write_text("{")      # no item file: read by neither walk, and not named as unreadable
+        by_gid = lambda r: (sorted(r[0], key=lambda t: t["gid"]), r[1])
+        folder = str(T / "store/a")
+        check("anchors.items_read gives the old walk's items and unreadable files", by_gid(ANC.items_read()) == by_gid(old_items_read()) and old_items_read()[1] == ["a/13.json", "a/14.json", "a/9.json"], ANC.items_read())
+        for test in (False, True):
+            want, got = old_load_dir(folder, test), WR.load_dir(folder, test)
+            check(f"render.load_dir(test={test}) gives the old walk's items, in its order", got == want and list(got) == list(want), (list(got), list(want)))
+        check("the renderer and the page builder read a folder through one function", WR.load_dir is RS.load_dir)
+        time.sleep(0.3); ANC.items_read()
+        check("a second anchors.items_read opens no item file but the ones that cannot be read", opens(ANC.items_read) == BAD, opens(ANC.items_read))
+        check("…and so does render.load_dir", opens(lambda: WR.load_dir(folder)) == BAD, opens(lambda: WR.load_dir(folder)))
+        ANC.items_read()[0][0]["subject"] = "changed by a caller"
+        check("what a caller of items_read writes into an item no other caller sees", by_gid(ANC.items_read()) == by_gid(old_items_read()))
+        (T / "store/a/machine.json").unlink()
 
         every = sorted(["a1", "a10", "a11", "a12", "a13", "a14", "a15", "a16", "a17", "a18", "a2", "a3", "a4", "a9", "b7", "g3"])
         every.remove("a10")
