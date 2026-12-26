@@ -6,7 +6,7 @@
 
 The sala app's webview opens the board's root with `__Host-sala_app` and no `stackshot_ui`. When, and only when, all of this holds, the answer to that request carries a `stackshot_ui`:
   * the method is GET or HEAD and the path is one of the board's pages the app's sidebar reaches (`page_path`: `/`, `/items/<key>`, `/closed`, `/projects`, a project's page, `/search`, `/runners`, `/audits`,
-    `/canvas/<n>` and `/canvas/<n>/versions/<id>`; the new ones only as a page navigation, never a script's fetch), at the root address or under the board's name (`/<name>/...`: web/app.py `BoardAddress` asks
+    `/canvas`, `/canvas/<n>` and `/canvas/<n>/versions/<id>`; the new ones only as a page navigation, never a script's fetch), at the root address or under the board's name (`/<name>/...`: web/app.py `BoardAddress` asks
     for the grant first, before its own sign-in check, and hands the routes the session on the request). No other route and no write: a POST, an API, `/mcp`, `/client`, `/keys`, `/app-*` and a page's data subpaths never read the cookie here;
   * the board asks for its own sign-in (`[auth] ui_open = false`, auth mode not off) and `[sala_app]` is a table: behind the edge's sign-in the cookie is never looked at;
   * the request holds no valid `stackshot_ui` (a valid one always wins and is never replaced) and holds the sala cookie;
@@ -43,7 +43,7 @@ class Grant:
     seconds: int
 
 
-_PAGES = frozenset({"/closed", "/projects", "/search", "/runners", "/audits", "/open"})      # the sidebar's other pages, each at its one address
+_PAGES = frozenset({"/closed", "/projects", "/search", "/runners", "/audits", "/open", "/canvas"})      # the sidebar's other pages, each at its one address
 _CANVAS = re.compile(r"/canvas/[1-9][0-9]{0,9}(?:/versions/[0-9]{8}T[0-9]{6}\.[0-9]{6}Z)?")
 
 

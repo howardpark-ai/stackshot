@@ -17,6 +17,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY
+from stackshot.service import canvas as _canvas
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
 from stackshot.web.auth import signin as _signin
@@ -144,7 +145,7 @@ def needs_board(request: Request) -> Response | None:
     return _mb.refused(request)
 
 
-_ELSEWHERE = ("/projects", "/open", "/search")      # the root views of one board (a project's page is one too): another board's is drawn by that board's own server
+_ELSEWHERE = ("/projects", "/open", "/search", "/canvas")      # the root views of one board (a project's page is one too): another board's is drawn by that board's own server
 
 
 def _one_board_view(path: str) -> bool:
@@ -161,7 +162,7 @@ def log_board_page(who: str, outcome: str, reason: str) -> None:
 
 
 def elsewhere_view(request: Request) -> Response | None:
-    """`GET /projects?board=<name>` (also `/open`, `/search` and a project's page) for a board of the person's that another server holds: the links that board's pages draw land here, on the server at the root, which holds
+    """`GET /projects?board=<name>` (also `/open`, `/search`, `/canvas` and a project's page) for a board of the person's that another server holds: the links that board's pages draw land here, on the server at the root, which holds
     none of its rows. A 302 to the same view at that board's own address with `?at=board`, the mark `view_redirect` there reads as "draw it here", so it never comes back. None for every other request, a board that is not
     the person's among them: that one gets this server's own answer."""
     if not enabled() or request.method not in ("GET", "HEAD") or request.scope.get("board_own_address") or render_read(request):
@@ -181,10 +182,10 @@ def elsewhere_view(request: Request) -> Response | None:
 
 def not_this_board(request: Request, who: str) -> Response:
     """The answer of a page of this server's board for `who`, listed on other boards only. A root view that names no board goes to `/`, their own boards, as `needs_board` sends a member of this one; everything else is
-    refused (`my_boards.refused`), one answer whatever was asked."""
+    refused (`my_boards.refused`), one answer whatever was asked. The canvas list is refused as one canvas is, never sent to `/`."""
     path = request.url.path
     if (enabled() and request.method in ("GET", "HEAD") and not request.scope.get("board_own_address") and not named_boards(request)
-            and (path == "/index.html" or _one_board_view(path))):
+            and (path == "/index.html" or (_one_board_view(path) and path != _canvas.PATH))):
         return RedirectResponse(ROOT, status_code=302, headers=_HEADERS)
     log_board_page(who, "refused", "not_a_member")
     from stackshot.web.routes import my_boards as _mb      # at the call: the page module imports this one

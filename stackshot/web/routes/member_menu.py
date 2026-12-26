@@ -30,7 +30,7 @@ from stackshot.web.ui import render_chrome as _chrome
 PATH = "/not-set-up/"
 _NO_STORE = {"Cache-Control": "no-store"}
 # The rows stackshot has a page for: the row's id -> (the page, whether the `/` shell draws it for one board only, so with none to name it goes to `/`, every board)
-_VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True)}
+_VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True), "canvas": ("/canvas", True)}
 _HEADER = '<header class="top">'      # where a page's header starts (render_panel.py `page_header`)
 _SIGN_IN_PAGES = ("/ui/", "/app-signin/", "/app-update/")      # the sign-in's own pages carry no menu (the signed-out page still sends the cookie it deletes)
 

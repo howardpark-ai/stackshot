@@ -288,6 +288,8 @@
   "chrome.reload_tip": "Reload page",
   "chrome.totop": "Back to top",
   "canvas.name": "Canvas {n}",
+  "canvas.list_title": "Canvases",
+  "canvas.list_empty": "No canvases yet.",
   "canvas.board": "Board",
   "canvas.current": "Current page",
   "canvas.versions": "Versions",

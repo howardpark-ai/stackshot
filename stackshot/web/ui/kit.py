@@ -125,6 +125,8 @@ li.irow:target{background:color-mix(in srgb,var(--acc) 8%,var(--card));box-shado
 .ir-proj{font-size:12px;line-height:16px;margin:0 0 2px;overflow-wrap:anywhere;color:var(--mut)}
 .ir-proj a.pjl{color:var(--mut)}.ir-proj a.pjl:hover{color:var(--acc)}
 .ir-top{display:flex;align-items:baseline;gap:8px;min-width:0}
+/* a row that is one link (the canvas list): the title's link covers the whole card */
+li.irow.cvrow{position:relative}li.cvrow a.ir-link::after{content:"";position:absolute;inset:0}
 .ir-title{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
 .ir-title a.ir-link{color:var(--fg)}.ir-title a.ir-link:hover{color:var(--acc)}
 .ir-id{font-weight:400;font-variant-numeric:tabular-nums}

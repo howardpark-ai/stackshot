@@ -33,7 +33,7 @@ to `/`, and an owner's browser does not draw the board home at `/`: it is sent t
 the manager knows its pages are at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD). Off, `/chat` and `/s/<name>` are the 302 to `/sessions/...` of routes/push_redirects.py, and every other of
 these addresses answers what the board's catch-all answers.
 
-While it is on, a page of the board (an item, a canvas, Closed, Projects, a project's page, Search, Open, Runners, Audits, a board's own `/`) opened by the owner's browser as a whole page (`Sec-Fetch-Dest: document`) is a 302 to `/board?<path>`, which draws it in the manager's frame under the navigation (`framed_open`); its load
+While it is on, a page of the board (an item, a canvas, the list of canvases, Closed, Projects, a project's page, Search, Open, Runners, Audits, a board's own `/`) opened by the owner's browser as a whole page (`Sec-Fetch-Dest: document`) is a 302 to `/board?<path>`, which draws it in the manager's frame under the navigation (`framed_open`); its load
 inside that frame is served as before, and when the manager cannot be reached `/board?<path>` goes back to the path with `chat=down`.
 
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
@@ -98,7 +98,7 @@ _HELD = re.compile(rf"((?:{_ITEM}(?=/answer-frame)|{_CANVAS}(?=/raw)))/(?:answer
 
 def _pages() -> str:
     """The addresses of the board's own pages that have no navigation of their own, as one regex; the page dirs are read from the config on each call."""
-    return (rf"/(?:(?:{_ITEM[1:]}(?:/brief|/answer-frame)?|{_CANVAS[1:]}(?:/raw)?|closed|projects|search|open|runners|audits|index\.html)/?"
+    return (rf"/(?:(?:{_ITEM[1:]}(?:/brief|/answer-frame)?|{_CANVAS[1:]}(?:/raw)?|closed|projects|search|open|runners|audits|canvas|index\.html)/?"
             rf"|{_cfg.page_dirs_re()}/[\w./-]+)")
 
 

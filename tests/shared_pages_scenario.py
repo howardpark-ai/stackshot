@@ -298,14 +298,14 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
         headers_ok("raw, HEAD", req("HEAD", "/canvas/7/raw"))
 
         # ---------------------------------------------------------------- 6. the headers on everything else
-        MISSING = ("/canvas", "/canvas/", "/canvas/0", "/canvas/abc", "/canvas/07", "/canvas/99", "/canvas/99/raw", "/canvas/7/", "/canvas/7/versions", "/canvas/7/versions/x",
+        MISSING = ("/canvas/", "/canvas/0", "/canvas/abc", "/canvas/07", "/canvas/99", "/canvas/99/raw", "/canvas/7/", "/canvas/7/versions", "/canvas/7/versions/x",
                    "/canvas/7/versions/20991231T000000.000000Z", "/canvas/7/versions/20991231T000000.000000Z/raw", "/canvas/7/nope", "/canvas/7/canvas.json",
                    f"/canvas/7/{sha(PAGE)}.html", "/mockup", "/mockup/7", "/mockup/7/raw", BOARD + "//canvas/7/x", "/canv%61s/99")      # a doubled slash is written whole: alone it would be read as a host name
         for path in MISSING:
             r = get(path)
             check(f"routes: {path} serves nothing", r.status_code == 404 and b"data-m" not in r.content, (r.status_code, r.content[:80]))
             headers_ok(path, r)
-        PAGES = ("/canvas/7", f"/canvas/7/versions/{V1}", "/canvas/7/raw", f"/canvas/7/versions/{V1}/raw", "/canvas", "/canvas/99", "/mockup/7", "/canvas/7/nope", "/canvas/7/revision")
+        PAGES = ("/canvas/7", f"/canvas/7/versions/{V1}", "/canvas/7/raw", f"/canvas/7/versions/{V1}/raw", "/canvas/99", "/mockup/7", "/canvas/7/nope", "/canvas/7/revision")
         for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
             before = tree()
             for path in PAGES[:4]:
@@ -325,6 +325,13 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
                     if path.endswith(("/raw", "/revision")):
                         check(f"signed out: {path} ({label}) is a plain 401, never a redirect inside the frame", r.status_code == 401 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
                     headers_ok(f"signed out {path} ({label})", r)
+        # the bare `/canvas` is the board's own list page (docs/canvas.md), not a canvas: no sandbox headers, and the same refusals
+        for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+            r = req(method, "/canvas", headers={"Origin": BOARD}, content=b"x")
+            check(f"writes: {method} /canvas is refused", r.status_code == 405, r.status_code)
+        for cookie in (None, "forged.cookie"):
+            r = get("/canvas", cookie=cookie, headers={"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
+            check("signed out: the list of canvases shows no page", r.status_code == 302 and b"Release plan" not in r.content, (r.status_code, r.content[:80]))
         r = get("/canvas/7", cookie=None, headers={"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
         check("signed out: a browser opening a canvas is sent to sign in and back", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=%2Fcanvas%2F7", (r.status_code, r.headers.get("location")))
         try:

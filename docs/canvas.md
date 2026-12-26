@@ -10,6 +10,7 @@ The board reads canvases, takes them from another store and, once `[canvas] writ
 
 | Address | What it is |
 |---|---|
+| `/canvas` | [the list of the board's canvases](#the-list) |
 | `/canvas/<n>` | the canvas on its current page |
 | `/canvas/<n>/versions/<id>` | one version: the page as it was until the time its id names (`20261101T080000.000001Z`, UTC) |
 | `/canvas/<n>/raw`, `/canvas/<n>/versions/<id>/raw` | the page itself, as saved, with [what it is given](#what-a-page-is-given) when it needs it |
@@ -17,6 +18,10 @@ The board reads canvases, takes them from another store and, once `[canvas] writ
 | `/canvas/<n>/revision` | the current page's revision (the hash of its bytes) as plain text, which an open shell asks to learn that a newer page exists |
 
 The address is written in one place, `PATH` in `service/canvas.py`. All of them are behind the board's [sign-in](asks-and-answers.md). A browser opening a shell signed out is sent to sign in and back. The raw and revision addresses answer a signed-out request with a plain 401, not a redirect to sign in, since a script or a frame reads it (the reload bar's script stops asking after a 401 or 404). Only GET and HEAD are answered; anything else is refused with 405 (503 on a [standby copy](read-only-standby.md), which serves the reads).
+
+### The list
+
+`/canvas` is a page of the board like Projects: one row for each canvas that has a current page, the one updated last first, with its number, title, the time of that update in the board's zone and the item it belongs to. The whole row opens `/<board>/canvas/<n>`. A record that cannot be read gets no row. It is behind the same guard as one canvas: a person not on the board and a signed-out browser get what `/canvas/<n>` gives them. It carries none of the canvas headers below. On a server that offers the `/` shell, `/<board>/canvas` is one 302 to `/canvas?board=<board>`, and `/canvas` with no board named is one 302 to `/`. The Canvas row of the [left menu](front-door.md) of a member without sala opens it.
 
 ### In the `/` shell
 
@@ -43,7 +48,7 @@ The item's [brief](board-ui.md) (the panel on home and `/items/<key>/brief`) and
 A canvas is a page somebody else wrote, served from the board's address. It may run its own script; it must not read or change the board.
 
 - The frame is `<iframe sandbox="allow-scripts">`: the page gets an opaque origin, so it has no cookie, no storage and no way to read the shell, and it cannot send a form, open a window or move the shell's window. The shell listens to no message from it.
-- Every answer under `/canvas` and `/mockup` gets its headers from one wrapper in front of every route and its sign-in guard, by the path's prefix, so a redirect, a 401, a 404, a 405, a 500 and the standby's 503 have them too. Each has `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- Every answer under `/canvas/` and `/mockup` (not the list at `/canvas` itself) gets its headers from one wrapper in front of every route and its sign-in guard, by the path's prefix, so a redirect, a 401, a 404, a 405, a 500 and the standby's 503 have them too. Each has `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 - The shell (a 200 at one of the first two addresses): `default-src 'none'; script-src 'sha256-<hash of the shell's one script>'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`. The script is fixed text, so no other script runs in the shell; `connect-src 'self'` is for its poll of the revision address. `frame-src 'self'` also stops a framed page that tries to send its frame to another site.
 - Everything else, the raw page among it: `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data:; media-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`. The sandbox in the header holds when the raw address is opened as a tab of its own. No cookie is set there.
 - A link or a script can open a board address in the page's own frame or tab. Such a visit is a GET, which changes nothing the board holds (a rebuilt cache aside). `/ui/logout` answers only a person who opens it from the board or types it, and a visit from inside a sandboxed frame neither renews nor starts a sign-in. The audit's start refuses an opaque origin.

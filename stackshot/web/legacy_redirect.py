@@ -55,7 +55,7 @@ def names_boards(query: str) -> bool:
     return any(parse_qs(query).get("board") or [])
 
 
-SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects", "/open"})      # the views that the `/` shell draws, each at its own root address (web/routes/my_boards.py `own_view`); `/projects` with `?board=<name>`, the account's views plain
+SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects", "/open", "/canvas"})      # the views that the `/` shell draws, each at its own root address (web/routes/my_boards.py `own_view`); `/projects` and `/canvas` with `?board=<name>`, the account's views plain
 ACCOUNT_VIEWS = frozenset({"/closed", "/audits", "/runners"})      # the account's own views: each stands at its plain root address with no board picked (`/closed` also with `?board=` for a subset); an old link to one with a board, or under `/<board>`, lands on the plain page
 
 

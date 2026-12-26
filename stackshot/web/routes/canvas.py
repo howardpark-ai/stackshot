@@ -5,6 +5,10 @@
     /canvas/<n>/revision              the id of the current page's revision (the hash of its bytes) as plain text, what an open shell asks to learn that a newer one exists
     …/raw after either                the page itself, what the shell's frame loads: the stored bytes, with a default link color and the shared tooltip added where the page needs them (service/canvas_page.py), and a decision block made live in the newest canvas of an item drawn in the panel or item page (`fit=1&decide=1`, service/decision_block.py)
 
+And the list of them, newest updated first (`canvases_list`, drawn by ui/render_panel.py `canvases_html`):
+
+    /canvas                           the list (on a server that offers the `/` shell, `/<board>/canvas` is one 302 to `/canvas?board=<board>`, as the Projects page moves)
+
 All behind the board's sign-in. The shell sends a browser to sign in, as every page does; the page's own address answers a signed-out request with a plain 401, never a redirect, because it is read inside a
 frame. GET and HEAD only: creating and editing a canvas through the board is refused (405) until the board takes over from the store the pages come from. What keeps a page apart from the board is the headers
 web/canvas_guard.py puts on every answer under these addresses, not anything here."""
@@ -16,6 +20,8 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
+from stackshot.core import store as _store
+from stackshot.core import timing as _timing
 from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _canvas_page
@@ -115,6 +121,22 @@ async def canvas_shell(request: Request):
     return HTMLResponse(_ui_canvas.shell(got[0], got[1]))
 
 
+async def canvas_list(request: Request):
+    """The list of the board's canvases, behind the same guard as one canvas's shell."""
+    no = _refused(request)
+    if no is not None:
+        return no
+    g = _ui_guard(request)
+    if g is not None:
+        return g
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
+    if (shell := _mb.view_redirect(request, _canvas.PATH)) is not None:
+        return shell
+    from stackshot.web.ui import render as r2
+    chips = _mb.admin_chips(request)
+    return HTMLResponse(await _timing.in_thread(lambda: r2.Board(str(_store.STORE)).canvases_html(chips=chips)), headers={"Cache-Control": "no-store"})
+
+
 async def canvas_raw(request: Request):
     """The page itself: the stored bytes, plus a default link color and the shared tooltip where the page needs them (_with_defaults). No media_type is set on the response, so no pass over the board's own pages (the panel, the language, the standby's banner) touches it."""
     no = _refused(request)
@@ -156,5 +178,5 @@ def register(mcp) -> None:
     """Add the routes to the server's `mcp`, before the catch-all of board_pages. Called once."""
     one = _canvas.PATH + "/{n}"
     version = one + "/versions/{id}"
-    for path, handler in ((one, canvas_shell), (version, canvas_shell), (one + "/raw", canvas_raw), (version + "/raw", canvas_raw), (one + "/revision", canvas_revision)):
+    for path, handler in ((_canvas.PATH, canvas_list), (one, canvas_shell), (version, canvas_shell), (one + "/raw", canvas_raw), (version + "/raw", canvas_raw), (one + "/revision", canvas_revision)):
         mcp.custom_route(path, methods=_METHODS)(handler)

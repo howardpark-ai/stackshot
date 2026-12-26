@@ -120,18 +120,30 @@ def page(number: int, entry: dict[str, Any]) -> bytes | None:
     return _file(root() / str(int(number)) / f"{entry['sha256']}.html", MAX_BYTES)
 
 
-def _naming(gid: str, newest_first: bool):
-    """The records that have a current page and name the item `gid` (a store id) as `item` or among `also` (the other items its opening part links; absent reads as none), by number, one at a time (a caller that wants the first stops reading at it). A record that cannot be read, or whose item is not an id, is skipped."""
+def _records(newest_first: bool):
+    """Every record that has a current page, by number, one at a time (a caller that wants the first stops reading at it). A record that cannot be read is skipped."""
     try:
-        names = [int(p.name) for p in root().iterdir() if re.fullmatch(NUMBER, p.name) and p.is_dir()]
+        numbers = [int(p.name) for p in root().iterdir() if re.fullmatch(NUMBER, p.name) and p.is_dir()]
     except OSError:
         return
-    for n in sorted(names, reverse=newest_first):
+    for n in sorted(numbers, reverse=newest_first):
         try:
             rec = read(n)
         except (Unreadable, OSError):
             continue
-        if rec is None or rec["current"] is None or not rec["item"]:
+        if rec is not None and rec["current"] is not None:
+            yield rec
+
+
+def listing() -> list[dict[str, Any]]:
+    """The records of the board's canvases that have a current page, the one updated last first (the higher number first of two updated at once): the list page (web/routes/canvas.py). Reads every record's small file."""
+    return sorted(_records(True), key=lambda r: r["current"]["modified"], reverse=True)
+
+
+def _naming(gid: str, newest_first: bool):
+    """The records that have a current page and name the item `gid` (a store id) as `item` or among `also` (the other items its opening part links; absent reads as none), by number, one at a time (a caller that wants the first stops reading at it). A record that cannot be read, or whose item is not an id, is skipped."""
+    for rec in _records(newest_first):
+        if not rec["item"]:
             continue
         names = [rec["item"], *(rec.get("also") if isinstance(rec.get("also"), list) else [])]
         for name in names:

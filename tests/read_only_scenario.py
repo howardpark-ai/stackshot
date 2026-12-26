@@ -371,6 +371,7 @@ canvas_src = pathlib.Path(STACK, "stackshot/web/routes/canvas.py").read_text(enc
 canvas_at = re.search(r'(?m)^PATH = "([^"]+)"', pathlib.Path(STACK, "stackshot/service/canvas.py").read_text(encoding="utf-8")).group(1)
 for one in (canvas_at + "/{n}", canvas_at + "/{n}/versions/{id}"):
     for path in (one, one + "/raw") + ((one + "/revision",) if "versions" not in one else ()): declared[path] = set(ast.literal_eval(re.search(r'(?m)^_METHODS = (\[[^\]]*\])', canvas_src).group(1)))
+declared[canvas_at] = set(declared[canvas_at + "/{n}"])      # the list of canvases takes the methods of one canvas's page
 declared[re.search(r'(?m)^ROUTES_PATH = "([^"]+)"', pathlib.Path(STACK, "stackshot/web/ui/fragment.py").read_text(encoding="utf-8")).group(1)] = {"GET"}      # the route list is built on the one constant of its address (ui/fragment.py)
 open_src = pathlib.Path(STACK, "stackshot/web/ui/open_items.py").read_text(encoding="utf-8")      # the Open items page and its count feed are built on two constants of their addresses (ui/open_items.py)
 for const in ("ROUTE", "COUNTS_PATH"): declared[re.search(rf'(?m)^{const} = "([^"]+)"', open_src).group(1)] = {"GET"}
