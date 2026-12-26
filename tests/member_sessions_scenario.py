@@ -284,6 +284,33 @@ check("member's agent key: another session's transcript is not looked in", right
 ok, text, _sent = tool("agent:helper", "sessions")
 check("an agent key listed as nobody's: sessions lists what it listed", ok and PRIVATE in text, text)
 
+# ---------------------------------------------------------------- machine information is for who runs the instance
+_keys = {"kit-worker": {"agent": "kit-worker", "sha256": "0" * 64, "member": "Sam Example"}}      # a key that records its member and is listed by no `[[members]]`
+(T / "state/agent-keys.json").write_text(json.dumps({"schema": 1, "keys": _keys}))
+from stackshot.fleet import clients as _fleet_state
+_fleet_state.register("testbox", {"uuid": uid(950), "name": "testbox-pane"})      # the machine has checked in
+(T / "board.md").write_text("# board\n\nhead\n\n## Machines\n\n- testbox: Claude Code 1.0.0\n\n## Needs you\n\n- nothing\n")
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    ok, text, _sent = tool(who, "brief")
+    check(f"{who}: the brief has no Machines section", ok and "## Machines" not in text and "testbox" not in text, text)
+    ok, text, _sent = tool(who, "sessions")
+    check(f"{who}: sessions names no machine", ok and "Machines:" not in text and "testbox" not in text and "1.0.0" not in text, text)
+    ok, text, _sent = tool(who, "update", item_id="a1", sender=SAM if who == MEMBER else who.split(":")[1], wait_kind="event", wait_event="box_online nobox", ask_by=(datetime.date.today() + datetime.timedelta(days=5)).isoformat())
+    check(f"{who}: a wait on an unknown machine lists none", not ok and "not one" in text and "testbox" not in text, text)
+    item(1, mover=BUILDER)
+ok, text, _sent = tool(OWNER, "anchors", project="projects/alpha", add=["machine:testbox"])
+check("admin: a machine anchor is stored and listed with its state", ok and ("online now" in text or "offline now" in text), text)
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    ok, text, _sent = tool(who, "anchors", project="projects/alpha")
+    check(f"{who}: the anchor list says nothing of the machine's state", ok and "online now" not in text and "offline now" not in text, text)
+    ok, text, _sent = tool(who, "anchors", project="projects/alpha", add=["machine:nobox"])
+    check(f"{who}: an anchor on an unknown machine lists none", not ok and "names no machine" in text and "testbox" not in text, text)
+for who in (OWNER, "agent:helper"):
+    ok, text, _sent = tool(who, "brief")
+    check(f"{who}: the brief keeps the Machines section", ok and "## Machines" in text, text)
+    ok, text, _sent = tool(who, "sessions")
+    check(f"{who}: sessions keeps the machines", ok and "Machines:" in text and "testbox" in text, text)
+
 # ---------------------------------------------------------------- a member sends under their own name alone
 for label, who, good in (("member", MEMBER, (SAM, "sam-helper")), ("member's machine", "machine:sambox", (SAM, "sam-helper")), ("member's agent key", AGENT, ("sam-helper", SAM))):
     for sender in good:
