@@ -508,7 +508,7 @@ def follow_session_rename(old: str, new: str) -> None:
     """The registry saw a session renamed `old` → `new` (fleet/clients.py, ON_RENAME): each project record that lists `old` as an agent and does not list `new` has the entry moved by the
     one verb `post project-agent-rename` runs (project_verbs.agent_rename: the entry, the keeper mark, the board's fields, the page's lines), so there is one implementation. A project that lists
     `new` already keeps today's alias and is left as it is; a name another project holds, a refusal or a failing write is one log line and changes nothing more, and the registry's rename stands.
-    Run again with the same pair it finds `old` listed nowhere and does nothing."""
+    An agent no project lists, named only in the board's fields (front, back, …), has those fields moved (project_verbs.board_agent_rename) and the items' contacts follow. Run again with the same pair it finds `old` listed nowhere and does nothing."""
     try:
         old, new = str(old or "").strip(), str(new or "").strip()
         if not (_verbs.NAME_RE.fullmatch(old) and _verbs.NAME_RE.fullmatch(new)) or old.casefold() == new.casefold():
@@ -519,8 +519,20 @@ def follow_session_rename(old: str, new: str) -> None:
             status, out = _rename_run(lambda pid=pid: _rename_target(pid, old, new, "session-rename", session=True))
             if status != 200:
                 log.warning("rename %s → %s: the entry on %s was not moved (%s: %s)", old, new, pid, status, str((out or {}).get("error") or out)[:200])
+        _follow_board_rename(old, new)
     except Exception as e:  # noqa: BLE001
         log.warning("rename %s → %s: the project entries were not moved (%s: %s)", old, new, type(e).__name__, e)
+
+
+def _follow_board_rename(old: str, new: str) -> None:
+    """The step of follow_session_rename for an agent that is named only in the board's fields; every other rename writes nothing here."""
+    with _PROJECT_LOCK:
+        res = _verbs.board_agent_rename(old, new, by="session-rename")
+    if res.get("warning"):
+        log.warning("rename %s → %s: %s", old, new, res["warning"])
+    if res["board"]:
+        _projects_sync_safe(force=True)
+        _contacts._contact_after_agent((200, {}), "rename", old, new)
 
 
 _clients.ON_RENAME.append(follow_session_rename)
