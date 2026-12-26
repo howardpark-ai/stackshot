@@ -18,11 +18,11 @@ from stackshot.model import ref_links as _reflinks   # the reference links of a 
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
 from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
-from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui import under
-from stackshot.web.render import mockup_hit   # the one rule for what counts as a mockup link (render.py): server.py's write gate uses it too
+from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN,   # the ask line, its options
+                                        _watcher_ask, mockup_hit, options_of, parse_ask)   # and the mockup rule (model/ask_shape.py): server.py's write gate uses them too
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from pathlib import Path
 from stackshot.web.ui.render_text import age_words, esc
@@ -303,44 +303,6 @@ def list_word(state, kind=None):
     k = _STATE_KINDS.get(state) if isinstance(state, str) else None
     k = k or _LANE_KINDS.get(kind)
     return _ui.word(k) if k else ""
-# The ask line: what a needs=decision item asks of him, in one line of four
-# labelled parts in this order, separated by " · " (space, U+00B7, space). The shape lives here, importable; the server validates
-# through parse_ask. The By part is free text by design: the rulebook's date form ("Thu Mar 12th") or "no date".
-ASK_MAX = 240
-ASK_RE = re.compile(r"Decide: (?P<decide>\S.*?) · Recommend: (?P<recommend>\S.*?) · Stakes: (?P<stakes>\S.*?) · By: (?P<by>\S.*)")
-ASK_FORM = "Decide: … · Recommend: … · Stakes: … · By: …"
-def parse_ask(text):
-    """An ask line → {"decide", "recommend", "stakes", "by"}; None when it is misshaped (a part missing or out of order, a
-    separator other than " · "), longer than ASK_MAX characters, or holds a line break. Surrounding spaces are not counted."""
-    t = str(text or "")
-    if any(c in t for c in "\r\n\v\f\x85\u2028\u2029"): return None   # one line: a break anywhere, even a trailing one, is refused
-    t = t.strip()
-    if not t or len(t) > ASK_MAX: return None
-    m = ASK_RE.fullmatch(t)
-    return {k: v.strip() for k, v in m.groupdict().items()} if m else None
-# The options (the board shows them in a well-readable form for every item with choices):
-# metadata.options on an item that asks him to
-# pick, a list of OPTIONS_MIN to OPTIONS_MAX entries {label, line, recommended}, exactly one recommended (a relay or "stop waiting?" question the server writes itself marks none: only the owner knows whether the news came). The server validates
-# (service/wait_gates.py `_gate_options`); the renderer draws what options_of returns, so a hand-edited list that broke the shape draws nothing.
-OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX = 2, 6, 40, 160
-def _watcher_ask(r):
-    """Is this item's question one the waits' watchers wrote (a relay or "stop waiting?" ask)? Those alone may carry no recommended option."""
-    m = r.get("metadata") or {}
-    return _watchers.asked_of(m) != ""
-def options_of(r, raw=False):
-    """An item's options → [{"label", "line", "recommended"}], [] when it has none or they are misshaped. The labels are as the card shows them: with three or more options whose labels all open
-    with their own place's letter, that letter is dropped (option_labels.strip_letters; the badge draws it). `raw=True` gives the labels as stored. Nothing is written."""
-    v = (r.get("metadata") or {}).get("options")
-    if not isinstance(v, list) or not OPTIONS_MIN <= len(v) <= OPTIONS_MAX: return []
-    out = []
-    for o in v:
-        if not isinstance(o, dict) or not str(o.get("label") or "").strip() or not str(o.get("line") or "").strip(): return []
-        out.append({"label": str(o["label"]).strip(), "line": str(o["line"]).strip(), "recommended": o.get("recommended") is True})
-    n = sum(o["recommended"] for o in out)
-    if n != 1 and not (n == 0 and _watcher_ask(r)): return []
-    if not raw:
-        for o, label in zip(out, _ol.strip_letters([o["label"] for o in out])): o["label"] = label
-    return out
 def answers_of(r):
     """The owner's answers from the board as stored (metadata.answers), oldest first; [] when none or misshaped."""
     v = (r.get("metadata") or {}).get("answers")
