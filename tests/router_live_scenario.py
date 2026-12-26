@@ -22,7 +22,7 @@ a batch whose items one agent owns goes whole to it; an owner that cannot be rea
 import json, os, re, sys, threading, time, pathlib, tempfile, logging, subprocess, types
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+import _scratch, _instance, _stored_roles
 tmp = _scratch.mkdtemp(prefix="routerlivetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), gbrain=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml

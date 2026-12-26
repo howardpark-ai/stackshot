@@ -95,9 +95,9 @@ hub.bindings = core.load_bindings()
 ev = lambda anc, who, text: hub.event(anc, {"title": f"L {anc[:6]}", "who": who, "text": text, "url": "https://u/x", "ts": "1"}, kind="slack" if anc.startswith("slack") else "gmail" if anc.startswith("gmail") else "drive")
 ev("gmail:1111111111111111", "Dana", "hello there"); ev("slack:C0000000001", "Eve", "channel talk"); ev("slack:C0000000002", "Bob", "beta talk"); ev("drive:AAAAAAAAAAAAAAAAAAAAAAAAA", "Dana", 'changed "doc"')
 check("four deliveries", len(out) == 4, out)
-m = re.search(r" — for work-osprey-main · notice ([0-9a-f]{6})$", out[0][1]); check("pilot notice carries target and id", out[0][0] == S and bool(m), out[0])
-check("project-wide target", out[1][0] == S and re.search(r" — project-wide · notice [0-9a-f]{6}$", out[1][1]), out[1])
-check("beta's notice text carries its target and id like any project's", out[2][0] == B and re.fullmatch(r'\[anchor\] Slack L slack:: new message from Bob: "beta talk" → https://u/x — project-wide · notice [0-9a-f]{6}', out[2][1]), out[2])
+m = re.search(r" — for work-osprey-main · notice ([0-9a-f]{12})$", out[0][1]); check("pilot notice carries target and id", out[0][0] == S and bool(m), out[0])
+check("project-wide target", out[1][0] == S and re.search(r" — project-wide · notice [0-9a-f]{12}$", out[1][1]), out[1])
+check("beta's notice text carries its target and id like any project's", out[2][0] == B and re.fullmatch(r'\[anchor\] Slack L slack:: new message from Bob: "beta talk" → https://u/x — project-wide · notice [0-9a-f]{12}', out[2][1]), out[2])
 nid = m.group(1) if m else ""
 c = routing.counts(["projects/alpha", "projects/alpha/sub"]); check("pilot counts: 3 in, 3 pending", (c["in"], c["pending"], c["passed"]) == (3, 3, 0), c)
 c = routing.counts(["projects/beta"]); check("beta counts: 1 in, 1 pending (a one-session page is the router's like the rest)", (c["in"], c["pending"]) == (1, 1), c)
@@ -183,7 +183,7 @@ def wait_push(n):
 res = _update_svc._update("a1", next="call the vendor", sender="work-osprey-main")
 check("agent told it was charged to the keeper", "charged to the keeper work-osprey" in res and "[nag]" not in res, res)
 owed = _web_page_debts._owed_load(); check("ledger: the keeper owes projects/alpha", list(owed.get("projects/alpha", {})) == [S], owed)
-p = wait_push(1); check("keeper notified of the board write", len(p) == 1 and p[0][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — the page update is yours as its keeper · notice [0-9a-f]{6}$", p[0][1])
+p = wait_push(1); check("keeper notified of the board write", len(p) == 1 and p[0][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — the page update is yours as its keeper · notice [0-9a-f]{12}$", p[0][1])
       and "#task-" not in p[0][1], p)
 check("board write in the routing log", any(x["kind"] == "board" and x["pilot"] for x in routing.read("projects/alpha")))
 res = _update_svc._update("a1", next="keeper edits", sender="work-osprey"); check("the keeper's own write is not relayed", "charged to the keeper" not in res and len(wait_push(1)) == 1, res)
@@ -2829,7 +2829,7 @@ check("past the grace it moves", _page_debt_svc._pilot_fallback_tick() == 1)
 e = _web_page_debts._owed_load().get("projects/alpha", {}); p = wait_push(n0 + 1)
 check("re-marked to the keeper, dropped from the writer", list(e) == [S] and "moves" not in e[S] and e[S].get("settle") == "any", e)
 check("the keeper gets the board notice, saying who left it undone",
-      len(p) == n0 + 1 and p[-1][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — work-osprey-main left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{6}$", p[-1][1]), p[-1:])
+      len(p) == n0 + 1 and p[-1][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — work-osprey-main left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{12}$", p[-1][1]), p[-1:])
 check("and the routing log has the line, linked to the item page, never the card's store-id anchor",
       sum(1 for x in routing.read("projects/alpha") if x["kind"] == "board" and x.get("label") == "board a1" and x.get("url") == "https://stackshot.example.com/items/a1") >= 2
       and not any("#task-" in str(x.get("url")) for x in routing.read("projects/alpha")))
@@ -2848,16 +2848,16 @@ check("debt digest: three debts past the grace move in one tick; the keeper gets
       k == 3 and len(new) == 2 and len(mS) == 1 and len(mB) == 1, new)
 check("debt digest: the message counts them and lists each with its item, writer, link and notice id",
       mS and mS[0].startswith("[board] 2 page updates are yours as its keeper: their writers left them undone past 30 min.\n")
-      and re.search(r"^- a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 · notice [0-9a-f]{6}$", mS[0], re.M)
-      and re.search(r"^- a40 changed \(description\) by work-osprey-x — work · item 40 \(projects/alpha\) → https://stackshot\.example\.com/items/a40 · notice [0-9a-f]{6}$", mS[0], re.M), mS)
+      and re.search(r"^- a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 · notice [0-9a-f]{12}$", mS[0], re.M)
+      and re.search(r"^- a40 changed \(description\) by work-osprey-x — work · item 40 \(projects/alpha\) → https://stackshot\.example\.com/items/a40 · notice [0-9a-f]{12}$", mS[0], re.M), mS)
 check("debt digest: the one at 30 min was not held for a later digest: moved in this tick, the writer's dropped, the keeper's marked",
       X not in _web_page_debts._owed_load().get("projects/alpha", {}) and S in _web_page_debts._owed_load().get("projects/alpha", {}), _web_page_debts._owed_load())
-check("debt digest: one alone keeps its old text", mB and re.match(r"\[board\] a3 changed \(next\) by work-osprey-x — .* — work-osprey-x left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{6}$", mB[0]), mB)
+check("debt digest: one alone keeps its old text", mB and re.match(r"\[board\] a3 changed \(next\) by work-osprey-x — .* — work-osprey-x left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{12}$", mB[0]), mB)
 check("debt digest: the one inside the grace stays with its writer, and holds nothing back", A in _web_page_debts._owed_load().get("projects/alpha/sub", {}), _web_page_debts._owed_load())
-rd5 = [n for n in routing.read("projects/alpha") if mS and n["id"] in re.findall(r"notice ([0-9a-f]{6})", mS[0])]
+rd5 = [n for n in routing.read("projects/alpha") if mS and n["id"] in re.findall(r"notice ([0-9a-f]{12})", mS[0])]
 check("debt digest: each debt has its own routing-log line, the two sharing one batch id; the audit counts the message once",
       len(rd5) == 2 and rd5[0].get("batch") and rd5[0].get("batch") == rd5[1].get("batch") and _turns(rd5) == 1, rd5)
-rb5 = [n for n in routing.read("projects/beta") if mB and n["id"] in re.findall(r"notice ([0-9a-f]{6})", mB[0])]
+rb5 = [n for n in routing.read("projects/beta") if mB and n["id"] in re.findall(r"notice ([0-9a-f]{12})", mB[0])]
 check("debt digest: the other keeper's notice, sent alone, carries no batch id", len(rb5) == 1 and "batch" not in rb5[0] and _turns(rd5 + rb5) == 2, rb5)
 n0 = len(wait_push(0))
 k = _page_debt_svc._pilot_fallback_tick(now=t5 + 61); p = wait_push(n0 + 1)
@@ -3389,7 +3389,7 @@ _ghs.enabled = lambda: True; _ghs.on_change = lambda gid, before, after, name=""
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
 _ghs.enabled, _ghs.on_change = _ge, _goc
 time.sleep(0.3)
-m47 = re.search(r"notice ([0-9a-f]{6}) on projects/alpha", str(body.get("result")))
+m47 = re.search(r"notice ([0-9a-f]{12}) on projects/alpha", str(body.get("result")))
 check("green release: answered as logged, not delivered, ruled by stackshot (auto), kept on the routing page",
       st == 200 and m47 and "not delivered" in body["result"] and "ruled merged by stackshot (auto)" in body["result"] and "it stays on the routing page" in body["result"] and "digest" not in body["result"], (st, body))
 nid47 = m47.group(1) if m47 else ""
@@ -3414,7 +3414,7 @@ wait_push(0)
 
 # a red result, and the cases that cannot go log-only, are held for the router like any message to a project (nothing is delivered here)
 def held47(body, k0):      # the notice id of a message held for the router, or ""
-    m = re.match(r"held for the router — the router rules notice ([0-9a-f]{6}) ", str(body.get("result")))
+    m = re.match(r"held for the router — the router rules notice ([0-9a-f]{12}) ", str(body.get("result")))
     return m.group(1) if m and len(wait_push(0)) == k0 else ""
 n0 = len(wait_push(0))
 RED = "[release] PR #114 FAILED at deploy: healthz did not answer · log /x/pr-114.log"
@@ -3466,7 +3466,7 @@ for n in routing.read("projects/alpha"):
 
 # the daily digest of automatic rulings is gone with the keeper: a ruling by stackshot (auto) stays on the routing page, and route() overrules it
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN.replace("PR #113", "PR #115"), "sender": "release", "release": "green", "pr": PRU.replace("113", "115")})
-nid47c = re.search(r"notice ([0-9a-f]{6})", body["result"]).group(1)
+nid47c = re.search(r"notice ([0-9a-f]{12})", body["result"]).group(1)
 res = _wt_route._route(nid47c, "passed", to="work-osprey-main", reason="the owner should hear of this one", sender="work-osprey")
 nc = next(n for n in routing.read("projects/alpha") if n["id"] == nid47c)
 check("overrule: route() on an automatic ruling records the keeper's own, which wins",
@@ -3526,7 +3526,7 @@ if isinstance(ln, dict): auto48.append(ln["id"])
 def delivered48(name, anchor, etype, text, kind="github-state", who="kim", to=S):
     got, ln = ev48(anchor, etype, text, who=who, kind=kind)
     check(f"{name}: delivered as before, with its notice id, waiting for the keeper's ruling", len(got) == 1 and got[0][0] == to and got[0][1].startswith("[anchor] GitHub ")
-          and isinstance(ln, dict) and ln["to"] == to and not ln.get("log_only") and not ln.get("ruling") and (to != S or re.search(r" · notice [0-9a-f]{6}$", got[0][1])), (got, ln))
+          and isinstance(ln, dict) and ln["to"] == to and not ln.get("log_only") and not ln.get("ruling") and (to != S or re.search(r" · notice [0-9a-f]{12}$", got[0][1])), (got, ln))
     return ln
 delivered48("own repo, a comment", A48, "comment", "looks good to me", kind="github")
 delivered48("own repo, a review", AH48, "review", "review approved on #12 \"a board change\"")

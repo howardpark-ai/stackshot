@@ -776,18 +776,18 @@ def _aliased(d: dict[str, Any]) -> dict[str, Any]:
     return d
 
 
-def _last() -> dict[str, dict[str, Any]]:
-    """The last live.jsonl line of each notice id, and (in `tries`) how many errors it has had, (in `rule_tries`) how many times writing
+def _last() -> dict[tuple[str, str], dict[str, Any]]:
+    """The last live.jsonl line of each notice, by (project key, id) (two older six-hex notices may share an id), and (in `tries`) how many errors it has had, (in `rule_tries`) how many times writing
     its ruling to the routing log failed. A line with no id (a digest's) is no notice's."""
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[tuple[str, str], dict[str, Any]] = {}
     for d in _router._read(live_path()):
         i = str(d.get("id") or "")
         if not i:
             continue
-        d = _aliased(d)
-        tries = int(out.get(i, {}).get("tries", 0)) + (1 if d.get("status") == "error" else 0)
-        rule_tries = int(out.get(i, {}).get("rule_tries", 0)) + (1 if d.get("stage") == "rule" else 0)
-        out[i] = {**d, "tries": tries, "rule_tries": rule_tries}
+        d, k = _aliased(d), (str(d.get("key") or ""), i)
+        tries = int(out.get(k, {}).get("tries", 0)) + (1 if d.get("status") == "error" else 0)
+        rule_tries = int(out.get(k, {}).get("rule_tries", 0)) + (1 if d.get("stage") == "rule" else 0)
+        out[k] = {**d, "tries": tries, "rule_tries": rule_tries}
     return out
 
 
@@ -869,10 +869,10 @@ def rehome_person(cx: "_router.Context", last: dict[str, dict[str, Any]] | None 
                     last = _last() if last is None else last
                     for r in rows:
                         sid = f"stranded-{r['id']}"
-                        if sid not in last:
+                        if ("", sid) not in last:
                             _log({"id": sid, "ts": time.time(), "project": page, "kind": "stranded", "status": "stranded", "label": "", "text": _router._clean(r.get("text"), 120),
                                   "reason": f"a person's line held for {nm}, who is gone, and the page has no live agent whose hook fetches held lines: it stays where it is"})
-                            last[sid] = {"status": "stranded"}
+                            last[("", sid)] = {"status": "stranded"}
                     continue
                 dest = _door(dest, "", "")[0]
                 for r in rows:
@@ -900,7 +900,7 @@ def _park_people(root: str, fresh: list[tuple[str, dict[str, Any]]], last: dict[
         for key, n in fresh:
             if not _router.person_notice(n) or str(n["id"]) in followers:
                 keep.append((key, n))
-            elif last.get(n["id"], {}).get("status") != "parked":
+            elif last.get((key, n["id"]), {}).get("status") != "parked":
                 _log({"id": n["id"], "ts": time.time(), "project": root, "key": key, "kind": n.get("kind"), "status": "parked", "label": n.get("label", ""), "text": _router._clean(n.get("text"), 120),
                       "reason": "a person's message with nobody to hold it for: the page lists no live background agent and no live front agent; left unruled, looked at again at every tick"})
                 out["retry"] += 1
@@ -1034,13 +1034,13 @@ def _act_split(n: dict[str, Any], root: str, aroot: str, ln: dict[str, Any], cx:
         if not told and any(v.endswith(": archived") for v in sent.values()):      # nobody was told: every recipient is a front agent he did not ask about these items
             why = f"archived: front mover{'s' if len(split) != 1 else ''} {', '.join(split)}, he has not asked it to tell him about these items (not delivered, not held)"
             base.update(ruling="archived", reason=why, target="", marked=False)
-            _project, ruled = _routing.rule(n["id"], "archived", reason=why, by=BY)
+            _project, ruled = _routing.rule(n["id"], "archived", reason=why, by=BY, project=base["key"])
         elif not told:        # every keeper's lines were held by an earlier try (before an earlier change)
             base.update(ruling="held", reason=_held.reason("audit"), target="", held_for=", ".join(split), hold="audit")      # held_for: the digest leaves it out (it is waiting for the agents, not for a digest)
-            _project, ruled = _routing.rule(n["id"], "held", reason=_held.reason("audit"), by=BY, next_turn="audit")
+            _project, ruled = _routing.rule(n["id"], "held", reason=_held.reason("audit"), by=BY, project=base["key"], next_turn="audit")
         else:
             to = [sent[a].split(":", 1)[0] + (" (held)" if sent[a].endswith(": held") else " (archived)" if sent[a].endswith(": archived") else "") for a in split]          # every recipient, one with held lines named too
-            _project, ruled = _routing.rule(n["id"], "passed", to=", ".join(dict.fromkeys(to)), reason=reason, by=BY)
+            _project, ruled = _routing.rule(n["id"], "passed", to=", ".join(dict.fromkeys(to)), reason=reason, by=BY, project=base["key"])
     except Exception as e:  # noqa: BLE001
         return {**base, "status": "delivered", "stage": "rule", "error": f"delivered, not yet ruled: {type(e).__name__}: {str(e)[:100]}"}
     return {**base, "status": "ruled", "_ruled": ruled}
@@ -1213,13 +1213,13 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
                 _trace_reroute(n, ln, base, target)
             base["outcome"] = out
             try:
-                _project, ruled = _routing.rule(n["id"], "passed", to=target, reason=reason, by=BY)
+                _project, ruled = _routing.rule(n["id"], "passed", to=target, reason=reason, by=BY, project=base["key"])
             except Exception as e:  # noqa: BLE001
                 return {**base, "status": "delivered", "stage": "rule", "error": f"delivered, not yet ruled: {type(e).__name__}: {str(e)[:100]}"}
         else:
             base["outcome"] = ""
             try:
-                _project, ruled = _routing.rule(n["id"], ruling, reason=reason, by=BY, next_turn=str(base.get("hold") or "") if ruling == "held" else "", member=str(ln.get("member") or ""))
+                _project, ruled = _routing.rule(n["id"], ruling, reason=reason, by=BY, project=base["key"], next_turn=str(base.get("hold") or "") if ruling == "held" else "", member=str(ln.get("member") or ""))
             except Exception as e:  # noqa: BLE001
                 return {**base, "status": "error", "stage": "rule", "error": f"not ruled: {type(e).__name__}: {str(e)[:100]}"}
         done = _HOOKS["after_rule"]
@@ -1261,7 +1261,7 @@ def _twin_plan(groups: dict[str, list[tuple[str, dict[str, Any]]]], last: dict[s
     name their agents. The others follow it (router.twin_line), once it is ruled. A notice that comes in after its twin was ruled follows that ruling.
     → (twin id → (the ruled notice's id, its page, its key), page → {notice id → the other pages that hold its anchor}, twin id → the same for a twin already ruled earlier). Notices already delivered are never twins."""
     cands = [(root, key, n) for root, rows in groups.items() for key, n in rows
-             if n.get("kind") == "anchor" and n.get("anchor") and last.get(n["id"], {}).get("status") != "delivered"]
+             if n.get("kind") == "anchor" and n.get("anchor") and last.get((key, n["id"]), {}).get("status") != "delivered"]
     buckets: dict[tuple[str, str, str, str], list[tuple[str, str, dict[str, Any]]]] = {}
     for c in cands:
         buckets.setdefault(_twin_sig(c[2]), []).append(c)
@@ -1329,7 +1329,7 @@ def tick(now: float | None = None, runner: Any = None) -> dict[str, int]:
             if not root:
                 continue
             for n in _routing.read(key, since=since):
-                if n.get("live") and n.get("pilot") and n.get("kind") in KINDS and not n.get("ruling") and last.get(n["id"], {}).get("status") not in ("steward", "ruled", "stuck"):     # "steward": a status written by the earlier rollback (a notice handed to a project session); old routing lines still carry it
+                if n.get("live") and n.get("pilot") and n.get("kind") in KINDS and not n.get("ruling") and last.get((key, n["id"]), {}).get("status") not in ("steward", "ruled", "stuck"):     # "steward": a status written by the earlier rollback (a notice handed to a project session); old routing lines still carry it
                     groups.setdefault(root, []).append((key, n))
         cx = _router.Context()
         rehome_person(cx, last)      # a held person line of an agent that retired since is moved to a live agent of its page, whether a notice came in or not
@@ -1341,14 +1341,14 @@ def tick(now: float | None = None, runner: Any = None) -> dict[str, int]:
         except Exception as e:  # noqa: BLE001  (an extra: a failure in it rules every notice on its own page, as before)
             print(f"router live: twin plan failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             twins, offered, ruled_twins = {}, {}, {}
-        parked_ids = {str(n["id"]) for root, rows in groups.items() if _no_place(root, cx) for _k, n in rows if _router.person_notice(n) and last.get(n["id"], {}).get("status") != "delivered"}
+        parked_ids = {str(n["id"]) for root, rows in groups.items() if _no_place(root, cx) for k, n in rows if _router.person_notice(n) and last.get((k, n["id"]), {}).get("status") != "delivered"}
         followers = {nid: v for nid, v in {**twins, **ruled_twins}.items() if v[0] not in parked_ids}       # notices that follow another's ruling: not judged here (but not one whose ruled twin is parked: that one never will be ruled, so this one rules itself)
         results: dict[str, dict[str, Any]] = {}
         later: list[tuple[str, str, dict[str, Any]]] = []
         for root, rows in sorted(groups.items()):
             rows.sort(key=lambda r: float(r[1].get("ts", 0)))
-            ready = [(k, n) for k, n in rows if last.get(n["id"], {}).get("status") == "delivered"]       # delivered, ruling to finish
-            fresh = [(k, n) for k, n in rows if last.get(n["id"], {}).get("status") != "delivered"]
+            ready = [(k, n) for k, n in rows if last.get((k, n["id"]), {}).get("status") == "delivered"]       # delivered, ruling to finish
+            fresh = [(k, n) for k, n in rows if last.get((k, n["id"]), {}).get("status") != "delivered"]
             fresh = _park_people(root, fresh, last, cx, out, followers)
             batch = fresh[:cap]
             later += [(root, k, n) for k, n in batch if str(n["id"]) in followers]
@@ -1356,13 +1356,13 @@ def tick(now: float | None = None, runner: Any = None) -> dict[str, int]:
             got, st = _judge(root, batch, cx, runner, since, offered.get(root)) if batch else ([], {"called": 0, "calls": 0, "retry": 0})
             lines = {x["id"]: x for x in got}
             for k, n in ready:
-                p = last[n["id"]]
+                p = last[(k, n["id"])]
                 lines[n["id"]] = {**p, "id": n["id"], "ruling": p.get("ruling", "passed"), "for_owner": _router.line_for_owner(p)}
             for key, n in [*ready, *batch]:
                 ln = lines.get(n["id"])
                 if ln is None:
                     continue
-                prior = last.get(n["id"], {})
+                prior = last.get((key, n["id"]), {})
                 res = _act(n, key, root, ln, cx, prior)
                 _log(res)
                 results[str(n["id"])] = res
@@ -1396,7 +1396,7 @@ def tick(now: float | None = None, runner: Any = None) -> dict[str, int]:
                     continue      # the ruled one is not ruled yet (its call is tried again, or its delivery failed): this one waits for it
                 ruling, how = str(r.get("ruling") or "merged"), f"{r.get('ruling')} {r.get('target') or r.get('held_for') or ''}".strip()
             ln = _router.twin_line(n, key, root, rid, rroot, ruling, how)
-            res = _act(n, key, root, {**ln, "member": member} if member else ln, cx, last.get(nid, {}))
+            res = _act(n, key, root, {**ln, "member": member} if member else ln, cx, last.get((key, nid), {}))
             _log(res)
             out["errors"] += res["status"] == "error"
             out["ruled"] += res["status"] == "ruled"
@@ -1451,7 +1451,7 @@ def _digest_items(root: str, now: float, last: dict[str, dict[str, Any]], st: di
     overruled since) and the ones it could not rule (status "stuck", still unruled), that no digest has listed, from the last SINCE_DAYS."""
     rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
     notices: dict[str, dict[str, dict[str, Any]]] = {}
-    for i, ln in last.items():
+    for (_k, i), ln in last.items():
         status = ln.get("status")
         if ln.get("project") != root or i in st["sent"] or float(ln.get("ts", 0)) < now - SINCE_DAYS * 86400:
             continue
