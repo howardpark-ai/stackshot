@@ -24,7 +24,7 @@ The id is the TOP-LEVEL project's: a sub-page is no project, so an item filed on
     tests/run-suite item_project        → exit 0 / 1"""
 import argparse, contextlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="itemprj-"); T = pathlib.Path(tmp)
 
@@ -87,7 +87,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.web.ui import render as R2
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda gid, owner, note, tag="wake": None
 telling.front_sender = lambda who: False

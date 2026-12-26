@@ -18,7 +18,7 @@ through client.py (one line on stdout, usage on misuse).
     tests/run-suite item_open        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, socket, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="itemopentest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -79,7 +79,7 @@ from stackshot.web import page_debts as _pdebts
 from stackshot.github import ghsync as _gh
 from stackshot.web import publish as _web_publish
 from stackshot.model import field_gates as _fg
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 def _fake_run(cmd, *a, **kw):

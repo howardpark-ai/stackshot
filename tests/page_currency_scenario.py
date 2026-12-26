@@ -11,7 +11,7 @@ read it uses, and its question asked early at the turn's first write.
     tests/run-suite page_currency        → exit 0 / 1"""
 import json, os, re, shutil, subprocess, sys, time, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="page-currency-test-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -374,7 +374,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.routes import client_api as _rt_client
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 check("server: a keeper's debt is strict, an agent's is not", _pdebts._strict(S) and _pdebts._strict(B) and not _pdebts._strict(A))
 _pdebts._owed_save({"projects/beta": {B: {"ts": time.time() - 30, "item": "s1"}, A: {"ts": time.time() - 30, "item": "s2"}}})
 time.sleep(1.1); b = T / "brain/projects/beta.md"

@@ -31,6 +31,7 @@ from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.service import contacts as _contacts
 from stackshot.service import handoff as _handoff
+from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -134,7 +135,7 @@ def _alarm_pass(now: float) -> list[str]:
             meta = it.get("metadata") or {}
             if str(meta.get("priority") or "").strip().lower() != _alarm.PRIORITY:
                 continue
-            if _stall.not_due(it, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})) or owner_waits(meta):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or owner_waits(meta):
                 continue
             who = _stallsvc.stall_mover(gid, it)
             if not who or not _ho.is_session_name(who):

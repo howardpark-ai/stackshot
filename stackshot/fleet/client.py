@@ -554,7 +554,7 @@ runs on every box.
                                 once, by hand: every open decision whose ask links a canvas of its board gets the canvas field set and the link
                                 taken out of the ask (the Decide part stays); an ask that is no ask without the link, or a canvas that is not on
                                 the board, is listed as manual and left. Without --apply it is a dry run: before and after of each ask, nothing
-                                written. Exit 0 · 1 refused or not reached. (tools/decision_canvas_migrate.py runs it on every board.)
+                                written. Exit 0 · 1 refused or not reached.
   client.py repoint <from> <to> [--apply]
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a

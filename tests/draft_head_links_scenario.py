@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite draft_head_links  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_head():
@@ -78,7 +78,7 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -312,7 +312,7 @@ a website line in the signature at the end, an unchanged old draft and a changed
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -468,7 +468,7 @@ def part_row_check():
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)

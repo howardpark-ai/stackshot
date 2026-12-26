@@ -73,7 +73,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import asks as _asks
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)

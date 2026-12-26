@@ -366,6 +366,11 @@ def update_unlocked(call: UpdateArgs) -> str:
         meta.pop("after", None)
         if _uw.kind_of(meta) == "item" and not wait_kind.strip() and not clear_wait and was_until and _uw.date_of(meta):
             meta.pop("wait_kind", None)                  # the wait on the item ended with its link; the date it carried stays as a wait on the date alone
+            named = meta.get("wait_basis")               # a day the caller's wait_basis names is the caller's, though the server stored it: it stays
+            if _uw.date_of(meta) == mark_was and not (wake or call.ask_by.strip() or hold or (isinstance(named, dict) and named.get("wake") == mark_was)):      # unless the date is the backstop the server stored for that wait and the call gives no wait of its own: it goes with the link
+                for k_ in _uw.LEGACY_FIELDS:
+                    meta.pop(k_, None)
+                mark_was = ""
         h.wait_end_sent_back(meta, (_we.ITEM,))          # a wait the server set from the line's words, sent back: the server leaves that line alone
     elif after_set:
         if (got_after := fc.call(_gates.gate_after, after, gid)) is not None:
@@ -1091,7 +1096,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     fc.call(_gates.gate_ask_on_wait, gid, item, meta, was_needs, closing)           # a decision asked of the owner on an item that still waits: the clear_wait hint
     watch_note = fc.call(h.watch_on_write, gid, item_was, meta, model_set, model_drop, debtor, call.sender.strip(), default="")   # the wait's record, the arrival that was shown
     refiled = bool(call.project) and _pages.norm(call.project) != _pages.norm((item_was.get("metadata") or {}).get("project"))      # a project change: judged against the boards (an item already filed there is not)
-    fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled)
+    fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled, sender=call.sender.strip())
     lifted = "" if (ask or clear_ask or item.get("status") == "completed") else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
     led.lifted(meta)
     if lifted and own_links and meta.get("ask") != ask_was:                  # the ask this call sets by the first line of next is judged as an ask given as a parameter is

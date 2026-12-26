@@ -17,7 +17,7 @@ a copy on the server's own machine never counts for it, a deploy and a rollback 
     tests/run-suite released        → exit 0 / 1"""
 import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib, shlex, socket
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _fake_ssh
+import _scratch, _instance, _fake_ssh, _env
 tmp = _scratch.mkdtemp(prefix="releasedtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -128,7 +128,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 released_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository
 rlive_svc.HERE = T / "repo"
 check("the last-good path is release.sh's ($LOGDIR/last-good, LOGDIR = config.py state releases)", _cfg.state("releases", "last-good") == LAST_GOOD)

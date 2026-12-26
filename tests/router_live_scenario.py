@@ -22,7 +22,7 @@ a batch whose items one agent owns goes whole to it; an owner that cannot be rea
 import json, os, re, sys, threading, time, pathlib, tempfile, logging, subprocess, types
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="routerlivetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), gbrain=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -127,7 +127,7 @@ from stackshot.service import telling
 from stackshot.anchors.anchorhub import core
 live._HOOKS["front_turn"] = lambda target, subject, needs=True: True      # he is with every front agent, so a pass to one is delivered: this suite is about what the router rules and where it delivers; the gate (a turn only while he is there, or on his ask) has its own: front_turn, front_hold
 for _bg in ("work-osprey-x", "work-osprey-docs", "work-zeta-lib"): held.mark_client(_bg)      # the rollout gate: these background agents' hooks fetch held lines (a notice is held only for such a session)
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 # a front agent is told of a close only while Oliver is there and it touched the item (tests/front_quiet_scenario.py covers the gate). These checks are about what the router and
 # the server record and push, so Oliver is there for every front pane unless a check flips PRESENT; with it off the gate's own verdict is used (this fixture runs no panes: nobody is told).
 PRESENT = [True]

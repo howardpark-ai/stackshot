@@ -15,7 +15,7 @@ run changes nothing, holds and roles.json follow).
     tests/run-suite session_ids        → exit 0 / 1"""
 import hashlib, json, os, re, shlex, sys, pathlib, tempfile, logging, subprocess, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sidtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -94,7 +94,7 @@ from stackshot.service import writes
 from stackshot.projects import project_registry as _projects_registry
 from stackshot.core import store as _core_store
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 def create(owner, **kw): return _wt_create.stackshot_create(subject="[home] a thing", description="- Goal: A thing\n- It lives here\n- Done when done", project="projects/alpha", owner=owner, **{"mover": owner, "next": f"{owner}: carry on", **kw})
 def item(gid): return json.loads(_service_store._path(gid).read_text(encoding="utf-8"))
 def meta(gid): return item(gid)["metadata"]

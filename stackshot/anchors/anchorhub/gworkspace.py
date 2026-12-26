@@ -2,7 +2,7 @@
 import json, os, glob, hmac, re, threading, time, uuid
 from stackshot.anchors import gmail_query as _gq
 from stackshot.anchors import sent_mail as _sm
-from .core import Hub, HEALTH, HOOK_URL, WATCHES, PollSchedule, _anc, _cfg, _ts, drain, guarded_loop, log, now_iso, now_iso_at, read_env, transient
+from .core import Hub, HEALTH, HOOK_URL, PollSchedule, _anc, _cfg, _ts, drain, guarded_loop, log, now_iso, now_iso_at, read_env, transient
 
 GDIR = str(_cfg.secrets("anchor-hub", "google"))
 ROUTES = ("/hook/drive", "/hook/gmail")   # the webhooks this receiver registers in run(); anchor-hub answers them 503, not 404, while its start is being retried
@@ -450,16 +450,11 @@ def run(hub: Hub):
         except Exception as e: log.warning("gmail %s: backfill of a new query anchor: %s", a["email"], str(e)[:120])      # the history cursor is already moved; the backfill is tried again at the next poll
         if again: hub.trigger("gmail", a["email"])
 
-    watches = {}
-    try: watches = json.load(open(WATCHES))
-    except Exception: pass
-    def save_watches(): json.dump(watches, open(WATCHES, "w"), indent=1)
-
     def drive_watch(a):
         """Register (or renew) the Drive changes channel for this account. Returns True on success."""
         with GAPI: return _drive_watch(a)       # the loop and the renewal thread may both get here; one at a time
     def _drive_watch(a):
-        w = watches.get("drive:" + a["email"], {})
+        w = hub.watches.get("drive:" + a["email"])
         cid, secret = str(uuid.uuid4()), uuid.uuid4().hex
         body = {"id": cid, "type": "web_hook", "address": f"{HOOK_URL}/hook/drive", "token": secret,
                 "expiration": str(int((time.time() + 86000) * 1000))}
@@ -470,8 +465,8 @@ def run(hub: Hub):
         if w.get("channel") and w.get("resource"):
             try: a["drive"].channels().stop(body={"id": w["channel"], "resourceId": w["resource"]}).execute()
             except Exception: pass
-        watches["drive:" + a["email"]] = {"channel": cid, "resource": r.get("resourceId"), "secret": secret, "expires": int(r.get("expiration", 0)) // 1000}
-        save_watches(); hub.push.setdefault("drive", {})[a["email"]] = {"mode": "push", "expires": now_iso_at(watches["drive:" + a["email"]]["expires"])}
+        new = {"channel": cid, "resource": r.get("resourceId"), "secret": secret, "expires": int(r.get("expiration", 0)) // 1000}
+        hub.watches.put("drive:" + a["email"], new); hub.push.setdefault("drive", {})[a["email"]] = {"mode": "push", "expires": now_iso_at(new["expires"])}
         log.info("drive watch %s: channel until %s", a["email"], hub.push["drive"][a["email"]]["expires"]); return True
 
     def gmail_watch(a):
@@ -486,14 +481,14 @@ def run(hub: Hub):
         try: r = a["gmail"].users().watch(userId="me", body={"topicName": topic, "labelIds": ["INBOX"]}).execute()
         except Exception as e:
             log.warning("gmail watch %s: %s", a["email"], str(e)[:160]); hub.push.setdefault("gmail", {})[a["email"]] = {"mode": "poll", "error": str(e)[:120]}; return False
-        watches["gmail:" + a["email"]] = {"expires": int(r.get("expiration", 0)) // 1000}; save_watches()
-        hub.push.setdefault("gmail", {})[a["email"]] = {"mode": "push", "expires": now_iso_at(watches["gmail:" + a["email"]]["expires"])}
+        new = {"expires": int(r.get("expiration", 0)) // 1000}; hub.watches.put("gmail:" + a["email"], new)
+        hub.push.setdefault("gmail", {})[a["email"]] = {"mode": "push", "expires": now_iso_at(new["expires"])}
         log.info("gmail watch %s: until %s", a["email"], hub.push["gmail"][a["email"]]["expires"]); return True
 
     def hook_drive(h, body):
         cid, tok, state = h.get("X-Goog-Channel-ID"), h.get("X-Goog-Channel-Token"), h.get("X-Goog-Resource-State")
         for a in accounts:
-            w = watches.get("drive:" + a["email"], {})
+            w = hub.watches.get("drive:" + a["email"])
             if cid and cid == w.get("channel") and tok and hmac.compare_digest(tok, w.get("secret", "")):
                 if state != "sync": hub.trigger("drive", a["email"])
                 return 200, "ok"
@@ -512,9 +507,9 @@ def run(hub: Hub):
 
     def renew_pass():
         for a in accounts:
-            w = watches.get("drive:" + a["email"], {})
+            w = hub.watches.get("drive:" + a["email"])
             if hub.push.get("drive", {}).get(a["email"], {}).get("mode") == "push" and w.get("expires", 0) - time.time() < 3600: drive_watch(a)
-            w = watches.get("gmail:" + a["email"], {})
+            w = hub.watches.get("gmail:" + a["email"])
             if hub.push.get("gmail", {}).get(a["email"], {}).get("mode") == "push" and w.get("expires", 0) - time.time() < 86400: gmail_watch(a)
         hub.write_status()
     def renewals(): guarded_loop(hub, "google renewals", renew_pass, every=lambda: 300, retry=300)

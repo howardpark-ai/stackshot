@@ -55,6 +55,7 @@ from stackshot.model import holders as _holders
 from stackshot.model import merge_tie as _mtie
 from stackshot.model.ids import _norm_id
 from stackshot.service import checks as _checks
+from stackshot.service import item_read as _item_read
 from stackshot.service import ladder as _laddersvc
 from stackshot.service import merge_progress as _mp
 from stackshot.service import pr_link as _prlink
@@ -599,7 +600,7 @@ def _next_flags(now: float, st: dict[str, Any]) -> list[str]:
             it = _load_open(gid)
             if it is None:
                 continue
-            if _stall.not_due(it, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})) or _holders._is_held(it):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or _holders._is_held(it):
                 continue      # a wait is stored (or the item is the owner's): the line has its wait
             meta = it.get("metadata") or {}
             m = WAITS_FOR_PR.search(str(meta.get("next") or ""))

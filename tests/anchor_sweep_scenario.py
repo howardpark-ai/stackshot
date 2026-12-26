@@ -18,7 +18,7 @@ wait, an issue and a pull request of one number, /files, a #mention, the github:
 import contextlib, io, json, os, pathlib, re, shutil, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="p1531a-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
@@ -250,7 +250,7 @@ check("race: the anchors lock is the cross-process lock of its name (an XLock na
 
 from stackshot.web import server as _server      # installs the service layer's hooks the anchors tool reads through
 from stackshot.web.tools import anchors as WA
-WA._publish = lambda: None
+_env.no_publish()
 GHOST = "projects/ghost"                          # a key whose page is gone: the anchors tool lists and removes it only
 set_store({GHOST: [entry(SOLO), entry(WIDE)]}); res = []
 def tool_remove():

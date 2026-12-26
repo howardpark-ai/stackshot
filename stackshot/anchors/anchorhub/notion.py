@@ -1,7 +1,7 @@
 """anchorhub.notion — Notion pages and databases: webhook push where the connection can see the page, polling where it cannot."""
 import json, os, hmac, hashlib, threading, time
 from datetime import datetime, timezone
-from .core import Hub, ENVF, HEALTH, PollSchedule, _cfg, _ts, drain, guarded_loop, log, now_iso, now_iso_at, read_env, watches_load, watches_save
+from .core import Hub, ENVF, HEALTH, PollSchedule, _cfg, _ts, drain, guarded_loop, log, now_iso, now_iso_at, read_env
 
 NPOLL = 5
 ROUTES = ("/hook/notion",)   # the webhook run() registers; answered 503, not 404, while the start is being retried
@@ -222,12 +222,12 @@ def run(hub: Hub):
         n = scan(f"notion:{pid}", pid, state, pid, seed_all=True, skip_trashed=False)
         if n and source == "health" and reach.get(pid): hub.push.setdefault("notion", {})["push_miss"] = now_iso()
         return n
-    verif = {"token": (watches_load().get("notion") or {}).get("verification_token")}
+    verif = {"token": hub.watches.get("notion").get("verification_token")}
     def hook_notion(h, body):
         try: data = json.loads(body or b"{}")
         except Exception: return 400, "bad body"
         if "verification_token" in data:      # one-time subscription handshake: the owner pastes this into the Notion UI
-            verif["token"] = data["verification_token"]; w = watches_load(); w["notion"] = {"verification_token": verif["token"]}; watches_save(w)
+            verif["token"] = data["verification_token"]; hub.watches.put("notion", {"verification_token": verif["token"]})
             hub.push.setdefault("notion", {})["verification_token"] = verif["token"]; hub.write_status()
             log.info("notion hook: verification token received — paste it in the subscription form: %s", verif["token"]); return 200, "ok"
         sig = h.get("X-Notion-Signature", "")

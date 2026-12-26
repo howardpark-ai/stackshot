@@ -346,16 +346,11 @@ def install_late() -> None:
         update=_late_in(_update_svc, "_update"),
     ))
 
-    # What the stall pass and the one ladder still reach outside service/ (service/stall.py, service/ladder.py and service/stall_tick.py): the open-item and wait reader, the project's -main agent, the queue map, the publish,
-    # the session ids and names, the time zone and the words for a time, and the activity clock and the step status of the audit (audit/ and tools/ are imported when a hook runs). A hook leaves this table when the area that
-    # holds it moves under service/.
+    # What the stall pass and the one ladder reach above the service layer (service/stall.py, service/ladder.py and service/stall_tick.py call what sits lower themselves): the publish, the session ids, the time zone
+    # and the words for a time, and the open items' reader and the activity clock of the audit (tools/ and audit/ sit outside the layers, and are imported when a hook runs).
     _stall_hooks.install(_stall_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        main_agent=_late_in(_agents, "_main_agent"),
         next_report_all=lambda *a, **k: _next_report_mod().load_all(*a, **k),
         publish=_late_in(_pubmod, "_publish"),
-        queue_map=_late_in(_audit_ticks, "_queue_map"),
-        role_name=_late_in(_sr, "_role_name"),
         session_id=_late_in(_pdebts, "_session_id"),
         silence_clock=lambda *a, **k: _silence_mod().clock(*a, **k),
         silence_minutes=lambda *a, **k: _silence_mod().minutes(*a, **k),

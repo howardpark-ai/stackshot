@@ -47,21 +47,21 @@ from typing import Any
 from stackshot.tools import compare_pair_reads as CP  # noqa: E402  — the private copy and the live config
 from stackshot.tools import migrate_model as MM  # noqa: E402  — LiveApplier, say
 from stackshot.tools import stamp_phase as SP  # noqa: E402  — load_dir, write_atomic, chunks, new_pass_id
-from stackshot.tools import until_migrate as UM  # noqa: E402  — the run folder's lock, pruning and undo-file helpers are the until pass's, shared
+from stackshot.tools import pass_runs as PR  # noqa: E402  — the run folder's lock, pruning and undo-file helpers
 # stackshot.waits.members_pass is imported inside dry_run, after the scratch config is set: it loads stackshot.core.config, which reads the config file once at import, so a top-level import would
 # leave the server (and the pass) on the LIVE store paths.
 
 DEFAULT_RUN = Path.home() / ".local" / "share" / "stackshot-runs" / "members-run"
 EARLIER_RUN = DEFAULT_RUN.with_name("people-run")      # the run folder of the script's first version (the people pass). Only while --run-dir is the default, an unfinished pass left there is named before a new --apply so its undo file is not forgotten; this folder is never locked, pruned or given a new pass, and a --run-dir of your own never looks there
 say = MM.say
-show = UM.show
-EXIT_LEFT_OVER = UM.EXIT_LEFT_OVER
-RunLocked = UM.RunLocked
-run_lock = UM.run_lock
-PASS_DIR_RX = UM.PASS_DIR_RX
-PRUNE_DAYS, PRUNE_KEEP = UM.PRUNE_DAYS, UM.PRUNE_KEEP
-read_undo, resolve_unrecorded, unfinished, prune_runs = UM.read_undo, UM.resolve_unrecorded, UM.unfinished, UM.prune_runs
-KST = UM.KST
+show = PR.show
+EXIT_LEFT_OVER = PR.EXIT_LEFT_OVER
+RunLocked = PR.RunLocked
+run_lock = PR.run_lock
+PASS_DIR_RX = PR.PASS_DIR_RX
+PRUNE_DAYS, PRUNE_KEEP = PR.PRUNE_DAYS, PR.PRUNE_KEEP
+read_undo, resolve_unrecorded, unfinished, prune_runs = PR.read_undo, PR.resolve_unrecorded, PR.unfinished, PR.prune_runs
+KST = PR.KST
 
 
 def signature(rows: list[dict[str, Any]]) -> list[list[Any]]:
@@ -238,7 +238,7 @@ def _apply(a: argparse.Namespace, app: Any = None) -> int:
         shutil.copy2(src, base / "items" / f"{g}.json")          # the item's file, byte for byte, before the first write
     say(f"backup of {len(todo)} items written: {base / 'items'}")
     undo_path = base / "undo.json"
-    undo = {"pass_id": pass_id, "by": a.sender, "when": UM.kst_stamp(), "store": str(store), "backup": str(base / "items"),
+    undo = {"pass_id": pass_id, "by": a.sender, "when": PR.kst_stamp(), "store": str(store), "backup": str(base / "items"),
             "items": [{"item": g, "shown": r["item"], "before": r["before"], "after": r["after"], "history": r.get("history", ""), "dropped": r.get("dropped", []), "sha256_before": r["sha256_before"], "result": None} for g, r in todo]}
     SP.write_atomic(undo_path, undo)      # on disk, whole, before the first write
     say(f"undo file written: {undo_path}")

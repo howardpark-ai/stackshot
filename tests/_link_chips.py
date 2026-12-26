@@ -8,7 +8,7 @@ Two decisions wait for that person: `a1` carries reference links (`LINKS`, one w
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 PERSON = "ada@example.invalid"
 WITH, WITHOUT = "a1", "a2"          # the item with links, the old card without
@@ -78,7 +78,7 @@ def start() -> Env:
     import uvicorn
     from stackshot.web import server, publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=port, log_level="critical", lifespan="on"))
     th = threading.Thread(target=srv.run, daemon=True); th.start()
     for _ in range(200):

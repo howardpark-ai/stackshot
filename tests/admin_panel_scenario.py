@@ -15,7 +15,7 @@ Covers:
 import asyncio, json, logging, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="admin-panel-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -58,7 +58,7 @@ from stackshot.web.board_home import _board_home_drop
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"      # the sign-in is asked for (the environment's "off" is for the server's own OAuth, which this suite never starts)
 cued = []
@@ -67,6 +67,11 @@ with _writes.ITEM_LOCK:
     _writes.save("a1", _svcstore._load("a1"))
 
 from starlette.testclient import TestClient
+from stackshot.web import render as _rmod
+from stackshot.web.ui import render as _uirender
+
+_rmod.provision_lag = _uirender.provision_lag = lambda now: [("lagbox-a", True)]      # one box behind: the board's text and the home page draw a provisioning line
+LINE = "Provision needed for"
 
 COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (ADA, BEA)}
 app = server.mcp.http_app()
@@ -115,6 +120,8 @@ if True:
             bare = re.sub(r"(?is)<script.*?</script>", "", mem.text)
             check(f"{label}: ... and no text of the admin's sections: no machine name, no Audit card or button, no receiver card", "boxmark-a" not in bare and 'id="audit"' not in bare and "data-rcv" not in bare and "/audit/now" not in bare, [m for m in ("boxmark-a", "id=audit", "data-rcv", "/audit/now") if m in bare])
         adm_home, mem_home = req("GET", "/", ADA).text, req("GET", "/", BEA).text
+        check("the admin's home draws the provisioning line", 'id="provision"' in adm_home and LINE in adm_home and "lagbox-a" in adm_home)
+        check("the home of a member who is no admin has no provisioning line", 'id="provision"' not in mem_home and LINE not in mem_home and "lagbox-a" not in mem_home)
         check("the admin's home names the machine (so the check above is not vacuous)", "boxmark-a" in adm_home, None)
         check("the page script asks receivers.json for the admin only", "function rcv(){if(gone||true)return;" in mem_home and "function rcv(){if(gone)return;" in adm_home)
 
@@ -146,17 +153,17 @@ if True:
 
         # ============================================================ board.md
         import stackshot.web.routes.board_pages as _bp
-        from stackshot.web import render as _rmod
         full = _rmod.render_all(str(T / "store"))["full"]
         full = full.replace("## Task board", "## Anchor hub\n\n| receiver | state |\n|---|---|\n| r1 | DOWN: boom |\n\n## Task board", 1)
         (T / "board.md").write_text(full, encoding="utf-8")
         HEADPART = " · machines: "
-        check("the fixture's board.md has the sections (so the checks below are not vacuous)", "## Machines" in full and "## Anchor hub" in full and HEADPART in full and "## Task board" in full, full[:400])
+        check("the fixture's board.md has the sections (so the checks below are not vacuous)", "## Machines" in full and "## Anchor hub" in full and HEADPART in full and "## Task board" in full and "## Your move\n\n" + LINE + " lagbox-a\n\n" in full, full[:400])
         r = req("GET", "/board.md", ADA)
         check("GET /board.md: the admin gets the file whole", r.status_code == 200 and r.text == full, r.status_code)
         r = req("GET", "/board.md", BEA)
         check("GET /board.md: a member who is no admin gets 200 with no Machines, no Anchor hub, no machines part, no machine name, no receiver error",
               r.status_code == 200 and "## Machines" not in r.text and "## Anchor hub" not in r.text and HEADPART not in r.text and "boxmark-a" not in r.text and "boom" not in r.text, r.text[:400])
+        check("GET /board.md: ... and no provisioning line under Your move", LINE not in r.text and "lagbox-a" not in r.text and "## Your move\n\n" in r.text, r.text[-600:])
         check("... and the rest is there: the head line, the Task board", "rendered by stackshot" in r.text and "## Task board" in r.text and "item one" in r.text, r.text[:400])
         r = req("GET", "/board.md")
         check("GET /board.md: signed out is the sign-in, as before", r.status_code == 302 and r.headers["location"].startswith("/ui/login"), (r.status_code, dict(r.headers)))
@@ -164,7 +171,7 @@ if True:
         _bp._RO_BOARD["r"] = {"full": full}; _bp._RO_BOARD["at"] = time.time()
         r, rb = req("GET", "/board.md", ADA), req("GET", "/board.md", BEA)
         check("standby: the admin gets the render whole; a member who is no admin gets neither section nor the machines part",
-              r.text == full and rb.status_code == 200 and "## Machines" not in rb.text and "## Anchor hub" not in rb.text and HEADPART not in rb.text and "## Task board" in rb.text, rb.text[:300])
+              r.text == full and rb.status_code == 200 and "## Machines" not in rb.text and "## Anchor hub" not in rb.text and HEADPART not in rb.text and "## Task board" in rb.text and LINE not in rb.text, rb.text[:300])
         _bp._ro.is_read_only = lambda: False; _bp._RO_BOARD["r"] = None
 
         def web_head(who):
@@ -186,6 +193,9 @@ if True:
         check("board_md_for: the machines part goes with or without ' · rendered by ' after it",
               bm("_1 open · machines: a 1.0 · c · rendered by stackshot_\n", False) == "_1 open · rendered by stackshot_\n" and bm("_1 open · machines: a 1.0 · c_\n", False) == "_1 open_\n"
               and bm("_1 open · machines: a 1.0 · c\n", False) == "_1 open\n", (bm("_1 open · machines: a 1.0 · c_\n", False),))
+
+        quoted = "## Your move\n\n- Provision needed for a line an item wrote\n\n## Waiting\n\nProvision needed for x\n"
+        check("board_md_for: only the board's own line under Your move goes, not an item's words", bm(quoted, False) == quoted, bm(quoted, False))
 
         # ============================================================ the site dir: an allow-list
         for nm, body in (("versions.ssh.json", '{"hosts": {"boxmark-a": "1.0"}}'), ("versions.latest.json", '{"latest": {}}'), ("robots.txt", "User-agent: *"), ("leftover.json", "{}"), ("machines-x.json", "{}"), ("secret.txt", "x")):

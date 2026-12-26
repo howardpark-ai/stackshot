@@ -45,8 +45,7 @@ async def start(request: Request) -> Response:
     who = _signin._ui_email(request)
     if not _sp.is_owner(who) or not who.isprintable():
         return _text(403, "forbidden")
-    address = _ap._caller_address(request)
-    headers = ((_sp.USER_HEADER, who),) + ((("X-Forwarded-For", address),) if address else ())
+    headers = ((_sp.USER_HEADER, who), *_sp.forwarded_for(request))
     return await _relay.relay(request, door.upstream, _relay.Route(headers=headers, methods=("GET",)), s)
 
 
