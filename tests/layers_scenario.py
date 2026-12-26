@@ -172,7 +172,7 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks")
 def hook_tables(src, mods):
     """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
     tree = ast.parse(src)
@@ -180,7 +180,9 @@ def hook_tables(src, mods):
     # a helper of the wiring that imports a module when a hook runs (`def _x(): from stackshot.audit import y`) reaches that module's area
     helpers = {d.name: {area_of(f"{n.module}.{a.name}", mods) for n in ast.walk(d) if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
                for d in tree.body if isinstance(d, ast.FunctionDef)}
-    areas = lambda v: {a for x in ast.walk(v) if isinstance(x, ast.Name) for a in ([area_of(alias[x.id], mods)] if x.id in alias else helpers.get(x.id, ()))}
+    # a module named by a string (`importlib.import_module(f"stackshot.audit.{name}")`) counts by the package the string opens with
+    named = lambda x: re.findall(r"^stackshot\.(\w+)\.", x.value) if isinstance(x, ast.Constant) and isinstance(x.value, str) else []
+    areas = lambda v: {a for x in ast.walk(v) for a in (([area_of(alias[x.id], mods)] if x.id in alias else helpers.get(x.id, ())) if isinstance(x, ast.Name) else named(x))}
     out = {}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
@@ -193,11 +195,11 @@ def flat_hooks(fields):
     return sorted(k for k, areas in fields.items() if not areas or any(a != "web" and a not in UNLAYERED for a in areas))
 
 fake_wiring = ("from stackshot.service import write as _w\nfrom stackshot.web import page as _p\nfrom stackshot.audit import report as _r\nfrom stackshot.model import rules as _m\n"
-               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1, lazy=lambda: _lazy().f()))\n"
+               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1, lazy=lambda: _lazy().f(), text=lambda n: i(f'stackshot.audit.{n}'), low=lambda: i('stackshot.model.rules')))\n"
                "def _lazy():\n    from stackshot.audit import report\n    return report\n")
 ft = hook_tables(fake_wiring, {m: (p, i) for m, (p, i, _) in fake.items()})
 check("the checker finds the hooks of a table that reach down, across, both ways or nowhere, and lets the ones that reach web/ or audit/ be",
-      list(ft) == ["stackshot.service.write"] and flat_hooks(ft["stackshot.service.write"]) == ["down", "mixed", "none", "side"], ft)
+      list(ft) == ["stackshot.service.write"] and flat_hooks(ft["stackshot.service.write"]) == ["down", "low", "mixed", "none", "side"], ft)
 
 # ---- the package
 sources = {}
