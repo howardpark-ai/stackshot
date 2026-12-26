@@ -580,7 +580,8 @@ print(json.dumps({"repo": "example-owner/stackshot", "updated": int(time.time())
 '''.replace("@ORPHAN_PY@", ORPHAN_PY)
 # PATH without a real salamander (box-a has one in ~/.local/bin): for the scenario that has none on PATH at all
 CLEAN_PATH = os.pathsep.join(x for x in os.environ.get("PATH", "").split(os.pathsep) if not os.access(os.path.join(x or ".", "salamander"), os.X_OK))
-DEPLOY = ('#!/bin/sh\n[ "${1:-}" != --restarts-for ] || exec bash ' + shlex.quote(os.path.join(STACK, "deploy.sh")) + ' --restarts-for\n'   # follow_local asks which files restart the puller: the real script and map answer\n          'touch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR/deploy_to"\n'   # the commit release.sh pinned the deploy to
+DEPLOY = ('#!/bin/sh\n[ "${1:-}" != --restarts-for ] || exec bash ' + shlex.quote(os.path.join(STACK, "deploy.sh")) + ' --restarts-for\n'   # follow_local asks which files restart the puller: the real script and map answer
+          'touch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR/deploy_to"\n'   # the commit release.sh pinned the deploy to
           'echo "${DEPLOY_ROLLBACK:+rollback }${DEPLOY_TO:-}" >> "$RT_DIR/deploys"\necho "deploy:${DEPLOY_TO:-}" >> "$RT_DIR/order.log"\n'   # every deploy, in order (a rollback is marked)
           '[ -z "${DEPLOY_ROLLBACK:-}" ] || { [ -f "$RT_DIR/releases/queue.paused" ] && echo present || echo absent; } > "$RT_DIR/paused_at_rollback"\n'   # the pause must be on disk before the lock is let go
           '[ -z "${RT_CLOBBER:-}" ] || echo \'touch "$RT_DIR/stale-read"\' >> "$(dirname "$0")/release.sh"\n'   # a deploy replaces release.sh itself: what is appended must never be read
