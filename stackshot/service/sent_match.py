@@ -52,6 +52,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
 from stackshot.waits import waiting as _waiting
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line as _clean
 
 MODEL = "haiku"             # a Haiku-class model: the call reads a few lines and says yes, no or unsure
 TIMEOUT = 60.0              # s per call
@@ -102,10 +103,6 @@ def _log(msg: str) -> None:
 
 
 # ----------------------------------------------------------------------------- the open send steps
-def _clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
-
-
 def _words(text: str) -> set[str]:
     return set(re.findall(r"[^\W\d_]+", text.lower()))
 

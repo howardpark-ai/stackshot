@@ -256,12 +256,13 @@ def _other(a):
     FORK = "github.event.pull_request.head.repo.fork && '[\"ubuntu-latest\"]' || "   # a fork's pull request is always hosted
     HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
     LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
-    LIGHT_JOBS = ("shards", "tool-text", "single-writer")
+    LIGHT_JOBS = ("shards", "start-set", "tool-text", "single-writer")
     GATE_RUNS_ON = "${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
     GATE_JOBS = ("changes", "fast-check", "proof", "suites")
-    runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the three shapes above
+    PROBE_RUNS_ON = LIGHT_RUNS_ON.replace("fromJSON(", "fromJSON(matrix.os == 'windows-latest' && '[\"windows-latest\"]' || ", 1)   # `client-probe`: the light shape, its Windows leg always hosted
+    runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the four shapes above
     check("the workflow runs it on pull_request events only, on GitHub's hosted runners (ubuntu-latest), with the body in an environment variable and never in the shell text",
-          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON, "runs-on: " + LIGHT_RUNS_ON, "runs-on: " + GATE_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1 + len(LIGHT_JOBS) + len(GATE_JOBS)
+          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON, "runs-on: " + LIGHT_RUNS_ON, "runs-on: " + GATE_RUNS_ON, "runs-on: " + PROBE_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 2 + len(LIGHT_JOBS) + len(GATE_JOBS)
           and len(body_refs) >= 1 and all(r.strip().startswith("PR_BODY:") for r in body_refs), (runs_on, body_refs))
     # Every job of the three workflows runs on ubuntu-latest, except those of tests.yml whose runner a repository variable names (hosted while it is unset).
     import yaml
@@ -269,9 +270,9 @@ def _other(a):
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
-    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
-          all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
-          and sum(len(rs) for rs in sw.values()) == 13, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
+    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER), its light jobs and `client-probe` (LIGHT_RUNNER; the probe's Windows leg always windows-latest), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
+          all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else PROBE_RUNS_ON if (f, n) == ("tests.yml", "client-probe") else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
+          and sum(len(rs) for rs in sw.values()) == 15, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), start-set, client-probe, suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
     y = yaml.safe_load((pathlib.Path(STACK) / ".github/workflows/second-user.yml").read_text(encoding="utf-8"))
     on, runs = y[True], [j["runs-on"] for j in y["jobs"].values()]   # YAML reads the key `on` as true
     SECOND_RUNS_ON = "${{ fromJSON(matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
@@ -509,8 +510,8 @@ one
     check("no text file names a machine placeholder or sala (a fresh install reads them)", not [n for n, t in text_all.items() if re.search(r"box-[a-d]\b|salamander|\bsala\b", t, re.I)], [n for n, t in text_all.items() if re.search(r"box-[a-d]\b|salamander|\bsala\b", t, re.I)])
     check("every text file ends with one newline and has no trailing space on a line (a space at an edge is a `lead` or `trail` flag)", all(t.endswith("\n") and not t.endswith("\n\n") and not re.search(r"[ \t]+$", t, re.M) for t in text_all.values()), [n for n, t in text_all.items() if not t.endswith("\n") or t.endswith("\n\n") or re.search(r"[ \t]+$", t, re.M)])
 
-    DEPLOY = pathlib.Path(STACK, "deploy.sh").read_text(encoding="utf-8")
-    check("deploy.sh restarts the server for a change of a text file (the files are read at import)", re.search(r"^\s*stackshot/web/tools/text/\*\.md\) server=1(?:; minute=1)? ;;", DEPLOY, re.M) is not None)
+    restarts = subprocess.run(["bash", "deploy.sh", "--restarts-for"], cwd=STACK, input="stackshot/web/tools/text/get.md\n", capture_output=True, text=True).stdout.split()
+    check("deploy.sh restarts the server for a change of a text file (the files are read at import)", "server" in restarts, restarts)
     check("release.sh names the text files in session_need (nothing: the snapshot carries the notice), apart from the docs", "stackshot/web/tools/text/*.md)" in pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8"))
 
     import shutil; shutil.rmtree(T, ignore_errors=True); tt.cleanup()
@@ -760,9 +761,9 @@ def part_examples():
     check("confirm: the example is written as confirm(...)", 'confirm(item_id="<board name>#N", sender="my-x")' in SNAP["confirm"]["description"][:CLI_CUT])
 
     nid = _routing.record("projects/alpha", kind="board", to=AGENT, label="board note", who="hub", text="a note for the export work", target="project-wide")
-    out = runs("route", "route", ['notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),
-               swap=[("a1b2c3", nid), ('to="my-x"', 'to="home-builder"')])
-    check("route: the example is written as route(...)", 'route(notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
+    out = runs("route", "route", ['notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),
+               swap=[("a1b2c3d4e5f6", nid), ('to="my-x"', 'to="home-builder"')])
+    check("route: the example is written as route(...)", 'route(notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
     check("route: the reply names the ruling", bool(out) and "ruled" in out and "passed" in out, out)
 
     # ---- the check= example: it sits in the parameter text of create and update (and in the update description after the first characters), so it is called here with the whole text searched

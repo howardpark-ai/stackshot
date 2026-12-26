@@ -151,8 +151,8 @@ def part_midnight():
   1  A midnight of the zone that is further away than the margin: no sleep. One that is nearer: a sleep to one second past it (the clock then stands on the far side). Exactly at the margin: no sleep.
   2  The zone decides: 23:58 in Dubai is 19:58 UTC, so the same instant is a close midnight for one zone and a far one for the other; a time just past a midnight is a far one.
   3  The margin is the caller's: a wider one catches a midnight a default one lets pass.
-  4  The wiring: each suite that guards itself (GUARDED) calls `wait_out` once, as a statement at the top of the file, before its first read of the clock, with the zone the suite itself
-     pins as the instance timezone (read from its own `("timezone", ...)` pin, never typed here). The checker is shown a suite without the call, with the call nested, after a clock
+  4  The wiring: each suite that guards itself (GUARDED) calls `wait_out` once, as a statement at the top of the file, before its first read of the clock, with the zone the suite's
+     instance is pinned to (read from the `("timezone", ...)` pin in the suite, or in tests/_env.py for each `_env.write` call, never typed here). The checker is shown a suite without the call, with the call nested, after a clock
      read, with another zone, with two pins, and with no clock read at all.
 
     tests/run-suite suite_guards        -> exit 0 / 1"""
@@ -214,11 +214,17 @@ def part_midnight():
         if isinstance(f.value, ast.Name) and f.value.id == "time":
             return f.attr == "time" or (f.attr in ("gmtime", "localtime") and not node.args) or (f.attr == "strftime" and len(node.args) < 2)
         return False
-    def wiring(src):
-        """→ "" when the suite's source guards itself properly, else why not: one `_midnight.wait_out(<zone>)` statement at the top level, before the first clock read in the file, with <zone> the string the suite pins as `timezone`"""
-        tree = ast.parse(src)
-        pins = [n.elts[1].value for n in ast.walk(tree) if isinstance(n, ast.Tuple) and len(n.elts) == 2 and isinstance(n.elts[0], ast.Constant) and n.elts[0].value == "timezone"
+    def zone_pins(tree):
+        """the zones a source pins as `timezone`, each written as a ("timezone", "<zone>") pair"""
+        return [n.elts[1].value for n in ast.walk(tree) if isinstance(n, ast.Tuple) and len(n.elts) == 2 and isinstance(n.elts[0], ast.Constant) and n.elts[0].value == "timezone"
                 and isinstance(n.elts[1], ast.Constant) and isinstance(n.elts[1].value, str)]
+    ENV_PINS = zone_pins(ast.parse(open(os.path.join(SCR, "_env.py"), encoding="utf-8").read()))
+    check("4 tests/_env.py pins one timezone", len(ENV_PINS) == 1, ENV_PINS)
+    def wiring(src):
+        """→ "" when the suite's source guards itself properly, else why not: one `_midnight.wait_out(<zone>)` statement at the top level, before the first clock read in the file, with <zone> the string the suite's instance pins as `timezone` (its own pair, or tests/_env.py's for a suite that calls `_env.write`)"""
+        tree = ast.parse(src)
+        env_writes = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "write" and isinstance(n.func.value, ast.Name) and n.func.value.id == "_env"]
+        pins = zone_pins(tree) + ENV_PINS * len(env_writes)
         if len(pins) != 1: return f"the suite pins the timezone {len(pins)} times as a (\"timezone\", \"<zone>\") pair, not once: {pins}"
         is_call = lambda n: isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "wait_out" and isinstance(n.func.value, ast.Name) and n.func.value.id == "_midnight"
         anywhere = [n for n in ast.walk(tree) if is_call(n)]
@@ -247,6 +253,9 @@ def part_midnight():
     check("4 …called twice it fails", "2 times" in wiring(suite(before='_midnight.wait_out("Asia/Dubai")')), None)
     check("4 …with no pin, or two, it fails", "0 times" in wiring(suite(pin='("tz", "Asia/Dubai")')) and "2 times" in wiring(suite(before='x = [("timezone", "UTC")]')), None)
     check("4 …with no clock read it can see it fails (a guard with nothing to guard is a guard nobody checks)", "no clock" in wiring(suite(clock="now0 = 1")), None)
+    shared = suite(before="_env.write(tmp, toml)").replace("('repo', tmp), (\"timezone\", \"Asia/Dubai\")", "('repo', tmp),")
+    check("4 …a suite whose instance tests/_env.py writes passes with that module's zone, and fails with another", wiring(shared) == "" and "not the pinned zone" in wiring(shared.replace('wait_out("Asia/Dubai")', 'wait_out("UTC")')), wiring(shared))
+    check("4 …one that also pins its own, or writes twice, fails", "2 times" in wiring(suite(before="_env.write(tmp, toml)")) and "2 times" in wiring(shared + "_env.write(tmp, toml)\n"), None)
     # a suite merged into another (tests/_parts.py) lives on as a part function of the merged file: its guard is then a top-level statement of that function's body
     PARTS = {"members_migrate": ("members_rules", "members_migrate")}
     def part_source(src, part):

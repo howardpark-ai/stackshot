@@ -372,7 +372,7 @@ spy_all()
 try:
     rs3 = runner_svc.make()
     rs3.run_round(event=True)
-    check("3 late binding: replacing a tick function on the server (as the suites do) is what the table calls; one round runs every clock once, in order (the ten-minute set in the first round)",
+    check("3 late binding: replacing a tick function on its owner module (as the suites do) is what the table calls; one round runs every clock once, in order (the ten-minute set in the first round)",
           order_seen == list(TICK_FUNCS) and all(v == 1 for v in counts.values()) and len(counts) == len(TICK_FUNCS), (order_seen, counts))
 finally:
     unspy_all()

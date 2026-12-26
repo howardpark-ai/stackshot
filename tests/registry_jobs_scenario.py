@@ -5,7 +5,8 @@ installed or started: the timers are files in a scratch folder.
 Covers: below 0009 both routes answer 503 with the command to run; the table's own constraints for each class and for a repeating job; the writer's rules (what a new job needs, the board, author, member,
 runs_as and sign-in rules, a later put changing only what it names, a change of class, archive); one job on two machines (its rows, a switch, a detach, a remove that takes both); the names a job may have; a renamed member and a member who is gone; which jobs each token reads; a member who left and an agent
 that moved are reported by a read; a table of caller, job and action (the admin, a board's owner, a job's member, a colleague, the operations mark on a member who is no admin, a member of another board); a member or agent rewrite is not stopped by a job; the client's verbs through the server's two dispatchers; the installed timers read from disk (package, snap and template
-timers left out, a drop-in applied, a link to nothing kept) and each kind of drift with its exit code.
+timers left out, a drop-in applied, a link to nothing kept) and each kind of drift with its exit code; a second person invited to a board, the jobs they see and are refused, and the record after
+that invite is removed.
 
     tests/run-suite registry_jobs   -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
@@ -622,6 +623,69 @@ try:
     own = socket.gethostname()
     rc, out, err = cli("mint", own, "--member", "Ann", "--jobs-only")
     check("the server box's own name takes no jobs-only token: its puller's token would open nothing", rc == 1 and own not in json.loads(pathlib.Path(client.CLIENTS).read_text()), (rc, out, err))
+
+    # ---------------------------------------------------------------- a second person, from their invite to its removal
+    from stackshot.core import invites
+    from stackshot.web.tools import invite as invite_tool
+    GUEST = "guest@example.com"      # an invited person's member name is their address
+    INVITES = invites.Settings(on=True, admins=("Ann",), link="https://board.example.com/setup", mcp_url="https://board.example.com/mcp", board="team", members_file=str(T / "members.json"))
+    def boards_of(name):
+        return [r[0] for r in sql("SELECT mb.board FROM member_boards mb JOIN members m ON m.id = mb.member_id WHERE m.name = %s ORDER BY mb.board", name)]
+    for table in ("jobs", "agents", "member_boards", "members"):
+        sql(f"DELETE FROM {table}")
+    sql("INSERT INTO members (name, ord) VALUES ('Ann', 0)")
+    for board, kind in (("team", "shared"), ("ann", "personal")):
+        sql("INSERT INTO member_boards (member_id, board, ord, kind, role) SELECT id, %s, 0, %s, 'owner' FROM members", board, kind)
+    sql("INSERT INTO agents (name, board) VALUES ('team-builder', 'team'), ('ann-helper', 'ann')")
+    invites.register(GUEST, "Ann", INVITES)
+    check("an invite puts the second person on the board and no other", boards_of(GUEST) == ["team"], boards_of(GUEST))
+    cli("mint", "admin-box", "--member", "Ann", "--operations")
+    cli("mint", "guest-box", "--member", GUEST)
+
+    job = {"action": "put", "class": "user", "trigger": "repeating", "board": "team", "runs_as": "team-builder", "schedule": ["daily"], "description": "a nightly job", "here": HERE}
+    for token, name, more in (("guest-box", "guest-job", {"author": GUEST}), ("admin-box", "ann-job", {"author": "Ann"}), ("admin-box", "ann-own", {"author": "Ann", "board": "ann", "runs_as": "ann-helper"}),
+                              ("admin-box", "team-duty", {"author": "Ann", "class": "operations"})):
+        status, d = post(token, name=name, **{**job, **more})
+        check(f"{token} records {name}", status == 200, (status, d))
+    status, d = post("admin-box", action="put", name="srv", **{"class": "server"}, trigger="on-demand", author="Ann", description="a server job", here=HERE)
+    check("admin-box records srv", status == 200, (status, d))
+
+    # the board view: their board's jobs, and of the user jobs their own alone
+    status, rows = listed(token="guest-box")
+    mine = {r["name"]: r for r in rows} if status == 200 else {}
+    check("the second person's list holds their own job and their board's operations job alone", sorted(mine) == ["guest-job", "team-duty"], (status, rows))
+    check("their job is recorded under their address, on their board", mine.get("guest-job", {}).get("member") == GUEST and mine["guest-job"]["board"] == "team" and mine["guest-job"]["member_left"] is False, mine)
+    for machine, params in (("", {"member": "Ann", "operations": "1"}), ("box", {}), ("", {"board": "ann"})):
+        status, text = read("jobs", "guest-box", {"machine": machine, **params})
+        names = [r["name"] for r in json.loads(text)["jobs"]] if status == 200 else text
+        check(f"no request words widen their list ({machine or 'every machine'}, {params})", names == ["guest-job", "team-duty"], (status, names))
+
+    before = stored()
+    for name in ("ann-job", "ann-own", "srv"):
+        for what, body in (("switch off", {"action": "put", "enabled": False, "here": HERE}), ("change", {"action": "put", "description": "mine now"}), ("remove", {"action": "remove"})):
+            status, d = post("guest-box", name=name, **body)
+            check(f"the second person may not {what} {name}, and learns nothing of it", status == 400 and d.get("error") == jobs.HIDDEN, (status, d))
+    for what, body in (("switch off their board's operations job", {"name": "team-duty", "enabled": False, "here": HERE}),
+                       ("define an operations job", {**job, "name": "new-duty", "class": "operations", "author": GUEST}),
+                       ("move their job to another board", {"name": "guest-job", "board": "ann", "runs_as": "ann-helper"})):
+        status, d = post("guest-box", **{"action": "put", **body})
+        check(f"the second person may not {what}", status == 400, (status, d))
+    check("no refused write changed the record", stored() == before)
+
+    said = invite_tool._removed(GUEST, INVITES, "Ann")
+    check("removing the invite takes the board away", boards_of(GUEST) == [], (boards_of(GUEST), said))
+    check("and revokes their machine token", "guest-box" not in json.loads(pathlib.Path(client.CLIENTS).read_text()), said)
+    status, rows = listed(token="admin-box")
+    after = {r["name"]: r for r in rows} if status == 200 else {}
+    check("the very next read, the applier's included, says their job's member left", [n for n, r in after.items() if r["member_left"]] == ["guest-job"] and after["guest-job"]["member_now"] == "Ann", (status, rows))
+    status, text = listed(token="guest-box")
+    status2, d = post("guest-box", action="put", name="guest-job", description="still mine")
+    check("the revoked token reads and writes nothing", (status, status2) == (400, 400) and "no member's" in text and "no member's" in d["error"], (text, d))
+    cli("mint", "guest-again", "--member", GUEST)
+    status, rows = listed(token="guest-again")
+    status2, d = post("guest-again", action="put", name="guest-job", description="back again")
+    check("a token made for them afterwards still reaches nothing of the board: the membership decides", (status, rows) == (200, []) and status2 == 400 and d.get("error") == jobs.HIDDEN, (rows, d))
+
     pg_ctl("-m", "immediate", "stop"); started = False
     rc, out, err = cli("get", "job-drift")
     check("a record that cannot be read is exit 1, never no drift", rc == 1 and "not checked" in err and "0 drift" not in out, (rc, out, err))

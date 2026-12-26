@@ -26,13 +26,10 @@ from stackshot.model import last_activity as _la
 from stackshot.model import steps as _steps
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
+from stackshot.core.nums import number_or_zero as _num
 
 MIN = 60.0
 SEEN, PASS = "_seen", "_pass"
-
-
-def _num(v: Any) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
 def _same(a: Any, b: Any) -> bool:

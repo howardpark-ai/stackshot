@@ -31,6 +31,7 @@ from stackshot.service import telling as _telling
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import admission as _rule
 from stackshot.waits import stall as _stall
+from stackshot.core import atomic as _atomic
 
 FILE = "admission.json"
 _LOCK = threading.Lock()
@@ -93,8 +94,7 @@ def stamp(name: str, at: float) -> None:
             p = path()
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({"assigned": keep}), encoding="utf-8")
-            os.replace(tmp, p)
+            _atomic.write_text(p, json.dumps({"assigned": keep}), tmp=tmp)
     except OSError:
         pass
 
@@ -172,7 +172,7 @@ def admit(project: str, frm: str = "", tried: "tuple[str, ...] | list[str]" = ()
         out.name, out.override = m, True
         return out
     same = _handoff.ho_same
-    items = items if items is not None else _hooks().next_report_all(None)
+    items = items if items is not None else _hooks().next_report_all(None, cached=False)      # the pick decides who a write gives the item to: every file is read
     load = _loads(items, now, same)
     stamps = _stamps()
     snap = _hooks().audit_mod("agent_state").snapshot() or {}
@@ -208,7 +208,7 @@ def order(project: str, names: "list[str]", items: "dict[str, dict[str, Any]] | 
         now = time.time() if now is None else now
         bl = builders(project)
         same = _handoff.ho_same
-        items = items if items is not None else _hooks().next_report_all(None)
+        items = items if items is not None else _hooks().next_report_all(None, cached=False)      # the pick decides who a write gives the item to: every file is read
         load, stamps = _loads(items, now, same), _stamps()
         pos = {n: i for i, n in enumerate(names)}
 

@@ -79,8 +79,8 @@ def world(name, cfg=None, live="stub"):
     (co / "stackshot/fleet/client.py").write_text(CLIENT_STUB)
     (co / "tools/live_check.py").write_text(LIVE_STUB if live == "stub" else (STACK / "tools/live_check.py").read_text())
     if live != "stub":      # the real check reads its rule from its own checkout (stackshot/tools/unit_freshness.py) and asks deploy.sh what restarts
-        (co / "stackshot/tools").mkdir()
-        for rel in ("stackshot/__init__.py", "stackshot/tools/__init__.py", "stackshot/tools/unit_freshness.py", "deploy.sh"):
+        (co / "stackshot/tools").mkdir(); (co / "units").mkdir(exist_ok=True)
+        for rel in ("stackshot/__init__.py", "stackshot/tools/__init__.py", "stackshot/tools/unit_freshness.py", "deploy.sh", "units/restart-map.toml"):
             (co / rel).write_text((STACK / rel).read_text())
     (d / "bin").mkdir()
     (d / "bin/uv").write_text(UV_STUB)

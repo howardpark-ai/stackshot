@@ -30,7 +30,7 @@ LOCALE = {"state.you": "\uac00\uac00", "state.agent": "\ub098\ub098", "state.rel
 PAGE = {"accept": "text/html,application/xhtml+xml", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
 
 
-def make_board(name, d, port_of, main_members, ko_dir):
+def make_board(name, d, port_of, main_members, ko_dir, kind="shared"):
     """The folders, the config and the fixture items of the board `name` under `d`; sets the environment the code reads before it is imported."""
     T = pathlib.Path(d); now = time.time()
     toml = _instance.apply(_instance.base_toml())
@@ -44,6 +44,7 @@ def make_board(name, d, port_of, main_members, ko_dir):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
     toml, n = re.subn(r'(?m)^write = false ', 'write = true ', toml); assert n == 1, "[canvas] write"
     toml, n = re.subn(r'(?m)^\[ui\][^\n]*$', lambda m: f'[ui]\nlocale_dir = "{ko_dir}"', toml); assert n == 1, "[ui]"
+    toml, n = re.subn(r'(?m)^kind = "shared"', f'kind = "{kind}"', toml); assert n == 1, "[board] kind"
     for section in ("web", "behind_frontdoor", "frontdoor"):
         assert f"\n[{section}]" not in toml, section
     toml += f'''
@@ -125,7 +126,8 @@ def free_port():
 class Boards:
     """The three servers, up inside the `with`; the children are stopped by their own handles on the way out."""
 
-    def __init__(self, prefix, instance=False):
+    def __init__(self, prefix, instance=False, personal=()):
+        self.personal = personal      # the children whose config says `[board] kind = "personal"`
         self.root = pathlib.Path(_scratch.mkdtemp(prefix=prefix))
         self.procs, self.link = [], None
         members = self.root / "members.json"
@@ -152,7 +154,7 @@ class Boards:
         try:
             for n in CHILDREN:
                 with open(self.root / f"{n}.err", "wb") as err:
-                    self.procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--board", n, str(self.root / n), str(self.ports[n]), json.dumps(self.ports), str(self.members), str(self.ko)],
+                    self.procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--board", n, str(self.root / n), str(self.ports[n]), json.dumps(self.ports), str(self.members), str(self.ko), "personal" if n in self.personal else "shared"],
                                                        stdout=subprocess.DEVNULL, stderr=err))
             app = start_board("main")
             from stackshot.web.auth import signin as _signin
@@ -229,7 +231,7 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--board":   
             time.sleep(1)
         os._exit(0)
     threading.Thread(target=_with_parent, daemon=True).start()
-    make_board(_name, _dir, _ports, _members_file, _ko)
+    make_board(_name, _dir, _ports, _members_file, _ko, sys.argv[8])
     _app = start_board(_name)
     import uvicorn
     uvicorn.run(_app, host="127.0.0.1", port=_port, log_level="critical", lifespan="on")
