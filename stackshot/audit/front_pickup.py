@@ -57,6 +57,7 @@ from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.model.needs import _waits_decision
 from stackshot.waits import waiting as _wt
+from stackshot.core import atomic as _atomic
 
 FILE = "front-pickup.json"          # in <paths.state>
 SCHEMA = 1
@@ -107,11 +108,7 @@ def write_marks(marks: dict[str, float]) -> None:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        tmp.write_text(json.dumps({"schema": SCHEMA, "marks": marks}, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
-        os.replace(tmp, p)
-    finally:
-        tmp.unlink(missing_ok=True)
+    _atomic.write_text(p, json.dumps({"schema": SCHEMA, "marks": marks}, ensure_ascii=False, separators=(",", ":"), sort_keys=True), tmp=tmp, unlink_on_error=True)
 
 
 def set_aside() -> None:

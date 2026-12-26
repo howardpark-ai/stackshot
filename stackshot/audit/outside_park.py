@@ -25,6 +25,7 @@ from stackshot.model import steps as _steps
 from stackshot.model import model_guards as _mg
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 MAX_DAYS = 14.0      # the longest an outside park runs, whatever the board's wake cap is (the park uses the lower of the two)
 GENERIC = frozenset({"you", "me", "i", "we", "us", "he", "she", "they", "everyone", "anyone", "someone", "somebody", "nobody", "none", "team", "agent", "session", "the agent", "the session"})      # words that open a line the way a name would but name no outsider
@@ -53,7 +54,7 @@ def _subagent(it: dict[str, Any], now: float) -> bool:
 
 def _outsider(name: str, names: set[str]) -> bool:
     """Is `name`, the opener of a step, someone outside: named, no label, no member, no session of the registry (by its name or the label the board shows for it)."""
-    nm = " ".join(str(name or "").split())
+    nm = one_line(name)
     if not nm or _mg.not_actor(nm) or nm.casefold() in GENERIC or _members.is_member(nm):
         return False
     return nm.casefold() not in names and _ac._norm(nm) not in names

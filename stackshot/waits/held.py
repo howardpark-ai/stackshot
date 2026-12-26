@@ -49,7 +49,6 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import datetime as dt
 import fcntl
 import json
-import os
 import re
 import secrets
 import sys
@@ -60,6 +59,8 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import MSG_MAX, newline_lines
+from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line as _one_line
 
 KINDS = ("closed", "changed", "queue", "page-owed", "fyi", "person")
 SHOWN_MAX = 8               # lines handed over at one turn start; the rest wait for the next turn
@@ -162,12 +163,11 @@ def _write(path: Path, rows: list[dict[str, Any]]) -> None:
             pass
         return
     tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), tmp=tmp)
 
 
 def one_line(text: Any, n: int = LINE_MAX) -> str:
-    s = " ".join(str(text or "").split())
+    s = _one_line(text)
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
@@ -224,8 +224,7 @@ def mark_client(*refs: str, now: float | None = None) -> None:
                 d[k] = now
             d = {k: v for k, v in d.items() if now - float(v) <= 3 * CLIENT_DAYS * 86400}
             tmp = clients_file().with_name(".clients.json.tmp")
-            tmp.write_text(json.dumps(d), encoding="utf-8")
-            os.replace(tmp, clients_file())
+            _atomic.write_text(clients_file(), json.dumps(d), tmp=tmp)
     except Exception:  # noqa: BLE001
         pass
 

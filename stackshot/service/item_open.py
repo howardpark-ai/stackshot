@@ -32,6 +32,7 @@ from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import writes as _writes
+from stackshot.core.text import one_line
 
 
 # ----------------------------------------------------------------------------- an item a script opens for a background agent (client.py post item-open)
@@ -110,7 +111,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     for k in ("marker", "project", "subject", "step", "mover", "sender"):
         if k in body and not isinstance(body[k], str):
             return 400, {"error": f"{k} is text"}
-    marker, project, subject, step, mover, sender = (" ".join(str(body.get(k) or "").split()) for k in ("marker", "project", "subject", "step", "mover", "sender"))
+    marker, project, subject, step, mover, sender = (one_line(body.get(k)) for k in ("marker", "project", "subject", "step", "mover", "sender"))
     if not marker:
         return 400, {"error": "marker is required: the item's mark, <kind>:<what> (for example test_trim:stackshot), the same every time the same piece of work is asked for"}
     if not _ITEMOPEN_MARKER.fullmatch(marker):

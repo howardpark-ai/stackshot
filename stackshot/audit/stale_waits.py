@@ -44,6 +44,9 @@ from stackshot.router import router as _router
 from stackshot.router import router_live as _live
 from stackshot.service import stale_wait_close as _swc
 from stackshot.waits import waiting as _wt
+from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line
+from stackshot.core.nums import number_or_zero as _f
 
 VERDICTS = ("DEFUNCT", "REWORD", "LIVE", "UNCLEAR")
 CACHE_DAYS = 7.0             # a verdict older than this is asked again
@@ -111,21 +114,16 @@ def _save_cache(c: dict[str, Any]) -> None:
     p = cache_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    _atomic.write_text(p, json.dumps(c, ensure_ascii=False), tmp=tmp)
 
 
 # ----------------------------------------------------------------------------- the items
-def _f(v: Any) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
-
-
 def _num(gid: str) -> str:
     return gid[1:]
 
 
 def _clip(text: Any, n: int) -> str:
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
@@ -249,7 +247,7 @@ def digest_of(pack: str) -> str:
 
 
 def _squash(s: str) -> str:
-    return " ".join(str(s or "").split()).lower()
+    return one_line(s).lower()
 
 
 def quote_in(quote: str, pack: str) -> bool:
@@ -267,7 +265,7 @@ def parse_verdict(text: Any) -> tuple[str, str, str] | None:
         except ValueError:
             continue
         if isinstance(d, dict) and str(d.get("verdict") or "").strip().upper() in VERDICTS:
-            return (str(d["verdict"]).strip().upper(), " ".join(str(d.get("quote") or "").split())[:QUOTE_MAX], " ".join(str(d.get("reason") or "").split())[:REASON_MAX])
+            return (str(d["verdict"]).strip().upper(), one_line(d.get("quote"))[:QUOTE_MAX], one_line(d.get("reason"))[:REASON_MAX])
     return None
 
 
@@ -328,8 +326,7 @@ def _allow() -> bool:
         return False
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"window": window, "n": n + 1}), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps({"window": window, "n": n + 1}), tmp=tmp)
     return True
 
 

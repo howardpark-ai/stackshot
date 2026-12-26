@@ -46,6 +46,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line
 
 
 
@@ -317,7 +318,7 @@ def _ask_moved(pre: "dict[str, Any]", item: dict[str, Any], now_ask: str, who: s
     if not pre.get("ask"):
         return "", False
     meta = item.get("metadata") or {}
-    norm = lambda t: " ".join(str(t or "").split())      # noqa: E731
+    norm = lambda t: one_line(t)      # noqa: E731
     asked = norm(now_ask) != norm(pre.get("ask"))
     parts = (["ask"] if asked else []) + _askl.moves_ask(meta, pre.get("meta") or {})
     fresh = bool(ask.strip()) and (asked or bool(parts))      # an ask passed beside a changed draft, options or links is the question asked again for them, its words the same or not

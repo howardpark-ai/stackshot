@@ -116,6 +116,8 @@ from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
 from stackshot.router import router as _router
 from stackshot.waits import held as _held       # a notice that asks nothing of a background agent is held for its next turn
+from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line as _one_line
 
 BY = "stackshot (router)"           # the ruler's name in the routing log, and the sender of what the router delivers
 KINDS = _router.KINDS
@@ -426,7 +428,7 @@ def _page_owed_line(n: dict[str, Any], body: str, project: str) -> str:
     notice stand in: the writer owes the page update, and the notice is for the anchors scoped to the item."""
     parts = str(n.get("label") or "").split()
     ref, who = (parts[-1] if parts else ""), str(n.get("who") or "") or "a session"
-    what, _, subject = " ".join(str(n.get("text") or "").split()).partition(": ")
+    what, _, subject = _one_line(n.get("text")).partition(": ")
     url = str(n.get("url") or "")
     tail = body.rsplit(" — ", 1)[1].strip() if body.startswith("[board]") and " — " in body else ""
     tail = _held.one_line(tail or f"the writer owes the page update; this notice is for the anchors scoped to {ref or 'the item'}", 140)
@@ -976,7 +978,7 @@ def _note(base: dict[str, Any], root: str, nid: str) -> None:
     """After a ruling was written: a `note` on the ruling line goes to the project page's timeline, once (the line is the notice's last,
     `noted`), dated today in the instance timezone. A failure is kept on the line (`note_error`) and never blocks the ruling; it is not
     tried again. Never raises."""
-    note = " ".join(str(base.get("note") or "").split())[:NOTE_MAX]
+    note = _one_line(base.get("note"))[:NOTE_MAX]
     if not note or not notes_enabled():
         return
     from stackshot.projects import brains as _brains
@@ -1244,7 +1246,7 @@ TWIN_WINDOW = 30.0      # seconds: the notices one event makes for the pages tha
 
 def _twin_sig(n: dict[str, Any]) -> tuple[str, str, str, str]:
     a = str(n.get("anchor") or "")
-    return (_anc.anchor_id(a) or a, str(n.get("who") or "").strip().lower(), " ".join(str(n.get("text") or "").split()), str(n.get("url") or ""))
+    return (_anc.anchor_id(a) or a, str(n.get("who") or "").strip().lower(), _one_line(n.get("text")), str(n.get("url") or ""))
 
 
 def _about(key: str, n: dict[str, Any], root: str, cx: "_router.Context") -> int:
@@ -1440,8 +1442,7 @@ def _write_digest(st: dict[str, Any], now: float) -> None:
     st["sent"] = {i: t for i, t in st["sent"].items() if float(t) >= now - 30 * 86400}
     p = digest_path(); p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, sort_keys=True), encoding="utf-8")
-    tmp.replace(p)
+    _atomic.write_text(p, json.dumps(st, sort_keys=True), tmp=tmp)
 
 
 def _digest_items(root: str, now: float, last: dict[str, dict[str, Any]], st: dict[str, Any]) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], ...]:

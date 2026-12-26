@@ -65,6 +65,7 @@ HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402,F401  — the message tool's cap
+from stackshot.core import atomic as _atomic
 
 KEEPER = "my-keeper"
 NO_FILES_NOTE = "no [[rulebook_scan.files]] table in [rulebook_scan]: nothing is scanned"
@@ -682,8 +683,7 @@ def run(cfg: dict[str, Any] | None = None, *, dry: bool = False, deliver: Delive
     if not dry:
         sf.parent.mkdir(parents=True, exist_ok=True)
         tmp = sf.with_suffix(".tmp")
-        tmp.write_text(json.dumps(nstate, indent=1, sort_keys=True, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, sf)
+        _atomic.write_text(sf, json.dumps(nstate, indent=1, sort_keys=True, ensure_ascii=False), tmp=tmp)
     return res
 
 
@@ -718,8 +718,7 @@ def run_weekly(cfg: dict[str, Any] | None = None, *, week: str = "", wfile: Path
         # can never read it, so its scan (the skipped note stays in the output) is recorded, or it would rerun at every audit
         if not res["held"] and (not res["blind"] or res["no_sala"]) and not kw.get("dry"):
             tmp = wf.with_name(f"{wf.name}.{os.getpid()}.tmp")
-            tmp.write_text(json.dumps({"week": wk}), encoding="utf-8")
-            os.replace(tmp, wf)
+            _atomic.write_text(wf, json.dumps({"week": wk}), tmp=tmp)
         return res
 
 
