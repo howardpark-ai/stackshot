@@ -5,7 +5,7 @@ Covers: core/board_fields (parse, the tolerant file read, the cached read); the 
 serving the router's lead step; board_check not calling an empty setting a gap when the record stores it; the session id kept beside front and back.
 
     tests/run-suite board_fields        → exit 0 / 1"""
-import json, logging, os, pathlib, re, sys
+import json, logging, os, pathlib, re, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 import _stored_roles
@@ -363,30 +363,49 @@ def registry(rows):
 CF, CB = "home-cos", "home-cos-back"
 C.CFG.setdefault("client", {})["session_links"] = str(reg_dir); registry({PF: CF, PB: CB})
 set_record({}, {"front": CF, "back": CB, "front_agent": {"name": CF, "mandate_line": MAN, "keeper": False}})
+def kept(k):
+    return (record().get("board_ids") or {}).get(k)
+
+
+def old_parse(section):      # the field check of a server from before board_ids: any key it does not know makes the whole section read as damaged
+    bad = set(section) - {"front", "back", "audit_agent", "builder", "front_agent"}
+    if bad:
+        raise ValueError(f"board field {sorted(bad)[0]!r}")
+    return section
+
+
+def old_rename(field, new):      # what such a server writes on a rename: the name in `board`, every other top-level key carried through its own read and write
+    with pv.prj.locked():
+        d = pv.prj._read(); d["extra"]["board"][field] = new; pv.prj._write(d)
+
+
 r = pv.board_set("front", CF, by="cli"); pv.board_set("back", CB, by="cli")
-check("13: board-set of the stored name adds the id the record lacked", r["changed"] and record()["board"]["front_id"] == PF and record()["board"]["back_id"] == PB, record()["board"])
+check("13: board-set of the stored name adds the id the record lacked", r["changed"] and kept("front") == {"id": PF, "name": CF} and kept("back") == {"id": PB, "name": CB}, record())
+check("13: a server from before the ids reads the whole section", old_parse(record()["board"]) == {"front": CF, "back": CB, "front_agent": record()["board"]["front_agent"]}, record()["board"])
 check("13: a reader is given names only", set(BF.fields()) == {"front", "back", "front_agent"}, BF.fields())
 check("13: the same name again changes nothing", not pv.board_set("back", CB, by="cli")["changed"])
 was = REC.read_bytes(); registry({PF: "desk-front", PB: "desk-back"})
 check("13: after a rename with no alias and no write, front and back are the new names", (BF.get(BF.FRONT), FD.door_back(), anchors.front_value()) == ("desk-front", "desk-back", "desk-front") and BF.fields()["front_agent"]["name"] == "desk-front" and REC.read_bytes() == was, BF.fields())
-check("13: the roster publishes the new names and no id", pr._bf.read_file(REC) == BF.fields() and "front_id" not in BF.read_file(REC), BF.read_file(REC))
+check("13: the roster publishes the new names", pr._bf.read_file(REC) == BF.fields() and BF.read_file(REC)["back"] == "desk-back", BF.read_file(REC))
+for mod in ("stackshot.projects.pages", "stackshot.projects.project_registry"):
+    out = subprocess.run([sys.executable, "-c", f"import {mod}\nfrom stackshot.core import board_fields as b\nprint(b.NAME_OF is not None)"], capture_output=True, text=True, cwd=str(pathlib.Path(BF.__file__).parents[2]))
+    check(f"13: importing {mod} alone lets the fields follow a rename", out.stdout.strip() == "True", out.stdout + out.stderr[-400:])
 C.CFG["client"]["session_links"] = ""; SR.reset(); SR._NAMES.clear()
 check("13: with no registry the stored names stand", (BF.get(BF.FRONT), BF.get(BF.BACK)) == (CF, CB), BF.fields())
 C.CFG["client"]["session_links"] = str(reg_dir); registry({PF: "desk-front", PB: "desk-back", PO: CB})
 check("13: a rename of the session that took the old name does not move the field", pv.board_agent_rename(CB, "other-desk", by="session-rename")["board"] == [] and record()["board"]["back"] == CB and BF.get(BF.BACK) == "desk-back", record()["board"])
 r = pv.board_agent_rename(CB, "desk-back", by="session-rename")
-check("13: the rename of the field's own session is stored with its id", r["board"] == ["back"] and record()["board"]["back"] == "desk-back" and record()["board"]["back_id"] == PB, (r, record()["board"]))
+check("13: the rename of the field's own session is stored with its id", r["board"] == ["back"] and record()["board"]["back"] == "desk-back" and kept("back") == {"id": PB, "name": "desk-back"}, (r, record()))
 check("13: a repeat of it changes nothing", pv.board_agent_rename(CB, "desk-back", by="session-rename")["board"] == [])
+old_rename("back", "older-desk")
+check("13: after an older server's rename the new code reads that name, not the kept id's", BF.get(BF.BACK) == "older-desk" and kept("back") == {"id": PB, "name": "desk-back"}, (BF.fields(), record()))
+r = pv.board_set("back", "older-desk", by="cli")
+check("13: the next write drops the id that no longer belongs to the name", kept("back") is None and BF.get(BF.BACK) == "older-desk" and r["changed"], record())
 e = refused(lambda: pv.board_set("back", PF, by="cli"))
 check("13: board-set back naming the front by its id is refused (400)", e is not None and e.status == 400, e and e.message)
 pv.board_set("front_agent", ""); pv.board_set("back", "")
-check("13: taking a field off takes its id off", set(record()["board"]) == {"front", "front_id"}, record()["board"])
-for what, sec in (("an id with no name", {"back_id": PB}), ("an id that is no text", {"front": CF, "front_id": 3})):
-    try:
-        BF.parse(sec); ok = False
-    except ValueError:
-        ok = True
-    check(f"13: parse refuses {what}", ok)
+check("13: taking a field off takes its id off", set(record()["board"]) == {"front"} and set(record()["board_ids"]) == {"front"}, record())
+check("13: a damaged board_ids is ignored", BF.current({"front": CF}, "x") == {"front": CF} and BF.current({"front": CF}, {"front": {"name": CF, "id": 3}}) == {"front": CF})
 C.CFG["client"]["session_links"] = ""; SR.reset()
 
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")

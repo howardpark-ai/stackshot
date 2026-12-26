@@ -12,9 +12,10 @@ The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] 
     front_agent    the front's own entry, one object {name, mandate_line, keeper} beside `front` (`name` is the front's name). It stands in for the front's line on the `agents` map of the project the front serves
                    (lay_front_agent) when that map does not list it, so the front's mandate text, keeper mark and membership of the project do not depend on a line of the project's entry
 
-`front` and `back` each keep the session's permanent id beside the name (`front_id`, `back_id`; fleet/sessions_registry.py), where the fleet tool resolves the name at the write. A reader gets the name that session has
-now, never the id (`current`, `named`): the board follows a renamed session with no alias and no write. With no id, no registry or an id it does not hold, the stored name stands. A server from before these keys reads a
-section that holds one as damaged: take them out of the record by hand before going back to one.
+`front` and `back` each have the session's permanent id kept beside them, in the record's own top-level key `board_ids` ({field: {id, name}}), not in `board`: a server from before it reads `board` as it always did
+and carries `board_ids` through a rewrite. An id counts only while its `name` is the one `board` stores, so such a server's rename or board-set wins. A reader gets the name that session has now, never the id (`current`):
+the board follows a renamed session with no alias and no write. With no id, no registry or an id it does not hold, the stored name stands. The registry is above core/: fleet/sessions_registry.py sets NAME_OF when imported,
+and the modules that answer from these fields import it (projects/project_registry.py and, through it, the server and the page tools); a process that loads core/ alone reads the stored names.
 
 A setting left in the file still wins (`[front] agent`, `[audit] agent`, `[audit] builder`, `[audit] main`) until it is deleted; with none, a reader asks here. Stdlib and core only: nothing here
 imports a higher layer, so the settings readers of core/ can ask it. A record that is missing, does not parse or holds no such section answers "" for every field, never an error.
@@ -32,12 +33,13 @@ log = logging.getLogger(__name__)
 SECTION = "board"
 FRONT, BACK, AUDIT_AGENT, BUILDER = "front", "back", "audit_agent", "builder"
 FRONT_AGENT = "front_agent"
-ID_KEYS = {FRONT: "front_id", BACK: "back_id"}          # the key that keeps the field's permanent session id
+IDS = "board_ids"                                        # the record's top-level key beside `board`: {field: {"id": permanent session id, "name": the name it was stored with}}
+ID_FIELDS = (FRONT, BACK)
 NAME_OF: Callable[[str], str | None] | None = None      # permanent id -> the session's name now; fleet/sessions_registry.py sets it (core/ may not import it)
 _TOLD: set[tuple[str, str, str]] = set()                 # the followed names already logged, one line each a process
 FIELDS = (FRONT, BACK, AUDIT_AGENT, BUILDER)             # the fields that hold one agent name
 _AGENT_KEYS = ("name", "mandate_line", "keeper")
-_CACHE: dict[str, Any] = {"sig": None, "fields": {}}
+_CACHE: dict[str, Any] = {"sig": None, "stored": ({}, None)}
 
 
 def _name_ok(v: Any) -> bool:
@@ -70,43 +72,48 @@ def parse(section: Any) -> dict[str, Any]:
         raise ValueError("board is not an object")
     out: dict[str, Any] = {}
     for k, v in section.items():
-        if k == FRONT_AGENT or k in ID_KEYS.values():
+        if k == FRONT_AGENT:
             continue
         if k not in FIELDS:
             raise ValueError(f"board field {k!r} (one of {', '.join((*FIELDS, FRONT_AGENT))})")
         if not isinstance(v, str) or not v.strip() or v != v.strip():
             raise ValueError(f"board field {k} is not a name")
         out[k] = v
-    for k, key in ID_KEYS.items():
-        if key in section:
-            if k not in out or not _name_ok(section[key]):
-                raise ValueError(f"board field {key} is not the session id of a stored {k}")
-            out[key] = section[key]
     if FRONT_AGENT in section:
         out[FRONT_AGENT] = parse_front_agent(section[FRONT_AGENT], out.get(FRONT, ""))
     return out
 
 
-def current(flds: Mapping[str, Any]) -> dict[str, Any]:
-    """`flds` (a section as `parse` answers it) with each name that has a session id beside it brought up to the name that session has now; `front_agent.name` follows `front`. The ids stay."""
+def ids_of(flds: Mapping[str, Any], kept: Any) -> dict[str, str]:
+    """{field: session id} of the `board_ids` value `kept` that still belongs to the names `flds` (a parsed `board` section) stores. Anything else in it is ignored, never a damaged record."""
+    out: dict[str, str] = {}
+    for k in ID_FIELDS:
+        e = kept.get(k) if isinstance(kept, Mapping) else None
+        if isinstance(e, Mapping) and flds.get(k) and e.get("name") == flds[k] and _name_ok(e.get("id")):
+            out[k] = e["id"]
+    return out
+
+
+def keep(flds: Mapping[str, Any], ids: Mapping[str, str]) -> dict[str, dict[str, str]]:
+    """The `board_ids` value that stores `ids` beside the names of `flds`."""
+    return {k: {"id": sid, "name": flds[k]} for k, sid in ids.items() if sid and k in flds}
+
+
+def current(flds: Mapping[str, Any], kept: Any) -> dict[str, Any]:
+    """`flds` (a parsed `board` section) with each name that has a session id (`ids_of`) brought up to the name that session has now; `front_agent.name` follows `front`. Names only: what a reader is given."""
     out = dict(flds)
-    for field, key in ID_KEYS.items():
-        sid, was = out.get(key), out.get(field)
-        now = NAME_OF(sid) if NAME_OF and sid else None
+    for field, sid in ids_of(flds, kept).items():
+        was = out[field]
+        now = NAME_OF(sid) if NAME_OF else None
         if not now or now == was:
             continue
-        if (field, str(was), now) not in _TOLD:
-            _TOLD.add((field, str(was), now))
+        if (field, was, now) not in _TOLD:
+            _TOLD.add((field, was, now))
             log.info("board field %s: the session stored as %s is now %s", field, was, now)
         out[field] = now
         if field == FRONT and isinstance(out.get(FRONT_AGENT), Mapping):
             out[FRONT_AGENT] = {**out[FRONT_AGENT], "name": now}
     return out
-
-
-def named(flds: Mapping[str, Any]) -> dict[str, Any]:
-    """What a reader is given: `current` without the id keys, so names only (the roster publishes it)."""
-    return {k: v for k, v in current(flds).items() if k not in ID_KEYS.values()}
 
 
 def served_project(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> str:
@@ -148,17 +155,17 @@ def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping
 
 
 def read_file(path: Path) -> dict[str, Any]:
-    """`named` of the fields stored in the record file `path` (`_stored`)."""
-    return named(_stored(path))
+    """`current` of the fields stored in the record file `path` (`_stored`)."""
+    return current(*_stored(path))
 
 
-def _stored(path: Path) -> dict[str, Any]:
-    """The fields stored in the record file `path`; {} when it is missing, unreadable or holds none (a damaged section reads as none: the readers fall back as they always did)."""
+def _stored(path: Path) -> tuple[dict[str, Any], Any]:
+    """(the fields stored in the record file `path`, its `board_ids`); ({}, None) when it is missing, unreadable or holds none (a damaged section reads as none: the readers fall back as they always did)."""
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
-        return parse(d.get(SECTION)) if isinstance(d, dict) else {}
+        return (parse(d.get(SECTION)), d.get(IDS)) if isinstance(d, dict) else ({}, None)
     except (OSError, ValueError):
-        return {}
+        return {}, None
 
 
 def _record_path() -> Path:
@@ -175,8 +182,8 @@ def fields() -> dict[str, Any]:
     except OSError:
         sig = (str(p), None)
     if _CACHE["sig"] != sig:
-        _CACHE.update(sig=sig, fields=_stored(p))
-    return named(_CACHE["fields"])
+        _CACHE.update(sig=sig, stored=_stored(p))
+    return current(*_CACHE["stored"])
 
 
 def get(name: str) -> str:
