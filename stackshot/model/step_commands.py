@@ -617,7 +617,7 @@ def only_command(body: str) -> bool:
 _BELOW_RX = re.compile(r"(?<![A-Za-z])(?:commands?\s+below|below\s+commands?|following\s+commands?)(?![A-Za-z])", re.I)
 
 
-_RUN_WORD_RX = re.compile(r"(?<![\w-])(?:run|type|paste|enter|execute)(?![\w-])", re.I)
+_RUN_WORD_RX = re.compile(r"(?<![\w-])(?:run|type|paste|enter|execute|then)(?![\w-])", re.I)
 
 
 def says_below(text: str) -> bool:
@@ -628,7 +628,7 @@ def says_below(text: str) -> bool:
 def command_hosts(bodies: list[str]) -> dict[int, int]:
     """{index of a step that is a command alone (only_command): index of the step that runs it}, for steps drawn together, so a command is drawn inside a step and never as a step of its own. The step that
     runs it says "the command below" or asks to run something (run_cue) and has no command of its own, the commands taken in order; with no such step left, the one the last command went to, else the worded
-    step before it; with none it stays. A line with a run word of its own ("Run `x`") is the step that runs it, unless another step says the command is below. A command typed at a machine's own console (`Type at <host>:`) stays where it is: its box reads that place from its own line."""
+    step before it; with none it stays. A line with a run word of its own ("Run `x`", "then: `x`") is the step that runs it, unless another step says the command is below. A command typed at a machine's own console (`Type at <host>:`) stays where it is: its box reads that place from its own line."""
     below = any(says_below(b) for b in bodies)
     alone = [i for i, b in enumerate(bodies) if only_command(b) and not console_hosts(b) and (below or not _RUN_WORD_RX.search(blank_code(b)))]
     words = [i for i in range(len(bodies)) if i not in alone]
