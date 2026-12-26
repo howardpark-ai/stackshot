@@ -8,7 +8,9 @@ Covers:
   * a connection the upstream closed while it was idle is replaced, also for a write, which is sent once;
   * another certificate name or other authorities never use a connection opened for the first: the call fails and the upstream is sent nothing;
   * a request's own read timeout applies on a reused connection, and the next request is served;
-  * an answer nobody read gives its connection back; long streams do not use up a cap; the clients are closed at shutdown.
+  * an answer nobody read gives its connection back; long streams do not use up a cap; the clients are closed at shutdown;
+  * a rehearsal of moving the listener: changing `[sessions_proxy]` (url and certificate name) sends the sessions page, the app's calls and the sign-in check to the new listener together,
+    and putting the old values back returns all three, with no restart.
 
     tests/run-suite upstream_client        → exit 0 / 1"""
 import asyncio, datetime, os, pathlib, ssl, sys
@@ -21,7 +23,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-NAME, OTHER = "sala.example.test", "other.example.test"
+NAME, OTHER, SCREEN = "sala.example.test", "other.example.test", "screen.example.test"
 ADA, BEA = "ada@example.org", "bea@example.org"
 T = pathlib.Path(_scratch.mkdtemp(prefix="upstream-client-"))
 fails, ran = [], []
@@ -56,11 +58,13 @@ ca, other_ca = _make("test authority"), _make("another authority")
 leaf = _make(NAME, ca)
 (T / "ca.pem").write_bytes(_pem(ca[1]))
 (T / "other-ca.pem").write_bytes(_pem(other_ca[1]))
-(T / "srv.pem").write_bytes(_pem(leaf[1]) + leaf[0].private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+for file, (key, cert) in (("srv.pem", leaf), ("screen.pem", _make(SCREEN, ca))):
+    (T / file).write_bytes(_pem(cert) + key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
 os.environ["SSL_CERT_FILE"] = str(T / "ca.pem")
 (T / "key").write_text("k" * 48 + "\n", encoding="utf-8"); os.chmod(T / "key", 0o600)
 
 from starlette.requests import Request
+from stackshot.core import config as _cfg
 from stackshot.core import sala_app_config as _app_conf
 from stackshot.core import sessions_proxy_config as _proxy_conf
 from stackshot.web import sala_owner as O
@@ -219,6 +223,27 @@ async def main():
         check("110 live streams leave room for one more request", r == (200, b"ok"), r)
         for answer in held:
             await answer._upstream.aclose()
+
+        # ---------------------------------------------- the listener moves, and moves back
+        screen = Upstream()
+        screen_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); screen_ctx.load_cert_chain(str(T / "screen.pem"))
+        screen_server = await asyncio.start_server(screen.handle, "127.0.0.1", 0, ssl=screen_ctx)
+        screen_url = f"https://127.0.0.1:{screen_server.sockets[0].getsockname()[1]}"
+        _cfg.CFG["sala_app"] = {}
+        try:
+            for step, to, host, new, old in (("before the move", url, NAME, up, screen), ("moved", screen_url, SCREEN, screen, up), ("moved back", url, NAME, up, screen)):
+                _cfg.CFG["sessions_proxy"] = {"url": to, "host": host, "key_file": str(T / "key")}      # the only thing that changes
+                O._cache.clear()      # a sign-in answer is otherwise kept for its 60 seconds, whichever listener gave it
+                had, kept = len(new.seen), len(old.seen)
+                page = await answered(await SP._pass_on(request("/page"), _proxy_conf.settings(), ADA, "/page"))
+                app = await answered(await R.relay(request("/app-call"), "/app-call", R.Route()))
+                check(f"{step}: the sessions page and the app's call are answered", page == app == (200, b"ok"), (page, app))
+                check(f"{step}: the sign-in check is answered", (await O.verify("ada-cookie")).kind == "ok")
+                got = [(r["path"], r["headers"].get("host")) for r in new.seen[had:]]
+                check(f"{step}: all three reach the listener the table names, and the other gets nothing", got == [("/page", host), ("/app-call", host), (O.VERIFY_PATH, host)] and len(old.seen) == kept, (got, old.seen[kept:]))
+        finally:
+            del _cfg.CFG["sala_app"], _cfg.CFG["sessions_proxy"]
+            screen_server.close()
 
         # ---------------------------------------------- shutdown
         client = next(iter(U._clients.values()))
