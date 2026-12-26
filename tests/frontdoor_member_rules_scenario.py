@@ -31,7 +31,7 @@ from fastmcp.server.dependencies import get_http_headers
 from starlette.responses import JSONResponse
 
 from stackshot.core import frontdoor_config as fc, frontdoor_identity as ident, frontdoor_signin_config as sc
-from stackshot.frontdoor import app as fdapp, config as fdconf, signin
+from stackshot.frontdoor import app as fdapp, backend as fdback, config as fdconf, signin
 from stackshot.service import member_scope as ms
 
 def secret_file(name, value):
@@ -233,6 +233,45 @@ def grant_part():
         dv._door.check_verify = real_check
     check("token check: the board's answer says the app", ans.status_code == 200 and json.loads(ans.body) == {"email": "pat@example.test", "via": "google", "app": "chatgpt.com"}, (ans.status_code, ans.body))
 
+def session_part():
+    """A browser already signed in to the board (the operator's session cookie) starts an app's sign-in: the cookie signs nothing in. The Allow page is shown, and the account is Google's to ask."""
+    import base64, hashlib, html, urllib.parse
+    import httpx2 as httpx
+    from starlette.applications import Starlette
+    from stackshot.web.auth import oauth, signin as web_signin
+    os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="not-a-real-secret-0123456789")
+    try:
+        provider = oauth._auth()
+    finally:
+        os.environ["STACKSHOT_AUTH"] = "off"
+    provider.set_mcp_path("/mcp")
+    base = str(provider.base_url).rstrip("/")
+    back = "https://claude.ai/api/mcp/auth_callback"      # a callback every board takes as shipped
+
+    async def drive():
+        app = Starlette(routes=provider.get_routes("/mcp"))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base) as c:
+            reg = await c.post("/register", json={"redirect_uris": [back], "token_endpoint_auth_method": "none"})
+            c.cookies.set(web_signin._UI_COOKIE, web_signin._ui_sign(json.dumps({"email": "operator@example.test", "exp": time.time() + 600, "iat": time.time()})))
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(b"v" * 48).digest()).rstrip(b"=").decode()
+            start = await c.get("/authorize", params={"response_type": "code", "client_id": reg.json()["client_id"], "redirect_uri": back, "state": "s", "code_challenge": challenge,
+                                                      "code_challenge_method": "S256", "resource": base + "/mcp"})
+            page = await c.get(start.headers["location"])
+            form = {k: html.unescape(v) for k, v in re.findall(r'name="(txn_id|csrf_token)" value="([^"]*)"', page.text)}
+            yes = await c.post(start.headers["location"].split("?")[0], data={**form, "action": "approve"})
+            return start, page, yes
+    start, page, yes = asyncio.run(drive())
+    check("existing session: the app's sign-in goes to the Allow page, not back to the app", start.status_code == 302 and "/consent" in start.headers["location"], (start.status_code, start.headers.get("location"), start.text))
+    check("existing session: the Allow page waits for an answer and names no one as signed in", page.status_code == 200 and 'value="approve"' in page.text and "operator@example.test" not in page.text, (page.status_code, page.text[:300]))
+    to = urllib.parse.urlsplit(yes.headers.get("location", ""))
+    check("existing session: Allow goes to Google's account chooser, with no code for the app", yes.status_code == 302 and to.hostname == "accounts.google.com"
+          and urllib.parse.parse_qs(to.query).get("prompt") == ["consent select_account"] and "login_hint" not in to.query, (yes.status_code, yes.headers.get("location"), yes.text[:300]))
+
+def plain_part():
+    backends = fdback.Backends(SETTINGS); backends.signed_as = ident.own_only
+    hdr, _ = backends.http_headers("own", "pat")
+    check("the front door's own reads and notes to a board sign the member as they are, not as a held connection", ident.verify(SECRET.encode(), hdr[ident.HEADER]) == "pat", hdr.get(ident.HEADER, "")[:40])
+
 def signin_part():
     settings, _ = sc.parse({"frontdoor_signin": {"board_verify_url": "http://127.0.0.1:1/frontdoor/verify", "verify_secret_file": secret_file("verify.key", "verify-secret-0123456789abcdef"),
                                                   "members_file": str(members_path)}})
@@ -262,6 +301,8 @@ try:
     front_part(fd.url)
     grant_part()
     signin_part()
+    session_part()
+    plain_part()
 finally:
     for s in reversed(started):
         s.stop()
