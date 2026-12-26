@@ -828,7 +828,7 @@ def take(out_dir: str | None, extras: list[str], lock_timeout: float, max_hold: 
                 with held_locks(cfg, xlock, queues, next_id, lock_timeout, max_hold, board_head, abandoned) as (since, head):
                     stop_at = since + max_hold
 
-                    def check() -> None:
+                    def check(stop_at: float = stop_at) -> None:
                         if time.monotonic() >= stop_at:
                             raise CopyError(f"the copy under the locks did not finish within {max_hold:g} s of the first lock{_gave_up(abandoned)}")
                     next(t for t in trees if t.name == "store").staged.pop("next-id", None)      # rewritten in place: always read again under its lock
