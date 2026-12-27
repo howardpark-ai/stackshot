@@ -1,7 +1,7 @@
 """wait_fixes.py: the server's own corrections of a wait, and the window of the old wait parameters.
 
 A wake that is the whole of a wait is parked by the write itself (`_date_only_wait`) or, for what is already stored, by the ten-minute filing pass (`_wake_park`); a next line that states a wait in words is turned
-into the wait by the same pass (`_wait_end_fix`, with the facts it reads in `_wait_end_facts`; `_wait_end_sent_back` is the mover's own refusal of one); an idle item that waits only on an outsider is stored as a relay wait by the same pass (`_outside_park`). The two notes a wake with no hold draws on the reply
+into the wait by the same pass (`_wait_end_fix`, with the facts it reads in `_wait_end_facts`; `wait_end.sent_back` is the mover's own refusal of one); an idle item that waits only on an outsider is stored as a relay wait by the same pass (`_outside_park`). The two notes a wake with no hold draws on the reply
 (`_wake_window_note`, `_wake_step_note`) and what they read (`_wake_alone_on_agent`, `_wake_step_found`) are here too, with the readers of what holds an item on hold (`_hold_held_by`, `_hold_set`: the update and the
 until pass share them), the note a hold on an anchored thread owes (`_anchored_wait`), the date a wait that came with a kind and no date gets (`_fallback_wait_date`), the mark of a fix on the item
 (`_record_fixes`) and the window in which the old parameters wake, ask_by and hold are still accepted as aliases of `until` (`_wait_alias_until`, `_wait_alias_check`, `_wait_alias_gate`).
@@ -43,7 +43,6 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import proofs as _proofs
-from stackshot.service import released as _relsvc
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
 from stackshot.service import wait_gates as _wait_gates
@@ -310,17 +309,8 @@ def _wait_end_facts() -> "_we.Facts":
         return out
 
     return _we.Facts(machines={k: f for k, (f, _r) in boxes.items()}, online=frozenset(f.lower() for f, r in boxes.values() if r and _lv.puller_online(r)),
-                     own_repo=_cfg.canon_repo(_relsvc._own_repo()), released=frozenset(a.lower() for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)),
+                     own_repo=_cfg.canon_repo(_rlive._own_repo()), released=frozenset(a.lower() for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)),
                      item_prs=prs, item_anchors=scoped, anchor_url=_anc.takes_link, old_off=_item_read._old_wait_off(), paused=_watch.paused())
-
-
-def _wait_end_sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
-    """The mover sends a wait the server set back (clear_after, clear_wait, step_proof "none"): each token of the given kinds that server_fixes marks for WAIT_END is unmarked and declined, so the
-    server leaves that line alone until its words change."""
-    for tok in _sf.mark_tokens(meta, _sf.WAIT_END):
-        if _we.kind_of_token(tok) in kinds:
-            _sf.unmark(meta, _sf.WAIT_END, tok)
-            _sf.decline(meta, _sf.WAIT_END, tok)
 
 
 def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, memo: "list[Any] | None" = None) -> str:

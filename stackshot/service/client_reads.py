@@ -285,7 +285,7 @@ def _own_fleet(fleet: dict) -> dict:
         for field in ("master", "master_session"):
             if machine.get(field) and not _scope.own(machine[field]):
                 machine[field] = ""
-        out[letter] = {"machine": machine, "sessions": mine}
+        out[letter] = {"machine": machine, "sessions": {sid: {**row, "url": ""} for sid, row in mine.items()}}
     return out
 
 
