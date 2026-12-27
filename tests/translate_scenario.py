@@ -1304,5 +1304,64 @@ check("role: an answered or closed decision's line is not told that none of it h
 check("role: an answered option's label is still asked for as a choice", "label of a button" in system_of(fake, "Move it"), system_of(fake, "Move it")[-600:])
 check("role: the instructions keep who does what and add no cause", "add no cause" in tr.SYSTEM and "takes Y out of Z" in tr.SYSTEM)
 
+# ---------------------------------------------------------------- 30  what the model is given, and what it is not rejected for
+reset(); configure(enabled=True, daily_cap_usd=1)
+SID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+OPENED = f"{SID}: move one module per change, starting with the reader"
+
+
+def restored(p, answer):
+    """The field put back together, or why it was refused."""
+    try:
+        return p.restore(answer)
+    except tr.Rejected as e:
+        return f"rejected: {e}"
+
+p = tr.prepare(OPENED, [SID])
+check("session id: a step's opener is not sent in pieces", p.request() == "1| move one module per change, starting with the reader", p.request())
+check("session id: ... and comes back as written", restored(p, f"1| {KO}") == f"{SID}: {KO}")
+p = tr.prepare(f"Ask {SID} about the reader", [])
+check("session id: inside a sentence it is one mark", len(MARK.findall(p.request())) == 1 and restored(p, f"1| {MARK.search(p.request()).group()} {KO}") == f"{SID} {KO}", p.request())
+
+
+def legend(source, names=()):
+    """The lines of the call's instructions that say what a mark stands for."""
+    p = tr.prepare(source, list(names))
+    marks = MARK.findall(p.request())
+    return [x for x in p.system().splitlines() if MARK.match(x)] if marks else []
+
+
+got = legend("If there is no `+`, stop.")
+check("marks: the model is told the code a mark stands for", len(got) == 1 and "`+`" in got[0], got)
+got = legend("Robin picked the second plan.", ["Robin"])
+check("marks: ... and the name", len(got) == 1 and "Robin" in got[0], got)
+got = legend("Read https://example.com/a and tracker#12 before the change")
+check("marks: a link or an id is not told", got == [], got)
+
+HE_DA = "\uD568\uAED8 \uD655\uC778\uD558\uACE0 \uB2EB\uB294\uB2E4"                  # a Korean sentence in the plain register
+PLAIN_KO = f"{HE_DA.split()[0]} daemon {HE_DA}"                                    # its writer's own, with an English word: it is sent
+check("register: Korean text with an English word is sent", tr.wants(PLAIN_KO))
+check("register: a source already in the plain register may stay so", rejected(PLAIN_KO, lambda r: joined([(1, HE_DA)])) == "", rejected(PLAIN_KO, lambda r: joined([(1, HE_DA)])))
+two = f"Move the reader into its own module today\n{PLAIN_KO}"
+check("register: ... on its own line only, an English line is still held to the polite register",
+      rejected(two, lambda r: joined([(1, HE_DA), (2, HE_DA)])) == "plain register" and rejected(two, lambda r: joined([(1, KO), (2, HE_DA)])) == "")
+for noun in ("\uC720\uC9C0", "\uAC10\uC9C0", "\uBC30\uC9C0"):          # keeping, detection, badge
+    check(f"register: a label ending in the noun {noun} is taken", not tr._plain(f"{KO} {noun}"))
+
+SHORT = "Make the second account and drop the old permission later, once the machine has held."
+thinking = 2_000          # output tokens a model spends before its answer
+
+
+class Thinks(Fake):
+    def __call__(self, system, user, max_tokens):
+        self.stop = "max_tokens" if max_tokens <= thinking else "end_turn"
+        return super().__call__(system, user, max_tokens)
+
+
+step = put(1, "Lock the machine down", next=SHORT)
+fake = Thinks()
+run(translator(fake), "a1", step)
+check("budget: a short step is not cut off by the model's thinking", cache_of("a1")["strings"].get(tr.key(SHORT)) == f"{KO} {SHORT}" and not cache_of("a1")["tries"], cache_of("a1"))
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
