@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test for tools/single_writer.py: a file written by one step (a generator) is not edited by hand in a pull request.
 Fixture data only: a throwaway git repository in a scratch folder (global git config off) that holds the list `.github/single-writer-files`, a
-stand-in `tools/tool_text.py` (its `check` passes when tests/tool_text.snapshot.json equals source.txt, as the real one passes when the snapshot is the
+stand-in `tools/tool_text.py` (its `check` passes when tests/tool_text.snapshot/all.json equals source.txt, as the real one passes when the snapshot is the
 live text), and the script run as a subprocess with --base and --head.
 
 Covers: an empty list or a list of comments passes; a change to an unlisted file passes; the listed file edited the way the generator writes it passes;
@@ -12,7 +12,7 @@ known for is a configuration error whatever the PR changes; a generator check th
 names only files with a generator and every page written in parts.
 
     tests/run-suite single_writer   (or python3, stdlib only)   → exit 0 / 1"""
-import contextlib, importlib.util, io, os, subprocess, sys
+import contextlib, importlib.util, io, os, subprocess, sys, tomllib
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -28,11 +28,12 @@ def check(name, cond, got=None):
 ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": tmp, "LANG": "C.UTF-8",
        "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
        "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
-SNAP = "tests/tool_text.snapshot.json"
+SNAPDIR = "tests/tool_text.snapshot/"
+SNAP = SNAPDIR + "all.json"
 LIST = ".github/single-writer-files"
 FAKE_GEN = '''import sys
 src = open("source.txt").read()
-snap = open("tests/tool_text.snapshot.json").read()
+snap = open("tests/tool_text.snapshot/all.json").read()
 if sys.argv[1] == "check":
     sys.exit(0 if snap == "snapshot of: " + src else 1)
 '''
@@ -67,7 +68,7 @@ def verdict(repo, extra=None):
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
 
 HEADER = "# the files one step writes\n\n"
-LISTED = HEADER + SNAP + "\n"
+LISTED = HEADER + SNAPDIR + "\n"
 
 rc, out = verdict(fresh(""))
 check("an empty list passes", rc == 0, (rc, out))
@@ -128,7 +129,7 @@ git(repo, "rm", "-q", SNAP); generate(repo)
 rc, out = verdict(repo)
 check("the listed file deleted and written again by the generator passes (no change)", rc == 0, (rc, out))
 
-repo = fresh(HEADER + "  " + SNAP + "  \n# docs/other.md\n\n")
+repo = fresh(HEADER + "  " + SNAPDIR + "  \n# docs/other.md\n\n")
 write(repo, SNAP, "by hand\n")
 rc, out = verdict(repo)
 check("a path with spaces around it is read, a comment line is not a path", rc == 1, (rc, out))
@@ -234,7 +235,7 @@ for code in (2, 3, 127):
 rc, out = verdict(with_check("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"))
 check("a generator check that is killed is not a refusal", unjudged(rc, out), (rc, out))
 repo = with_fragments()
-write(repo, LIST, HEADER + SNAP + "\n" + FILE + "\n"); write(repo, "tools/tool_text.py", "raise SystemExit(2)\n")
+write(repo, LIST, HEADER + SNAPDIR + "\n" + FILE + "\n"); write(repo, "tools/tool_text.py", "raise SystemExit(2)\n")
 write(repo, SNAP, "regenerated\n"); write(repo, FILE, "# by hand\n")
 rc, out = verdict(repo)
 check("a hand edit is still refused beside a file that cannot be judged", rc == 1 and f"{FILE}: edited" in out and f"{SNAP}: edited" not in out, (rc, out))
@@ -281,7 +282,9 @@ check("tool_text check that crashes reading the live text exits 2", rc == 2 and 
 # the repository's own list: every path has a generator
 spec = importlib.util.spec_from_file_location("single_writer", SCRIPT); sw = importlib.util.module_from_spec(spec); spec.loader.exec_module(sw)
 real = sw.read_list(open(os.path.join(STACK, LIST), encoding="utf-8").read())
-check("the list of this repository names the tool-text snapshot", SNAP in real, real)
+with open(os.path.join(STACK, ".github/mergequeue.toml"), "rb") as fh: queued = tomllib.load(fh)["conflict_paths"]
+on_disk = sorted(SNAPDIR + f for f in os.listdir(os.path.join(STACK, SNAPDIR)))
+check("the list of this repository names the tool-text snapshot", sw.SNAPSHOT == SNAPDIR and SNAPDIR in real and sorted(queued) == on_disk, (real, sorted(set(queued) ^ set(on_disk))))
 dspec = importlib.util.spec_from_file_location("docs_parts", DP); dp = importlib.util.module_from_spec(dspec); dspec.loader.exec_module(dp)
 check("the list of this repository names every page written in parts", all(f"docs/{n}.md" in real for n in dp.SPLIT), real)
 check("the split docs single_writer knows are the ones docs_parts builds", tuple(sw.DOCS_SPLIT) == tuple(dp.SPLIT), (sw.DOCS_SPLIT, dp.SPLIT))

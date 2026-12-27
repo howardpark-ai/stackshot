@@ -27,7 +27,7 @@ ROOT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-livecheck-"))
 SRC = (STACK / "release.sh").read_text()
 BLOCK = re.search(r"^# --- the live check after a release \(begin.*?^# --- the live check after a release \(end\) ---$", SRC, re.S | re.M).group(0)
 FUNCS = "\n".join(re.search(pat, SRC, re.S | re.M).group(0) for pat in (r"^q_log\(\) \{[^\n]*$", r"^q_locked\(\) \{.*?^\}$", r"^read_good\(\) \{.*?^\}$",
-                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$"))
+                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$", r"^stage_event\(\) \{.*?^\}$"))
 GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "RELEASE_", "STACKSHOT_"))}
 
