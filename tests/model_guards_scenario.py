@@ -374,7 +374,7 @@ check("6d wake: a stored ask that does not parse still gets the generic question
 # a decision open on an item that is parked and wakes again comes back as that decision, never as an unrelated question
 SDRAFT = "Hi Sam,\n\nThursday works for me.\n\nOliver"
 SOPTS = [{"label": "Send", "line": "Send the reply as written", "recommended": True}, {"label": "Change it", "line": "Change the wording first", "recommended": False},
-         {"label": "Don't send", "line": "Drop the reply", "recommended": False}]
+         {"label": "Leave it unsent", "line": "Drop the reply", "recommended": False}]
 item(501, needs=[OWN], mover=OWN, next=f"{OWN}: send the reply to Sam (the text is in the draft)", draft=SDRAFT)
 upd(501, wake=day(3), **PARK, next=f"{BACK}: wait for Thursday")
 check("6g park: a send step with its draft and no ask parks (setup)", not mt(501).get("ask") and mt(501).get("draft") == SDRAFT, mt(501))
@@ -382,8 +382,8 @@ wake_all()
 w501 = rd(501)
 check("6g wake: a send step closed by the park comes back as a decision that names the reply draft, not as the generic question about the item",
       mt(501)["needs"] == ["decision"] and "what to do with" not in mt(501)["ask"] and "draft" in mt(501)["ask"].lower(), mt(501))
-check("6g wake: ...with Send, Change it and Don't send, and the draft shown again (not retired)",
-      [o["label"] for o in mt(501).get("options") or []] == ["Send", "Change it", "Don't send"] and bool(_draft.of(w501)), mt(501))
+check("6g wake: ...with Send, Change it and Leave it unsent, and the draft shown again (not retired)",
+      [o["label"] for o in mt(501).get("options") or []] == ["Send", "Change it", "Leave it unsent"] and bool(_draft.of(w501)), mt(501))
 item(504, needs=[OWN], mover=OWN, next=f"{OWN}: send the reply to Sam (the text is in the draft)", draft=SDRAFT)
 upd(504, wake=day(3), **PARK, next=f"{BACK}: wait for Thursday")
 r504 = rd(504); r504["metadata"]["draft_answered"] = True      # he picked Send and the session has not sent the text yet

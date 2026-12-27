@@ -1,54 +1,13 @@
 #!/usr/bin/env python3
 """tools/mq_replay.py — the cases the merge queue (`salamander mq`) is tested on by replaying past pull requests whose outcome is known.
 
-The queue is tried on about twenty PRs the old release path (release.sh) already decided: merged ones must come out of the queue as a passing group
-whose tree is the tree of the old merge; refused ones must be refused for the same reason. This file holds the first step, `build-cases`: it reads the release
-logs and git history and writes tests/mq_replay/cases.json, which is checked in, so the cases outlive the logs (logs are not kept for ever).
-
     python3 tools/mq_replay.py build-cases [--repo DIR] [--logdir DIR] [--out FILE] [--main-ref origin/main] [--remote URL] [--repo-owner LOGIN]
                                            [--trigger SHA] [--selection FILE] [--verify fetch|local|none] [--strict]
     python3 tools/mq_replay.py build-cases --check [--repo DIR] [--cases FILE] [--main-ref origin/main] [--remote URL]
                                            [--verify local|fetch|none] [--allow-missing] [--strict]
 
-`--repo-owner LOGIN` is the repository's own owner login (default: read from a github.com remote url); a PR whose head branch is in that namespace records no `owner`,
-and the build refuses to write an owner it cannot derive: it stops with exit 2. `--cases FILE` is the
-file `--check` verifies (default tests/mq_replay/cases.json).
-
-Stdlib only. The checkout is read with `git -C DIR` and never changed: no checkout, no switch, no push, no fetch into it; only refs it already has are read (the
-caller fetches origin first). Scratch (a temp folder, locked with flock while it runs, removed on every way out, a SIGTERM included) holds two bare repositories:
-one empty, where each sha that main's history does not hold is fetched from the remote by itself (`git fetch <remote> <sha>`, depth 1), and one that borrows the
-checkout's objects (alternates) and receives git's own writes, so `git merge-tree --write-tree` leaves nothing in the checkout.
-
-How a past PR is reproduced (the rules, in this order):
-
-  * Merged PR: base = M^1 for M the merge commit; head = the head the old path merged, with release.sh's own `Merge branch 'main' into ...` commits peeled off
-    (M^2, then ^1 while the subject starts that way), so the queue does the merge of main itself. A selection entry may ask for `"head": "queue"`: the head the
-    attempt started with (the log's `(head <sha>)`), for a PR whose old path mended a conflict by a merge of its own.
-  * Refused attempt: base = main's first-parent tip before the time of the log's `FAILED at ...` line (`git rev-list -1 --first-parent --before=<time>`);
-    head = the attempt's `(head <sha>)` (or, when that line is missing, the sha of `merging main into <sha>`; the `(head ...)` line wins when both are there). Only a refusal with a queue equivalent is kept: a check
-    failure (`a check failed: X=fail`, expected `refused: a check failed: X=fail`, and the check states are the fixture) or a conflict with main (`refused:
-    conflicts with main (<files>)`); `still pending`, `UNKNOWN`, deploy and merge errors have none and are dropped.
-  * A group: the PRs were queued within minutes of each other, on one tip. The group base is main's tip named by the earliest `main's tip <sha>` line of the
-    group's attempts. Main's tip at the first attempt's start is older than that: a release waits for its PR's checks first (tens of minutes), and only then
-    reads main, which has moved on meanwhile. The old path judged the PRs against the tip of that first line and retested on every later tip (each later
-    `main's tip` line is such a retest), so the earliest line is the tip the group was first tried against, and the later lines are not the base. Without any
-    such line the base is main's first-parent tip before the earliest attempt start; the selection's `group_base` overrides both. Each PR keeps its own base
-    (M^1 or the refusal's) beside it.
-  * Only a case whose base contains the commit that made `queue/**` run the workflow (--trigger, 0101010) can run CI, so others are dropped.
-  * Every sha must exist: one that main's history holds is read there; any other (a refused attempt's head, often not the PR's final one) is fetched by itself from
-    the remote. A case with a sha that is not recoverable (the log names none, it is ambiguous or unknown, or the remote does not give it) is dropped, and the drop
-    is printed and recorded under "dropped".
-
-Per PR the file records: pr, attempt, known_outcome (merged | refused), head, queue_head, base, branch and owner (from the PR's `Merge pull request #N from owner/branch`
-commit, else the log; no `owner` key means the repository's own owner, so the file names no login of the instance), checks (the states the PR showed: pass | fail | pending | cancel, exactly), and for a merged PR the merge commit, its tree and main's run
-(result, run id, the covering commit, suites that failed only when measured); for a refused one the stage, the log's words, the expected queue reason, the
-conflict files and the time of the refusal. `offline_merge` is what `git merge-tree` says of head into the PR's base (clean, equal to M's tree, conflicted files):
-a merged PR that merges clean must have M's tree (unless its head is the queue-time one, `head_mode` "queue", which lacks what the author pushed later). A case has id, kind (merged | refused | group), prs, base and expected_tree (M's tree for a single merged case).
-
-`--check` reads cases.json and verifies it against git without writing anything: the shape, every sha present (`--verify local`, the default, reads the checkout;
-`fetch` also fetches the missing ones by sha; `--allow-missing` turns a missing sha into a warning), and for each PR that the merge-tree of head and base is what
-the file says, and for a merged PR that merges clean equal to M's tree. It checks shas and trees, not how a base was derived (the group and refusal base
-rules are applied by `build-cases` only). Exit 0 / 1 (a failed check or, with --strict, a drop) / 2 (usage, or the logs cannot be read)."""
+How a past PR is reproduced, what the file records and what `--check` verifies: docs/merge-queue-replay.md.
+Exit 0 / 1 (a failed check or, with --strict, a drop) / 2 (usage, or the logs cannot be read)."""
 from __future__ import annotations
 
 import argparse
