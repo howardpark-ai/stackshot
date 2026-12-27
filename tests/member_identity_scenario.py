@@ -9,26 +9,18 @@ store, no network, no server process; the tools are called through the server's 
   6  own board the only member of a hosted board, who does not run the instance: their app's writes go through on the first try, recorded as their app, never their answer
 
     tests/run-suite member_identity        -> exit 0 / 1"""
-import asyncio, datetime, json, logging, os, pathlib, re, subprocess, sys, threading, time
+import asyncio, datetime, json, logging, os, pathlib, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="memberidentity-"); T = pathlib.Path(tmp)
 toml = _instance.drop_members(_instance.apply(_instance.base_toml()))
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
 toml += ('\n[[members]]\nname = "Pat"\nemails = ["pat@example.org"]\nadmin = true\n'
          '\n[[members]]\nname = "Kim Lee"\nemails = ["kim@example.org"]\n'
          '\n[[members]]\nname = "Robin"\nemails = ["robin@example.org"]\nadmin = true\n'
          '\n[[members]]\nname = "Sam"\n')
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, prefixes=True, require_marks=False, sessions="sala")   # the fixture registry, never the host's
 for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID"): os.environ.pop(k, None)
 for d in ("store/a", "fleet/a", "sala/a", "brain/projects", "secrets", "state/anchor-hub"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))

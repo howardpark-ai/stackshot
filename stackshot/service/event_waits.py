@@ -34,7 +34,7 @@ from stackshot.service import released_live as _live
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
-from stackshot.service.store import _legacy_hold, _load_open
+from stackshot.service.store import _load_open
 from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held

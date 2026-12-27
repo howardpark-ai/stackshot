@@ -13,7 +13,7 @@ The seven words, as an older item stored them:
   blocked    after names an item, and supplies: one line, what that item's output gives this one
   parked     on hold with a wake date (a date alone is a wait until it, outside a hand-off, and states no park), and either the owner's recorded words for it (cap_ok) or a wait_basis
   verifying  proof (one line: what proves it works) and end (YYYY-MM-DD, today to 30 days out, when the checking ends); needs names an agent session.
-             The end date stands as the item's wait, like a wake (waiting.py reads it): no separate wake, no idle nudge before it
+             A stored `end` is no date of a wait: the model and the watchers read none
 
 A closed item keeps status completed and its outcome and has no state: a close drops the state and its carry fields. The carry fields the
 states add are step, party, chase, supplies, proof and end (expected_by and expected_reason, which a doing item once carried, stay in CARRY_FIELDS only so that a write drops a stored one); the others (next, ask, after, wake, cap_ok, wait_basis, needs) are
@@ -39,8 +39,7 @@ CARRY = {"doing": (), "your-call": (), "your-step": ("step",), "outside": ("part
          "blocked": ("supplies",), "parked": (), "verifying": ("proof", "end")}
 CARRY_FIELDS = ("expected_by", "expected_reason", "step", "party", "chase", "supplies", "proof", "end")      # the fields states add to metadata; a state change drops the ones its state does not own (expected_by and expected_reason: no state owns them now, so a write that touches the state drops a stored one)
 RETIRED_FIELDS = ("expected_by", "expected_reason")      # a doing item no longer carries an expected time: a write that passes one is accepted, nothing is stored, and the reply says so
-RETIRED_INPUT_FIELDS = ("party", "chase", "end", "proof")      # the fields of inputs no call passes any more (retired_inputs.py): an item an older write left one on keeps it, and the readers still take it (model.derive, watchers, the item page); no write drops one
-DATE_FIELDS = ("chase", "end")
+RETIRED_INPUT_FIELDS = ("party", "chase", "end", "proof")      # the fields of inputs no call passes any more (retired_inputs.py): an item an older write left one on keeps it (no write drops one, a close does); the model, the watchers and the item page do not read it
 DAY_S = 86400.0
 VERIFYING_MAX_DAYS = 30
 AGENT_STATES = ("doing", "blocked", "verifying")      # the states whose move is an agent's

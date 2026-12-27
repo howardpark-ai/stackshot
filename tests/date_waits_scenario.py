@@ -152,8 +152,8 @@ holds that every reader takes it, and that an item without one reads as it alway
     UO = item(until=day(-1))["metadata"]; UF = item(until=day(2))["metadata"]; UT = item(until=at(2, "09:30"))["metadata"]
     check("stored_kind: an until-only item reads time; a stored kind stands; none is none", WK.stored_kind(UF) == "time" and WK.stored_kind({"wait_kind": "relay", "until": day(2)}) == "relay" and WK.stored_kind({}) == "" and WK.stored_kind({"wake": day(2)}) == "")
     check("time_epoch / backstop_epoch / next_moment: the until, by the minute when it has one", WK.time_epoch(UT) == ep(at(2, "09:30")) and WK.backstop_epoch(UT) == ep(at(2, "09:30")) and WK.next_moment(UT) == ep(at(2, "09:30")) and WK.time_epoch(UF) == ep(day(2)))
-    check("time_epoch: the until wins over a wake, and a verifying item's end date is only the fallback", WK.time_epoch({"until": day(3), "wake": day(1)}) == ep(day(3)) and WK.time_epoch({"state": "verifying", "end": day(2)}) == W.due_epoch(day(2))
-          and WK.time_epoch({"state": "verifying", "end": day(2), "until": day(5)}) == ep(day(5)))
+    check("time_epoch: the until wins over a wake, and an old end date is no date to it", WK.time_epoch({"until": day(3), "wake": day(1)}) == ep(day(3))
+          and WK.time_epoch({"state": "verifying", "end": day(2), "until": day(5)}) == ep(day(5)) and WK.time_epoch({"state": "verifying", "end": day(2)}) is None)
     check("can_end / watches: an until-only wait can be ended and is watched", WK.can_end(UF) and WK.watches({"status": "open", "metadata": UF}) and not WK.watches({"status": "completed", "metadata": UF}) and not WK.watches({"status": "open", "metadata": {"needs": [BACK]}}))
     check("due: an until-only wait is due as time once its minute has passed, not before", WK.due({"metadata": UO}, now) == "time" and WK.due({"metadata": UF}, now) == "" and WK.due({"metadata": UT}, ep(at(2, "09:30")) - 1) == "" and WK.due({"metadata": UT}, ep(at(2, "09:30"))) == "time")
     check("due: a turn that failed is left alone for the backoff, and next_moment says when it is looked at again", WK.due({"metadata": {**UO, "watch": {"failed_at": now - 60}}}, now) == ""
@@ -298,8 +298,6 @@ holds that every reader takes it, and that an item without one reads as it alway
     check("held_only_for_recycle (both renderers): a hold that stands on an until is not released by a recycle, as one that stands on a wake is not",
           all(not mod_.held_only_for_recycle(hu, []) and not mod_.held_only_for_recycle(hw, []) and mod_.held_only_for_recycle(hn, []) and not mod_.held_only_for_recycle(hn, ["a9"]) for mod_ in (RR, UR)))
     check("recycle_svc._held_only_for_recycle: the same through the server, from the files", not recycle_svc._held_only_for_recycle(hu) and recycle_svc._held_only_for_recycle(hn))
-    vf = lambda **kw: {"status": "open", "metadata": {"state": "verifying", "end": day(2), "needs": [BACK], "project": "projects/quill", **kw}}
-    check("waits_on_end (both renderers): a verifying item waits on its end date only when it stores no until", all(mod_.waits_on_end(vf()) and not mod_.waits_on_end(vf(until=day(3))) for mod_ in (RR, UR)))
 
     # the wake park reads an until as the wake
     w4 = sitem(914, until=day(3), needs=[BACK], mover=BACK)

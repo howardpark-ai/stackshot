@@ -1,4 +1,29 @@
 {
+ "a close that writes attached fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "project": "projects/example",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "Refused: 7 problems in this call; fix all of them and send the call once more.\n(1) closing a1 needs outcome, reason; accepted form: complete(item_id=\"a1\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too.\n(2) outcome_text line is not a `- ` bullet: \"Shipped.\"; write short `- ` bullets, one fact each (at most 8 lines of 120 characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); details go on the project page\n(3) a completed item keeps no draft (a close drops it); draft goes with an open item\n(4) a completed item keeps no links (a close drops them); they go with an open item\n(5) a completed item keeps no draft_head (a close drops it); draft_head goes with an open item\n(6) the draft holds a link line (\"Gmail draft: https://mail.google.com/x\"). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field (links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines), unless the same URL is in links or is a Gmail address.\n(7) draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it\nNot checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):\n- the checks of the item as this call would store it (its mover, the wait's reason and end, the decision, the steps, the hand-off) (they read what the faults above leave open)"
+ },
  "a close with an outcome text": {
   "item": {
    "description": "- Goal: Done when it is done\n- A second bullet",
@@ -23,6 +48,47 @@
    "subject": "[home] an item"
   },
   "reply": "Refused: 2 problems in this call; fix all of them and send the call once more.\n(1) closing a1 needs outcome; accepted form: complete(item_id=\"a1\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too.\n(2) outcome_text line is not a `- ` bullet: \"Shipped with g7.\"; write short `- ` bullets, one fact each (at most 8 lines of 120 characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); details go on the project page\nNot checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):\n- the checks of the item as this call would store it (its mover, the wait's reason and end, the decision, the steps, the hand-off) (they read what the faults above leave open)"
+ },
+ "a filing edit over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "brief": "Question: which color?\nNext: ship it",
+    "canvas": 3,
+    "draft": "Hello there.",
+    "draft_closed": [],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "links": [
+     {
+      "label": "The page",
+      "url": "https://example.com/page"
+     }
+    ],
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "priority": "p1",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\nlinks:\nThe page: https://example.com/page\ncanvas: 3\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\npriority: p1\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)"
  },
  "a new ask": {
   "item": {
@@ -229,6 +295,98 @@
   },
   "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main (picks it up when the wait ends)\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\ntimeline:\n- <day> <time> falcon-main: falcon-main parked this item until 2099-03-02 (no reason was given).\nmodel: waiting on a time (until 2099-03-02) \u00b7 mover falcon-main \u00b7 derived: wait_kind\nproject: projects/example\nneeds: decision\nask: Which one should ship?\npriority: p2\ndue: 2099-04-01\nuntil: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part, by the page's own URL (an artifact, a document or a mockup page), name a canvas of the board with the canvas parameter (canvas=<number>), never as a link or number in the ask, or put the text to decide on in draft, or add a canvas that links this item in its opening part."
  },
+ "brief none over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "canvas": 3,
+    "draft": "Hello there.",
+    "draft_closed": [],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "links": [
+     {
+      "label": "The page",
+      "url": "https://example.com/page"
+     }
+    ],
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nlinks:\nThe page: https://example.com/page\ncanvas: 3\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)"
+ },
+ "brief set": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "brief": "Question: which color?\nNext: ship it",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part, by the page's own URL (an artifact, a document or a mockup page), name a canvas of the board with the canvas parameter (canvas=<number>), never as a link or number in the ask, or put the text to decide on in draft, or add a canvas that links this item in its opening part."
+ },
+ "canvas the board has not": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "project": "projects/example",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "Refused: canvas 9 is not a canvas of this board. Add the page first (the canvas tool, action=add) and pass the number it returns; canvas=<number of a canvas of this board>, for example canvas=12 (clear_canvas=true removes it)"
+ },
  "clear_ask": {
   "item": {
    "description": "- Goal: Done when it is done\n- A second bullet",
@@ -254,6 +412,49 @@
    "subject": "[home] an item"
   },
   "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead."
+ },
+ "clear_ask over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "brief": "Question: which color?\nNext: ship it",
+    "canvas": 3,
+    "canvas_past": true,
+    "canvas_past_of": [
+     "Which one should ship?",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    "draft": "Hello there.",
+    "draft_closed": [
+     "Oliver: Which one should ship?"
+    ],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\ncanvas: 3 (the earlier question's)\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead."
  },
  "clear_ask with a new ask": {
   "item": {
@@ -306,6 +507,131 @@
   },
   "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead."
  },
+ "clear_brief over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "canvas": 3,
+    "draft": "Hello there.",
+    "draft_closed": [],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "links": [
+     {
+      "label": "The page",
+      "url": "https://example.com/page"
+     }
+    ],
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nlinks:\nThe page: https://example.com/page\ncanvas: 3\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)"
+ },
+ "clear_canvas over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "brief": "Question: which color?\nNext: ship it",
+    "draft": "Hello there.",
+    "draft_closed": [],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "links": [
+     {
+      "label": "The page",
+      "url": "https://example.com/page"
+     }
+    ],
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\nlinks:\nThe page: https://example.com/page\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)"
+ },
+ "clear_draft over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask_left": {
+     "ask": "Which one should ship?",
+     "at": "<epoch>",
+     "by": "",
+     "how": "moved",
+     "why": "this write changed its draft, draft_head"
+    },
+    "brief": "Question: which color?\nNext: ship it",
+    "canvas": 3,
+    "canvas_past": true,
+    "canvas_past_of": [
+     "Which one should ship?",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "00000000-0000-4000-8000-000000000001"
+    ],
+    "next": "falcon-main: begin",
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "stall": {
+     "log": [
+      {
+       "at": "<epoch>",
+       "text": "ask taken off Oliver's move by the server (this write changed its draft, draft_head): \"Which one should ship?\""
+      }
+     ]
+    },
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\nlinks:\nThe page: https://example.com/page\ncanvas: 3\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(the server took the ask off Oliver's move: this write changed its draft, draft_head, so the question he would answer is not the one asked. The item is back with falcon-main; History says so. To put it on his move again, write the ask (and its options) in one call.)"
+ },
  "clear_options": {
   "item": {
    "description": "- Goal: Done when it is done\n- A second bullet",
@@ -355,6 +681,270 @@
    "subject": "[home] an item"
   },
   "reply": "Refused: clear_options drops the options; it does not go with a new list"
+ },
+ "draft none over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask_left": {
+     "ask": "Which one should ship?",
+     "at": "<epoch>",
+     "by": "",
+     "how": "moved",
+     "why": "this write changed its draft, draft_head"
+    },
+    "brief": "Question: which color?\nNext: ship it",
+    "canvas": 3,
+    "canvas_past": true,
+    "canvas_past_of": [
+     "Which one should ship?",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "00000000-0000-4000-8000-000000000001"
+    ],
+    "next": "falcon-main: begin",
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "stall": {
+     "log": [
+      {
+       "at": "<epoch>",
+       "text": "ask taken off Oliver's move by the server (this write changed its draft, draft_head): \"Which one should ship?\""
+      }
+     ]
+    },
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\nlinks:\nThe page: https://example.com/page\ncanvas: 3\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(the server took the ask off Oliver's move: this write changed its draft, draft_head, so the question he would answer is not the one asked. The item is back with falcon-main; History says so. To put it on his move again, write the ask (and its options) in one call.)"
+ },
+ "draft set": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask_left": {
+     "ask": "Which one should ship?",
+     "at": "<epoch>",
+     "by": "",
+     "draft": "Hello there.",
+     "how": "moved",
+     "why": "this write changed its draft"
+    },
+    "draft": "Hello there.",
+    "draft_closed": [
+     "Oliver: Which one should ship?"
+    ],
+    "draft_retired": true,
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "00000000-0000-4000-8000-000000000001"
+    ],
+    "next": "falcon-main: begin",
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "stall": {
+     "log": [
+      {
+       "at": "<epoch>",
+       "text": "ask taken off Oliver's move by the server (this write changed its draft): \"Which one should ship?\""
+      }
+     ]
+    },
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(the server took the ask off Oliver's move: this write changed its draft, so the question he would answer is not the one asked. The item is back with falcon-main; History says so. To put it on his move again, write the ask (and its options) in one call.)"
+ },
+ "draft with a link line": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "project": "projects/example",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "Refused: the draft holds a link line (\"Gmail draft: https://mail.google.com/x\"). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field (links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines), unless the same URL is in links or is a Gmail address."
+ },
+ "draft_head empty over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask_left": {
+     "ask": "Which one should ship?",
+     "at": "<epoch>",
+     "by": "",
+     "draft": "Hello there.",
+     "how": "moved",
+     "why": "this write changed its draft_head"
+    },
+    "brief": "Question: which color?\nNext: ship it",
+    "canvas": 3,
+    "canvas_past": true,
+    "canvas_past_of": [
+     "Which one should ship?",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    "draft": "Hello there.",
+    "draft_closed": [
+     "Oliver: Which one should ship?"
+    ],
+    "draft_retired": true,
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "00000000-0000-4000-8000-000000000001"
+    ],
+    "next": "falcon-main: begin",
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "stall": {
+     "log": [
+      {
+       "at": "<epoch>",
+       "text": "ask taken off Oliver's move by the server (this write changed its draft_head): \"Which one should ship?\""
+      }
+     ]
+    },
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\nlinks:\nThe page: https://example.com/page\ncanvas: 3\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(the server took the ask off Oliver's move: this write changed its draft_head, so the question he would answer is not the one asked. The item is back with falcon-main; History says so. To put it on his move again, write the ask (and its options) in one call.)"
+ },
+ "draft_head in gmail with no link": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "project": "projects/example",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "Refused: draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it"
+ },
+ "draft_head with its draft": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask_left": {
+     "ask": "Which one should ship?",
+     "at": "<epoch>",
+     "by": "",
+     "draft": "Hello there.",
+     "how": "moved",
+     "why": "this write changed its draft, draft_head"
+    },
+    "draft": "Hello there.",
+    "draft_closed": [
+     "Oliver: Which one should ship?"
+    ],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "draft_retired": true,
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "00000000-0000-4000-8000-000000000001"
+    ],
+    "next": "falcon-main: begin",
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "stall": {
+     "log": [
+      {
+       "at": "<epoch>",
+       "text": "ask taken off Oliver's move by the server (this write changed its draft, draft_head): \"Which one should ship?\""
+      }
+     ]
+    },
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(the server took the ask off Oliver's move: this write changed its draft, draft_head, so the question he would answer is not the one asked. The item is back with falcon-main; History says so. To put it on his move again, write the ask (and its options) in one call.)"
+ },
+ "draft_head with no draft": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "project": "projects/example",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "Refused: draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out"
  },
  "due ' NONE '": {
   "item": {
@@ -460,6 +1050,31 @@
   },
   "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part, by the page's own URL (an artifact, a document or a mockup page), name a canvas of the board with the canvas parameter (canvas=<number>), never as a link or number in the ask, or put the text to decide on in draft, or add a canvas that links this item in its opening part."
  },
+ "every attached argument refused at once": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "project": "projects/example",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "Refused: 6 problems in this call; fix all of them and send the call once more.\n(1) clear_brief drops the item's brief; it does not go with a new one\n(2) happened is one sentence of at most 160 characters (got 1000); say what happened and why in fewer words\n(3) clear_draft drops the draft; it does not go with a new one\n(4) draft_head has no key 'nope'. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters\n(5) canvas 9 is not a canvas of this board. Add the page first (the canvas tool, action=add) and pass the number it returns; canvas=<number of a canvas of this board>, for example canvas=12 (clear_canvas=true removes it)\n(6) links must be a list of pairs: links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters\nNot checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):\n- the checks of the item as this call would store it (its mover, the wait's reason and end, the decision, the steps, the hand-off) (they read what the faults above leave open)"
+ },
  "filing only": {
   "item": {
    "description": "- Goal: Done when it is done\n- A second bullet",
@@ -487,6 +1102,129 @@
    "subject": "[home] an item"
   },
   "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\npriority: p3\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part, by the page's own URL (an artifact, a document or a mockup page), name a canvas of the board with the canvas parameter (canvas=<number>), never as a link or number in the ask, or put the text to decide on in draft, or add a canvas that links this item in its opening part."
+ },
+ "happened set": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "timeline": [
+     {
+      "at": "<epoch>",
+      "by": "falcon-main",
+      "text": "The colors arrived."
+     }
+    ],
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\ntimeline:\n- <day> <time> falcon-main: The colors arrived.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part, by the page's own URL (an artifact, a document or a mockup page), name a canvas of the board with the canvas parameter (canvas=<number>), never as a link or number in the ask, or put the text to decide on in draft, or add a canvas that links this item in its opening part."
+ },
+ "links empty over stored fields": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask_left": {
+     "ask": "Which one should ship?",
+     "at": "<epoch>",
+     "by": "",
+     "draft": "Hello there.",
+     "how": "moved",
+     "why": "this write changed its links"
+    },
+    "brief": "Question: which color?\nNext: ship it",
+    "canvas": 3,
+    "canvas_past": true,
+    "canvas_past_of": [
+     "Which one should ship?",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    "draft": "Hello there.",
+    "draft_closed": [
+     "Oliver: Which one should ship?"
+    ],
+    "draft_head": {
+     "subject": "The colors"
+    },
+    "draft_retired": true,
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "mover": "falcon-main",
+    "needs": [
+     "00000000-0000-4000-8000-000000000001"
+    ],
+    "next": "falcon-main: begin",
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "stall": {
+     "log": [
+      {
+       "at": "<epoch>",
+       "text": "ask taken off Oliver's move by the server (this write changed its links): \"Which one should ship?\""
+      }
+     ]
+    },
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nbrief:\nQuestion: which color?\nNext: ship it\ncanvas: 3\ndraft head:\nsubject: The colors\ndraft:\nHello there.\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(the server took the ask off Oliver's move: this write changed its links, so the question he would answer is not the one asked. The item is back with falcon-main; History says so. To put it on his move again, write the ask (and its options) in one call.)"
+ },
+ "links set": {
+  "item": {
+   "description": "- Goal: Done when it is done\n- A second bullet",
+   "metadata": {
+    "ask": "Which one should ship?",
+    "due": "2099-04-01",
+    "goal": "Done when it is done",
+    "links": [
+     {
+      "label": "The page",
+      "url": "https://example.com/page"
+     }
+    ],
+    "mover": "falcon-main",
+    "needs": [
+     "decision"
+    ],
+    "next": "falcon-main: begin",
+    "options": [
+     "First",
+     "Second"
+    ],
+    "owner": "falcon-main",
+    "phase": "alive",
+    "project": "projects/example",
+    "project_id": "<project id>",
+    "wake": "2099-03-02"
+   },
+   "status": "open",
+   "subject": "[home] an item"
+  },
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nlinks:\nThe page: https://example.com/page\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nmodel conflict: mover=falcon-main on an item whose state is your-call, which is Oliver's move\nproject: projects/example\nneeds: decision\nask: Which one should ship?\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> 2001 <time> (stale <n> d)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)\n[ask] a needs=decision item carries an ask line: ask=\"Decide: \u2026 \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 240 chars)\n[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.\n(reminder: an ask stands on a1 for Oliver; if it is wrong or moot, withdraw it now: update(clear_ask=true) and name who has the item in needs)"
  },
  "needs ' NONE '": {
   "item": {

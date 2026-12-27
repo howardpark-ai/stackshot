@@ -610,7 +610,10 @@ def void(n, name, back=SOLOB):
 try:
     for n, (label, name, back) in enumerate((("without `back`", FAR, ""), ("a misspelled name", "far-dsk", SOLOB), ("a retired session", GONE, SOLOB), ("a background agent of this board", SOLOB, SOLO)), 1):
         q, o, flagged = void(n, name, back)
-        check(f"{label}: a question and item-open on a project with no front and no lead stay refused, and the audit flags the name", q[0] == 409 and o[0] == 409 and len(flagged) == 1, (q, o, flagged))
+        if back:      # the board's `back` field is set: a project that lists no agent falls back to that agent, which keeps what is filed on it
+            check(f"{label}: a question and item-open on a project that lists no agent go to the board's back agent, and the audit flags the name", q[0] == 200 and o[0] == 200 and who(q[1]["item"], "owner") == back and who(o[1]["item"], "owner") == back and len(flagged) == 1, (q, o, flagged))
+        else:
+            check(f"{label}: a question and item-open on a project with no front and no lead stay refused, and the audit flags the name", q[0] == 409 and o[0] == 409 and len(flagged) == 1, (q, o, flagged))
     q, o, flagged = void(9, FAR)
     check("another board's agent as the configured front: a question is filed under it", q[0] == 200 and who(q[1]["item"], "owner") == FAR, q)
     check("…so is item-open: it is filed under it, and the `back` session moves it, since the door refuses the front as mover", o[0] == 200 and o[1]["fallback"] and who(o[1]["item"], "owner") == FAR
