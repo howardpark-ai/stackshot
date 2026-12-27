@@ -175,11 +175,8 @@ check("1l0: the limit is the message tool's own constant, not a copy of its numb
       held.MSG_MAX == _core_lines.MSG_MAX == _wt_text.MSG_MAX and held.WHOLE_MAX == _core_lines.MSG_MAX + held.FRAME_ROOM and held.WHOLE_MAX > held.MSG_MAX > held.LINE_MAX, (held.MSG_MAX, held.WHOLE_MAX))
 from stackshot.audit import audit_run as _audit_run
 from stackshot.tools import rulebook_scan as _rb_scan
-import ast as _ast, inspect as _inspect
-check("1l0b: …and it is ONE constant, never a second copy of the number: the object read by the held store, the tool text, the audit and the rulebook scan is core/lines.MSG_MAX itself (a re-export), and no module but core/lines.py assigns MSG_MAX",
-      held.MSG_MAX is _core_lines.MSG_MAX and _wt_text.MSG_MAX is _core_lines.MSG_MAX and _audit_run.MSG_MAX is _core_lines.MSG_MAX and _rb_scan.MSG_MAX is _core_lines.MSG_MAX
-      and not [m.__name__ for m in (held, _wt_text, _audit_run, _rb_scan)
-               if any(isinstance(nd, _ast.Assign) and any(isinstance(t_, _ast.Name) and t_.id == "MSG_MAX" for t_ in nd.targets) for nd in _ast.walk(_ast.parse(_inspect.getsource(m))))],
+check("1l0b: …and it is ONE constant, never a second copy of the number: the object read by the held store, the tool text, the audit and the rulebook scan is core/lines.MSG_MAX itself (a second assignment of the same number makes a second object)",
+      held.MSG_MAX is _core_lines.MSG_MAX and _wt_text.MSG_MAX is _core_lines.MSG_MAX and _audit_run.MSG_MAX is _core_lines.MSG_MAX and _rb_scan.MSG_MAX is _core_lines.MSG_MAX and _core_lines.MSG_MAX > 256,
       [(m.__name__, m.MSG_MAX) for m in (held, _wt_text, _audit_run, _rb_scan)])
 held.add(k, "fyi", M2000, sender="s", whole=True, now=t0)
 check("1l: a 2000-character message of several lines is stored whole, with its line breaks", rows_of()[-1]["text"] == M2000, (len(rows_of()[-1]["text"]), rows_of()[-1]["text"][-80:]))
@@ -873,7 +870,6 @@ client.post = lambda what, body, timeout=20.0: (0, "unreachable")
 try: down = client.held_for(X, "work-osprey-x"); down_ack = client.held_ack(X, ["abc"])
 finally: client.post = _real_post
 check("7h: …and empty when the server cannot be reached (a hook never fails a session)", down == ("", []) and down_ack is False)
-with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
 # 7i: the hook's own path (client.held_all, which pages.py nag calls), a real call with only the network fake: the notice is printed BEFORE it is acknowledged, and a print that fails leaves the ack unsent
 events: list[str] = []
 def _fake_post(what, body, timeout=20.0):
@@ -889,8 +885,19 @@ try:
 finally: client.post = _real_post
 check("7i: the UserPromptSubmit hook's call (client.held_all) prints the held notice, then acknowledges its ids", order == ["print", "ack"], order)
 check("7i1: …and a print that fails leaves the ack unsent (the server offers the line again after its lease)", failed_print == ["print"], failed_print)
-with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
-check("7i2: the nag hook calls held_all, and tells it the own board was found unreachable in this run (UNREACHABLE) so only that board is skipped", "held_all(sid, name" in nag and "skip_own=bool(UNREACHABLE)" in nag and "if not UNREACHABLE" not in nag)
+# 7i2: the nag hook itself (pages.py cmd_nag): it asks for the held notices in every run, and says the own board is to be skipped when it did not answer a moment ago
+from stackshot.projects import pages as _pg
+import contextlib as _ctx, io as _io
+_real_all, _stdin = client.held_all, sys.stdin
+asked: list = []
+client.held_all = lambda uuid, name, show, budget=8.0, skip_own=False: asked.append((uuid, skip_own))
+try:
+    for unreached in ([], ["item"]):
+        _pg.UNREACHABLE[:] = unreached; sys.stdin = _io.StringIO(json.dumps({"session_id": X}))
+        with _ctx.redirect_stdout(_io.StringIO()): _pg.cmd_nag()
+finally:
+    client.held_all, sys.stdin = _real_all, _stdin; _pg.UNREACHABLE.clear()
+check("7i2: the nag hook calls held_all, and tells it the own board was found unreachable in this run (UNREACHABLE) so only that board is skipped", asked == [(X, False), (X, True)], asked)
 
 # at least once: a line the hook never acknowledged is offered again after its lease
 fresh(); t1 = time.time() - 1000
