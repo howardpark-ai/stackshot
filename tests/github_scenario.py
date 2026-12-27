@@ -2786,5 +2786,32 @@ finally:
     ahc.log.removeHandler(_caph)
     set_reads(100000)
 
+# one read's whole contract, whatever carries it: the command line, the environment, the answer, the ETag kept, the ledger, the error text
+from stackshot.anchors.anchorhub.github_read import reader as _reader
+def read_once(out="", err="", rc=0, kept=None, **kw):
+    """→ (answer or error text, the argv, GH_TOKEN, the tags after, the paths touched, reads counted)"""
+    got = {}; tags = dict(kept or {}); touched = []; n = _gb.count("r")
+    def run(args, **k):
+        got.update(args=args, token=k.get("env", {}).get("GH_TOKEN"), kw=(k["capture_output"], k["text"], k["timeout"])); return types.SimpleNamespace(returncode=rc, stdout=out, stderr=err)
+    try: answer = _reader(run, tags, touched)("/repos/o/r/issues/1", **kw)
+    except RuntimeError as e_: answer = f"error: {e_}"
+    assert got["kw"] == (True, True, 30), got
+    return answer, got["args"], got["token"], tags, touched, _gb.count("r") - n
+P_ = "/repos/o/r/issues/1"; OK_ = 'HTTP/2.0 200 OK\nETag: "new"\n\n{"a": 1}'
+r_ = read_once(out='{"a": 1}')
+check("read: a plain read is `gh api <path>`, parsed, counted once, no ETag kept", r_ == ({"a": 1}, ["gh", "api", P_], None, {}, [], 1), r_)
+r_ = read_once(out=OK_, conditional=True)
+check("read: a conditional read with no kept ETag asks for headers, keeps the answer's and is listed as touched", r_ == ({"a": 1}, ["gh", "api", "-i", P_], None, {P_: '"new"'}, [P_], 1), r_)
+r_ = read_once(out="HTTP/2.0 304 Not Modified\n\n", err="gh: HTTP 304", rc=1, kept={P_: '"old"'}, conditional=True)
+check("read: a 304 is no answer, keeps the ETag and is not counted (gh exits 1 on it)", r_ == (None, ["gh", "api", "-i", P_, "-H", 'If-None-Match: "old"'], None, {P_: '"old"'}, [P_], 0), r_)
+r_ = read_once(out='HTTP/2.0 500 x\nETag: "e"\n\n', err="", rc=1, conditional=True)
+check("read: a failed conditional read with nothing on stderr says the header text, counts, and keeps the ETag it carried", r_[0] == 'error: HTTP/2.0 500 x\nETag: "e"' and r_[3] == {P_: '"e"'} and r_[5] == 1, r_)
+r_ = read_once(err=" gh: Not Found tok123 (HTTP 404)\n", rc=1, token="tok123")
+check("read: an error text is stripped and never carries the token, which goes to the environment", r_[0] == "error: gh: Not Found *** (HTTP 404)" and r_[2] == "tok123" and "tok123" not in str(r_[1]) and r_[5] == 1, r_)
+r_ = read_once(err="error connecting to api.github.com " + "x" * 200, rc=1)
+check("read: a call that never reached GitHub is not counted; its error text is cut to 120 characters", r_[5] == 0 and len(r_[0]) == len("error: ") + 120, r_)
+own_ = {P_: '"mine"'}; r_ = read_once(out=OK_, kept={P_: '"poll"'}, conditional=True, **{"tags": own_})
+check("read: a caller's own ETags are the ones sent and updated; the poll's and its touched list stay", r_[1][-1] == 'If-None-Match: "mine"' and own_ == {P_: '"new"'} and r_[3] == {P_: '"poll"'} and r_[4] == [], (r_, own_))
+
 check("over the whole run no label, issue-field, blocked-by, comment or comment-edit call reached GitHub", F.forbidden == [], F.forbidden[:5])
 print(f"{MARK} github {len(ran)} {len(fails)}"); sys.stdout.flush(); os._exit(0)      # the parent adds up the parts and exits 1 on a failure
