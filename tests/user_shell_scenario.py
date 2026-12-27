@@ -425,7 +425,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         _, _, unused = handover(BEA)
         _cfg.CFG["user_vms"] = {**records(), BEA: {**records()[BEA], field: value}}
         got = []
-        lines = logged(lambda: got.append(req("GET", BEA_AT + "/shell/", shell=old)))
+        lines = logged(lambda got=got, old=old: got.append(req("GET", BEA_AT + "/shell/", shell=old)))
         r, sent = got[0]
         check(f"after a change of {field} the session is refused and nothing is sent", r.status_code == 401 and not sent, (r.status_code, sent))
         check(f"a request refused after a change of {field}: one line that says so", lines == [("shell_request", "refused", "record_changed", BEA, BEA, _signin._board())], lines)
