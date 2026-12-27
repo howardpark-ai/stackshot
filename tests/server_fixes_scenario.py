@@ -157,7 +157,7 @@ def fput(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
         "updated": now0 - 60, "state_updated": now0 - 60, "confirmed": now0 - 60, "metadata": {"owner": BUILD, "project": "projects/alpha", "next": f"{BUILD}: carry on", **meta}}))
 holder = lambda i: telling.holder(rd(i))
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 def refusal(fn):
     try:
         fn(); return ""

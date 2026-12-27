@@ -48,10 +48,10 @@ from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
-from stackshot.service import telling
+from stackshot.service import telling  # noqa: F401  (the suites that star-import this file use it)
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 ask_of = lambda decide, rec="approve", stakes="a day either way", by="no date": f"Decide: {decide} · Recommend: {rec} · Stakes: {stakes} · By: {by}"
 mk = lambda **kw: _wt_create._create(**{"subject": "[home] decide the home-brain work", "description": DESC, "project": "projects/alpha", "owner": "home-front",

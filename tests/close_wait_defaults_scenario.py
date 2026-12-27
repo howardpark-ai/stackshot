@@ -76,7 +76,7 @@ wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 def _pr_open(ref, now, gh_st):
     """No network: a pull request an event wait names reads as open, not merged (the wait's end day is what this suite is about, not the PR; event_wait reads PRs)."""
     gh_st[checks_svc.check_ref(ref)] = {"merged": False, "err": "", "next": now + 300}

@@ -101,7 +101,7 @@ CLK = _Clock(); wiring.time = answer_svc.time = event_activity_svc.time = client
 _cfg.CFG["audit"]["pattern_review"] = "off"; _cfg.CFG["audit"]["mode"] = "script"
 sent = []                                                          # every message the server was asked to send: none is expected here
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+_env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
 fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", a))
 REAL = {(m, n): getattr(m, n) for m, n in ((handoff_svc, "handoff_status"), (_fleet_sessions_registry, "_sessions_index"), (handoff_svc, "_sessions_index"), (hcold_svc, "_sessions_index"))}      # the stall pass below reads the real ones
 handoff_svc.handoff_status = lambda who, idx=None: ("", 0.0)

@@ -70,10 +70,9 @@ import uvicorn; from stackshot.web import server; from stackshot.web.tools impor
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 
 fails, ran = [], []
 def check(name, cond, got=None):

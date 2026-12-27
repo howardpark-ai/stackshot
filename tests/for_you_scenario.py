@@ -372,7 +372,7 @@ fyslack._foryou_slack_wait()
 # ---- 7. the stub every later section reads
 _wt.cap_needs_owner = lambda: False
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 
 # ---- 8. the board page, the item page, the routes
 fy.seen("all")

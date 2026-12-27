@@ -74,6 +74,7 @@ MOVED = {      # the telling's name here -> the name it had on server.py (a func
     "then_label": "_then_label", "then_part": "_then_part", "_then_who": "_then_who", "touched": "_touched", "writer_charge": "_writer_charge", "writers_since": "_writers_since",
     "_title": "_title",      # not a server.py move: the one helper every notice line in this file names an item by (anchors.notice_title), new with the title-group fix
     "ON_ITEM": "_ON_ITEM", "on_item": "_on_item",
+    "NOTICE_STAND_IN": "NOTICE_STAND_IN",   # a test's sender (tests/_env.notices)
 }
 
 def _own(name): return MOVED.get(name, name) if MAIN else name
@@ -434,6 +435,14 @@ check("6 the services reach no telling function through a hook of their own (the
 threadlocals = [f"{p.name}:{n.lineno}" for p in sorted(pathlib.Path(STACK, "stackshot/web").glob("*.py")) for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "local" and isinstance(n.func.value, ast.Name) and n.func.value.id == "threading"]
 check("6 no thread-local is left in web/ (the per-write flags are on service/writes.py and service/telling.py)", not threadlocals, threadlocals)
+
+# a test's stand-in for the notice sender (tests/_env.notices)
+took = []
+restore = _env.notices(lambda *a, **k: took.append((a, k)))
+telling.tell_woken("a1", "", "n", tag="check")
+restore()
+telling.tell_woken("a2", "", "n")      # no owner: the real sender says so and returns
+check("7 the stand-in gets tell_woken's own arguments until restored", took == [(("a1", "", "n"), {"tag": "check"})], took)
 
 # ---------------------------------------------------------------- end
 print(f"telling scenario: {len(ran) - len(fails)}/{len(ran)} checks")

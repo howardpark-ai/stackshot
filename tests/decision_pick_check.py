@@ -61,10 +61,9 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.routes import board_pages as _rt_board
 from stackshot.web.auth import signin as _signin
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 def last(i): return ((rd(i).get("metadata") or {}).get("answers") or [{}])[-1]
