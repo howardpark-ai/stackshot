@@ -309,7 +309,7 @@ for what, plant in ODD:
     check(f"5 {what} where the events go: a request that asks for them has none, at once", got == "" and grew < MB_MAX, (got, grew))
     odd(plant, LOCAL)
     got, grew = reads(MODS, "[busy_hold.release_log(12), releasing.stage_of(12, 5.0, 9.0)]")
-    check(f"5 …the log too: no log, and the board's label has no stage", got == [None, ["", 5.0]] and grew < MB_MAX, (got, grew))
+    check("5 …the log too: no log, and the board's label has no stage", got == [None, ["", 5.0]] and grew < MB_MAX, (got, grew))
     LOCAL.unlink(); LOCAL.with_suffix(".events.jsonl").unlink(); odd(plant, RUNDIR / "pr-12")
     got, grew = reads(MODS, "[rr.events(12), len(rr.running()), len(rr.started())]")
     check(f"5 {what} where a told release stands: nothing is told", got == [None, 0, 0] and grew < MB_MAX, (got, grew))
