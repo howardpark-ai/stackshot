@@ -2016,5 +2016,46 @@ ok, text, _sent = tool(MEMBER, "route", notice=again, ruling="merged", sender=SA
 settle()
 check("... nor does the member's own ruling release an item of another parked since", ok and held(1722) and held(1721), (text, meta(1721), meta(1722)))
 
+# ---------------------------------------------------------------- the front's written name stays reserved while the board reads its session's new name
+import types
+from stackshot.core import board_fields as _fields, boards as _other_boards
+from stackshot.projects import project_verbs as _front_verbs
+
+OLD, NEW, FRONT_ID = "desk-front-old", "desk-front-new", uid(990)
+REG = T / "sala/a/session-registry.json"
+reg = json.loads(REG.read_text()); reg["sessions"][FRONT_ID] = row(NEW, FRONT_ID); REG.write_text(json.dumps(reg)); sr.reset()
+REC = T / "store/project-record.json"
+rec = json.loads(REC.read_text()); rec["board"] = {"front": OLD}; rec["board_ids"] = {"front": {"id": FRONT_ID, "name": OLD}}; REC.write_text(json.dumps(rec))
+
+
+def refused_old(label):
+    sid = uid(991)
+    check(f"{label}: the front reads its session's new name", _fields.get("front") == NEW, _fields.fields())
+    check(f"{label}: a member's token may not list the written name", _scope.anothers_agent("machine:sambox", OLD.upper()), OLD)
+    check(f"{label}: nor report a session under it", not _scope.may_report("machine:sambox", sid, OLD), OLD)
+    _reports.register("sambox", {"uuid": sid, "name": OLD})
+    check(f"{label}: nor send under it", not _scope.may_send_as("machine:sambox", OLD), OLD)
+
+
+refused_old("a rename the server never wrote")
+check("... while a name nothing holds is still the member's to report", _scope.may_report("machine:sambox", uid(992), "sam-free-name"))
+_held_elsewhere = _other_boards.other_board_of
+_other_boards.other_board_of = lambda name, skip_stores=(): ("far", "projects/far") if name == NEW else _held_elsewhere(name, skip_stores)
+try:
+    _front_verbs.board_agent_rename(OLD, NEW, by="session-rename")
+except _front_verbs.VerbError:
+    pass
+_other_boards.other_board_of = _held_elsewhere
+check("a rename refused because another board holds the new name writes nothing", json.loads(REC.read_text())["board"] == {"front": OLD})
+refused_old("a refused write")
+
+# another board's record writes a front its roster no longer lists
+far = T / "far-store"; far.mkdir()
+(far / "project-record.json").write_text(json.dumps({"projects": {}, "board": {"front": "dock-front-old"}}))
+_listing = _other_boards.listing
+_other_boards.listing = lambda: ([types.SimpleNamespace(main=False, store=far, state=None, config="", name="far")], [])
+check("another board's written front is no member's to report", not _scope.may_report("machine:sambox", uid(993), "Dock-Front-Old"))
+_other_boards.listing = _listing
+
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

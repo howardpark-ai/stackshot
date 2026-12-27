@@ -270,7 +270,7 @@ def walk_all(boards):
 
     # ---- one frame: the one place a page's body opens (the top bar, the side panel, later the left menu)
     web = pathlib.Path(STACK) / "stackshot" / "web"
-    opens = sorted(str(p.relative_to(web)) for p in web.rglob("*.py") if '<div id="layout">' in p.read_text(encoding="utf-8"))
+    opens = sorted(str(p.relative_to(web)) for g in ("*.py", "*.js") for p in web.rglob(g) if '<div id="layout">' in p.read_text(encoding="utf-8"))
     check("one place in the code opens a page's body", opens == ["ui/render_chrome.py"], opens)
 
     print("\npage table (member without the server's own board):", flush=True)
