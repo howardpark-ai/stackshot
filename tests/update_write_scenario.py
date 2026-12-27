@@ -244,6 +244,20 @@ upd(g2c, description="- Goal: Done when it is done\n- A write of a session", sen
 check("2 …and without the flag the same write charges the page", "owed_mark" in names() or "writer_charge" in names() or "pilot_relay" in names(), names())
 RET.pop("pilot_charge")
 
+def marked():
+    """The script and re-bullet flags that are on."""
+    return [n for n in ("question", "terminal_row", "reformat") if getattr(writes, n)()]
+for manager, want in (("script_write", ["question", "terminal_row"]), ("question_write", ["question"]), ("row_write", ["terminal_row"]), ("reformat_write", ["reformat"])):
+    seen = []
+    try:
+        with getattr(writes, manager)():
+            seen.append(marked())
+            with getattr(writes, manager)(): pass
+            seen.append(marked())      # a write inside a write leaves the outer one's flags on
+            raise ToolError("Refused: x")
+    except ToolError: pass
+    check(f"2 {manager} turns on its flags alone, keeps them through a nested block and puts them back on a refusal", seen == [want, want] and marked() == [], (seen, marked()))
+
 # ---------------------------------------------------------------- 2b. the notes about a saved write
 # Which notes a saved write's reply carries and in what order. Each name is patched where either layout reads it (update's own name and the module that defines it).
 from stackshot.service import anchor_offers as offers_mod, cue_note as cue_mod

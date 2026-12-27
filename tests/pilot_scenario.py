@@ -867,7 +867,7 @@ check("top sections: the heading is the summary, the old plain h2 is gone, no fo
 _mn = qh[qh.find('<main id="top">'):qh.find("</main>")]; _pn = qh[qh.find('<aside id="panel"'):qh.find("</aside>")]
 check("panel: one aside after the main column holds Machines, and none of it is in the main column",
       qh.count('<aside id="panel"') == 1 and qh.find("</main>") < qh.find('<aside id="panel"') and '<section id="machines">' in _pn and all(x not in _mn for x in ('id="machines"', 'id="runners"', 'id="anchorhub"')), _pn[:300])
-check("panel: the main column starts at the counts, then the four lists (For you is hidden), right after the title bar, with no For you section or jump link left",
+check("panel: the main column starts at the counts, then the four lists (no For you), right after the title bar, with no For you section or jump link left",
       re.findall(r'<(?:section|nav)\b[^>]*?\bid="([a-z-]+)"', _mn)[:6] == ["counts", "your-move", "agents-at-work", "queued-release", "waiting-list"] and "for-you" not in _mn and "For you" not in _mn and "#for-you" not in qh[qh.find("<body"):],
       re.findall(r'<(?:section|nav)\b[^>]*?\bid="([a-z-]+)"', _mn)[:8])
 check("panel: pinned on load: the body is rendered with panel-pin, the title bar's button expanded with 'Hide summary panel', the panel, edge and scrim in the markup",

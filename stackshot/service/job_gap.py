@@ -141,15 +141,11 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
         rec = recs[0]
     try:
         with _JOBGAP_LOCK:           # the look for an open item and the write that follows are one step, so two calls for one gap file one item
-            _writes.QUESTION.on = True      # the watcher's own detail is not judged for alarming words: a script's item must not be lost on a wording refusal (see _question)
-            _writes.TERMINAL_ROW.on = True  # a script's notification: it owes no page, and a close tells no front agent (the builder is told at the create, by the needs notice)
-            try:
+            with _writes.script_write():      # the watcher's own detail is not judged for alarming words: a script's item must not be lost on a wording refusal (see _question); a script's notification: it owes no page, and a close tells no front agent (the builder is told at the create, by the needs notice)
                 found = _jobgap_open_items(mark)
                 if action == "clear":
                     return 200, _jobgap_clear(_terminal._filed_here(found, machine), timer, code, sender, machine, by)
                 return _jobgap_open(found, rec, repo, timer, code, detail, sender, machine, by, mark)
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
 

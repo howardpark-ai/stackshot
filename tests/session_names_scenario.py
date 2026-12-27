@@ -168,6 +168,7 @@ ALLOWED_TODAY = {
     ("stackshot/core/boards.py", "other_board_of", "R2"): (1, "fix pending: a name is matched case-folded against the agent names of the boards' name-keyed role maps", "the boards list agents by permanent id (or `names_of`) and this compares ids"),
     ("stackshot/core/config.py", "personal_owner_ok", "R1"): (1, "safe: `x.name` is a member's key, not a session's", "none needed"),
     ("stackshot/fleet/client.py", "_hook_session", "R2"): (1, "safe: compares transcript ids (`sessionId`), not names", "none needed"),
+    ("stackshot/frontdoor/provider.py", "DoorProvider._tools", "R1"): (1, "safe: `t.name` is a brain tool's name, compared with the list of tools an agent is offered, not a session's", "none needed"),
     ("stackshot/model/cold_call.py", "validate_hidden", "R2"): (1, "safe: matches a model's answer back to the list of names it was offered in the same call", "none needed"),
     ("stackshot/projects/project_verbs.py", "page_keeper.work", "R2"): (2, "fix pending: the `agent` argument is matched case-folded against the listed agent names", "`agent` goes through registry.resolve and is compared as an id"),
     ("stackshot/router/router.py", "board_actor", "R2"): (1, "safe: compares a notice's writer with the instance's own name, not a session", "none needed"),

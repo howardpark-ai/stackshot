@@ -36,18 +36,18 @@ Covers:
 
 Part `rows_background` - the background of the item lists:
 
-Scenario test for the background of the item lists (ui/kit.py's ul.ir-rows and li.irow, ui/render_brief.py's ul.fy-list and li.fy-row, ui/search.py's hits) — the stylesheet read straight from render.Board, no server, no network.
+Scenario test for the background of the item lists (ui/kit.py's ul.ir-rows and li.irow, ui/search.py's hits) — the stylesheet read straight from render.Board, no server, no network.
 
 A row of Your move, On agent, Queued for release, Waiting, Closed, a project's items and the search hits is a card: the card color (--card) with the board's quiet border (--line) and a 3px left edge in the list's color (the owner's
-pick on the row format), the cards of a list in a column with a gap. The lists of the hidden For you page keep the older shape: one group on the page color (--bg) outlined in --ibd (the input outline, 3:1 on the page), rows ruled apart.
+pick on the row format), the cards of a list in a column with a gap. 
 
 Covers:
-  * the item lists: ul.ir-rows draws no background and no outline of its own (the cards stand in a column), li.irow is the card (--card, --line, 10px corners), ul.fy-list and li.fy-row keep the group on the page color;
+  * the item lists: ul.ir-rows draws no background and no outline of its own (the cards stand in a column), li.irow is the card (--card, --line, 10px corners);
   * the cards: the side-panel cards (.pc: Machines, Runners, Anchor hub), the home count cards, the item page's boxes (.iask, .ianswer, .cmd pre, .md pre) and the other cards keep --card;
   * the edge: each list's color is a tag color (--t-you, --t-agent, --t-release, --t-wait, --t-done) and reads against the card at 3:1 or more in both themes (a non-text boundary, WCAG 1.4.11); the plain edge is the border's own --line;
   * the states of a row, recomputed (WCAG 2.x) against the card from the stylesheet's own tokens in both themes: the row picked by its link (li.irow:target) is a tint of --acc over the card with an accent edge, its text 4.5:1 or more on
-    that tint and the edge 3:1 or more on the card; the title link on hover and the focus ring (--acc), the "Your move" markers (.attn, .own, the tag and the For you urgent edge), the amber and red ages, the muted lines, the project line and the For you
-    time, all against the card (the page for the For you ones).
+    that tint and the edge 3:1 or more on the card; the title link on hover and the focus ring (--acc), the "Your move" markers (.attn, .own, the tag), the amber and red ages, the muted lines and the project line,
+    all against the card.
 
 Part `orange` - the board's one orange:
 
@@ -58,7 +58,7 @@ The board has ONE orange: #ad4608 on the light theme, #f0a06a on the dark one. -
 
 Covers:
   * the scan: every colour literal (#rgb, #rrggbb, rgb(), rgba(), hsl(), hsla(), a CSS named colour of the orange family as a value; a data: SVG is decoded first) in the SOURCE of the repo (every .py, .css, .svg, .html, .js,
-    .sh, .toml, .md outside tests/, so ui/*.py, render.py, home.py, itempage.py, runners.py, search.py, publish.py, server.py and the docs pages alike) and in the RENDERED stylesheet and pages (home, Closed, For you, the item pages,
+    .sh, .toml, .md outside tests/, so ui/*.py, render.py, home.py, itempage.py, runners.py, search.py, publish.py, server.py and the docs pages alike) and in the RENDERED stylesheet and pages (home, Closed, the item pages,
     the search box), and every token of the stylesheet as it resolves in each theme (a var() or color-mix() included), is put to the ORANGE BAND below. A colour in the band that is not on the allowlist fails with
     its file and literal. A form this scan cannot compute (oklch(), lab(), hwb(), color(), percent rgb) fails too, so a colour cannot hide in one;
   * the values: --orange, --acc, --call and --t-you are exactly #ad4608 (light) and #f0a06a (dark) in the stylesheet as the cascade gives it (--acc, --call and --t-you reference --orange and repeat no hex), the OS-dark block
@@ -289,10 +289,10 @@ def part_button_set():
     from stackshot.web.ui import attach as _attach
     _ATT_JS = _attach._read("attach.js").replace("</", "<\\/")      # the attachment module's source (shared/attach.js), as the pages inline it: its button is drawn from script, so it is no markup of the page; the page script adds .b to it (GLUE), which the browser check asserts
     P = lambda t: _C.without_colortool(t).replace(_ATT_JS, "") if _ATT_JS else _C.without_colortool(t)      # the shared color tool (shared/colortool.js) draws its own button and a preview strip with two inert Sends from script, which are not the board's buttons: the pages are read without its script blocks
-    home = P(bd.html()); landed = P(bd.landed_html()); foryou = P(bd.for_you_html())
+    home = P(bd.html()); landed = P(bd.landed_html())
     pg = {g: P(bd.item_html(g, answer=BOX)) for g in ("a1", "a2", "a3", "a4")}
     srch = search.box("x")
-    ALL = {"home": home, "landed": landed, "foryou": foryou, "a1": pg["a1"], "a2": pg["a2"], "a3": pg["a3"], "a4": pg["a4"]}
+    ALL = {"home": home, "landed": landed, "a1": pg["a1"], "a2": pg["a2"], "a3": pg["a3"], "a4": pg["a4"]}
 
     # every button is the one look
     bad = [(name, c, lab) for name, h in ALL.items() for c, nv, lab, a in buttons(h) if not (c & {"fab", "pgrip", "pmi", "xp-b"}) and "b" not in c and 'id="audit-now"' not in a]
@@ -337,7 +337,6 @@ def part_button_set():
     check("Closed: Clear, Clear all and Undo (the script's, which draws it) are plain .b",
           c(landed, "=") and one(landed, "Clear all") == {"b"} and one(landed, "Clear") == {"b"}
           and "mk('lundo','b'," in render._LANDED_JS and "mk('lclear','b'," in render._LANDED_JS and "b.className=look" in render._LANDED_JS, (one(landed, "Clear all"), one(landed, "Clear")))
-    check("For you: seen and mark all seen are plain .b", one(foryou, "seen") == {"b"} and one(foryou, "mark all seen") == {"b"}, (one(foryou, "seen"), one(foryou, "mark all seen")))
     copies = [b for b in buttons(home) + buttons(pg["a4"]) if b[2] == "Copy"]
     check("Copy (a step's command block, the draft block, the home row's draft) is a plain .b, and keeps the .copy hook the page script finds it by",
           len(copies) >= 4 and all(b[0] == {"b", "copy"} for b in copies), [sorted(b[0]) for b in copies])
@@ -469,14 +468,13 @@ def part_rows_background():
         """The values `prop` takes in the rules of `sel`, in the order of the stylesheet."""
         return [m for b in bodies(sel) for m in re.findall(rf"(?:^|;)\s*{re.escape(prop)}\s*:\s*([^;]*)", b)]
 
-    LISTS = ["ul.ir-rows", "li.irow", "ul.fy-list", "li.fy-row", "ul.ir-rows.se-hits", "li.irow.lrow", "li.irow.srow", "details.hscope ul.ir-rows", "section.lcompleted ul.ir-rows"]
+    LISTS = ["ul.ir-rows", "li.irow", "ul.ir-rows.se-hits", "li.irow.lrow", "li.irow.srow", "details.hscope ul.ir-rows", "section.lcompleted ul.ir-rows"]
     CARD_LISTS = ["ul.ir-rows", "ul.ir-rows.se-hits", "li.irow.lrow", "li.irow.srow", "details.hscope ul.ir-rows", "section.lcompleted ul.ir-rows"]      # the item lists other than li.irow itself, which carries the card
 
-    # ---- the item lists are columns of cards; the For you list keeps the group on the page color
+    # ---- the item lists are columns of cards
     check("ul.ir-rows (home, Closed, a project's items, the search hits) draws no background and no outline of its own: the cards stand in a column with a gap",
           decl("ul.ir-rows", "background") == [] and decl("ul.ir-rows", "border") == [] and decl("ul.ir-rows", "overflow") == [] and decl("ul.ir-rows", "display") == ["flex"] and decl("ul.ir-rows", "gap") == ["12px"],
           {k: decl("ul.ir-rows", k) for k in ("background", "border", "overflow", "display", "gap")})
-    check("ul.fy-list (For you) takes the page color", decl("ul.fy-list", "background") == ["var(--bg)"], decl("ul.fy-list", "background"))
     check("li.irow is the card: the card color, the board's quiet border, 10px corners, a 3px left edge in --st",
           decl("li.irow", "background") == ["var(--card)"] and decl("li.irow", "border") == ["1px solid var(--line)"] and decl("li.irow", "border-left") == ["3px solid var(--st)"] and decl("li.irow", "border-radius") == ["10px"],
           {k: decl("li.irow", k) for k in ("background", "border", "border-left", "border-radius")})
@@ -484,14 +482,12 @@ def part_rows_background():
           not [(s_, b) for sels, b in RULES for s_ in sels if s_ in CARD_LISTS and "--card" in b], [(s_, b[:80]) for sels, b in RULES for s_ in sels if s_ in CARD_LISTS and "--card" in b])
     check("no rule of an item-list selector sets a background other than the card, the page color or the :target tint",
           all(v in ("var(--bg)", "var(--card)") or v.startswith("color-mix(in srgb,var(--acc)") or v in ("none", "transparent") for s_ in LISTS for v in decl(s_, "background")), {s_: decl(s_, "background") for s_ in LISTS})
-    check("li.fy-row sets no background (the list shows through)", decl("li.fy-row", "background") == [], decl("li.fy-row", "background"))
 
     # ---- the cards keep the card color
     for sel in (".pc", "a.hcard", ".iask", ".ianswer", ".cmd pre", ".md pre", ".draft pre", "nav.lpager .pg", ".pmenu", ".acards .acard"):
         check(f"{sel} keeps the card color", decl(sel, "background") == ["var(--card)"], decl(sel, "background"))
 
     # ---- the outline
-    check("the For you list's outline and the rule between its rows are --ibd", decl("ul.fy-list", "border") == ["1px solid var(--ibd)"] and decl("li.fy-row", "border-top") == ["1px solid var(--ibd)"], (decl("ul.fy-list", "border"), decl("li.fy-row", "border-top")))
     check("li.irow has no rule between rows (a card has its whole border) and the plain card edge is --line", decl("li.irow", "border-top") == [] and "li.irow:first-child{" not in css and decl("li.irow", "--st") == ["var(--line)"], (decl("li.irow", "border-top"), decl("li.irow", "--st")))
     check("li.hrow sets no border and no :target tint of its own (li.irow carries both; a rule of li.hrow would only lose to it by order)",
           decl("li.hrow", "border-top") == [] and decl("li.hrow", "border") == [] and bodies("li.hrow:target") == [] and bodies("li.hrow:first-child") == [], (bodies("li.hrow"), bodies("li.hrow:target")))
@@ -518,8 +514,8 @@ def part_rows_background():
         r = C.ratio(acc, pk); check(f"{th}: the accent link on the picked row is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
         for name, fgc in (("the title link on hover (--acc)", t["--acc"]), ("the focus ring (--acc)", t["--acc"])):
             r = C.ratio(fgc, bg); check(f"{th}: {name} on the card is {r:.2f}:1 ({3 if 'ring' in name else 4.5} needed)", r >= (3.0 if "ring" in name else 4.5), r)
-        for name, tok, need in (("the 'Your move' words (.attn, .own: --t-you)", "--t-you", 4.5), ("the For you urgent edge (--call)", "--call", 3.0), ("the amber age", "--amber", 4.5), ("the red age", "--red", 4.5),
-                                ("the muted who line, project line and For you time (--mut)", "--mut", 4.5), ("the title (--fg)", "--fg", 4.5)):
+        for name, tok, need in (("the 'Your move' words (.attn, .own: --t-you)", "--t-you", 4.5), ("the amber age", "--amber", 4.5), ("the red age", "--red", 4.5),
+                                ("the muted who line, project line (--mut)", "--mut", 4.5), ("the title (--fg)", "--fg", 4.5)):
             r = C.ratio(t[tok], bg); check(f"{th}: {name} on the card is {r:.2f}:1 ({need} needed)", r >= need, r)
         for kind in ("you", "agent", "release", "wait", "done"):
             r = C.ratio(t[f"--t-{kind}"], bg); check(f"{th}: the {kind} edge (--t-{kind}) on the card is {r:.2f}:1 (3 needed)", r >= 3.0, r)
@@ -567,7 +563,7 @@ def part_orange():
     bd = render.Board(f"{tmp}/store")
     BOX = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}
     css = bd._css()
-    PAGES = {"stylesheet": css, "home": bd.html(), "closed": bd.landed_html(), "for-you": bd.for_you_html(), "search box": search.box("x"),
+    PAGES = {"stylesheet": css, "home": bd.html(), "closed": bd.landed_html(), "search box": search.box("x"),
              **{f"item {g}": bd.item_html(g, answer=BOX) for g in ("a1", "a3", "a4")}}
     PAGES = {k: C.without_colortool(v) for k, v in PAGES.items()}      # the shared color tool's script blocks hold the presets and are not scanned
 

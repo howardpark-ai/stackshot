@@ -10,7 +10,6 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     wait.*     the item page's wait block (what it waits on, who watches, the chases) and the words that describe a wait
     answer.*   the item page's answer and comment boxes
     brief.*    the item brief: the home page's panel and the item's brief page; js.brief.* are the words its script says
-    watch.*    the board's For you section heading (the item page has no For you block)
     more.*     the item page's More details fold
     link.*     the short labels of a bare address
     js.*       words only a page script says (copy, theme, receiver states, sent notes)
@@ -28,7 +27,6 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     sessions.* the sessions list: its group headings, the session flags and their hovers
     join.*     the setup page an invite's link names (routes/join.py), open to anyone
     invite.*   the invite mail the invite tool's reply hands the admin's agent
-    foryou.*   the For you list on the home page
     sent.*     the notices a session sent, in the home page's rows
     said.*     the said tags (who said it, checked or not)
     routing.*  a project's routing page: notices, sessions, anchors and their table heads

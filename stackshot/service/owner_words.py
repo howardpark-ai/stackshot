@@ -287,11 +287,8 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
                                   subject=str(item.get("subject") or ""))
         if why:
             raise ToolError(f"Refused: {why}")
-        _writes.REFORMAT.on = True
-        try:
+        with _writes.reformat_write():
             out = _update_svc._update(gid, description=new, sender=by)
-        finally:
-            _writes.REFORMAT.on = False
     return {"item": _gh.shown(gid), "action": "set", "result": out.splitlines()[0] if out else ""}
 
 

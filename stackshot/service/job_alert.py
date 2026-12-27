@@ -353,11 +353,8 @@ def jobalert_tick() -> None:
         print("job alert: the lock is held, so the held failures wait for the next round", file=sys.stderr, flush=True)
         return
     try:
-        _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
-        try:
+        with _writes.script_write():
             _jobalert_sweep("")
-        finally:
-            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     finally:
         _JOBALERT_LOCK.release()
 
@@ -383,9 +380,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     mark, by = _jobalert_mark(unit, host), f"{_JOBALERT_LABEL} (a script on {machine})"
     try:
         with _JOBALERT_LOCK:         # the look for an open item and the write that follows are one step, so two calls for one job file one item
-            _writes.QUESTION.on = True      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal
-            _writes.TERMINAL_ROW.on = True  # a script's notification: it owes no page, and the builder is told at the create, by the needs notice
-            try:
+            with _writes.script_write():      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal; a script's notification: it owes no page, and the builder is told at the create, by the needs notice
                 _jobalert_sweep(mark)
                 found = _jobalert_open_items(mark)
                 if found:
@@ -403,8 +398,6 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
                 if (_jobalert_instant(when) - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(unit):      # it has stayed failed past its grace period, counted from the first failure
                     return _jobalert_open_pending(mark, rec, placed if rec["project"] == project else None)      # a record whose first failure named another project is placed afresh
                 return 200, {"item": "", "unit": unit, "host": host, "project": project, "mover": "", "owner": "", "action": "pending", "failures": int(rec["count"]), "fallback": False}
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
 
@@ -529,8 +522,7 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
     stale = False      # a success older than a failed run is no news
     try:
         with _JOBALERT_LOCK:
-            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
-            try:
+            with _writes.script_write():
                 pend = _jobalert_pending_read(_jobalert_pending_path(mark))
                 if pend and _jobalert_instant(when) >= _jobalert_instant(pend["last"]):      # a good run after the last failure: the unit healed inside its grace period, nothing was ever filed
                     _jobalert_pending_clear(mark)
@@ -561,8 +553,6 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                         item.setdefault("metadata", {})["closed_by_ok_at"] = when
                         _writes.save(gid, item, note="job alert: the run that closed it")
                     done.append(_gh.shown(gid))
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
     if not stale:      # the run is news to an item that waits on `job_ok <unit>` (event_waits.py), outside the alert lock
