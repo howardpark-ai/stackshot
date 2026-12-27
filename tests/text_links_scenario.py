@@ -189,8 +189,8 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         "stackshot/fleet/client.py": "a request path to the board's own API",
         "stackshot/web/ui/brief_assets.py": "a page script: its root is replaced by the prefix when the page is drawn",
         "stackshot/web/ui/static/brief.js": "a page script: its root is replaced by the prefix when the page is drawn",
+        "stackshot/web/ui/static/home.js": "a page script: its root is replaced by the prefix when the page is drawn",
         "stackshot/web/ui/render.py": "a page script: its root is replaced by the prefix when the page is drawn",
-        "stackshot/web/ui/render_js.py": "a page script: its root is replaced by the prefix when the page is drawn",
     }
     def strings(path):
         t = ast.parse(path.read_text(encoding="utf-8"))

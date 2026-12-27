@@ -216,7 +216,7 @@ title = "Extra room"
               (bi("item=a1"), bi("item=2467"), bi("item="), bi("item=/a1"), bi("item=main/a1"), bi("item=a1&sent=1"), bi("x=1")))
         check("the panel's script opens nothing for a bare `?item=<id>` where the page has a board name, and writes the board into the address it makes", "if(ownb()&&i<0)return ''" in _ba.JS and "ownb()+'/'+k" in _ba.JS)
         import pathlib as _pl
-        _rj = (_pl.Path(_ba.__file__).parent / "render_js.py").read_text(encoding="utf-8")
+        _rj = (_pl.Path(_ba.__file__).parent / "static" / "home.js").read_text(encoding="utf-8")
         check("the brief's error-state link to an item's page names the board where the page has one (a bare `/items/<id>` is a 404 there)", "page(k.indexOf('/')<0&&ownb()?ownb()+'/'+k:k)" in _ba.JS)
         check("a sent notice's link to the item names the board (the item's, the page's own or the address's), and the notice reads an `item=<board>/<id>` address", "var lk=bd||ob;" in _rj and "ob=bp&&bp.getAttribute('data-own')" in _rj and "id.indexOf('/')" in _rj)
         check("the panel's script reads the key from a link of this board's own address only: a foreign board's `/<name>/items/<key>` stays a link", "h===page(m[1])" in _ba.JS)
