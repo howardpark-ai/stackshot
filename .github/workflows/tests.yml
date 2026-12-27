@@ -404,6 +404,9 @@ jobs:
           GATE_SHARDS: ${{ needs.shards.result }}
           GATE_MEASURE: ${{ needs.measure.result }}
         run: python3 tools/fastlane.py judge
+      # `review` is one commit status, posted from outside this repository: no job here takes the name and no step posts it (tools/review_name.py).
+      - name: no workflow takes the name review
+        run: uv run --locked --only-group tests python tools/review_name.py
       - name: uv.lock is current
         run: uv lock --check
       - name: every script's lock is present and current
