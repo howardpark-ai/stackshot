@@ -14,7 +14,6 @@ own call), `reformat` (the re-bullet route), `terminal_row` (the terminal prompt
 Imports point down only: this module imports the domain and core and the store's readers beside it (service/store.py), never web/."""
 from __future__ import annotations
 
-import dataclasses
 import datetime as dt
 import functools
 import inspect
@@ -77,8 +76,9 @@ from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
 from stackshot.service.update_args import UpdateArgs
 from stackshot.service import update_hooks as _update_hooks
+from stackshot.service import update_input as _update_input
 from stackshot.service import update_reply_notes as _reply_notes
-from stackshot.service.update_close import _close_default, close_extra_args
+from stackshot.service.update_close import _close_default
 from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (install: web/wiring.py fills the hooks through this module)
 from stackshot.service.update_notes import (_retired_note, _server_step_reworded, _with_lines, _left_out, _mark_next_stale,
                                             _handoff_to, _contact_after_move, _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note)
@@ -166,56 +166,20 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 def update_unlocked(call: UpdateArgs) -> str:
     """The update tool; its description is _UPDATE_DESC (+ _WAIT_FORM). The caller checks the identity (_who): the update and
     complete tools do, the client API's recycle-due write is proved by its machine token instead."""
-    if not _steps.reword_given(call.reword):
-        call = dataclasses.replace(call, reword=None)             # {} and "{}" name no step: the call is as if it passed none
-    given = {k: v for k, v in call.named().items() if k not in ("item_id", "sender", "wait_reason", "fixes", "until_wait", "busy_note", "route_record") and v not in (None, "", False, 0)}      # what the call passes, before any default or rewrite below
-    close_extra = close_extra_args(call.named())      # what a close passes beside the allow list of the server's default close, read before any rewrite below
-    # The values this write may change before it saves are locals from here on; everything else is read off `call`, which nothing changes.
-    subject, description, status, next, needs, due, owner, owner_name = call.subject, call.description, call.status, call.next, call.needs, call.due, call.owner, call.owner_name
-    clear_needs, clear_due, wake, clear_wake, hold, clear_hold, ask = call.clear_needs, call.clear_due, call.wake, call.clear_wake, call.hold, call.clear_hold, call.ask
-    outcome, reason, superseded_by, after, clear_ask, clear_after, wait_basis = call.outcome, call.reason, call.superseded_by, call.after, call.clear_ask, call.clear_after, call.wait_basis
+    inp = _update_input.read(call)      # the arguments as the write takes them; a value this write may change before it saves is a local from here on, everything else is read off `call`, which nothing changes
+    call, given, close_extra, happened = inp.call, inp.given, inp.close_extra, inp.happened
+    subject, description, reason, outcome_text = inp.subject, inp.description, inp.reason, inp.outcome_text
+    next, next_given, next_drop, next_touch, server_next = inp.next, inp.next_given, inp.next_drop, inp.next_touch, inp.server_next
+    due, clear_due, wake, clear_wake = inp.due, inp.clear_due, inp.wake, inp.clear_wake
+    needs, needs_set, clear_needs, ask_by_given = inp.needs, inp.needs_set, inp.clear_needs, inp.ask_by_given
+    ask, ask_sent, ask_bad, clear_ask, own_links, opts, opts_bad = inp.ask, inp.ask_sent, inp.ask_bad, inp.clear_ask, inp.own_links, inp.opts, inp.opts_bad
+    status, owner, owner_name, hold, clear_hold = call.status, call.owner, call.owner_name, call.hold, call.clear_hold
+    outcome, superseded_by, after, clear_after, wait_basis = call.outcome, call.superseded_by, call.after, call.clear_after, call.wait_basis
     clear_wait_basis, step, wait_kind, wait_anchor, wait_event, clear_wait = call.clear_wait_basis, call.step, call.wait_kind, call.wait_anchor, call.wait_event, call.clear_wait
-    clear_draft, clear_brief, happened, clear_check, outcome_text, reword = call.clear_draft, call.clear_brief, call.happened, call.clear_check, call.outcome_text, call.reword
-    until_wait = call.until_wait
+    clear_draft, clear_brief, clear_check, reword, until_wait = call.clear_draft, call.clear_brief, call.clear_check, call.reword, call.until_wait
     fc = _faults.current()          # the faults of the form this write finds are kept and refused together (model/faults.py): the gates up to the checkpoint below go on past a fault on stand-in values
     h = _hooks()
     filing_only = bool(given) and set(given) <= (_FILING_ONLY | ({"said"} if "tell_him" in given else set()))      # a bookkeeping write (a page rename's update(project=<new key>)): no work was done, so no agent is named for it
-    if isinstance(happened, str):
-        happened = _shown_ids(happened)
-    subject, description, next, ask, reason, outcome_text = (_shown_ids(x) for x in (subject, description, next, ask, reason, outcome_text))   # g7 →
-    next_drop = next.strip().lower() in _nl.NONE_WORDS   # next="none" (or clear, -) removes the sender's own lines, as "none" clears due, wake and needs; an empty next is "not passed"
-    if next_drop:
-        next = ""
-    next = _steps.store_openers(next)      # the name that opens a line the sender writes is the session's permanent id when the registry resolves it to one session (a rename then leaves the line as it is); other lines, other writers' lines and every name it cannot place stay as written
-    next_given = next      # …as the writer gave it, before the server adds or splits a line
-    next_touch = bool(next.strip()) or call.clear_next or next_drop   # this call writes next: lines added or replaced, the sender's removed, or all of them wiped
-    server_next = not (next.strip() or next_drop)      # the call sends no next: a next this write sets is one the server builds, from the open steps by their number (below, once the marks are read)
-    if due.strip().lower() in ("none", "clear", "-"):   # works from any cached tool schema, where clear_due may not exist yet
-        due, clear_due = "", True
-    if wake.strip().lower() in ("none", "clear", "-"):  # the same for wake
-        wake, clear_wake = "", True
-    if isinstance(needs, str) and needs.strip().lower() in ("none", "clear", "-"):  # and for needs: an older tool list may lack clear_needs
-        needs, clear_needs = "", True
-    needs_set = bool(needs) if isinstance(needs, list) else bool(needs.strip())   # needs= replaces the whole list; [] clears like "none"
-    if isinstance(needs, list) and not needs:
-        clear_needs = True
-    wake = wake.strip()
-    ask_by_given = bool(call.ask_by.strip()) and call.ask_by.strip().lower() not in h.ask_none      # an ask_by that is a date of the caller's: a blank or "none" one gives none (as a wake or until of "none" clears and gives none); `wake or ask_by_given` is the test of a date this call gives
-    if clear_ask and ask.strip() and ask.strip().lower() not in h.ask_none:
-        fc.add("Refused: clear_ask drops the ask; it does not go with a new ask")
-    clear_ask = clear_ask or ask.strip().lower() in h.ask_none       # ask="none" or clear_ask=true clears it, like due and wake
-    own_links = not (_writes.question() or _writes.cold_ask())       # a script's question and the cold call's ask link what they link: a script cannot make a decision page; both are flags the server sets around its own write, never a label a caller passes (the sender is free text)
-    ask_bad, ask_sent, n_ask = False, ask, fc.count
-    ask = "" if clear_ask else (fc.call_text(h.gate_ask, ask, links=own_links, default="") if ask else "")
-    if ask_sent and not ask and not clear_ask and fc.count > n_ask:
-        ask_bad = True      # an ask that is not in the form is stored by nothing here (the call is refused), but the checks of the decision that read its words (alternatives, a design or a mockup named) read it as sent: `read_meta` below
-    n_opts = fc.count
-    opts = fc.call_text(h.gate_options, call.options, links=own_links)           # None: not passed; []: clear
-    opts_bad = fc.count > n_opts      # the options are refused and not stored here: the checks that read them (alternatives, an open question, the Recommend part) are named as not made, never kept as the same mistake again
-    if call.clear_options:                                 # the flag, like clear_wake: the same as options=[] / "none"
-        if opts:
-            fc.add("Refused: clear_options drops the options; it does not go with a new list")
-        opts = []
     gid = _norm_id(call.item_id, bare=True)
     item = _load(gid)
     _writes.key_item_guard(gid, item)      # on its own, before any other refusal: no correction of the call makes it go through

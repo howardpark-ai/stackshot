@@ -626,8 +626,8 @@ check("rule A: every argument of the write is a parameter of the update tool or 
       UNL_P - _update_close_svc.SERVER_ARGS <= UPD_P and _update_close_svc.SERVER_ARGS <= UNL_P, sorted(UNL_P - _update_close_svc.SERVER_ARGS - UPD_P))
 check("rule A: ...and every update tool parameter reaches the write, but the retired rank pair (refused at the tool) and until (passed on as wake or ask_by)", UPD_P - UNL_P == {"rank", "clear_rank", "until"}, sorted(UPD_P - UNL_P))
 check("rule A: complete passes only arguments on the list, and the list names only arguments the write has", CMP_P <= ALLOW_ and ALLOW_ <= UNL_P, (sorted(CMP_P - ALLOW_), sorted(ALLOW_ - UNL_P)))
-check("rule A: an argument the write gains later is outside the list", _update_svc.close_extra_args({"status": "completed", "outcome": "", "a_new_argument": "x"}) == ["a_new_argument"], None)
-check("rule A: blank, False, 0 and None are not passed; an empty list is (it clears)", _update_svc.close_extra_args({"next": "  ", "hold": False, "rank": 0, "after": None, "needs": [], "wake": "none"}) == ["needs", "wake"], None)
+check("rule A: an argument the write gains later is outside the list", _update_close_svc.close_extra_args({"status": "completed", "outcome": "", "a_new_argument": "x"}) == ["a_new_argument"], None)
+check("rule A: blank, False, 0 and None are not passed; an empty list is (it clears)", _update_close_svc.close_extra_args({"next": "  ", "hold": False, "rank": 0, "after": None, "needs": [], "wake": "none"}) == ["needs", "wake"], None)
 OPTS = [{"label": "Ship", "line": "Ship it now.", "recommended": True}, {"label": "Wait", "line": "Wait a week.", "recommended": False}]
 SAMPLE = {"after": ["a70"], "agent": BACK, "next": "home-front: a new step", "needs": [BACK], "ask": ASK, "options": OPTS, "work": {"text": "finished", "state": "done"},
           "check": "item_closed a70", "mover": BACK, "then": BACK, "until": day(5), "wake": day(5), "ask_by": day(5), "due": day(5), "expected_by": day(5),
@@ -651,7 +651,7 @@ for p, prm in sorted(inspect.signature(_wt_update.stackshot_update).parameters.i
         e_ = str(e)
     if raw(n_) != was_ or not e_ or "set by the server" in e_ or "Nothing is written and the item stays open" in e_:
         leaked.append((p, e_[:160]))
-    if p in UNL_P and _update_svc.close_extra_args({p: v}) != [p]:
+    if p in UNL_P and _update_close_svc.close_extra_args({p: v}) != [p]:
         leaked.append((p, "not read as outside the list"))
 check(f"rule A: each of the {n_ - 400} update parameters outside the list, sent with a close with no outcome on an item whose every step is done, gets no default: refused as before, nothing written", not leaked and n_ - 400 >= 50, leaked)
 for n_, (p, v) in enumerate((("after", ["a70"]), ("agent", BACK), ("mover", BACK), ("needs", [BACK]), ("clear_needs", True), ("observers", [BACK]), ("due", day(5)), ("wait_kind", "time"), ("subject", "[home] renamed")), 470):
