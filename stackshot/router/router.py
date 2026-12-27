@@ -89,7 +89,6 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import front_pick as _fp
-from stackshot.core.lines import newline_lines
 from stackshot.model import note_read as _noteread
 from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
@@ -173,28 +172,6 @@ def _dir() -> Path:
 
 def calls_path() -> Path:
     return _dir() / "calls.jsonl"
-
-
-# ----------------------------------------------------------------------------- logs
-def _append(path: Path, line: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(line, ensure_ascii=False) + "\n")
-
-
-def _read(path: Path) -> list[dict[str, Any]]:
-    out = []
-    try:
-        for ln in newline_lines(path.read_text(encoding="utf-8")):
-            try:
-                d = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(d, dict):
-                out.append(d)
-    except OSError:
-        pass
-    return out
 
 
 # ----------------------------------------------------------------------------- the project's context

@@ -79,8 +79,10 @@ def stackshot_route(notice: str, ruling: str, to: str = "", reason: str = "", se
     who = _oauth._who()
     member = ""
     if _scope.restricted(who):      # an admin rules any notice, to any target
+        if _scope.held_member(who) and (to.strip() or ruling.strip().lower() == "passed"):      # passing a notice on starts a turn in the session named
+            raise ToolError("Refused: a member passes no notice to a session. Put it on a board item instead: the one it concerns, or a new one.")
         _check_ruler(who, notice)
-        if to.strip():
+        if to.strip():      # an admin on a held connection: to this board's own alone
             _check_target(notice, to.strip())
         p = _scope.person(who)
         member = p.name if p else who

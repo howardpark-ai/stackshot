@@ -449,19 +449,12 @@ entry (`"id"`), left out whenever sala is not read, and never invented. Covered:
   4  one roles build writes the ids into roles.json from the one `sala sessions` read, and with sala unreadable no entry carries an id
 
 A fake `sala` script stands in for the real one (STACKSHOT_SALA); fixture pages, no network.    tests/run-suite session_identity        → exit 0 / 1"""
-    import importlib.util, json, os, re, sys, pathlib, logging, stat
+    import importlib.util, json, os, sys, pathlib, logging, stat
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rolesconvid-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets", "bin", "links"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))

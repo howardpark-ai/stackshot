@@ -16,7 +16,9 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from stackshot.core import behind_door_members as _members
 from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import store as _store
+from stackshot.service import member_scope as _scope
 from stackshot.web import app_root_session as _app_root
+from stackshot.web import board_home as _board_home
 from stackshot.web import i18n as _i18n
 from stackshot.web import sala_owner as _sala
 from stackshot.web import search_json as _sj
@@ -49,7 +51,8 @@ async def search_json(request: Request) -> Response:
     if not (opened or (who and (not shell or _members.listed(who)))):
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_NO_STORE)
     own = partial(_own, viewer=who or _signin._ui_email(request))      # an open board asks no sign-in, and judges a member who has one by it
-    with _i18n.use(lang):
+    # The app's cookie makes no session, so nothing above has said who reads: an admin of the instance keeps the links.
+    with _i18n.use(lang), _board_home.use_links_open(_board_home.links_open() or bool(who) and not _scope.restricted(who)):
         got = await (_sj.every_board(who, own, q, limit) if shell else _sj.this_board(own, q, limit))
     return JSONResponse(got, headers=_NO_STORE)
 
@@ -68,7 +71,7 @@ def register_door(mcp: Any) -> None:
             lang = _i18n.norm(request.query_params.get("lang", ""))
 
             def search() -> dict[str, Any]:
-                with _i18n.use(lang):
+                with _i18n.use(lang), _board_home.use_links_open(_scope.opens_sessions(who)):
                     return {"total": 0, "results": [], "building": False} if _sj.problem_of(q) else _own(q, limit, who)
             return JSONResponse(await run_in_threadpool(search), headers=_NO_STORE)
         except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)

@@ -82,6 +82,20 @@ _MD_PROVISION = re.compile(r"^(## Your move\n\n)Provision needed for .*\n\n", re
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
 
 
+_MD_SESSION_LINK = re.compile(r" · \[open\]\(<[^>\n]*>\)")
+
+
+def without_session_links(text: str) -> str:
+    """board.md for who may open no session (member_scope): each agent's name stays, the `[open]` link after it goes."""
+    return _MD_SESSION_LINK.sub("", text)
+
+
+def may_open_sessions(request: Request) -> bool:
+    """False for a signed-in member who is held to what is their own (member_scope.restricted)."""
+    email = _signin._ui_email(request)
+    return not (email and _scope.restricted(email))
+
+
 def board_md_for(text: str, admin: bool, machines: bool = True) -> str:
     """board.md as one viewer may read it: whole for the admin; for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part and the provisioning line under Your move."""
     if admin and machines:
