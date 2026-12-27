@@ -4,7 +4,7 @@
     python3 tools/live_check.py --url https://board.example.org [--expect-sha SHA [--repo DIR]] [--auth-base URL] [--ui-open] [--retry-seconds 90] [--json]
 
 With --expect-sha and --repo, a running commit older than SHA still passes when no file that differs between the two restarts stackshot.service,
-and a newer one passes too.
+and a newer one passes too. --repo without --expect-sha is ignored.
 
 Full notes: docs/tool-notes.md, "tools/live_check.py".
 
