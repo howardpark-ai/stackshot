@@ -42,7 +42,7 @@ def make_board(root, extra="", puller=False):
     os.utime(root / "state/roles-own.json", (now, now)); os.utime(root / "state/projects-own.json", (now, now))
 
 
-make_board(T / "main", f'secrets = "{T}/secrets"\n\n[board_create]\nboards_dir = "{BD}"\n')
+make_board(T / "main", f'secrets = "{T}/secrets"\nrepo = "{T}/repo"\nbrain = "{T}/brain"\nproject_touch = "{T}/touch"\n\n[board_create]\nboards_dir = "{BD}"\n')
 for n in ("beta", "gamma"): make_board(BD / n, puller=True)
 make_board(BD / "fresh", puller=True)          # the board made after the others: no path may need a change of code to cover it
 OTHERS = {"beta", "gamma", "fresh"}
