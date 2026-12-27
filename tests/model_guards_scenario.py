@@ -321,9 +321,9 @@ out = upd(188, wait_kind="relay", wait_event="Robin")
 check("5 end: a relay wait with no date is not refused: until is its ask-by day and the reply says so", W.stored_until(mt(188)) and "wait_kind=relay came with no date" in out and "ask_by" not in mt(188), (out[-300:], mt(188)))
 out = upd(188, wait_kind="item", after=["a77"])
 check("5 end: …a date held for one kind moves with the wait to another kind", mt(188)["wait_kind"] == "item" and W.stored_until(mt(188)) and "came with no date" not in out, (out[-300:], mt(188)))
-item(79, needs=[BACK], state="outside", party="Acme legal", chase=day(6))
+item(79, needs=[BACK], state="outside", wait_event="Acme legal", ask_by=day(6))
 upd(79, wake=FUT)
-check("5 end: a legacy outside item's chase day is its ask-by (a write that touches a state field passes)", wk_(mt(79)) == FUT, mt(79))
+check("5 end: a legacy outside item's ask_by is its end (a write that touches a state field passes)", wk_(mt(79)) == FUT, mt(79))
 
 # ================================================================ 6. decision with a hold
 item(80, needs=[BACK])

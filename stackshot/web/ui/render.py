@@ -20,7 +20,7 @@ from stackshot.core.store import load_dir   # a letter folder's items by id, thr
 from stackshot.web.ui.render_text import (next_steps, sentences, nested_html, when_words, age_words, link_label, dur, ago, landed_ago, esc, esc_dq, _update_word,
     _cmd_block, _cmd_blocks, _code, _a_html, linkify, _md, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
 from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, num, due_of, sort_key, needs_of, needs_sessions, needs_kind, shown_ref,
-    same_ref, after_of, state_words, answers_of, after_open, is_parked, is_verifying, waits_on_end, anchor, is_held, wake_of, wake_key, HOLD_WHY, hold_whys, hold_at,
+    same_ref, after_of, state_words, answers_of, after_open, is_parked, is_verifying, anchor, is_held, wake_of, wake_key, HOLD_WHY, hold_whys, hold_at,
     provision_lag, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE, parse_ask,
     OPTION_LABEL_MAX, OPTION_LINE_MAX, options_of, open_options, yesno_options, option_lines, confirmed_at, freshness, open_ask, mockup_url, ref_links, mockup_link,
     canvas_line, stale_tip, id_href, item_href, shown_full, shown, rid, issue_url, rid_full, proj_key, proj_top, NO_OUTCOME, outcome_word, one_read)   # the item and row state helpers (the render_state.py module), under the names this module always had
@@ -183,7 +183,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
+                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
                 t["L"] = L; t["gid"] = f"{L}{t['id']}"
                 t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
                 t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
