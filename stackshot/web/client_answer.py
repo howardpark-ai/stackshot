@@ -1,6 +1,6 @@
 """client_answer.py: `POST /client/answer`, the owner's answer on an item, sent over sala's own key (the sala app, for a tap on a decision card).
 
-Who may call is the said-vouch verb's rule (service/said_vouch.py `sala_key`): the call carries a pass (service/caller_pass.py) of an approved key whose label is `sala` or starts with `sala-`. A machine token, a pass of another key and a call with
+Who may call is the said-vouch verb's rule (service/said_vouch.py `sala_key`): the call carries a pass (service/caller_pass.py) of an approved key whose label is `sala` or starts with `sala-` (not the sign-in key, `sala-web`). A machine token, a pass of another key and a call with
 no live pass answer nothing: 403 for a token or another key's pass, 401 (the route's) for no pass or a pass of a key revoked or past its life, nothing written. The check comes before the body is read and before the item is looked up, so a caller that may not answer learns nothing of the board.
 The config's old `[client] answer_machines` list is no longer read.
 

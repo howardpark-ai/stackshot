@@ -48,7 +48,7 @@ if len(sys.argv) > 2 and sys.argv[1] == "--standby-child":
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
     import _form_pass
     from stackshot.web.colorcombos import WEB_LABEL as WL
-    PASS = _form_pass.issue(WL)[0]      # the machine routes want the pass of an approved key; a standby copy cannot enrol one, so it is made before the switch goes on
+    PASS = _form_pass.issue("sala")[0]      # the machine routes want the pass of an approved key; a standby copy cannot enrol one, so it is made before the switch goes on
     os.environ["STACKSHOT_READ_ONLY"] = "1"
     from stackshot.core import readonly as _ro; _ro._reload_for_test()
     from stackshot.web import server
@@ -320,7 +320,7 @@ try:
     JSON_H = {"Origin": BOARD, "Content-Type": "application/json"}
     import _form_pass
     _cfg.CFG["project_agent"] = {"form_senders": [WL, "other-web"], "form_machines": [HOST]}      # a config of the old shape: nothing reads it
-    KEY_TOK = _form_pass.issue(WL)[0]; OTHER_KEY_TOK = _form_pass.issue("other-web")[0]
+    KEY_TOK = _form_pass.issue("sala")[0]; OTHER_KEY_TOK = _form_pass.issue("other-web")[0]
     MACHINE_H = {"Authorization": "Bearer " + TOK[HOST], "Content-Type": "application/json"}      # a machine token that is no key, whatever the config above names
     MH = {"Authorization": "Bearer " + KEY_TOK, "Content-Type": "application/json"}
     OH = {"Authorization": "Bearer " + TOK[OTHER], "Content-Type": "application/json"}
