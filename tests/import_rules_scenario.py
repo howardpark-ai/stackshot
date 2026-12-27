@@ -101,8 +101,8 @@ found = sorted(n for n, _, _ in read("web/ui/colortool"))
 check("web/ui/colortool.py imports only json, pathlib, the package's path helper and the board's address helper (ui.under)",
       found == ["json", "pathlib.Path", "stackshot.paths", "stackshot.web.ui.under"], found)
 found = sorted({module for _, module, _ in read("audit/busy_hold")})
-check("audit/busy_hold.py reads nothing from GitHub and starts no process: it imports only the audit's own readers, the model helpers, the config and the standard library's re and pathlib",
-      found == ["__future__", "pathlib", "re", "stackshot.audit", "stackshot.core", "stackshot.model", "typing"], found)
+check("audit/busy_hold.py reads nothing from GitHub and starts no process: it imports only the audit's own readers, the model helpers, the config and the standard library's re",
+      found == ["__future__", "re", "stackshot.audit", "stackshot.core", "stackshot.model", "typing"], found)
 
 print(("ok" if not fails else "FAILED") + f": import rules scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)
