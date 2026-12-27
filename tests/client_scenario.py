@@ -167,8 +167,10 @@ def part_client():
     rc, out = _cli("mint", "box-help", "--jobs-only")
     check("--jobs-only on a name with an ordinary token is refused and changes nothing", rc == 1 and "revoke" in out and _kept() == _before, (rc, out))
     rc, out = _cli("mint", "box-help")
-    check("an ordinary re-mint of an ordinary name still works", rc == 0 and _kept() != _before, (rc, out))
-    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--jobs-only")
+    check("mint of a name that has a token is refused without --rotate and changes nothing", rc == 1 and "--rotate" in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help", "--rotate")
+    check("mint --rotate replaces an ordinary name's token", rc == 0 and _kept() != _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--rotate", "--jobs-only")
     check("a jobs-only name is minted and re-minted with --jobs-only", rc == 0 and rc2 == 0 and client._clients()["box-help-jobs"].get("jobs_only") is True, (rc, out, rc2, out2))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
