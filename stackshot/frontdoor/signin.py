@@ -414,7 +414,8 @@ def serve(settings: _sc.Settings, app: Any) -> None:
     uvicorn.Server(uvicorn.Config(_local.UnixPeer(app, (_sc.HOST, settings.port)), **options(settings))).run(sockets=[sock])
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if argv == ["--accepted-boards"]:      # deploy.sh, before it restarts anything: the boards a refusal after the deploy is the deploy's doing for (check.py check_signin)
         settings, _ = _sc.parse()
         if settings.present and not _sc.blocking(settings):
@@ -464,4 +465,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
