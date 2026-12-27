@@ -337,7 +337,7 @@ def part_until_migrate():
         for mod in (old_render, new_render):
             put(95, **prev); a = raw(95); put(95, **then); b = raw(95)
             bd = mod.Board(str(T / "store")); row = next(r for r in bd.rows if r["gid"] == "g95")
-            bd.item_versions = lambda r: [(now0 - 120, a), (now0 - 60, b)]
+            bd.item_versions = lambda r, a=a, b=b: [(now0 - 120, a), (now0 - 60, b)]
             lines.append([re.sub(r"<[^>]+>", "", h) for _t, _k, h in bd.item_events(row)[0] if "backstop" in h or h.startswith("wake ")])
         return lines
     relay = lambda **kw: dict({"needs": [BACK], "wait_kind": "relay"}, **kw)
