@@ -143,7 +143,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
 _ab.TIMEOUT_SECONDS = 5.0
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on a live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
+_env.sign_in("google")      # the sign-in is asked for, as on a live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 with _writes.ITEM_LOCK:
     for p in sorted((D / "store/a").glob("*.json")):
         _writes.save(f"a{p.stem}", _svcstore._load(f"a{p.stem}"))

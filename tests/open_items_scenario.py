@@ -87,7 +87,7 @@ from stackshot.web import runners as _runners
 _env.no_publish()
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False

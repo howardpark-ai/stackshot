@@ -135,7 +135,7 @@ title = "Extra room"
     _env.no_publish()
     _ab.TIMEOUT_SECONDS = 60.0      # these checks are about what the pages draw: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
     _signin._ui_client_id = lambda: "test-client"      # the sign-in's own registration at the server is a network call this suite never makes
-    _signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
+    _env.sign_in("google")      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
     with _writes.ITEM_LOCK:
         _writes.save("a1", _svcstore._load("a1"))
 
@@ -782,7 +782,7 @@ token_file = "{tmp}/secrets/main-token"
     _env.no_publish()
     _ab.TIMEOUT_SECONDS = 60.0      # these checks are about what the pages draw: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     with _writes.ITEM_LOCK:
         for k in ("1", "2", "4", "7"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
@@ -1316,7 +1316,7 @@ token_file = "{tmp}/secrets/main-token"
 
     _env.no_publish()
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     with _writes.ITEM_LOCK:
         for k in ("1", "2", "4", "7"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))

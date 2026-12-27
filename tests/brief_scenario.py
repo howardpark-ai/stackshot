@@ -277,8 +277,7 @@ def part_brief():
         def brief(key, query="", **kw):
             r = get(f"/items/{key}/brief{query}", **kw); return r, Doc(article(r.text)) if r.status_code == 200 else None
 
-        real_mode = _signin._auth_mode
-        _signin._auth_mode = lambda: "oauth"
+        restore_mode = _env.sign_in("oauth")
         snap = digest()
 
         # ---- 2. the address, the sign-in
@@ -753,7 +752,7 @@ def part_brief():
         check("another viewer's stays English", "XX-" not in article(brief("a1", cookie=SECOND)[0].text))
         home2 = get("/", cookie=ME, headers=NAV).text
         check("the home panel's bar words follow it too, and the rows carry no button", 'aria-label="XX-close"' in home2 and "item contents" not in home2, [x for x in re.findall(r'aria-label="[^"]*"', home2.split('<aside id="brief"', 1)[-1][:900])])
-        _signin._auth_mode = real_mode
+        restore_mode()
     return ran, fails
 
 
