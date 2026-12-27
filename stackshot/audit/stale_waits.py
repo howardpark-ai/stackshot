@@ -50,7 +50,6 @@ from stackshot.core.nums import number_or_zero as _f
 
 CACHE_DAYS = 7.0             # a verdict older than this is asked again
 CONFIRM_HOURS = _swc.CONFIRM_HOURS         # a closing board closes on a second DEFUNCT at least this long after the first
-MAX_CALLS = 10               # model calls one run makes at most ([stale_waits] max_calls)
 CAP_PER_HOUR = 30            # model calls an hour, for the whole board, across runs
 FAR_DAYS = 21.0              # a wait this far off, with every other step done, is a stage 1 signal
 DIGEST_MAX = 25              # lines one digest message holds
@@ -62,8 +61,7 @@ mode, keeper = _swc.mode, _swc.keeper      # the settings live beside the server
 
 
 def max_calls() -> int:
-    v = _cfg.get("stale_waits", "max_calls")
-    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else MAX_CALLS
+    return _cfg.STALE_WAITS_MAX_CALLS.value()
 
 
 def log_path():

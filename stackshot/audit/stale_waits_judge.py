@@ -31,7 +31,7 @@ RUBRIC = (
 
 
 def model_name() -> str | None:
-    return str(_cfg.get("stale_waits", "model") or "").strip() or None
+    return _cfg.STALE_WAITS_MODEL.value() or None
 
 
 def day(ts: float) -> str:

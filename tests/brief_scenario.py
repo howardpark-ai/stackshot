@@ -34,21 +34,6 @@ sys.path.insert(0, STACK)
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
 
-def _paths(toml, tmp):
-    """The instance's toml with every path inside the part's scratch folder (the host's sala store off) and the fixtures' timezone."""
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    return toml
-
-
-def _environ(tmp, T):
-    """The rulebook and the environment the server modules read when they are imported."""
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
-
-
 def _checker():
     fails = []; ran = []
     def check(name, cond, got=None):
@@ -65,18 +50,16 @@ def part_brief():
     EMAIL, EMAIL2 = "oliver@example.org", "pat@example.org"
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = _paths(toml, tmp)
         toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
         toml = _instance.drop_members(toml) + f'\n[[members]]\nname = "Oliver"\nemails = ["{EMAIL}"]\n\n[[members]]\nname = "Pat"\nemails = ["{EMAIL2}"]\n'
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml)
 
 
     write_toml()
-    _environ(tmp, T)
     for d in ("store/a", "store/g", "fleet/a", "state", "brain/projects", "secrets", "locale"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     now = time.time()
@@ -761,13 +744,8 @@ def part_item_brief():
     tmp = _scratch.mkdtemp(prefix="itembrief-"); T = pathlib.Path(tmp); _made.append(tmp)
     check, fails, ran = _checker()
     toml = _instance.apply(_instance.base_toml(), keywords=True)
-    toml = _paths(toml, tmp)
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml = _instance.set_person(toml)
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    _environ(tmp, T)
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("store/a", "store/s", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-front", "team-back", "home-stew")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}

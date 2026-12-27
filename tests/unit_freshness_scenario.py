@@ -199,9 +199,9 @@ pages = (pathlib.Path(STACK) / "stackshot/web/routes/board_pages.py").read_text(
 check("the server reads its running commit once at load, never per request", re.search(r"(?m)^_RUNNING_COMMIT = _version\.head_short\(_HERE\)", pages) and '"running_commit": _RUNNING_COMMIT' in pages)
 tm = (pathlib.Path(STACK) / "units/stackshot-unit-freshness.timer.in").read_text(encoding="utf-8")
 sv = (pathlib.Path(STACK) / "units/stackshot-unit-freshness.service.in").read_text(encoding="utf-8")
-check("the timer is every 10 minutes and starts the service; the service runs the module as a oneshot with the labels of the other timers' services",
+check("the timer is every 10 minutes and starts the service; the service runs the program as a oneshot with the labels of the other timers' services",
       "\nOnUnitActiveSec=10min\n" in tm and "\nOnActiveSec=15min\n" in tm and "OnBootSec" not in tm and "\nUnit=stackshot-unit-freshness.service\n" in tm and "\nType=oneshot\n" in sv and "X-Runs-With=servers" in sv and "X-Model-Lane=none" in sv
-      and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.unit_freshness$", sv))
+      and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot unit-freshness$", sv))
 
 # ---- 7. behind, but the release restarted nothing for the unit (deploy.sh's file rules, `deploy.sh --restarts-for`)
 import subprocess
