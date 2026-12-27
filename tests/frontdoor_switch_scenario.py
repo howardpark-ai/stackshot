@@ -14,7 +14,7 @@ back; one run at a time; the saved copy of a kept switch; data folders reached t
 pushes, and no run touches the board's data.
 
     tests/run-suite frontdoor_switch        → exit 0 / 1"""
-import concurrent.futures, datetime as dt, json, os, pathlib, re, shlex, shutil, signal, subprocess, sys, tarfile, time, traceback
+import concurrent.futures, datetime as dt, json, os, pathlib, py_compile, re, shlex, shutil, signal, subprocess, sys, tarfile, time, traceback
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 
@@ -35,18 +35,26 @@ NEEDED = "e7b4353d3be4a0e5219c8f01cce16f563f6083f9"
 
 # ---------------------------------------------------------------- the stand-ins: one program, told apart by the name it is run under
 FAKE = r'''
-import fcntl, json, os, pathlib, sys, time, tomllib
-W = pathlib.Path(os.environ["FAKE_WORLD"])
+import fcntl, json, os, sys, time
+W = os.environ["FAKE_WORLD"]
 name = NAME; args = sys.argv[1:]
-HOME = pathlib.Path(os.environ["HOME"])
-UNITS = HOME / ".config/systemd/user"
+HOME = os.environ["HOME"]
+
+# pathlib and tomllib are imported where a call needs them: the suite starts a stand-in thousands of times, and most calls need neither
+def as_path(*parts):
+    import pathlib
+    return pathlib.Path(*parts)
+
+def units():
+    return as_path(HOME, ".config/systemd/user")
 
 def read():
-    return json.loads((W / "state.json").read_text())
+    with open(f"{W}/state.json") as f: return json.load(f)
 def write(s):
-    (W / "state.tmp").write_text(json.dumps(s)); os.replace(W / "state.tmp", W / "state.json")
+    with open(f"{W}/state.tmp", "w") as f: f.write(json.dumps(s))
+    os.replace(f"{W}/state.tmp", f"{W}/state.json")
 def log(line):
-    with open(W / "calls.log", "a") as f: f.write(line + "\n")
+    with open(f"{W}/calls.log", "a") as f: f.write(line + "\n")
 def take(s, key):
     """True when a fault named `key` is due: the faults count down, -1 stays for ever."""
     n = s["faults"].get(key, 0)
@@ -56,7 +64,7 @@ def take(s, key):
 def unit_config(unit):
     """STACKSHOT_CONFIG as systemd would read it: the unit file, then its drop-ins in name order, the last assignment winning."""
     value = None
-    files = [UNITS / unit] + sorted((UNITS / (unit + ".d")).glob("*.conf"))
+    files = [units() / unit] + sorted((units() / (unit + ".d")).glob("*.conf"))
     for f in files:
         if not f.is_file(): continue
         for line in f.read_text().splitlines():
@@ -68,13 +76,14 @@ def unit_config(unit):
             if v.startswith("STACKSHOT_CONFIG="): value = v.split("=", 1)[1]
     return value
 
-def table(path):
+def table(file):
+    import tomllib
     try:
-        with open(path, "rb") as f: return tomllib.load(f)
+        with open(file, "rb") as f: return tomllib.load(f)
     except Exception: return None
 
-def text(path):
-    try: return pathlib.Path(path).read_text()
+def text(file):
+    try: return as_path(file).read_text()
     except Exception: return ""
 
 def start(s, unit):
@@ -110,7 +119,7 @@ def answer(s, port, path):
         if u.get("active") and u.get("port") == port: return "200"
     return "000"
 
-lock = open(W / "lock", "a"); fcntl.flock(lock, fcntl.LOCK_EX)
+lock = open(f"{W}/lock", "a"); fcntl.flock(lock, fcntl.LOCK_EX)
 s = read()
 
 def done(rc=0, out="", err="", sleep=0):
@@ -148,7 +157,7 @@ if name == "systemctl":
         on = s["units"].get(names[0], {}).get("enabled")
         done(0 if on else 1, "enabled" if on else "disabled")
     bad = [n for n in names if take(s, f"{verb} {n}")]
-    gone = [n for n in names if verb in ("restart", "enable") and not (UNITS / n).is_file()]
+    gone = [n for n in names if verb in ("restart", "enable") and not (units() / n).is_file()]
     for n in names:
         if n in bad or n in gone: continue
         if verb == "restart": s["restarted"] = True; s.setdefault("restart_at", time.time()); start(s, n)
@@ -164,7 +173,7 @@ if name == "systemctl":
 if name == "curl":
     method = args[args.index("-X") + 1]; url = args[-1]
     log(f"curl {method} {url}")
-    with open(W / "curl.jsonl", "a") as f: f.write(json.dumps(args) + "\n")
+    with open(f"{W}/curl.jsonl", "a") as f: f.write(json.dumps(args) + "\n")
     limit = float(args[args.index("--max-time") + 1]) if "--max-time" in args else None
     m = url.split("://", 1)[1]; host, _, path = m.partition("/")
     port = 8020 if url.startswith("https://") else int(host.rsplit(":", 1)[1])
@@ -191,9 +200,9 @@ if name == "git":
     if args[0] == "pull":
         if take(s, "pull"): done(1, err="fatal: Not possible to fast-forward, aborting.")
         if s["sleep"].get("pull"):                    # a pull in the middle of its work
-            write(s); fcntl.flock(lock, fcntl.LOCK_UN); (W / "in-pull").touch(); time.sleep(s["sleep"]["pull"]); fcntl.flock(lock, fcntl.LOCK_EX); s = read()
-        pending = W / "pending.toml"
-        if pending.is_file(): pathlib.Path(s["config"]).write_bytes(pending.read_bytes())
+            write(s); fcntl.flock(lock, fcntl.LOCK_UN); as_path(W, "in-pull").touch(); time.sleep(s["sleep"]["pull"]); fcntl.flock(lock, fcntl.LOCK_EX); s = read()
+        pending = as_path(W, "pending.toml")
+        if pending.is_file(): as_path(s["config"]).write_bytes(pending.read_bytes())
         done(0, "Updating")
     done(64, err="a git command no script may run")
 
@@ -218,8 +227,8 @@ if name == "tar":
     import subprocess
     if not listing and s["sleep"].get("tar-make"):      # a tar at work, with a program of its own: a part of the archive is there
         child = subprocess.Popen([sys.executable, "-IS", "-c", "import time; time.sleep(25)"])
-        pathlib.Path(args[1]).write_bytes(b"a part")
-        (W / "tar.tmp").write_text(f"{os.getpid()} {child.pid}"); os.replace(W / "tar.tmp", W / "tar.pids")
+        as_path(args[1]).write_bytes(b"a part")
+        as_path(W, "tar.tmp").write_text(f"{os.getpid()} {child.pid}"); os.replace(f"{W}/tar.tmp", f"{W}/tar.pids")
         time.sleep(s["sleep"]["tar-make"]); child.kill(); child.wait()
     r = subprocess.run([s["tar"], *args], env={**os.environ, "PATH": s["real_path"]})
     sys.exit(rc or r.returncode)
@@ -228,6 +237,7 @@ if name == "install.sh":
     log("install.sh " + " ".join(args))
     if take(s, "install"): done(1, err="install.sh: refused")
     cfg = os.environ["STACKSHOT_CONFIG"]
+    UNITS = units()
     UNITS.mkdir(parents=True, exist_ok=True)
     for u in ("stackshot.service", "stackshot-minute.service", "stackshot-portal-sync.service", "stackshot-frontdoor.service", "stackshot-signin.service", "stackshot-splitter.service"):
         if u not in s["no_unit"]: (UNITS / u).write_text(f"[Service]\nEnvironment=STACKSHOT_CONFIG={cfg}\n")
@@ -258,14 +268,14 @@ if name == "fakepy":
         refused = take(s, "load") or "# the code refuses this" in text(os.environ["STACKSHOT_CONFIG"])
         done(1, err="config: a refused key of Nobody") if refused else done()
     if args[:3] == ["-m", "stackshot.frontdoor.boardtoken", "--check"]:
-        if s["sleep"].get("boardtoken"): (W / "in-token-check").touch()
+        if s["sleep"].get("boardtoken"): as_path(W, "in-token-check").touch()
         done(1, "board main: token_file does not hold the board's machine token") if take(s, "boardtoken") else done(0, "board main: holds the token", sleep=s["sleep"].get("boardtoken", 0))
     if args[:3] == ["-m", "stackshot.frontdoor.check", "--installed"]:
         sp = s["units"].get("stackshot-splitter.service", {})
         log(f"installed-check wait={args[args.index('--wait') + 1]} splitter={'on' if sp.get('active') and sp.get('enabled') else 'off'}")
-        (W / "in-installed-check").touch()
+        as_path(W, "in-installed-check").touch()
         if s.get("lose"): os.unlink(s["lose"])
-        if s.get("reverts"): pathlib.Path(s["config"]).write_text(s["reverts"])      # the revert is pulled while the checks run
+        if s.get("reverts"): as_path(s["config"]).write_text(s["reverts"])      # the revert is pulled while the checks run
         if take(s, "installed"): done(1, "FAIL splitter: a client identity header was not refused")
         until = s["sleep"].get("installed until")                                   # seconds after the first restart
         done(0, "front door check: passed", sleep=max(0, s["restart_at"] + until - time.time()) if until else s["sleep"].get("installed", 0))
@@ -274,13 +284,14 @@ if name == "fakepy":
 done(64, err=f"no stand-in for {name}")
 '''
 (T / "fake.py").write_text(FAKE, encoding="utf-8")
+py_compile.compile(str(T / "fake.py"), doraise=True)      # compiled once: a stand-in imports the bytecode
 REAL = {n: shutil.which(n) for n in ("tar", "env")}
 assert all(REAL.values()), REAL
 
 
 def fake_program(path):
-    # run_path puts the module's own path in sys.argv[0], so the name the stand-in was run under is handed in
-    path.write_text(f"#!{sys.executable} -IS\nimport os, sys, runpy\nrunpy.run_path({str(T / 'fake.py')!r}, init_globals={{'NAME': os.path.basename(sys.argv[0])}}, run_name='__main__')\n"); path.chmod(0o755)
+    # fake.py is imported and runs as it is, so the name the stand-in was run under is handed in as a builtin
+    path.write_text(f"#!{sys.executable} -IS\nimport builtins, os, sys\nbuiltins.NAME = os.path.basename(sys.argv[0])\nsys.path.append({str(T)!r})\nimport fake\n"); path.chmod(0o755)
 
 
 # ---------------------------------------------------------------- configs
@@ -1926,7 +1937,14 @@ def guarded(fn):
     except Exception: check(f"{fn.__name__}: the case ran to its end", False, traceback.format_exc())
     if os.environ.get("FRONTDOOR_SCENARIO_TIMES") and time.monotonic() - began > 15: print(f"slow: {time.monotonic() - began:.0f} s {fn.__name__}", flush=True)
 
-with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
+# The cases wait far more than they compute (windows, slow stand-ins), so more run at once than the machine has cores for, and the ones that wait
+# longest start first: none of them is then left to run alone at the end.
+LONG_FIRST = ("the_saved_copy_gets_all_that_is_left", "cutover_window_starts_at_restart", "reverted_board_dies_in_the_window",
+              "back the checks' time running out with every check green", "incomplete daemon-reload failing", "incomplete the board does not come back",
+              "window every restart of the way back hangs", "window the checks use all their time and then the way back's restart of the board hangs", "never_back",
+              "one_run_at_a_time")
+CASES.sort(key=lambda fn: fn.__name__ not in LONG_FIRST)
+with concurrent.futures.ThreadPoolExecutor(max_workers=min(12, 2 * (os.cpu_count() or 4))) as pool:
     list(pool.map(guarded, CASES))
 
 print(("ok" if not fails else "FAILED") + f": front door switch scenario, {len(ran)} checks in {len(CASES)} cases" + (f", {len(fails)} failed" if fails else ""), flush=True)

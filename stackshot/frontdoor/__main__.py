@@ -17,7 +17,8 @@ from stackshot.core import config as _cfg, frontdoor_config as _fc, frontdoor_si
 from stackshot.frontdoor import config as _config
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     check = "--check" in argv
     if [a for a in argv if a != "--check"]:
         print("usage: python -m stackshot.frontdoor [--check]", file=sys.stderr)
@@ -57,4 +58,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

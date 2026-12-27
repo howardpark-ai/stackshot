@@ -280,7 +280,8 @@ def undo(path: Path) -> tuple[int, list[str]]:
     return 0, [f"the record changed after the pass: removed the {len(gone)} entries this pass made ({len(sec)} others, made since, stay) and put back {back} pending agents; everything else in the file is as it is now"]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description="Write the project record's entries from the pages the registry derives. Dry run unless --apply; --undo restores the previous file.")
     ap.add_argument("--apply", action="store_true", help="write the undo copy, then the entries")
     ap.add_argument("--undo", metavar="FILE", help="restore from an undo file a pass kept")
@@ -340,4 +341,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

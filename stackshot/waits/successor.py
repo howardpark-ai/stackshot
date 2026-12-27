@@ -1,29 +1,9 @@
 """successor.py: open items left behind by a session that is gone reach their closest live successor.
 
-When a project's last agent is retired (or any session that moves an open item goes), the item must not sit with a mover nobody can reach. The audit finds those items
-(`orphans`) and hands each one to the closest live agent (`pick`); this module only decides, the server writes (service/handoff.py `orphan_handover`, through the hand-off path of the
-minute pass) and the audit run reports (audit_run.orphan_stage). Pure functions of items and the registry: no server import, no clock, no write, so the same call gives the same
-answer twice and a second run finds nothing left to do.
+How it works: docs/wait-modules.md, "waits/successor.py".
 
-  agents_of(entry)                         a registry page's agents as (name, kind) pairs, closest first: its -main (kind "main"), its other front agents ("front"), its background agents, builder first
-                                           ("back"); a page with a name line and no front agent has that one session as its front agent
-  pick(project, reg, live, ...)            → Pick(name, reason, tier) | None: the closest LIVE session for an item of `project`, by closeness, the first that is live:
-                                           1. own      the project's own agents (the page that lists any: the item's page, else the nearest page above it): -main, other front, background
-                                           2. parent   the pages above that one, nearest first: their -main, then their other front agents
-                                           3. hub      the hub page named by a `hub:` line: the same
-                                           4. scope    the scope's general -main agent (anchors.general_main)
-                                           None when nothing is live: the item stays and is reported, never given to a guess
-                                           The board's front agent takes no item while the board's `back` field is set (anchors.past_door): its back session is the candidate in its place, at the same closeness
-                                           An ALIVE item tries the project's background agents first (tier "back": the builder, then the others): the minute pass sends no notice to a front agent
-                                           and never chases one, so a front agent takes an alive item only when no background agent is live (Pick.front, and the History line says so). A FRONT-ONLY project
-                                           (anchors.front_only) has no builder to go to, so its new holder is told once (Pick.told, FRONT_TOLD: the server sends the hand-off notice, service/handoff.py `handoff_exec`).
-                                           `pick` decides that once (`front_only`, default: judged from `reg`; the server passes the roster-first anchors.front_only) and the server sends by Pick.told, never by asking again
-  orphans(items, derive, gone)             the open items whose session of record is gone: an alive item's mover, a waiting item's post-wake mover; never an item a human moves
-  plan(items, reg, derive, gone, ...)      orphans(), each with its pick: a row {gid, project, state, from, gone, to, reason, why} with `to` "" when nothing is live
-
-A session of record is "gone" when `gone(name)` answers a reason (the server's dead-pane rule); an item whose mover cannot be named at all is an orphan when its project has no live agent.
-The owner (a human) is never a session of record to move: an item he moves, or waits on him, is left alone, and neither is a name that is no session (handoff.is_session_name: the server's, the cold call's, a script's label).
-A HELD item (metadata.hold) is left alone: it waits on its wake. A parked item (no hold flag) whose post-wake mover is gone is moved. Stdlib plus anchors.py, handoff.py and model.py."""
+Pure functions of items and the registry: no server import, no clock, no write.
+"""
 from __future__ import annotations
 
 import re

@@ -7,7 +7,7 @@
   | `id` | str | current | the number in the file's name, without the letter |
   | `subject` | str | current | the finished outcome |
   | `description` | str | current | the background, as bullets |
-  | `status` | str | current | OPEN or COMPLETED; an old file's on_hold reads as open with hold |
+  | `status` | str | current | OPEN or COMPLETED |
   | `metadata` | Metadata | current | every other field |
   | `created` | float | current | when it was made |
   | `updated` | float | current | the last save that changed it |
@@ -49,7 +49,7 @@
   | `tell_him` | dict | current | a front agent's ask to the person, with his words that allow it |
   | `contact` | dict \| str | current | the outside party the item waits on |
   | `agent` | str | retired | the linked agent of an old item: read into needs and dropped |
-  | `party` | str | legacy | who an old wait was on: read where wait_event is empty |
+  | `party` | str | retired | who an old wait was on: nothing reads it, see wait_event |
   | `ask` | str | current | the question the person is asked, one line |
   | `options` | list[Any] | current | the answers offered with the ask |
   | `links` | list[Any] | current | reference links that stand beside the ask |
@@ -110,9 +110,9 @@
   | `phase` | str | current | alive or waiting, stamped on every save of an open item |
   | `waits_on` | str | current | the kind of wait the board shows, stamped beside phase |
   | `state` | str | legacy | an old stored state word; a step stores your-step and supplies stores blocked |
-  | `chase` | str | legacy | the old day to chase: read where ask_by is empty |
-  | `end` | str | legacy | the old end day of a verifying item |
-  | `proof` | str | legacy | what an old verifying item waits to see |
+  | `chase` | str | retired | the old day to chase: nothing reads it, see ask_by |
+  | `end` | str | retired | the old end day of a verifying item: no date of a wait |
+  | `proof` | str | retired | what an old verifying item waited to see: see wait_basis |
   | `supplies` | str | current | what the person has to hand over |
   | `expected_by` | str | retired | an old expected time: nothing decides by it |
   | `expected_reason` | str | retired | the words beside expected_by |

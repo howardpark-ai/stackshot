@@ -398,7 +398,8 @@ def sessions_from_file(path: str) -> Sessions | None:
     return names, aliases
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="audit.py page-agents", description="List the page agent lines that name a session sala no longer knows (read only: nothing is sent).")
     ap.add_argument("--line", action="store_true", help="print the one line the audit carries")
     ap.add_argument("--json", action="store_true", help="print the whole report as JSON")
@@ -422,4 +423,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

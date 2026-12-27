@@ -37,7 +37,7 @@ the unit of a pull request TIED TO THIS ITEM is active and its log (<state>/rele
   6  shape       the log is never read while no unit runs, the check costs one unit read and the item, gates.py names no audit/ module, the text of the refusal
 
     tests/run-suite busy_hold        -> exit 0 / 1"""
-import contextlib, json, os, pathlib, re, sys, time
+import contextlib, json, inspect, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
@@ -406,11 +406,26 @@ with patched(audit_ticks_svc, _mover_subagents=fake_server_subs):
     put(1, mover=BACK)
 
 # ---------------------------------------------------------------- 4. shape
-usrc = pathlib.Path(STACK, "stackshot/web/tools/update.py").read_text(encoding="utf-8")
-check("4 the update tool calls the gate after gate_self_wait and before the item lock (`_writes.session_write`)", 0 < usrc.index("_gates.gate_self_wait(") < usrc.index("_gates.gate_busy_hold(") < usrc.index("with _writes.session_write()"))
-check("4 the tool takes the proof from register(busy_live=…), and a registration without it passes every write", "busy_live=None" in usrc and "if _busy_live is not None else None" in usrc)
+SEEN = []
+def noting(name, real):
+    def run(*a, **k):
+        SEEN.append((name, _lock_held()))
+        return real(*a, **k)
+    return run
+put(1, mover=BACK); SUBS[:] = []
+with patched(audit_ticks_svc, _mover_subagents=fake_server_subs), patched(gates, gate_self_wait=noting("self_wait", gates.gate_self_wait), gate_busy_hold=noting("busy_hold", gates.gate_busy_hold)):
+    got = update(1, **HOLD)
+check("4 the update tool calls the gate after gate_self_wait, both with the item lock free", got[0] == "ok" and SEEN == [("self_wait", False), ("busy_hold", False)], (got, SEEN))
+put(1, mover=BACK); SUBS[:] = [sub("Build @1: the export fix")]
+with patched(audit_ticks_svc, _mover_subagents=fake_server_subs), patched(_wt_update, _busy_live=None):
+    got = update(1, **HOLD)
+check("4 register takes the proof as busy_live, none by default, and a tool with none passes a write the proof would refuse", inspect.signature(_wt_update.register).parameters["busy_live"].default is None and got[0] == "ok", got)
+put(1, mover=BACK); SUBS[:] = []
 check("4 the refusal text carries no id of the board and is plain words", not re.search(re.escape(BOARD) + r"|\b[a-z]\d{1,6}\b", gates.BUSY_HOLD_REFUSAL.replace("{live}", "")), gates.BUSY_HOLD_REFUSAL)
-check("4 the proof reads the audit's own helpers (subagent_tie.tied_to, the hourly audit's item view), not a second tie", "_tie.tied_to(" in pathlib.Path(STACK, "stackshot/audit/busy_hold.py").read_text(encoding="utf-8"))
+other = live_for(subs=[sub("Sort the mail")])
+with patched(subagent_tie, tied_to=lambda s, cands: set(cands)):
+    tied = other("a1", BACK)
+check("4 the proof takes its tie from subagent_tie.tied_to, not a second tie", other("a1", BACK) == "" and "Sort the mail" in tied, tied)
 ex = (pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 check("4 the example config carries the switch, on", re.search(r"(?m)^busy_hold_guard = true\b", ex) is not None)
 
@@ -787,12 +802,14 @@ check("6 a unit tied to nothing reads no log", ok(gate(rel_live(units=(99,), cal
 calls.clear()
 check("6 an own-repository that cannot be named reads no item and no log", ok(gate(rel_live(anch=A77, own="", calls=calls))) and calls == ["units"], calls)
 check("6 the gate chooses the release refusal by the words' own prefix, and that prefix is what live_release writes", gates.BUSY_RELEASE_PREFIX == busy_hold.RELEASE_WORDS == "a release of PR #" and gtext(rel_live(anch=A77)).count(gates.BUSY_RELEASE_PREFIX + "77 tied to this item is running") == 1)
-check("6 the units are the release script's own (stackshot-release-<n>.service), listed by the board's own reader", "stackshot-release-" in pathlib.Path(STACK, "stackshot/web/ui/releasing.py").read_text(encoding="utf-8") and busy_hold.RELEASE_FRESH_S == 15 * 60.0)
+with patched(_rel, _run=lambda argv: units_text(77, 95)):
+    listed = _rel._unit_prs()
+check("6 the units are the release script's own (stackshot-release-<n>.service), listed by the board's own reader", listed == {77, 95} and busy_hold.RELEASE_FRESH_S == 15 * 60.0, listed)
 check("6 the refusal names wait_event kinds that exist: pr_released and pr_merged are in the tools' shared text", all(k in " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8").split()) for k in ("pr_released", "pr_merged")))
 _shared = " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8").split())
 check("6 the refusal's wait form is the one the tools' shared text gives: wait_kind=\"event\", wait_event=\"pr_released <n>\", until, mover", 'update(wait_kind="event", wait_event="pr_released <n>"' in _shared and "until=<the day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>" in _shared and "mover=<who takes it then>" in _shared
       and all(k in gates.BUSY_RELEASE_REFUSAL for k in ('wait_kind="event"', 'wait_event="pr_released <n>"', "until=<the day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>", "mover=<who takes it then>")))
-check("6 …and the update tool takes those parameters", all(f"{k}:" in pathlib.Path(STACK, "stackshot/web/tools/update.py").read_text(encoding="utf-8") for k in ("wait_kind", "wait_event", "ask_by", "mover")))
+check("6 …and the update tool takes those parameters", {"wait_kind", "wait_event", "ask_by", "mover"} <= set(inspect.signature(_wt_update.stackshot_update).parameters))
 check("6 the words say a release tied to this item runs, never that it is the mover's own", "your" not in gate(rel_live(anch=A77))[1].split("so it is not paused")[0] and "tied to this item is running" in gate(rel_live(anch=A77))[1])
 check("6 the log's end is read through a bounded tail, a unit's number through int", busy_hold.LOG_TAIL_BYTES <= 64 * 1024 and busy_hold.STAGE_LINES == 4)
 big = RELDIR / "pr-95.log"; big.write_text("x" * 200000 + "\n" + tail("deploying b1"), encoding="utf-8")
