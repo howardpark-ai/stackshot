@@ -240,7 +240,8 @@ PANEL_FORM = """() => { const f = document.querySelector('#brief form.ianswer'),
 def sc_age(pg, say):
     """a row's age over the page's own tick, every 30 s, which the context's clock is moved on to reach"""
     pg.clock.install(); home(pg)
-    age = f"{row(2)} .ir-age[data-ts]"      # the age says what it counts, and the 30 s redraw keeps those words (an age stamp with a label must not lose it)
+    # work under way, which no check answers: an answered row's age is no longer counted from data-ts, and its mutant runs after the checks that answer items
+    age = f"{row(12)} .ir-age[data-ts]"      # the age says what it counts, and the 30 s redraw keeps those words (an age stamp with a label must not lose it)
     drawn = pg.eval_on_selector(age, "e => [e.textContent, e.getAttribute('data-l')]")
     say("a row's age is drawn with the words that say what it counts, and names them for the page script", bool(drawn[1]) and re.fullmatch(r"(your move for|on agent for|in the release queue for|waiting for) \S+", drawn[0]) is not None, drawn)
     pg.evaluate("(s) => document.querySelector(s).setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 3 * 3600 - 20))", age)
