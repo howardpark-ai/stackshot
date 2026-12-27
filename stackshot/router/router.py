@@ -1496,6 +1496,95 @@ def _repeat_line(n: dict[str, Any], key: str, root: str, rp: dict[str, Any]) -> 
     return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"a repeat of notice {rp['id']} (same anchor, sender, text and link, within an hour)")
 
 
+def auto_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """auto: already ruled by `stackshot (auto)` or logged without delivery: the turn-rule builds 2 to 4 (a green release,
+    the fleet's own routine PR events) rule those at once; the router copies the ruling."""
+    if n.get("ruled_by") == AUTO_RULER or n.get("log_only"):
+        return _line(n, key, root, source="code", rule="auto", ruling=str(n.get("ruling") or "merged"),
+                     reason="already ruled automatically (" + _clean(n.get("reason") or "log only", 120) + ")")
+    return None
+
+
+def page_pass_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """page-pass: a message of a job named in [router] page_senders about a page (its text carries `keeper:`): archived, the page pass
+    is the page pass's weekly sitting; never delivered to an agent."""
+    if str(n.get("who") or "").lower().startswith(page_senders()) and "keeper:" in str(n.get("text") or ""):
+        return _line(n, key, root, source="code", rule="page-pass", ruling="archived", reason="page pass")
+    return None
+
+
+def watch_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """watch: an anchor notice on a WATCH anchor ([[router.watch]]): passed to the agent it names, for the owner."""
+    watched = watch_map()
+    if (root, str(n.get("anchor") or "")) not in watched:
+        return None
+    agent = watched[(root, str(n["anchor"]))]
+    named = cx.agent_of(agent, root)
+    if named and named in cx.agents(root)[1]:      # a background agent of the page: the row's own pick
+        return _line(n, key, root, source="code", rule="watch", ruling="passed", target=named, for_owner=True,
+                     reason=f"the WATCH ({n['anchor']}): every notice on it goes to {named}, for {_cfg.owner()}")
+    why = f"{named} is a front agent" if named else f"{agent} is not on the page"
+    lead = cx.lead(_import_live().agent_root(root, cx.reg))
+    if lead:      # a raw anchor notice is the lead's to read first, never a front agent's
+        return _line(n, key, root, source="code", rule="watch", ruling="passed", target=lead,
+                     reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why}, so the notice goes to the page's lead {lead}, who reads it and decides whether {_cfg.owner()} needs it")
+    target = named or cx.main_agent(root)
+    return _line(n, key, root, source="code", rule="watch", ruling="passed", target=target, for_owner=True,
+                 reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why} and the page has no lead, so every notice on it goes to {target}, for {_cfg.owner()}")
+
+
+def close_words_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """close-words: a board notice that an item was closed and carries the `words` mark (the owner's own words are on the item:
+    a `said` entry or a quoted attribution). The server no longer records one: such a close
+    is a row on the owner's For you list (notify/foryou.py, made by `_foryou_on_save` in service/foryou_events.py), never a pass to a front agent. The rule
+    stays only to settle a notice recorded before that: merged, with the reason."""
+    if n.get("words") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.match(r"closed\b", str(n.get("text") or ""), re.I):
+        m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
+        from stackshot.router import router_live as _live        # at call time: router_live imports this module
+        owner = cx.agent_of(m.group(1).strip(), _live.agent_root(root, cx.reg)) if m else ""      # a hub component's owner is listed on its hub's page (as router_live._act marks it)
+        named = cx.items_named(n.get("label"), root)
+        if owner:       # Such a close is a row on the owner's For you list now (`_foryou_on_save` in service/foryou_events.py), no longer a pass to the front agent; this settles one recorded before that
+            return _line(n, key, root, source="code", rule="close-words", ruling="merged", item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
+                         reason=f"the owner's own words are on the closed item ({n['words']}): it is a row on his For you list, not a message to its mover {owner}")
+    return None
+
+
+def hand_back_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """hand-back: a board notice that an item was handed back to its mover alone and carries the `handback` mark (a session other than the
+    mover left the item's needs naming only the mover, a front agent, who is never woken by item notices otherwise,
+    telling.tell_handback), for a mover that is one of the project's agents: passed to that mover, whatever the thin
+    call would make of it. Delivered as one line (router_live.compose), with the mark when the mover is a front agent."""
+    if n.get("handback") and re.match(r"hand-back\b", str(n.get("label") or ""), re.I) and re.match(r"handed back\b", str(n.get("text") or ""), re.I):
+        m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
+        from stackshot.router import router_live as _live        # at call time: router_live imports this module
+        owner = cx.agent_of(m.group(1).strip(), _live.agent_root(root, cx.reg)) if m else ""
+        named = cx.items_named(n.get("label"), root)
+        if owner:
+            return _line(n, key, root, source="code", rule="hand-back", ruling="passed", target=owner, item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
+                         reason=f"the item was handed back to its mover {owner} alone: it goes to it")
+    return None
+
+
+def image_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """image: a notice whose text is only a file marker ("[files: image.png]"): archived, reason "image not read"; never passed."""
+    if not attachment_only(n.get("text")):
+        return None
+    if person_notice(n):     # a person's picture or file is never archived: the agent can open what the router cannot
+        return person_hold_line(n, key, root, cx, "image not read: the notice is only a file or an image, which the router cannot read", rule="image")
+    return _line(n, key, root, source="code", rule="image", ruling="archived",
+                 reason="image not read: the notice is only a file or an image, which the router cannot read; archived for the digest")
+
+
+def release_self_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """release-self: a `[release]` message from the project's own maintainer (a sender named *-maintainer that the page lists as an
+    agent), green (no red, failed or error word, no [for <owner>]): merged, "log only: the maintainer's own release"."""
+    if (re.match(r"\[release\]", str(n.get("text") or "")) and cx.name_of(str(n.get("who") or "")).strip().lower().endswith("-maintainer")
+            and cx.agent_of(str(n.get("who") or ""), root) and not strong_owner(n.get("text"))
+            and not re.search(r"\b(?:red|failed|failure|error|rolled back|rollback)\b", str(n.get("text") or ""), re.I)):
+        return _line(n, key, root, source="code", rule="release-self", ruling="merged", reason="log only: the maintainer's own release")
+    return None
+
+
 def close_mention_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
     """close-mention: a live close that an open item names, told to that item's mover alone: passed to the mover."""
     if n.get("live") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.search(r"; \S+ names it", str(n.get("text") or "")):
@@ -1651,7 +1740,18 @@ class Rule(NamedTuple):
     fn: Callable[[str, dict[str, Any], str, Context, list[dict[str, Any]]], dict[str, Any] | None]
 
 
-RULES: tuple[Rule, ...] = (     # in order, the first line wins (_code_rule)
+SHAPE_RULES: tuple[Rule, ...] = (     # the rules on a notice's own shape, tried first, in order (_code_rule)
+    Rule("auto", (), auto_rule),
+    Rule("page-pass", ("message",), page_pass_rule),
+    Rule("watch", ("anchor",), watch_rule),
+    Rule("close-words", ("board",), close_words_rule),
+    Rule("hand-back", ("board",), hand_back_rule),
+    Rule("image", ("anchor", "message"), image_rule),
+    # the read-first gate, first half: a person's bare laugh, ack or emoji is read and recorded, never passed (it comes before every rule that passes a notice)
+    Rule("gate-trivial", ("anchor",), lambda key, n, root, cx, peers: trivial_rule(key, n, root, cx)),
+    Rule("release-self", ("message",), release_self_rule),
+)
+RULES: tuple[Rule, ...] = (     # tried after SHAPE_RULES and the wake rule, in order (_code_rule)
     Rule("close-mention", ("board",), close_mention_rule),
     Rule("anchor-builder", ("anchor",), anchor_builder_rule),
     Rule("anchor-ci", ("anchor",), anchor_ci_rule),
@@ -1668,79 +1768,25 @@ RULES: tuple[Rule, ...] = (     # in order, the first line wins (_code_rule)
 )
 
 
-def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The rules in code, in order (code_rule's guard follows). `peers` = the project key's
-    notices, for the repeat rule. The rules on a notice's own shape are written out here; the rest are RULES, tried after them. The rules here, in order:
-      gate-trivial  (after `image`) a person's bare laugh, ack or emoji (trivial_kind): archived with its reason, read and recorded, never passed; not on an anchor an open item hangs on (_anchor_busy): there it goes on as a person's message.
-      auto          already ruled by `stackshot (auto)` or logged without delivery: the turn-rule builds 2 to 4 (a green release,
-                    the fleet's own routine PR events) rule those at once; the router copies the ruling.
-      page-pass     a message of a job named in [router] page_senders about a page (its text carries `keeper:`): archived, the page pass
-                    is the page pass's weekly sitting; never delivered to an agent.
-      watch         an anchor notice on a WATCH anchor ([[router.watch]]): passed to the agent it names, for the owner.
-      wake          a board wake notice ("woke") for the mover of the item it is about: dropped, the mover is the one reminded.
-      close-words   a board notice that an item was closed and carries the `words` mark (the owner's own words are on the item:
-                    a `said` entry or a quoted attribution). The server no longer records one: such a close
-                    is a row on the owner's For you list (notify/foryou.py, made by `_foryou_on_save` in service/foryou_events.py), never a pass to a front agent. The rule
-                    stays only to settle a notice recorded before that: merged, with the reason.
-      hand-back     a board notice that an item was handed back to its mover alone and carries the `handback` mark (a session other than the
-                    mover left the item's needs naming only the mover, a front agent, who is never woken by item notices otherwise,
-                    telling.tell_handback), for a mover that is one of the project's agents: passed to that mover, whatever the thin
-                    call would make of it. Delivered as one line (router_live.compose), with the mark when the mover is a front agent.
-      image         a notice whose text is only a file marker ("[files: image.png]"): archived, reason "image not read"; never passed.
-      release-self  a `[release]` message from the project's own maintainer (a sender named *-maintainer that the page lists as an
-                    agent), green (no red, failed or error word, no [for <owner>]): merged, "log only: the maintainer's own release"."""
-    shown = cx.shown
-    if n.get("ruled_by") == AUTO_RULER or n.get("log_only"):
-        return _line(n, key, root, source="code", rule="auto", ruling=str(n.get("ruling") or "merged"),
-                     reason="already ruled automatically (" + _clean(n.get("reason") or "log only", 120) + ")")
+def _first_line(rules: tuple[Rule, ...], key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The line of the first rule of `rules` that takes the notice's kind and rules it, else None."""
     kind = str(n.get("kind") or "")
-    if kind == "message" and str(n.get("who") or "").lower().startswith(page_senders()) and "keeper:" in str(n.get("text") or ""):
-        return _line(n, key, root, source="code", rule="page-pass", ruling="archived", reason="page pass")
-    watched = watch_map()
-    if kind == "anchor" and (root, str(n.get("anchor") or "")) in watched:
-        agent = watched[(root, str(n["anchor"]))]
-        named = cx.agent_of(agent, root)
-        if named and named in cx.agents(root)[1]:      # a background agent of the page: the row's own pick
-            return _line(n, key, root, source="code", rule="watch", ruling="passed", target=named, for_owner=True,
-                         reason=f"the WATCH ({n['anchor']}): every notice on it goes to {named}, for {_cfg.owner()}")
-        why = f"{named} is a front agent" if named else f"{agent} is not on the page"
-        lead = cx.lead(_import_live().agent_root(root, cx.reg))
-        if lead:      # a raw anchor notice is the lead's to read first, never a front agent's
-            return _line(n, key, root, source="code", rule="watch", ruling="passed", target=lead,
-                         reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why}, so the notice goes to the page's lead {lead}, who reads it and decides whether {_cfg.owner()} needs it")
-        target = named or cx.main_agent(root)
-        return _line(n, key, root, source="code", rule="watch", ruling="passed", target=target, for_owner=True,
-                     reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why} and the page has no lead, so every notice on it goes to {target}, for {_cfg.owner()}")
-    if kind == "board" and n.get("words") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.match(r"closed\b", str(n.get("text") or ""), re.I):
-        m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
-        from stackshot.router import router_live as _live        # at call time: router_live imports this module
-        owner = cx.agent_of(m.group(1).strip(), _live.agent_root(root, cx.reg)) if m else ""      # a hub component's owner is listed on its hub's page (as router_live._act marks it)
-        named = cx.items_named(n.get("label"), root)
-        if owner:       # Such a close is a row on the owner's For you list now (`_foryou_on_save` in service/foryou_events.py), no longer a pass to the front agent; this settles one recorded before that
-            return _line(n, key, root, source="code", rule="close-words", ruling="merged", item=shown(named[0]["gid"]) if len(named) == 1 else "",
-                         reason=f"the owner's own words are on the closed item ({n['words']}): it is a row on his For you list, not a message to its mover {owner}")
-    if kind == "board" and n.get("handback") and re.match(r"hand-back\b", str(n.get("label") or ""), re.I) and re.match(r"handed back\b", str(n.get("text") or ""), re.I):
-        m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
-        from stackshot.router import router_live as _live        # at call time: router_live imports this module
-        owner = cx.agent_of(m.group(1).strip(), _live.agent_root(root, cx.reg)) if m else ""
-        named = cx.items_named(n.get("label"), root)
-        if owner:
-            return _line(n, key, root, source="code", rule="hand-back", ruling="passed", target=owner, item=shown(named[0]["gid"]) if len(named) == 1 else "",
-                         reason=f"the item was handed back to its mover {owner} alone: it goes to it")
-    if kind in ("anchor", "message") and attachment_only(n.get("text")):
-        if person_notice(n):     # a person's picture or file is never archived: the agent can open what the router cannot
-            return person_hold_line(n, key, root, cx, "image not read: the notice is only a file or an image, which the router cannot read", rule="image")
-        return _line(n, key, root, source="code", rule="image", ruling="archived",
-                     reason="image not read: the notice is only a file or an image, which the router cannot read; archived for the digest")
-    if kind == "anchor":      # the read-first gate, first half: a person's bare laugh, ack or emoji is read and recorded, never passed (it comes before every rule that passes a notice)
-        tv = trivial_rule(key, n, root, cx)
-        if tv:
-            return tv
-    if (kind == "message" and re.match(r"\[release\]", str(n.get("text") or "")) and cx.name_of(str(n.get("who") or "")).strip().lower().endswith("-maintainer")
-            and cx.agent_of(str(n.get("who") or ""), root) and not strong_owner(n.get("text"))
-            and not re.search(r"\b(?:red|failed|failure|error|rolled back|rollback)\b", str(n.get("text") or ""), re.I)):
-        return _line(n, key, root, source="code", rule="release-self", ruling="merged", reason="log only: the maintainer's own release")
-    if kind == "board" and re.match(r"wake\b", str(n.get("label") or ""), re.I) and re.match(r"woke\b", str(n.get("text") or ""), re.I):
+    for rule in rules:
+        if not rule.kinds or kind in rule.kinds:
+            ln = rule.fn(key, n, root, cx, peers)
+            if ln:
+                return ln
+    return None
+
+
+def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The rules in code, in order (code_rule's guard follows): SHAPE_RULES, the wake rule, RULES; the first line wins. `peers` = the project key's
+    notices, for the repeat rule. The wake rule is written out here:
+      wake          a board wake notice ("woke") for the mover of the item it is about: dropped, the mover is the one reminded."""
+    ln = _first_line(SHAPE_RULES, key, n, root, cx, peers)
+    if ln:
+        return ln
+    if str(n.get("kind") or "") == "board" and re.match(r"wake\b", str(n.get("label") or ""), re.I) and re.match(r"woke\b", str(n.get("text") or ""), re.I):
         m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
         reminded = [cx.name_of(x.strip()) for x in m.group(1).split(",")] if m else []
         named = cx.items_named(n.get("label"), root)
@@ -1750,17 +1796,12 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
             owner = cx.name_of(mo.group(1)) if mo else ""
         if len(reminded) == 1 and owner and owner.lower() == reminded[0].lower() and n.get("live"):
             # a live notice is held for the router, so this ruling is the mover's only delivery: it passes to the one reminded, never dropped
-            return _line(n, key, root, source="code", rule="wake", ruling="passed", target=reminded[0], item=shown(named[0]["gid"]) if len(named) == 1 else "",
+            return _line(n, key, root, source="code", rule="wake", ruling="passed", target=reminded[0], item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
                          reason=f"a wake for {owner}, the item's mover: it goes to {owner}")
         if len(reminded) == 1 and owner and owner.lower() == reminded[0].lower():
-            return _line(n, key, root, source="code", rule="wake", ruling="dropped", item=shown(named[0]["gid"]) if len(named) == 1 else "",
+            return _line(n, key, root, source="code", rule="wake", ruling="dropped", item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
                          reason=f"a wake for {owner}, the item's mover, who is the one reminded: nothing for anyone else")
-    for rule in RULES:
-        if not rule.kinds or kind in rule.kinds:
-            ln = rule.fn(key, n, root, cx, peers)
-            if ln:
-                return ln
-    return None
+    return _first_line(RULES, key, n, root, cx, peers)
 
 
 def fallback_line(n: dict[str, Any], key: str, root: str, cx: Context, why: str, call: str = "", answer: dict[str, Any] | None = None) -> dict[str, Any]:
