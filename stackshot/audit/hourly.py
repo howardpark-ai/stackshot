@@ -1,7 +1,9 @@
 """hourly.py: the hourly audit line: an item on an agent that has had no write for 45 minutes gets one short line saying what the audit verified, so the line lands inside the hour.
+Handing an idle item on is audit/hand_idle.py. On by default (`[audit] hourly_line`).
 
-Part of the rule that no item an agent moves goes more than an hour without an update. The mover writes the update; when it has nothing new to add, the audit checks that the item is moving and
-writes the line itself, so the owner never sees an item on an agent idle for over an hour. A mover's own status write with new text is that update (kind `update`, model/last_activity.py `update_signals`, stamped by service/writes.py): the line is owed only after 45 minutes without one. This is the audit side; handing an idle item on is audit/hand_idle.py. Together they replace the 45-minute news ask. On by default (`[audit] hourly_line`).
+When a line is owed, what counts as verified, and the idle and unknown lines: docs/stall-and-ladder/17-the-hourly-audit-line.md.
+Also: an item that waits for a release, or is queued behind its mover's other item (`[model] queued_behind`, model/queued.py), is left alone, and a verdict whose outcome is FAIL is no
+verified work: the line is idle and names it, `verdict FAIL on PR n, not verified`; a newer event of any kind takes its place.
 
   enabled()                                    `[audit] hourly_line`, on unless a TOML false
   due(items, gid, now, env, pane, same, subagents, anchored, queue, wait_hint, merging)   the line an item is owed now, None when none: {"text", "verified", "kind"}
@@ -9,48 +11,6 @@ writes the line itself, so the owner never sees an item on an agent idle for ove
   last_line(meta)                              the newest audit line on an item (its log entry), None when it has none
   unread_run(meta)                             how many of its newest lines in a row said "the mover's subagents could not be read" (the audit's fault), and whether the run was told
   stamp_signal(line, now)                      the `audit` signal a line that verified something stamps as the item's last_activity, None for one that did not
-
-An item is owed a line when all of these hold, using the shared readings of silence.py (`silence.reading`, `silence.clock`):
-
-  - it is open and on an agent as the board shows it: a session is its mover, its state is not the owner's move, and the board does not show it waiting. A hold, a parked item and any stored
-    wait (a dated wake, an item it waits after, a release, a CI run, a relay, an outside party) and an item queued behind its mover's other item (`[model] queued_behind`, model/queued.py) are left alone, exactly as the board shows them;
-  - an untaken hand-off to a back agent is left alone (the hand-off audit clocks it); an untaken hand-off to a front agent is not. A front agent's item is otherwise
-    treated like any other: the pass sends nobody anything, it writes a History line, so there is no notice to hold back from a front agent;
-  - the item has had no real activity for 45 minutes (`EVERY`, the same figure as the gap between two lines, so the first line lands inside the hour as the later ones do): `silence.clock`, the item's quiet-time clock (a step done or added, a state change, the owner's answer, a message, an event on an anchor,
-    a write by the mover). A bare confirm ("no change") and the audit's own and the ladder's lines do not move it, so a "no change" reply is no update;
-  - no audit line was written on it lately: the next line is owed 45 minutes after the last (`FAST_GAP`, which is also `EVERY`, what the first line waits for) for the first 24 hours of quiet, then one every 6 hours (`SLOW_EVERY`), so a week of quiet is about
-    about fifty lines (51), not 168. The ten-minute tick lands it on the first tick from then on, 50 minutes after the last line on an exact grid and at most about 51 minutes with a round up to a minute late (a round that skips its tick altogether pushes it to about an hour), so the row of a
-    verified item, which reads red only strictly past an hour since its last activity (the line's time), never turns red between two lines. The first line is owed after the same 45 minutes, so it lands on the fifth tick after the last real activity and the row
-    never turns red before it (the idle hand-over still waits for a full hour: `HOUR`). The newest line of `metadata.hourly_audit.log` is the clock, so a
-    second pass in the same 45 minutes writes nothing and a clock that goes backwards only delays the next line.
-
-What the pass verifies, from data the server already holds, and says in the line (`Audit hh:mm: verified …`):
-
-  - the mover's pane is in a turn: the fleet's last agent-state snapshot says so (audit/agent_state.py: the fleet's session manager pushes it, the server reads no pane registry of its own; an agent the snapshot cannot give shows nothing). A busy pane says the mover works, not on which item, so it
-    verifies an item only when it is the mover's one item on an agent (`alone`: no other open item of the mover is on an agent as the board shows it); a mover with several items has none verified by its pane;
-  - a subagent is running ON THIS ITEM: one of the mover's running subagents, as the same snapshot lists them, has a description or brief that names the item or a pull request anchored to it
-    (audit/subagent_tie.py). A step status in progress is no proof (the mover wrote it, and one mover can carry it on several items while one subagent runs), and neither is a busy pane, which says the
-    mover works, not on which item: with one subagent running, only the item it is tied to reads verified for it; the mover's other items read idle unless something else verifies them. Two exceptions. A
-    front agent's busy pane still verifies each of its items (its items are never handed on, and a stream of idle lines for a session the owner talks to says nothing true). And when the audit cannot tell, the
-    item is UNKNOWN, not idle: the mover has a running subagent that is tied to none of its items (a brief that names no item and no pull request, a Build subagent started before its pull request exists), or the
-    mover's state or subagents could not be read at all (an error, or no fresh snapshot naming the mover: a snapshot that is missing, older than `agent_state.MAX_AGE_S`, that does not list the mover or did not read it). An unknown line (`Audit hh:mm: a subagent of the mover is running, not tied to an item, nothing
-    verified`, kind `audit_unknown`) stamps nothing and is not `audit_idle`, so the row stays as it is and audit/hand_idle.py does not hand the item on while a subagent may be building it. An unknown line of the second kind, "could not be read", is the audit's own fault, not the item's: its log entry carries `"unread": true`, and the same line twice in a row on an item, or on most of one mover's items in one pass, goes to the project's lead (service/audit_ticks.py `_unread_alarm`), once per run, never into the item's History; but only when the cause is the mover's own (not in a fresh snapshot, state not read): a snapshot that is missing, torn, old, without a time or dated ahead (`agent_state.feed_fault`) is a quiet push as a whole, its lines carry no `unread` key and reach neither alarm, and `_stale_feed_tick` tells the builder of the project named in `[audit] stale_feed_project` once per outage;
-  - a pull request tied to the item had a new head commit, a verification verdict (a comment whose first line is a `verify:` line, anchors/event_log.py `is_verdict`), a merge, a CI result, a review or a comment
-    by a person in the last hour (a verdict whose outcome is FAIL is no verified work: the line is idle and names it, `verdict FAIL on PR n, not verified`; a newer event of any kind takes its place), as `metadata.last_pr_event` keeps it (model/last_activity.py `pr_event`): the mover's later update, step or state change takes `last_activity` over and does not hide it.
-
-  - a pull request tied to the item sits in the merge queue the server holds (the `merging` reader, service/audit_ticks.py: the marker the queueing writes and the release queue, service/green_tick.py `queued`): a live state, "its
-    pull request owner/repo#n is queued to merge". A pull request that is green and not queued is not verified (it is what the green tick tells its mover about), and a GitHub auto-merge or merge-queue entry is not read here (no network).
-
-The first, second and this fourth are live states; the third is a recorded event, one the activity record already counts. A line that rests on live states alone says so in its words
-(`… (live state only, nothing recorded on the item)`). A line that verified something is the hourly update the item promises, so it is stamped as the item's `last_activity` (kind `audit`, the words
-`audit verified …`, `stamp_signal`; newest wins, so it never replaces a newer real event) and the On agent row reads its time and words. A line that verified nothing is no update and stamps nothing; a phrase that
-rests on a recorded event alone stamps nothing, since that event is in the record already at its own time. The audit's write still moves no `activity` clock (model/activity.py): only `last_activity`.
-
-No pull request is read from GitHub here: the audit uses recorded data only (a new head commit is one of the recorded events: it breaks a busy stretch, audit/busy_tell.py). When nothing is
-verified the line reads `Audit hh:mm: idle, nothing verified` followed by one short clause of the reasons (`idle_why`: the mover's pane busy but with other items on agents, or idle, turn over with a background shell running, asleep or not given; no subagent tied to the item; no recorded event in the hour), and its log entry carries kind `audit_idle`, which audit/hand_idle.py reads to hand the item on (by the kind, never the words).
-
-An idle line also names the wait the item's words state, when they state one the server can name (`wait_hint`, wait_end.py `idle_hint`: a step's status line and its next lines are read for an item, a pull request, a machine or
-a link the item waits on, in English and Korean, or a dated park; a status line that waits on CI, a review or a person with no event to name gets a template, `wait_end.unread_wait_hint`): the line ends with the update call that sets it (". The item waits in its words: update(after=[...])"), and the reasons give way to it inside the log's clip.
 
 Pure: no server import, no file, no clock read but the zone for the hour and minute in the line. Stdlib plus the repo's modules."""
 from __future__ import annotations
