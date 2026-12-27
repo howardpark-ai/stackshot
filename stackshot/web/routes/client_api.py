@@ -32,6 +32,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
 from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
+from stackshot.fleet.client import TOKEN_SHAPE as _TOKEN_SHAPE
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
@@ -138,10 +139,10 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 
 def _token_gone(authorization: str) -> bool:
-    """Whether a token was presented and the token record was read and holds no such token. A header that presents none (a proxy dropped or replaced it), a record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    """Whether a token of the shape `client.py mint` makes was presented and the token record was read and holds no such token. A header with no such token (a proxy dropped, cut, added to or replaced it), a record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
     import hashlib
     tok = _presented(authorization)
-    if not tok:
+    if not _TOKEN_SHAPE.fullmatch(tok):
         return False
     h = hashlib.sha256(tok.encode()).hexdigest()
     try:
