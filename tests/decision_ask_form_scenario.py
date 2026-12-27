@@ -65,6 +65,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web import render as _rmod
+from stackshot.web import snapshot_dir
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 _env.notices()
@@ -780,7 +781,7 @@ t4, _r = _timed(lambda: _dg._second_question("approve the design" + " " * MB + "
 check("4 time: four times the whitespace costs less than eight times the time (plus a floor)", t1 is not None and t4 is not None and t4 < max(8 * t1, 0.05), (t1, t4))
 
 # ================================================================ 3. the tool text
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 for tool in ("create", "update"):
     d = json.dumps(snap[tool], ensure_ascii=False)
     check(f"3 text: {tool} says one question per ask, whose answers are the options", "one question per ask, whose answers are the options" in d, d[:200])
