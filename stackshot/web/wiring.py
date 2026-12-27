@@ -314,8 +314,8 @@ def install_late() -> None:
     ))
 
     # What the page-debt call, the migrations, the fleet events, the client reads and the recycle bookkeeping still reach on this module (service/page_debt.py, service/migrations.py, service/fleet_events.py,
-    # service/client_reads.py, service/recycle.py): the ledger of the page debts, the grace minutes, the session ids, the migration route's write ops, and for the client reads and the recycle the
-    # renderer's words and tests, the home page's list rule and wait end, the rulebook text, the notice's ruling and the holds report, the page's time and the queue map. A hook leaves this table when the area that holds it moves under service/.
+    # service/client_reads.py, service/recycle.py): the ledger of the page debts, the grace minutes, the session ids, and for the client reads and the recycle the
+    # renderer's words and tests, the home page's list rule and wait end, the rulebook text, the notice's ruling and the holds report, and the page's time. A hook leaves this table when the area that holds it moves under service/.
     _passes_hooks.install(_passes_hooks.Hooks(
         grace_min=_late_in(_pdebts, "_grace_min"),
         holds_report=lambda *a, **k: _tool_notes._holds_report(*a, **k),
@@ -332,10 +332,7 @@ def install_late() -> None:
         owed_settle=_late_in(_pdebts, "_owed_settle"),
         page_ts=lambda *a, **k: _pdebts._page_ts(*a, **k),      # the owner module's own function, looked up at each call: a suite that puts a page's time in place of the real one sets it on page_debts
         pass_host=lambda: _stamp_svc.PassHost(_HOST, _stamp_svc, _retire_passes, _merge_progress, PASS_NAMES),
-        pid_write_op=_late_in(_stamp_svc, "_pid_write_op"),
         publish=_late_in(_pubmod, "_publish"),
-        queue_map=_late_in(_audit_ticks, "_queue_map"),
-        retire_write_op=_late_in(_retire_passes, "_retire_write_op"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_held_only_for_recycle=lambda *a, **k: _rmod.held_only_for_recycle(*a, **k),
         rmod_recycle_due=lambda *a, **k: _rmod.recycle_due(*a, **k),
@@ -348,7 +345,6 @@ def install_late() -> None:
         session_id=_late_in(_pdebts, "_session_id"),
         shown_needs=lambda *a, **k: _pdebts._shown_needs(*a, **k),
         shown_ref=lambda *a, **k: _pdebts._shown_ref(*a, **k),
-        stamp_write_op=_late_in(_stamp_svc, "_stamp_write_op"),
         zone=lambda: _wttext.ZONE,
     ))
 
