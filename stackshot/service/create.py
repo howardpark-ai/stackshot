@@ -17,9 +17,7 @@ Imports point down only: this module imports the domain and core and the store's
 from __future__ import annotations
 
 import json
-import os
 import sys
-import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -74,6 +72,7 @@ from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.model.item import meta_of
+from stackshot.core import atomic as _atomic
 
 REQUESTS = _cfg.state("requests.json")      # the request map: a request id -> the item it filed (server.py makes its folder at start)
 _REQ_LOCK = threading.RLock()      # the request map is read and rewritten whole: one thread at a time (the tool's creates and the client API's questions share it)
@@ -91,17 +90,7 @@ def _requests() -> dict[str, str]:
 def _remember_request(rid: str, gid: str) -> None:
     with _REQ_LOCK:
         d = _requests(); d[rid] = gid
-        fd, tmp = tempfile.mkstemp(prefix=f".{REQUESTS.name}.", suffix=".tmp", dir=str(REQUESTS.parent))     # a name of its own, so no writer in another process shares one
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(d, f)
-            os.replace(tmp, REQUESTS)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _atomic.write_fresh(REQUESTS, json.dumps(d), prefix=f".{REQUESTS.name}.", suffix=".tmp")     # a name of its own, so no writer in another process shares one
 
 
 def similar_note(gid: str, subject: str, project: str, description: str = "") -> str:

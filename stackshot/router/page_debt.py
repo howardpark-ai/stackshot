@@ -377,14 +377,9 @@ class PlainIO:
             raise OSError(f"{slug}: {type(e).__name__}: {e}") from e
 
     def _write(self, f: Path, content: str) -> None:
-        import os
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f".{f.name}.{os.getpid()}.tmp")
-        try:
-            tmp.write_text(content, encoding="utf-8")
-            os.replace(tmp, f)
-        finally:
-            tmp.unlink(missing_ok=True)
+        _atomic.write_text(f, content, tmp=tmp, unlink_on_error=True)
 
     def put(self, slug: str, content: str, rev: str) -> tuple[str, str]:
         """→ (state, note) as GbrainIO.put: ok, or refused (the page is gone, changed since `rev`, or cannot be written)."""

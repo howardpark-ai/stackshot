@@ -50,6 +50,7 @@ from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_open, meta_of
+from stackshot.core import atomic as _atomic
 
 
 
@@ -78,7 +79,7 @@ def load() -> dict[str, dict[str, Any]]:
 def save(d: dict[str, dict[str, Any]]) -> None:
     try:
         p = state_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=p.with_suffix(".tmp"))
     except Exception as e:  # noqa: BLE001
         print(f"autospawn: state not saved: {e}", file=sys.stderr, flush=True)
 

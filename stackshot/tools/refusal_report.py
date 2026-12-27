@@ -50,6 +50,7 @@ CHECKOUT = HERE.parents[1]
 from stackshot.core import call_log as _cl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
+from stackshot.core import atomic as _atomic  # noqa: E402
 
 SENDER = "stackshot refusal report"
 HEADLINE = ("create", "update")          # the calls the share is measured on
@@ -372,8 +373,7 @@ def _read_sent(p: Path) -> dict[str, Any]:
 def _write_sent(p: Path, d: dict[str, Any]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(d, indent=1), tmp=tmp)
 
 
 # ---------------------------------------------------------------------------------------------------------------- the daily analysis
