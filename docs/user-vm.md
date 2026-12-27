@@ -22,8 +22,10 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - The disks and the keys are readable by root alone on the host (mode 600; libvirt hands a running VM's disks to its own account).
 - `rebuild` asks a running guest to shut down and waits (180 seconds, `--shutdown-wait`). A guest that does not stop is left
   running and nothing is rebuilt; `virsh destroy` cuts it off, losing what it has not written yet, and is yours to run.
-- `rebuild` also refuses unless the unit with the VM's rules is active. It asks before it touches the guest and again before it starts
-  it. The unit stays active after a flush of the ruleset (below), so this check does not see one.
+- No command starts a guest unless the unit with its rules is active and their table is loaded (`nft list tables`; the unit stays
+  active after a flush of the ruleset, below). `create` and `adopt` ask before the guest is first started; `rebuild` asks before it
+  touches the guest and again before it starts it. The check reads that the table is there, not what is in it, and a flush after the
+  start is not seen. A `virsh start` by hand checks neither.
 - One command that changes a host runs at a time (`/etc/stackshot-vm/lock`); a second one is refused.
 - A command that fails, is missing or does not answer says nothing about the VM ("What a failure means" below).
 - The data disk is formatted once, by `create` on the host, before the guest first starts. Nothing formats it after that: the guest
