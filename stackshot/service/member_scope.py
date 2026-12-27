@@ -1,7 +1,7 @@
 """member_scope.py: which sessions a caller may name.
 
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
-through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message at all (service/messaging.py); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
+through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message (service/messaging.py), save between the two agents of their VM (`vm_pair`); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
 it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller writes only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
 `--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
@@ -109,6 +109,29 @@ def _key_member(who: str) -> str | None:
     except _agent_keys.StoreError as e:
         print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
         return None
+
+
+def vm_pair(who: str, sender: str, to: str) -> bool:
+    """Whether the message of the held member `who` to `to` is one between their VM's cos front and cos back, the one message of a member that reaches a session (service/messaging.py). Read from what vm/keys.py
+    recorded on the two keys: `who` is signed in by the one and writes as itself, `to` holds the other, both for one member, one VM and this board, and both agents are still that member's. What the VM reports
+    only narrows it: every session that goes by `to` is one its token reports. Anything that cannot be read is a no."""
+    if not who.startswith(AGENT) or sender != who.removeprefix(AGENT) or not to:
+        return False
+    try:
+        a, b = _agent_keys.live_entry(sender), _agent_keys.live_entry(to)
+        if not a or not b or {a.get("side"), b.get("side")} != {"front", "back"} or b["agent"] != to:
+            return False
+        member, machine = a.get("member"), a.get("machine")
+        if not member or b.get("member") != member or b.get("machine") != machine:
+            return False
+        if not (owns_agent(member, a["agent"]) and owns_agent(member, b["agent"])):
+            return False
+        there = _clients.sessions_on(str(machine))
+        rows = [sid for sid, v in _sr._sessions_index().items() if v.get("name") == to]
+        return bool(rows) and all(sid in there for sid in rows)
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: VM pair not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
 
 
 def restricted(who: str) -> bool:
