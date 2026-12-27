@@ -129,7 +129,8 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
   2. F is the harness: .github/, tests/run-suite, pyproject.toml, uv.lock, tests/suitemap.py → all;
      F is a link of the DATA table (tests/example_base.toml) → all
   3. F = tests/<suite>_scenario.py                                              → that suite, and on by rules 5 and 6: other suites read it
-     too (a scan of tests/ such as `suitemap`), so its own suite alone let a change to it reach main past their checks
+     too (a scan of tests/ such as `suitemap`), so its own suite alone let a change to it reach main past their checks. An added one also reaches the
+     suites that read more than half of the suite files (a scan of *_scenario.py alone reads not every .py file of tests/)
   4. F ends in .lock (a script's lock: the lock step checks every one)          → none;
      F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map): no suite runs it, and it goes on by rules 5 and 6
   5. F is a new path (added, or a rename's new side) in a directory no measured suite lists, or the map has no strace →
@@ -3985,6 +3986,10 @@ def selection(m, a, b, pathspec=(), skip_b=False):
         hit = set()
         if f.endswith(".py"):
             hit |= {s for s, e in S.items() if any(p in e.get("whole", ()) for p in (old, new) if p)}
+            if added and SUITE_RE.match(added):
+                # an added suite file: a suite that read most suite files of tests/ scans them, though it read not every .py file there
+                scen = {p for p in (git("ls-tree", "--name-only", a, "tests/") or "").split("\n") if SUITE_RE.match(p)}
+                hit |= {s for s, e in S.items() if len(scen & set(e.get("whole", ()))) * 2 > len(scen)}
             if added:
                 # a suite that read as text every .py file of the directory (a glob over it) reads the new one too; the files are those of the
                 # map's commit (not those of its subfolders), or those of the commit the suite's reads were traced at (its `globs`: reads that

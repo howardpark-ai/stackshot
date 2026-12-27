@@ -954,6 +954,11 @@ for what, edit, want in (("an edited suite", lambda: sub("tests/b_scenario.py", 
                          ("an added manual check", lambda: write("tests/e_check.py", "print('e')\n"), ["z"])):
     out, err = sel_with(glob_map("glob_suites.json", _tests_py), edit, f"{what}, a globbing reader")
     check(f"{what} under tests/ runs the suite that read every .py file of tests/ (z)", out.split() == want, (out, err))
+# a suite that globs *_scenario.py alone reads no other file of tests/, and still has to read an added suite file
+_suite_files = [p for p in _tests_py if p.endswith("_scenario.py")]
+for what, whole, want in (("read every suite file", _suite_files, ["d", "z"]), ("named one suite file", _suite_files[:1], ["d"])):
+    out, err = sel_with(glob_map("glob_suite_files.json", whole), lambda: write("tests/d_scenario.py", "print('d')\n"), f"an added suite, z {what}")
+    check(f"an added suite, where z {what}: {want}", out.split() == want, (out, err))
 out, err = sel_with(glob_map("glob_tests_rename.json", _tests_py), lambda: git("mv", "tmod.py", "tests/tmod_moved.py"), "module moved to a nested directory")
 check("a rename's new path in a nested directory is chosen like an added one (z globs tests/; tmod.py was no file of it)", "z" in out.split(), (out, err))
 out, err = sel_with(glob_map("glob_modify.json", [p for p in _root_py if p != "tmod.py"]), lambda: sub("tmod.py", "Tag = int", "Tag = int  # a note"), "edit of a module")
