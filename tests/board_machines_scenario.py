@@ -181,7 +181,7 @@ def board(name, d, short):
     out["push"] = [p.returncode, p.stdout.strip()]
     if name not in CLOSED:      # the shared connection's socket, with reuse on (the command line only: nothing is started)
         _cfg.CFG["agents_box"].update(control_persist=60, control_dir=short)
-        out["argv"] = ab.argv(["true"])
+        out["argv"] = tried(lambda: ab.argv(["true"]))
     print("RESULT " + json.dumps(out, default=str), flush=True)
 
 
@@ -372,6 +372,36 @@ for n in CLOSED:
     check(f"{n}: nothing is read", (r["sessions"], r["transcript"]) == ([], ""), r)
     check(f"{n}: the calls fail", r["spawn"] == "raised BoxError" and r["model"] != "ok" and str(r["slack"]).startswith("no Slack path"), r)
     check(f"{n}: its line reaches no pane of the server", not lines[n] and r["push"][0] == 4, (lines[n], r["push"]))
+
+def reread(name, change):
+    """`name` read again in a process of its own with the instance config changed by `change`. -> (its result, its log)."""
+    main = root / "main/stackshot.toml"
+    was = main.read_text(encoding="utf-8")
+    try:
+        main.write_text(change(was), encoding="utf-8")
+        link.symlink_to(main)
+        os.environ["PATH"] = f"{bin_}{os.pathsep}{keep_path}"
+        log.unlink(missing_ok=True)
+        p = subprocess.run([sys.executable, os.path.abspath(__file__), "--board", name, str(root / name), str(short)], capture_output=True, text=True, timeout=600)
+        line = next((ln for ln in reversed(p.stdout.splitlines()) if ln.startswith("RESULT ")), "RESULT {}")
+        return json.loads(line[7:]), p.stderr, log.exists()
+    finally:
+        os.environ["PATH"] = keep_path
+        link.unlink(missing_ok=True)
+        main.write_text(was, encoding="utf-8")
+
+
+for what, change, field in (("a numeric ssh_options in another entry", lambda t: t.replace('ssh_options = ["-i", "barn-key"]', "ssh_options = 22"), "[agents_box.boards.barn] ssh_options"),
+                            ("a numeric ssh_options in the top table", lambda t: t.replace('ssh_options = ["-p", "2200"]', "ssh_options = 22"), "[agents_box] ssh_options")):
+    r, err, called = reread("mill", change)
+    check(f"{what}: no call, and the refusal names the field", not called and r.get("spawn") == "raised BoxError" and f"{field} is not a list" in err, (r, err[-900:]))
+no_entries = lambda t: t.replace(ENTRIES, "")      # noqa: E731
+r, err, called = reread("barn", lambda t: re.sub(r"(?m)^\[agents_box\].*$", lambda m: m.group(0) + "\nboards = 5", no_entries(t), count=1))
+check("boards that is not a table closes a shared board, and says so", not called and r.get("spawn") == "raised BoxError" and "[agents_box] boards is not a table" in err, (r, err[-900:]))
+for what, change, field in (("an entry under no board's name", lambda t: t.replace("boards.barn]", "boards.bran]"), "[agents_box.boards.bran]"),
+                            ("a mistyped table name", lambda t: t.replace("boards.barn]", "board.barn]"), "[agents_box.board]")):
+    r, err, called = reread("barn", change)
+    check(f"{what}: the shared board's log names it", f"{field} in the instance config is read by no board" in err, err[-900:])
 
 ports = {}
 pullers()

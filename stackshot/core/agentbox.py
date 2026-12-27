@@ -104,8 +104,10 @@ def host() -> str:
     usable = bool(h) and not h.startswith("-") and not any(c.isspace() for c in h) and not is_this_box(h)
     name = own_board()
     if not name:
+        _unread_entries()
         return h if usable else ""
-    why = "names no usable machine" if not usable else "names a machine that another entry or [agents_box] names too" if _claimed_twice() else ""
+    bad = _bad_table()
+    why = bad or ("names no usable machine" if not usable else "names a machine that another entry or [agents_box] names too" if _claimed_twice() else "")
     _routed(name, h, why)
     return NO_MACHINE if why else h
 
@@ -123,6 +125,44 @@ def _routed(name: str, h: str, refused: str) -> None:
         log.error("agents box: board %s: refused, [agents_box.boards.%s] %s: nothing of this board is sent to an agents machine", name, name, refused)
     else:
         log.warning("agents box: board %s is routed to its own machine %s", name, h)
+
+
+def _instance_box() -> dict:
+    """The instance config's [agents_box] as written, `boards` included; {} on the main board and on a board of its own instance."""
+    box = (getattr(_cfg.CFG, "instance", None) or {}).get("agents_box")
+    return box if isinstance(box, dict) else {}
+
+
+def _bad_table() -> str:
+    """What is written in a form that no board's machine can be judged by, naming the field, else ""."""
+    main = _instance_box()
+    entries = main.get("boards", {})
+    if not isinstance(entries, dict):
+        return "cannot be used: [agents_box] boards is not a table"
+    for where, box in [("agents_box", main), *((f"agents_box.boards.{n}", e) for n, e in entries.items())]:
+        if isinstance(box, dict) and not isinstance(box.get("ssh_options", []), list):
+            return f"cannot be used: [{where}] ssh_options is not a list"
+    return ""
+
+
+def _unread_entries() -> None:
+    """One log line, on a board with no machine of its own, for each part of the instance's [agents_box] that reads as a mistyped entry: a table other than `boards`, or an entry under a name no board has."""
+    main = _instance_box()
+    entries = main.get("boards")
+    entries = entries if isinstance(entries, dict) else {}
+    odd = tuple(f"agents_box.{k}" for k, v in main.items() if k != "boards" and isinstance(v, dict))
+    key = ("", str(odd), str(tuple(entries)))
+    if not (odd or entries) or key in _ROUTED or len(_ROUTED) >= 64:
+        return
+    _ROUTED.add(key)
+    try:
+        from stackshot.core import behind_door_members as _door
+        known = {b for r in _door._read_members(_cfg.CFG["behind_frontdoor"]["members_file"]).values() for b in r.boards}
+        odd += tuple(f"agents_box.boards.{n}" for n in entries if n not in known)
+    except Exception as e:  # noqa: BLE001 — the line is a hint; it never stops a call
+        log.warning("agents box: the entry names of [agents_box.boards] are not checked: %s", e)
+    for where in odd:
+        log.error("agents box: [%s] in the instance config is read by no board (a mistyped key or board name?): this board stays on the machine of [agents_box]", where)
 
 
 def own_board() -> str:

@@ -215,9 +215,10 @@ def read(p: Path = PATH) -> Loaded:
     box = main.get("agents_box")
     if isinstance(box, dict) and "boards" in box:      # a board's own machine stands for the whole table; no other board's entry is kept in this board's config
         entries, name = box["boards"], str((out.get("behind_frontdoor") or {}).get("board_name") or "").strip()
-        if isinstance(entries, dict) and name in entries:
-            out["agents_box"] = dict(entries[name]) if isinstance(entries[name], dict) else {}
-            out.own_box = name
+        if not isinstance(entries, dict) or name in entries:      # `boards` written as something else: who has a machine cannot be told, so this board is closed
+            entry = entries.get(name) if isinstance(entries, dict) else None
+            out["agents_box"] = dict(entry) if isinstance(entry, dict) else {}
+            out.own_box = name or "?"
         else:
             out["agents_box"] = {k: v for k, v in box.items() if k != "boards"}
     for t, k in INSTANCE_KEYS:
