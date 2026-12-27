@@ -276,11 +276,7 @@ def lane_on(pane: str, lane: str) -> tuple[bool, str]:
 
 def check_gh_every() -> float:
     """[check] github_minutes, in seconds: how often one pull request is read at most (5 min when unset; 0 = every pass)."""
-    v = _cfg.get("check", "github_minutes")
-    try:
-        return max(0.0, 60.0 * (5.0 if v is None or v == "" else float(v)))
-    except (TypeError, ValueError):
-        return 300.0
+    return 60.0 * _cfg.CHECK_GITHUB_MINUTES.value()
 
 
 def check_gh(repo: str) -> Any:

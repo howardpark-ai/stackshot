@@ -78,7 +78,7 @@ def _pane_stuck(who: str, nm: dict[str, str] | None = None, idx: dict[str, dict[
     an older puller reports none, so nothing is known of those."""
     sid = _anc.canonical(who, nm)
     try:
-        roots = _said.roots_of(_cfg.get("said", "transcripts"))
+        roots = _cfg.SAID_TRANSCRIPTS.value()
         # a permanent id has no transcript of its own: the session's latest transcript on this box (step B), else the id as given
         path = next((x for x in (_said.find_transcript(t, roots) for t in [*reversed(_sr.transcripts(sid)), sid]) if x is not None), None)
         if path is None:

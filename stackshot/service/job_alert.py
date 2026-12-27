@@ -180,8 +180,7 @@ def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any]
     top-level page whose `display-name:` line is the label with its `/` made `-` (`projects.name_line`, the line every name check reads; compared without regard to case, and only a page of `type: project` that is
     active (`projects.page_active`: not done, retired, archived or moved) counts, so a finished page of the same name is no second match). A text that matches two pages of either kind is refused: the caller names one by its full key,
     or the instance pins the label in its map. A record that was found by the map or by the name carries `via`, the words the item's note says it by."""
-    mapped = _cfg.get("job_alert", "projects")
-    target = str(mapped.get(project) or "").strip().strip("/") if isinstance(mapped, dict) else ""
+    target = str(_cfg.JOB_ALERT_PROJECTS.value().get(project) or "").strip().strip("/")
     if target and (rec := _jobalert_page(target, reg)):
         return {**rec, "via": f"{project} is mapped to {rec['key']} by [job_alert.projects]"}, None
     recs = [r for r in _prj.refs(project, reg) if isinstance(reg.get(r["key"]), dict) and _prj.page_active(reg[r["key"]])]
@@ -203,8 +202,7 @@ def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any]
 def _jobalert_holder(project: str) -> tuple[str, str] | None:
     """(board name, project key) of the other board whose live page the project text names (the text itself, and the page the instance's `[job_alert.projects]` map sends it to), else None.
     Asked only for a text that names no active page here (`other_board_hit`: a page this board holds live wins), and again at every filing, so the board is never stored."""
-    mapped = _cfg.get("job_alert", "projects")
-    target = str(mapped.get(project) or "").strip().strip("/") if isinstance(mapped, dict) else ""
+    target = str(_cfg.JOB_ALERT_PROJECTS.value().get(project) or "").strip().strip("/")
     return next((hit for name in (target, project) if name and (hit := _gates.other_board_hit(name))), None)
 
 
@@ -223,7 +221,7 @@ def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[i
         if project != "-" and (hit := _jobalert_holder(project)):      # the live page is another board's: nothing can be filed here, and the client sends the call there
             return None, "", (409, {"error": f'project {hit[1]} is on board {hit[0]}, not here: send the call to that board (client.py --board {hit[0]} job-failed ...)', "board": hit[0], "project": hit[1]})
         why = f"{project} is no project page here" if project != "-" else "the job names no project"
-        general = str(_cfg.get("job_alert", "fallback_project") or "").strip()
+        general = _cfg.JOB_ALERT_FALLBACK_PROJECT.value()
         recs = _prj.refs(general, reg) if general else []
     except ValueError as e:
         return None, "", (503, {"error": f"the project record cannot be read right now, nothing was filed: {e}"})
@@ -247,8 +245,8 @@ def _jobalert_text(unit: str, host: str, meta: dict[str, Any], machine: str) -> 
 
 def _jobalert_interval(unit: str) -> float | None:
     """How often the unit runs, in seconds: 0.0 for a one-shot (or once a day or less often), None when it is not known. [job_alert.intervals] first (read at each call), then stackshot's own timers."""
-    table = _cfg.get("job_alert", "intervals")
-    v = table.get(unit) if isinstance(table, dict) and unit in table else _JOBALERT_OWN_INTERVALS.get(unit)
+    table = _cfg.JOB_ALERT_INTERVALS.value()
+    v = table[unit] if unit in table else _JOBALERT_OWN_INTERVALS.get(unit)
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, (int, float)):
@@ -265,10 +263,7 @@ def _jobalert_grace(unit: str) -> float:
     over 30 minutes; `[job_alert] grace_minutes` (default 10) when the interval is not known."""
     every = _jobalert_interval(unit)
     if every is None:
-        try:
-            return max(0.0, float(_cfg.get("job_alert", "grace_minutes", default=10)) * 60)
-        except (TypeError, ValueError):
-            return _JOBALERT_GRACE_MIN
+        return _cfg.JOB_ALERT_GRACE_MINUTES.value() * 60
     if every <= 0 or every > _JOBALERT_GRACE_CEIL:
         return 0.0
     return max(_JOBALERT_GRACE_MIN, _JOBALERT_GRACE_TIMES * every)
