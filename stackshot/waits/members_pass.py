@@ -138,7 +138,6 @@ def probe_diff(a: dict[str, Any], b: dict[str, Any]) -> str:
 def _prepared(S: Any, gid: str, item: dict[str, Any]) -> tuple[dict[str, Any], Any]:
     """The item as the readers see it (the old hold and needs forms applied) and the model's reading of it."""
     seen = {**copy.deepcopy(item), "gid": gid}
-    S._legacy_hold(seen)
     S._legacy_needs(seen)
     return seen, S._item_read._model_of(seen)
 

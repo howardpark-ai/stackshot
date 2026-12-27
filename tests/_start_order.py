@@ -23,7 +23,7 @@ def start_order(server) -> list:
         put(server._wc, "record", lambda *_a, **_k: "")
         step(server._stallsvc, "stall_pause_reload"); step(server._stallsvc, "stall_pause_check")
         step(server._cfg, "notes", []); step(server._wait_fixes, "_wait_alias_check")
-        for n in ("migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_close_marks_pass", "_nested_steps_pass"):
+        for n in ("_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_close_marks_pass", "_nested_steps_pass"):
             step(server._migrations, n)
         step(server._migrations, "_mover_backfill_pass", [])
         step(server._handoff, "handoff_repair_pass"); step(server._wakes, "wake_pass"); step(server._stamp_svc, "_phase_tick")

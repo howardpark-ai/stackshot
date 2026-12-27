@@ -200,8 +200,8 @@ def waits_stored(meta: dict[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class Wait:
-    """What a waiting item waits on. `kind` is the stored wait_kind or the one the item's fields read as; `until` is the date the wait is read to end (a wake, a verifying
-    item's end, a relay's ask_by) and "" for one that ends on an event (an anchor, an item's close), `backstop` the wake that stands beside such an event (the date
+    """What a waiting item waits on. `kind` is the stored wait_kind or the one the item's fields read as; `until` is the date the wait is read to end (a wake, a relay's
+    ask_by) and "" for one that ends on an event (an anchor, an item's close), `backstop` the wake that stands beside such an event (the date
     the item comes back anyway). `due` is true when that date has come (the scheduler's to act on) or, for an item wait, every item it waits after is closed."""
     kind: str
     kind_explicit: bool
@@ -396,7 +396,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
 
     Where the fields store a model value it is used; where they do not, today's state decides: your-call and your-step → alive, the owner the mover; doing → alive, the
     agent; outside → waiting on an anchor event or the owner's relay; blocked → waiting on an item's close; parked and
-    verifying → waiting on a time (the wake, the end date); completed → dead. An item with no stored state reads states.derive's. A stored wait_kind makes the item waiting
+    verifying → waiting on a time (the wake); completed → dead. An item with no stored state reads states.derive's. A stored wait_kind makes the item waiting
     whatever today's state says (and is listed in `conflicts` when the state is an alive one)."""
     if is_completed(item):
         return Model(DEAD)
@@ -459,18 +459,12 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
         kind, explicit = "item", False
     else:
         kind, explicit = "time", False
-    wake, ask_by = clean(m.get("wake")), _first(m, "ask_by") or (clean(m.get("chase")) if today == "outside" else "")
+    wake, ask_by = clean(m.get("wake")), _first(m, "ask_by")
     until = backstop = ""
     due = False
     if kind == "time":
-        end = clean(m.get("end")) if today == "verifying" else ""
-        if su:
-            until, ep = su, _wt.wake_epoch(su)
-        elif wake:
-            until, ep = wake, _wt.wake_epoch(wake)
-        else:
-            until, ep = end, (_wt.due_epoch(end) if end else None)      # a verifying item's end date is its wait, like a wake
-        due = _epoch_passed(ep, now)
+        until = su or wake
+        due = _epoch_passed(_wt.wake_epoch(until) if until else None, now)
     elif kind == "relay":
         if su:
             until = su
@@ -490,7 +484,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
     then_s = norm_who(m.get("then")) if _members.is_member(picker) else ""         # `then` stands only while he is the one who picks the item up
     wait = Wait(kind=kind, kind_explicit=explicit, until=until, backstop=backstop,
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "",
-                event=(_first(m, "wait_event") or (clean(m.get("party")) if today == "outside" else "")) if kind in ("anchor", "relay") else (_first(m, "wait_event") if kind == "event" else ""),
+                event=_first(m, "wait_event") if kind in ("anchor", "relay", "event") else "",
                 after=tuple(_wt.after_of(m)) if kind == "item" else (), mover=picker, mover_explicit=bool(picker_s), by_until=bool(su), due=due,
                 basis=_wt.basis_of(m) if kind == "time" else "", owner_words=bool(kind == "time" and (su or wake) and isinstance(m.get("cap_ok"), dict) and m["cap_ok"].get("wake") == (su or wake)),
                 reason=_wt.reason_of(m) if kind == "time" else "")

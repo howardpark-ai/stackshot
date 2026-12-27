@@ -203,7 +203,7 @@ def reading(S: Any, gid: str, item: dict[str, Any]) -> dict[str, Any]:
     would store, the date the wait ends on, and the model's conflicts (a new one is a difference)."""
     probe = {**copy.deepcopy(item), "gid": gid}
     seen = copy.deepcopy(probe)
-    S._legacy_hold(seen); S._legacy_needs(seen)                    # as _retire_reading reads it
+    S._legacy_needs(seen)                    # as _retire_reading reads it
     return {**S._retire_reading(gid, item), "held": bool(S._rmod.is_held(probe)), "stamp": list(S._stamp_values(gid, probe)), "date": _wt.until_of(probe.get("metadata") or {}),
             "conflicts": sorted(S._item_read._model_of(seen).conflicts)}
 
@@ -238,7 +238,6 @@ def one(S: Any, gid: str, dry: bool = False) -> dict[str, Any]:
             meta = raw["metadata"]
             keeps = bool({"anchor", "recycle"} & set(S._wait_fixes._hold_held_by(gid, meta))) if meta.get("hold") else False
             seen = {**copy.deepcopy(raw), "gid": gid}
-            S._legacy_hold(seen)
             S._legacy_needs(seen)                    # the item as the board reads it (as `reading` does)
             plan = plan_for(meta, keeps, waiting=S._item_read._model_of(seen).state == _model.WAITING)
             if not plan["edits"]:

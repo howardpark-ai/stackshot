@@ -496,7 +496,7 @@ class ItemMixin:
         wwords = {} if done else _wt.words_of(m)
         if waiting and w_:
             reason = wbasis or (wwords.get("quote") or "")
-            wtext = _ip.wait_what(w_, shown=shown, party=str(m.get("party") or ""), words=_words.tr(reason), mode=_ip.list_mode_words(mod))
+            wtext = _ip.wait_what(w_, shown=shown, words=_words.tr(reason), mode=_ip.list_mode_words(mod))
             wlab = _ip.wait_end_label(w_) if (w_.until or w_.backstop) else _t("wait.end.until")
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""

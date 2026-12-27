@@ -23,7 +23,7 @@ from stackshot.web.ui.render_text import (split_outside, next_steps, sentences, 
     _addresses, _board_host, _url_own, _a_html, _bare_link, linkify, _linkify_run, _linkify_plain, _md_drop_bad_links, _md_bare_urls, _md_text, _md_own_links,
     _md_link_open, _md_link_close, _md_image, _md_make, _md, _MD_LIST, _MD_FENCE, _md_prep, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
 from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, num, due_of, sort_key, needs_of, NEEDS_KINDS, needs_sessions,
-    needs_kind, shown_ref, same_ref, after_of, state_words, observers_of, answers_of, after_open, is_parked, is_verifying, n_apart, waits_on_end, anchor, is_held,
+    needs_kind, shown_ref, same_ref, after_of, state_words, observers_of, answers_of, after_open, is_parked, is_verifying, n_apart, anchor, is_held,
     _when_of, wake_of, wait_date_of, wake_key, HOLD_WHY, clean_anchor_entries, hold_whys, HOLD_AT_MAX, hold_set_of, hold_at, hold_by, new_holds, provision_lag,
     _fact_time, CHECKOUT_WHAT, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE,
     ASK_FORM, parse_ask, OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX, _watcher_ask, options_of, open_options, YESNO_OPTIONS, yesno_options, option_lines,
@@ -212,7 +212,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
+                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
                 t["L"] = L; t["gid"] = f"{L}{t['id']}"
                 t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
                 t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items

@@ -848,7 +848,7 @@ def _ipx_pat(v):
     return re.compile(r"\[x:" + ".{0,600}?".join(re.escape(x) for x in re.split(r"\{[^}]*\}", v)) + r"\]", re.S)
 # keys no item-page render reaches (the home page or a direct call uses them): the direct calls below mark them
 IPX_DIRECT = {
-              "link.mockup", "more.age_hour", "more.age_min", "wait.what.an_item", "wait.what.anchor_event", "wait.what.close_of", "wait.what.queued", "wait.what.news_from", "wait.what.outside_news",
+              "link.mockup", "more.age_hour", "more.age_min", "wait.what.an_item", "wait.what.anchor_event", "wait.what.close_of", "wait.what.queued", "wait.what.outside_news",
               "item.step_howto", "item.due_overdue", "item.due_today", "item.when.poll", "item.when.quiet", "item.when.unreadable", "item.when.unreadable_tip", "item.work",
               "link.mockup_chip", "link.mockup_tip", "link.session_in", "link.session_view", "wait.more", "wait.what.list", "wait.list.arrived", "wait.list.row_head", "wait.words_behind", "item.group", "wait.not_watched", "wait.not_watched_consent", "wait.not_watched_channel", "wait.not_watched_channel_consent", "item.show_original", "item.show_translation", "item.step.picked", "item.canvas", "item.canvas_past", "item.canvas_past_untitled", "answer.where_reply"}      # (item.step.picked: only a translated item draws it, checked in the translate_whole_item suite) left off the Project row when it already names the scope (has_proj_page): every IPX fixture item is filed on a page, so no fixture page ever shows Group; item_group's own reading of the table is checked direct, below
 check("every name in the direct-call list is a key of the table's item-page areas (a stale name cannot hide in it)", IPX_DIRECT <= set(IPX_NEW), sorted(IPX_DIRECT - set(IPX_NEW)))
@@ -964,7 +964,7 @@ cl_ = _cfg.CFG.setdefault("client", {}); had_hosts = "mockup_hosts" in cl_; cfg_
 with i18n.use("ko"):
     W = lambda kind, **k: _mm.Wait(kind=kind, kind_explicit=True, **k)
     d_wait = [ipg.wait_what(W("item", after=("a1", "a2"))), ipg.wait_what(W("item")), ipg.wait_what(W("item", after=("a1",), queued=True)), ipg.wait_what(W("anchor")), ipg.wait_what(W("anchor", event="the review lands")), ipg.wait_what(W("event")),
-              ipg.wait_what(W("relay", event="the contract"), party="Acme"), ipg.wait_what(W("relay"), party="Acme"), ipg.wait_what(W("relay")), ipg.wait_what(W("relay", event="the contract from Acme"), party="Acme"),
+              ipg.wait_what(W("relay", event="the contract from Acme")), ipg.wait_what(W("relay")),
               ipg.wait_what(W("time")), ipg.wait_what(W("time"), words="the shop's holiday"), ipg.wait_what(W("list"), mode="all of 3")]
     d_end = [ipg.wait_end_label(W("time")), ipg.wait_end_label(W("relay")), ipg.wait_end_label(W("anchor")), ipg.wait_end_label(W("item", until="2099-01-01"))]
     d_age = [r2.age_words(600), r2.age_words(3 * 3600), r2.age_words(3 * 86400)]
@@ -976,7 +976,7 @@ with i18n.use("ko"):
         if had_hosts: cl_["mockup_hosts"] = cfg_old
         else: cl_.pop("mockup_hosts", None)
 check("wait_what in the test locale: every kind, with and without its parts", d_wait == [_m("wait.what.close_of", items="a1, a2"), _m("wait.what.close_of", items=_m("wait.what.an_item")), _m("wait.what.queued", items="a1"), _m("wait.what.anchor_event"), "the review lands", _m("wait.what.fleet_event"),
-      _m("wait.what.event_from", event="the contract", party="Acme"), _m("wait.what.news_from", party="Acme"), _m("wait.what.outside_news"), "the contract from Acme", _m("wait.a_date"), "the shop's holiday", _m("wait.what.list", mode="all of 3")], d_wait)
+      "the contract from Acme", _m("wait.what.outside_news"), _m("wait.a_date"), "the shop's holiday", _m("wait.what.list", mode="all of 3")], d_wait)
 check("wait_end_label in the test locale", d_end == [_m("wait.end.until"), _m("wait.end.ask_by"), _m("wait.end.backstop"), _m("wait.end.until")], d_end)
 check("age_words and stale_tip in the test locale", d_age == [_m("more.age_min", n=10), _m("more.age_hour", n=3), _m("more.age_day", n=3)]
       and d_tip == [_m("more.stale_tip_call", age=_m("more.age_hour", n=3)), _m("more.stale_tip", age=_m("more.age_hour", n=3))], (d_age, d_tip))

@@ -35,7 +35,7 @@ from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import wait_fixes as _wait_fixes
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load
+from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
@@ -286,7 +286,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     rows = []
     sc = _anc.scope_ctx()
     for gid, _p, it in readable_rows():
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+        _legacy_needs(it); _ip.read_through(it)
         if not _holders._is_held(it):
             continue
         meta = it.get("metadata") or {}
@@ -328,7 +328,7 @@ def _model_report(max_age: float = 60.0) -> "_mg.Report":
         items: dict[str, dict[str, Any]] = {}
         for gid, _p, it in readable_rows():                        # an unreadable file is not in the rows
             try:
-                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)      # as `_load` reads one item
+                _legacy_needs(it); _ip.read_through(it)      # as `_load` reads one item
             except Exception:  # noqa: BLE001  — one bad item never stops the report
                 continue
             items[gid] = it

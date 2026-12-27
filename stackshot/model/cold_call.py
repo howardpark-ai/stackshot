@@ -259,10 +259,10 @@ def build_hidden_message(shown: str, item: dict[str, Any], lines_flagged: list[s
     """The hidden-wait call's message: the open item as JSON, the lines of next that read as a wait (or what is missing from the wait it already has), today's date, the names the
     mover may be, and the anchors scoped to the item."""
     m = meta_of(item)
-    obj = {      # wait_event and ask_by stand in for a party and a chase the retire pass took out (retire_fields.py)
+    obj = {      # the call knows a wait's party and chase day: the item stores them as wait_event and ask_by
         "item": shown, "subject": _clip(item.get("subject"), 200), "goal": _clip(m.get("goal"), 300), "description": _clip(item.get("description"), 1200), "next": _clip(m.get("next"), 900),
         "ask": _clip(m.get("ask"), 300), "needs": m.get("needs") or [], "project": _clip(m.get("project"), 100), "wake": _clip(_wt.wake_value(m), 30), "after": m.get("after") or [],
-        "party": _clip(m.get("party") or m.get("wait_event"), 160), "chase": _clip(m.get("chase") or m.get("ask_by"), 20),
+        "party": _clip(m.get("wait_event"), 160), "chase": _clip(m.get("ask_by"), 20),
     }
     out = [f"Today is {today.isoformat()} ({_cfg.get('instance', 'timezone') or 'UTC'}).", f"Why you are asked: {why}", "", "The item (data):", "<item>", json.dumps(obj, ensure_ascii=False), "</item>"]
     if lines_flagged:

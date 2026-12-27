@@ -305,16 +305,6 @@ def _start_background() -> list[str]:
     _wait_fixes._wait_alias_check()                     # one warning when [model] wait_alias_until is missing: the code's default end of the alias window stands
     _lap("config notes")
     try:
-        if _migrations.migrate_holds():                # status on_hold → open + metadata.hold, before the first publish and the runner
-            _pubmod._publish()
-    except Exception as e:
-        print(f"hold migration failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations.migrate_needs():                # needs a list, the linked agent (metadata.agent) in it; idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"needs migration failed: {e}", file=sys.stderr, flush=True)
-    try:
         if _migrations._session_ids_pass():             # step B: a requested move to permanent session ids (or its rollback), under the item lock, before the first publish
             _pubmod._publish()
     except Exception as e:

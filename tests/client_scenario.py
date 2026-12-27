@@ -781,7 +781,7 @@ def part_client():
         if not ({"needs", "mover", "then", "hold", "after"} & set(meta)): meta["mover"] = owner      # the creator moves nothing; the fixture's items are moved by their former creator
         (T / f"store/a/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] item {n}", "description": "x", "status": status, "metadata": meta, **extra}))
     item(2, U, state_updated=100.0, confirmed=200.0, updated=300.0, meta={"needs": "decision", "then": U, "next": "first\nsecond"})
-    item(3, U, "on_hold")                                       # the retired status, not yet migrated: open and held
+    item(3, U, meta={"hold": True, "mover": U})                 # held
     item(4, U, meta={"hold": True, "mover": U})
     item(5, U, "completed"); item(6, V); item(7, "cse_0123456789abcdef", meta={"owner_name": "sparrow", "mover": "sparrow"})
     gids = lambda body: [x["gid"] for x in json.loads(body)["items"]]
@@ -796,7 +796,7 @@ def part_client():
     check("items: the fields", x["a2"] == {"gid": "a2", "shown": "a2", "subject": "item 2", "needs": ["decision"], "contact": "", "next": "first\nsecond", "state_updated": 100.0, "confirmed": 200.0, "updated": 300.0, "held": False, "list": "your-move",
           "mover": {"kind": _cfgm.owner_mover_kind(), "who": _own_members.first_name()}, "wait": "", "scope": "home", "roles": ["then"]}, x["a2"])   # roles = the asking session's live roles (the owner's item, Oliver moves it: keeper only); the stored item state (derived here); the one rule's fields (waiting.py): whose move, by when
     check("items: expected_by and overdue stay as keys and are always empty (no expected time is computed), wait is the empty string", eb2 is None and od2 is None and x["a2"]["wait"] == "" and all(i["expected_by"] is None for i in json.loads(body)["items"]), (eb2, od2))
-    check("items: held, from metadata.hold and from the retired status", x["a3"]["held"] and x["a4"]["held"] and not x["a1"]["held"], (x["a3"], x["a4"]))
+    check("items: held, from metadata.hold", x["a3"]["held"] and x["a4"]["held"] and not x["a1"]["held"], (x["a3"], x["a4"]))
     check("items: an older file without the clocks: state_updated and updated null, confirmed from its fallback", x["a1"]["state_updated"] is None and x["a1"]["updated"] is None and x["a1"]["confirmed"] > 0, x["a1"])
     for bad in ("", "a\nb", "x" * 201):
         st, ct, b = client_reads_svc._client_get("items", {"key": bad}); check(f"items refuses the key {bad[:6]!r}", st == 400, (st, b))
@@ -829,7 +829,7 @@ def part_client():
     st, ct, b = cr._client_get("item-record", {"key": "a2"}); j = json.loads(b)
     check("item-record: exactly the stored record (compared with the file), with its id and how it is shown", st == 200 and ct == "application/json" and j == {"id": "a2", "shown": "a2", "record": raw(2), "anchors": []} and j["record"]["metadata"]["then"] == U, (st, b[:300]))
     st, ct, b = cr._client_get("item-record", {"key": "a3"}); j = json.loads(b)
-    check("item-record: nothing is read through: the retired status stays as stored, no derived field is added", st == 200 and j["record"] == raw(3) and j["record"]["status"] == "on_hold" and "hold" not in j["record"]["metadata"], b[:300])
+    check("item-record: nothing is read through: no derived field is added", st == 200 and j["record"] == raw(3), b[:300])
     st, ct, b = cr._client_get("item-record", {"key": "a5"}); j = json.loads(b)
     check("item-record: a closed item is returned too", st == 200 and j["record"] == raw(5) and j["record"]["status"] == "completed", b[:300])
     from stackshot.service import pr_link as _prl_

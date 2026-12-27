@@ -116,10 +116,6 @@ def n_apart(rs):
     """(the rows that are not verifying, how many are): a project's or the board's open count, and its verifying count beside it."""
     rest = [r for r in rs if not is_verifying(r)]
     return rest, len(rs) - len(rest)
-def waits_on_end(r):
-    """A verifying item whose wait is its end date (no wake of its own): held until then, like a parked item."""
-    m = r.get("metadata") or {}
-    return is_verifying(r) and not _wt.wake_value(m) and bool(m.get("end"))
 def anchor(r): return f"task-{r['L']}-{r['id']}"
 def is_held(r):
     """On hold: parked, out of the queue; drawn as a kind of on agent, never your call or on others. A
@@ -326,13 +322,13 @@ _FRESH_KEY = {"call": "call_days", "": "agent_days", "relay": "external_days"}
 def freshness(r, now):
     """("fresh" | "stale" | "held", age in seconds) of an item; computed only, never sent. age = now − confirmed_at(r)
     (the wake pass moves state_updated but never `confirmed`, so a woken item reads stale until its owner refreshes it). An
-    item on hold, or after an open item, and a verifying item that waits on its end date, is "held", never stale: it is held
-    until its own wake, its blocker's close or its end date (waiting.py); a completed one is never stale. Otherwise stale once
+    item on hold, or after an open item, is "held", never stale: it is held
+    until its own wake or its blocker's close (waiting.py); a completed one is never stale. Otherwise stale once
     the age reaches its lane's limit ([freshness] call_days for your call, agent_days for on agent, external_days for on others;
     config.freshness_days). now = an aware datetime or epoch seconds."""
     t = now.timestamp() if isinstance(now, datetime.datetime) else float(now)
     age = max(0.0, t - confirmed_at(r))
-    if is_parked(r) or waits_on_end(r):     # held until its own wake, its blocker's close or its end date: no stale mark
+    if is_parked(r):     # held until its own wake or its blocker's close: no stale mark
         return "held", age
     if r.get("status") == "completed": return "fresh", age
     days = _cfg.freshness_days()[_FRESH_KEY[needs_kind({"metadata": r.get("metadata") or {}})]]

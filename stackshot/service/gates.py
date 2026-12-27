@@ -1032,11 +1032,11 @@ def owner_waiting(meta: Any) -> bool:
 
 
 def holds_end(meta: Any) -> bool:
-    """Does the item hold an end in any field (until, the working fields wake and ask_by, the old ask_by with no wait_kind included, and the date fields older writes left, states.DATE_FIELDS):
+    """Does the item hold an end in any field (until, and the working fields wake and ask_by, the old ask_by with no wait_kind included):
     any value there, a date past or ahead or one that is no date. While it does, the server makes no default end: it never replaces or pushes out an end the item holds (update.py reads
     it on the item as it stood, _wait_end_fill on the item as the write leaves it)."""
     m = meta if isinstance(meta, dict) else {}
-    return any(_model.clean(m.get(k)) for k in ("until", "wake", "ask_by", *_states.DATE_FIELDS))
+    return any(_model.clean(m.get(k)) for k in ("until", "wake", "ask_by"))
 
 
 def _default_wait_end(item: dict[str, Any], gid: str, creating: bool, before: dict[str, Any] | None = None) -> str:
@@ -1352,10 +1352,9 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
     if not same:
         meta.pop("repark", None)                           # something else changed: the count starts again
         return
-    if not (was_s in ("parked", "verifying") and now_s == was_s):
+    if not (was_s == "parked" and now_s == was_s):
         return
-    k = "end" if now_s == "verifying" else "wake"
-    old_d, new_d = str(m0.get(k) or "")[:10], str(meta.get(k) or "")[:10]
+    old_d, new_d = str(m0.get("wake") or "")[:10], str(meta.get("wake") or "")[:10]
     if not (old_d and new_d > old_d):                      # only a move to a later day is a re-park: a pull-in, a time of day on the same day, or no move at all neither counts nor resets
         return
     n = (int(m0.get("repark") or 0) if isinstance(m0.get("repark"), int) else 0) + 1
@@ -1363,10 +1362,8 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
         if h.owner_words_on(item_was, said_l, _wt.cap_days()):
             meta.pop("repark", None)
             return
-        what = "end date" if now_s == "verifying" else "wake"
-        old = m0.get("end") if now_s == "verifying" else m0.get("wake")
-        raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its {what} ({old} → "
-                        f"{meta.get('end') if now_s == 'verifying' else meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_model.item_name(meta)} instead with needs=decision and an ask "
+        raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its wake ({m0.get('wake')} → "
+                        f"{meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_model.item_name(meta)} instead with needs=decision and an ask "
                         "(keep it parked, drop it, or change the plan), or change something real on the item first ("
                         + ("only a change to hold, wake, needs, after or the wait resets the count: an edit of next, the description or the basis text does not). " if h.model_guards_on() else "next, state, what it waits on). ")
                         + f"When {_members.first_name()} has just said to park it again, his words lift this: pass said=[…] with them, or ask him to answer on the item")

@@ -1401,30 +1401,6 @@ check("session-start line: held counted in open and in the list the model puts t
 check("session-start line: the same words when none is on hold, and nothing about holds", re.fullmatch(r"Board: \d+ open \(\d+ your move, \d+ on agents, \d+ waiting\), \d+ completed in 14d(?: · \d+ stale)?\.", bq.brief().splitlines()[0])
       and "on hold" not in bq.brief(), bq.brief())
 
-# the start-time migration: legacy status on_hold files are read as held before it and rewritten as open + hold by it, clocks untouched
-for i_, w_ in ((91, D(3)), (92, "")):
-    d_ = {"id": str(i_), "subject": f"[home] legacy {i_}", "description": "Held the old way.", "status": "on_hold",
-          "metadata": {"owner": B, "project": "projects/beta", "needs": "external", **({"wake": w_} if w_ else {})}, "updated": 1234.0, "state_updated": 1200.0}
-    (T / f"store/a/{i_}.json").write_text(json.dumps(d_))
-check("legacy: before the migration, _load reads it as open + hold", _service_store._load("a91")["status"] == "open" and _service_store._load("a91")["metadata"].get("hold") is True
-      and json.loads((T / "store/a/91.json").read_text())["status"] == "on_hold")
-check("legacy: before the migration, its wake is on the minute loop's list", "a91" in [g for g, *_ in wakes_svc.wake_rows()])
-bl_ = ui_render.Board(str(T / "store"))
-check("legacy: before the migration, the board draws it held, never on others", {"a91", "a92"} <= {r["gid"] for r in bl_.held} and not {"a91", "a92"} & {r["gid"] for r in bl_.n_relay})
-check("legacy: before the migration, the brief tool lists it on hold", "a91 [open · parked]" in _wt_brief.stackshot_brief().partition("\n\nParked (")[2])
-_err = io.StringIO()
-with contextlib.redirect_stderr(_err):
-    mig = migsvc.migrate_holds()
-l91, l92 = rd("a91"), rd("a92")
-check("migration: every legacy item rewritten as open + hold, its wake kept, its other fields as they were", mig == ["a91", "a92"]
-      and l91["status"] == l92["status"] == "open" and hd_(l91["metadata"]) is True and hd_(l92["metadata"]) is True
-      and wk_(l91["metadata"]) == D(3) and "wake" not in l92["metadata"] and l91["metadata"].get("needs") == "external", (mig, l91, l92))
-check("migration: neither clock moves", (l91["updated"], l91["state_updated"], l92["updated"], l92["state_updated"]) == (1234.0, 1200.0, 1234.0, 1200.0), (l91, l92))
-check("migration: one stderr line per item", _err.getvalue().count("migrate: ") == 2
-      and f"migrate: a91 status on_hold → open + metadata.hold (wake {D(3)}), clocks unchanged — [home] legacy 91" in _err.getvalue()
-      and "migrate: a92 status on_hold → open + metadata.hold (wake none), clocks unchanged" in _err.getvalue(), _err.getvalue())
-check("migration: a second run finds nothing", migsvc.migrate_holds() == [])
-
 # ---- 16b. a wake alone is no hold (items kept showing while their work was live). hold=true parks, as before; a wake without it leaves the item in its lane,
 # and at its moment the owner and the sessions in its needs are told once and the wake goes. An item that needs decision is never on hold.
 for i in (30, 25, 34, 31, 35, 36, 37): item(i, "projects/beta", B)
@@ -3055,18 +3031,15 @@ w5 = [m for m in p[n0:] if f" {a5_} woke" in m[1]]
 check("after: the release tells the session named in needs, not the owner", len(w5) == 1 and w5[0][0] in xs and f"{a6_}, the last item it waited on, closed (done) by home-beta" in w5[0][1]
       and not [m for m in p[n0:] if m[0] == B], p[n0:])
 check("after: create takes it too", rd(mk2(after=[a5_]))["metadata"].get("after") == [a5_])
-# the migration: an item stored before (needs a word, the linked agent under agent) reads as a list, and the start step rewrites the open ones once
+# an item stored before (needs a word, the linked agent under agent) reads as a list, and the file stays as stored
 (T / "store/a/90.json").write_text(json.dumps({"id": "90", "subject": "[home] old 90", "description": "x", "status": "open", "metadata": {"owner": "home-beta", "project": "projects/beta", "needs": "decision", "agent": "home-beta-ops", "ask": ASK}, "updated": 1.0, "state_updated": 1.0}))
 (T / "store/a/91.json").write_text(json.dumps({"id": "91", "subject": "[home] old 91", "description": "x", "status": "completed", "metadata": {"owner": "home-beta", "project": "projects/beta", "needs": "external", "agent": "home-beta-ops", "outcome": "done"}, "updated": 1.0, "state_updated": 1.0}))
 check("legacy: a one-word needs and an agent read as the list, in memory", _service_store._load("a90")["metadata"].get("needs") == ["decision", "home-beta-ops"] and "agent" not in _service_store._load("a90")["metadata"], _service_store._load("a90")["metadata"])
 check("legacy: a closed item's needs reads as a list too; its agent is not carried into it", _service_store._load("a91")["metadata"].get("needs") == ["external"] and "agent" not in _service_store._load("a91")["metadata"], _service_store._load("a91")["metadata"])
 check("legacy: render reads both shapes", render.needs_of({"metadata": {"needs": "external"}}) == ["external"] and render.needs_kind({"metadata": {"needs": "external"}}) == "relay"
       and render.needs_kind({"metadata": {"needs": ["home-beta-ops"]}}) == "" and render.needs_kind({"metadata": {"needs": ["home-beta-ops", "decision"]}}) == "call" and render.needs_sessions({"metadata": {"needs": ["decision", "home-beta-ops"]}}) == ["home-beta-ops"])
-mig = migsvc.migrate_needs()
-check("migration: the start step rewrites the open item, clocks untouched, and leaves the closed one as a record", "a90" in mig and "a91" not in mig and rd("a90")["metadata"].get("needs") == ["decision", "home-beta-ops"] and "agent" not in rd("a90")["metadata"] and rd("a90")["updated"] == 1.0
-      and rd("a91")["metadata"].get("needs") == "external" and rd("a91")["metadata"].get("agent") == "home-beta-ops", (mig, rd("a90"), rd("a91")))
-check("migration: idempotent", migsvc.migrate_needs() == [])
-check("migration: get shows the migrated item's needs; the hub's name line not, since a session is named", "\nneeds: decision, home-beta-ops\n" in _wt_get.stackshot_get("a90") and "keeper:" not in _wt_get.stackshot_get("a90"), _wt_get.stackshot_get("a90"))
+check("legacy: reading rewrites no file, the closed item keeps its agent as a record", rd("a90")["metadata"].get("agent") == "home-beta-ops" and rd("a91")["metadata"].get("needs") == "external" and rd("a91")["metadata"].get("agent") == "home-beta-ops", (rd("a90"), rd("a91")))
+check("legacy: get shows the read needs; the hub's name line not, since a session is named", "\nneeds: decision, home-beta-ops\n" in _wt_get.stackshot_get("a90") and "keeper:" not in _wt_get.stackshot_get("a90"), _wt_get.stackshot_get("a90"))
 for i in (90, 91): (T / f"store/a/{i}.json").unlink()
 (T / "store/projects.json").write_text(_reg_b)
 _stored_roles.backfill((T / "store/projects.json").parent)

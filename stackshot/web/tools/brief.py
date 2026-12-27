@@ -17,7 +17,6 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip, model as _model, progress as _progress, steps as _steps
 from stackshot.service import item_read as _item_read, item_times as _item_times, member_scope as _scope, telling as _telling
 from stackshot.service.items import item_rows, open_items
-from stackshot.service.store import _legacy_hold
 from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod, whatschanged as _wc
 from stackshot.web.auth import admin as _admin, oauth as _oauth
@@ -178,7 +177,7 @@ def _stackshot_brief_body() -> str:
         head = (head + "\n\n" if head else "") + handed
     mine, held = [], []
     for gid, _p, it in item_rows(open_only=True):
-        _legacy_hold(it); _ip.read_through(it)
+        _ip.read_through(it)
         if it.get("status") == "open":
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
     tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool" + _nag()
