@@ -2,7 +2,8 @@
 
     python -m stackshot.frontdoor.signin            serve, with the settings of the config file's [frontdoor_signin] table
     python -m stackshot.frontdoor.signin --check    read the settings, print the config notes and what would run, exit (0: the service could start, and where this config
-                                                    also holds its board's verify_secret_file, the two hold the same value; `board_secret`)
+                                                    also holds its board's verify_secret_file, the two hold the same value; `board_secret`; and no running board it
+                                                    asks refuses its signature; `probe_secret`)
 
 For each request the proxy asks `GET /verify`, carrying the original request's headers. The service
   * takes the caller's `Authorization: Bearer <token>`, and asks the board who the token is for: `GET <board_verify_url>` (the board's `/frontdoor/verify`, web/routes/door_verify.py)
@@ -146,6 +147,33 @@ def board_secret(s: _sc.Settings) -> tuple[bool, str]:
         return False, (f"[{_sc.TABLE}] verify_secret_file {os.path.expanduser(s.verify_secret_file)} and [behind_frontdoor] verify_secret_file "
                        f"{os.path.expanduser(board.verify_file)} do not match: the board would refuse every token check")
     return True, "the same value as the board's"
+
+
+def probe_secret(s: _sc.Settings) -> tuple[list[str], dict[str, str], list[str]]:
+    """What `--check` learns by asking every board the service is set to ask: (the boards that took the signature, {board: one line} for each that refused it, one line for each that could not be
+    asked). A running board is sent the signed header of the service's verify secret and no token: 401 means the header was accepted, 403 that it was not (web/routes/door_verify.py),
+    so two different secret files show without either being read by the other side. No line holds a secret."""
+    from stackshot.frontdoor import check as _check
+    try:
+        secret = _files.read_secret(s.verify_secret_file, "verify_secret_file")
+    except _files.FileError as e:
+        return [], {"": str(e)}, []
+    accepted, refusing, untold = [], {}, []
+    for name, url in ((s.board_name, s.board_verify_url), *s.more_boards):
+        board = f"board {name}" if name else "the board of board_verify_url"
+        try:
+            got = _check.status(url, headers={VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)})
+        except _check.Failed as e:
+            untold.append(f"{board}: not compared ({e})")
+            continue
+        if got == 401:
+            accepted.append(name or url)
+        elif got == 403:
+            refusing[name or url] = (f"{board} refused a request signed with [{_sc.TABLE}] verify_secret_file {os.path.expanduser(s.verify_secret_file)} (403): the file its [behind_frontdoor] "
+                            f"verify_secret_file names holds another value, cannot be read or holds its identity secret, or its clock differs")
+        else:
+            untold.append(f"{board}: not compared (its token check answered {got})")
+    return accepted, refusing, untold
 
 
 def refused(www: str) -> Any:
@@ -419,9 +447,14 @@ def serve(settings: _sc.Settings, app: Any) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if argv == ["--accepted-boards"]:      # deploy.sh, before it restarts anything: the boards a refusal after the deploy is the deploy's doing for (check.py check_signin)
+        settings, _ = _sc.parse()
+        if settings.present and not _sc.blocking(settings):
+            print(" ".join(probe_secret(settings)[0]))
+        return 0
     check = "--check" in argv
     if [a for a in argv if a != "--check"]:
-        print("usage: python -m stackshot.frontdoor.signin [--check]", file=sys.stderr)
+        print("usage: python -m stackshot.frontdoor.signin [--check | --accepted-boards]", file=sys.stderr)
         return 2
     from stackshot.core import config as _cfg
     settings, problems = _sc.parse()
@@ -443,6 +476,12 @@ def main(argv: list[str]) -> int:
         matches, about = board_secret(settings)
         if not matches:
             print(f"the sign-in service cannot work as set: {about}", file=sys.stderr)
+            return 2
+        _, refusing, untold = probe_secret(settings)
+        for line in untold:
+            print(f"note: {line}", file=sys.stderr)
+        if refusing:
+            print(f"the sign-in service cannot work as set: {'; '.join(refusing.values())}", file=sys.stderr)
             return 2
         print(f"sign-in service: {settings.socket or f'{_sc.HOST}:{settings.port}'}, asks {settings.board_verify_url}{''.join(f', then {n} at {u}' for n, u in settings.more_boards)}, header {IDENTITY_HEADER}, timeout {settings.timeout_seconds:g}s, "
               f"cache {settings.cache_seconds:g}s, machine token {'accepted' if settings.accept_portal_token else 'refused'}, verify secret {about} (config {_cfg.PATH})")

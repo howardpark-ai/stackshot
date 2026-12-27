@@ -500,10 +500,10 @@ switch_script = ""                                  # the Disable / Enable butto
 switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so
 switch = true                                       # false: this setup has no CI switch (no pool-mode.sh): no machine's switch is read and no row says "switch not read"
 # token_file = ""                                  # a file (~ allowed) holding the token for every GitHub read of the page; "" = the board's own GitHub token. Set it when the organization's runners belong to another GitHub App installation than that token (a user-installation token answers 403 on an org's runners)
-route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value and change time are shown. "" = not read. Needs the token's "Variables: read"
+route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value, change time and read time are shown, out of the same read as the router variables table (read once per 10 minutes). "" = not read. Needs the token's "Variables: read"
 recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
 recent_s = 10                                       # the recent jobs of one repo are given this long on their own, apart from build_s; a run whose jobs do not answer in time is left out
-recent_cache_s = 600                                # the variable and the recent jobs are kept this long apart from the runners
+recent_cache_s = 600                                # the recent jobs are kept this long apart from the runners
 # GitHub can tell the server about jobs (POST /hook/github; events workflow_job and workflow_run, content type application/json), so the run and job lists are not polled on every build.
 webhook_secret_file = ""                            # a file (`~` allowed, mode 600) holding the webhook's secret; "" = the route answers 404 and everything is polled
 webhook_quiet_s = 900                               # no delivery for this long: the lists are read on every build again, until one comes

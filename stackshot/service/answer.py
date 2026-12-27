@@ -2,7 +2,7 @@
 
 `_answer` records one answer (a decision, a comment, a Done or a note on his step) on the item under the item lock and then the answer lock, in the order every writer takes them, and hands the item over; `_answer_deliver` tells the item's mover and every
 session named in its needs, one line each, through the notice path, and then the item's contact and the front agents he is talking to now, the same line once each (a front agent's as a held line for its next turn); `_answer_ack` settles the answer pending on an item when a session that was told of it writes to the item; `_answer_tick` is the escalation pass of the minute set: a decision
-answer that no session it was sent to has followed with a write within `_ANSWER_ESCALATE_S` goes to the project's keeper, once. The hand-over after an answer is service/answer_handover.py's.
+answer that no session it was sent to has followed with a write within `_ANSWER_ESCALATE_S` goes to the project's keeper, once. `_keep_note` keeps an answer note that has no decision to go with it as his comment and tells the mover. The hand-over after an answer is service/answer_handover.py's.
 
 A service module: it reads the store and writes an item through `writes.save`, under the locks it takes itself. The answer form's lock, its limits, the file of pending answers and its words (web/answers.py), the renderer's reader of the
 options, its words for a time and the board's time zone, the debounced publish and the session id of a name are the surface's, reached through service/save_hooks.py; the lock is looked up on web/answers.py each time it is taken, so a suite that
@@ -333,6 +333,39 @@ def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice
     return "decision"
 
 
+def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str = "", why: str = "", by: str = "", mark: dict[str, Any] | None = None, files: list[dict[str, Any]] | None = None) -> str:
+    """An answer note that has no decision to go with it (the item is closed, or the question it answered has changed) is kept as his comment on the item and told to the mover, as any comment of his
+    is: the board never drops what he wrote. `pick` is the option he sent with it and `why` the words that name it in front of the note ("the item is closed", "the item no longer asks this"). A second
+    send of the same thing by the same person is a no-op: the same text, or the same pick with the same note that a decision just recorded, among the item's latest answers within ten minutes (a double click). `by` is the person who wrote it (the first person when none is named): it is kept on the comment and is the save's author. `files` (service/memo_files.records) go with the comment and move from pending to the item once it is saved.
+    → `code`, the notice the page shows (it says the note was kept). `mark`: what the caller read of the words and keeps on the record (a question's mark). The caller holds the item and answer locks."""
+    now = time.time()
+    meta = dict(item.get("metadata") or {})
+    text = f"({why}: {pick}) {note}" if why and pick else note
+    def _ts(a: dict[str, Any]) -> float:
+        try:
+            return float(a.get("ts") or 0)
+        except (TypeError, ValueError):      # a hand-edited record
+            return 0.0
+    who = by or _members.first_name()
+    for a in (meta.get("answers") if isinstance(meta.get("answers"), list) else [])[-3:]:
+        if isinstance(a, dict) and _mgates.said_by(a, who) and now - _ts(a) < 600 and (a.get("text") == text or (pick and a.get("choice") == pick and a.get("text") == note)):
+            return code
+    rec: dict[str, Any] = _members.stamp({"ts": now, "kind": "comment", **(mark or {}), "text": text, "via": "board"}, who)      # `by` only when it is not the first person's (a record with none reads as the first person's)
+    if files:
+        rec["files"] = files
+    prior = meta.get("answers") if isinstance(meta.get("answers"), list) else []
+    meta["answers"] = [*prior, rec]
+    item["metadata"], item["updated"] = meta, now
+    _writes.save(gid, item, note=_hooks().answer_note(rec), author=(who, "board"))
+    if files:
+        _memo.commit(gid, files)
+    item["gid"] = gid
+    told = [t for t in _answer_deliver(gid, item, rec) if t]
+    print(f"answer: {gid} {code}: his note kept as a comment, told {', '.join(told) or 'nobody'}", file=sys.stderr, flush=True)
+    _hooks().publish()
+    return code
+
+
 def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[Any] | None = None) -> str:
     """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits | keyitem (nothing written; `keyitem` = anyone but the owner, on the item that asks about a caller's key; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
@@ -370,7 +403,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             act = "comment"      # words with no button are his note there: the question stays put, since no session could put it back
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
         if item.get("status") != "open":
-            return _handover._keep_note(gid, item, text, "closednote", choice, "the item is closed", by=who, files=recs) if text else "closed"      # a note on a closed item is kept as his comment
+            return _keep_note(gid, item, text, "closednote", choice, "the item is closed", by=who, files=recs) if text else "closed"      # a note on a closed item is kept as his comment
         meta = dict(item.get("metadata") or {})
         if via != "mail" and _consent_step.asking(meta) and choice in _consent_step.LABELS:      # the member's answer to the consent step of an item that waits (model/consent_step.py): no decision is stored, the wait stays
             return _consent_answer(gid, item, meta, choice, text, who)
@@ -391,7 +424,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if ref and "decision" in _needs_kinds(meta) and (choice or (act == "answer" and text)) and ref != _answers()._question_ref(item):      # the question was rewritten after the page showed it: a label it kept is no pick of the new one
             late = "late, the question was rewritten after the page showed it"      # said in front of a note with no pick too: its reader must not take it for an answer to the new question
             pick = _answers()._posted_name(choice)      # never split against the item's options: they may stand in another order now
-            return _handover._keep_note(gid, item, text if pick else f"({late}) {text}", "stalenote", pick, late, by=who, mark={} if pick else _question_fields(item, text), files=recs) if text else "stale"
+            return _keep_note(gid, item, text if pick else f"({late}) {text}", "stalenote", pick, late, by=who, mark={} if pick else _question_fields(item, text), files=recs) if text else "stale"
         stepped, then, handed, letter, until = False, "", "", "", ""
         pressed = choice      # the button he pressed, if any, whatever the branches below make of it
         if choice:
@@ -400,7 +433,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             valid = [f[0] for f in _answers()._option_forms(item)] or [o["label"] for o in _hooks().yesno_options(item)]
             if "decision" not in _needs_kinds(meta) or choice not in valid:
                 if "decision" in _needs_kinds(meta) or not isinstance(meta.get(_askl.LEFT), dict):
-                    return _handover._keep_note(gid, item, text, "stalenote", choice, "late, the item no longer asks this", by=who, files=recs) if text else "stale"      # his note is kept as a comment; a bare pick on a question that changed is not an answer to the new one
+                    return _keep_note(gid, item, text, "stalenote", choice, "late, the item no longer asks this", by=who, files=recs) if text else "stale"      # his note is kept as a comment; a bare pick on a question that changed is not an answer to the new one
                 text, choice, kind = f"(late, on the ask the server took off {'their' if _mgates.many() else 'his'} move: {_clip_line(str(meta[_askl.LEFT].get('ask') or ''), 120)}) {choice}" + (f" — {text}" if text else ""), "", "comment"      # his pick is kept as his comment, never lost
                 if meta[_askl.LEFT].get("draft") and meta[_askl.LEFT]["draft"] == _draft.normalize(_draft.kept(item)):
                     meta[_draft.ANSWERED] = True      # that ask offered this very text (decided when it was taken off): it stays readable for the session his pick reaches, as a pick made in time leaves it

@@ -97,7 +97,8 @@ def seen_by(record: dict[str, Any], viewer: str) -> dict[str, Any] | None:
     unreadable = [u for u in record["unreadable"] if _member_of(u["config"], viewer)]
     if not boards and not unreadable:
         return None
-    return {"generated": record["generated"], **_decision_time.recent(boards, unreadable, record["merged"], record["generated"] - _decision_time.PAGE_HOURS * 3600)}
+    return {"generated": record["generated"], **_decision_time.recent(boards, unreadable, record["merged"], record["generated"] - _decision_time.PAGE_HOURS * 3600),
+            "series": _decision_time.daily(boards, record["generated"])}
 
 
 def _site_admins() -> list[_members.Person]:
