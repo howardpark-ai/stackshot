@@ -7,7 +7,7 @@ Covers:
   1. The helper: for ordinary text it returns what `splitlines()` returns (a differential over a table: empty, no trailing newline, a trailing newline, blank lines,
      "\\r\\n" endings, a lone newline); a string that holds each hostile character stays one line; only "\\n" cuts.
   2. Each reader, with a record that holds each hostile character in a field the writer does not fold: a transcript's last turn (said.transcript_error), the held store
-     (held.add and held.count), the router's notice log (routing.record and routing.read), the router's own log (router._append, router._read) and the page keeper's
+     (held.add and held.count), the router's notice log (routing.record and routing.read), the router's own log (lines.append_record, lines.records) and the page keeper's
      turn read (pages.turn_activity). Each reader finds the record whole, and the neighbours of the record are read as before.
 
     tests/run-suite newline_lines        → exit 0 / 1"""
@@ -33,6 +33,7 @@ from stackshot.model import said
 from stackshot.waits import held
 from stackshot.router import routing
 from stackshot.router import router as _router
+from stackshot.core import lines as _jl
 from stackshot.projects import pages
 
 HOSTILE = {"U+2028": " ", "U+2029": " ", "U+0085": "\x85", "vertical tab": "\x0b", "form feed": "\x0c", "file separator": "\x1c"}
@@ -71,15 +72,23 @@ for name, ch in HOSTILE.items():
 
     # the router's own log (the page-debt log, the live log, the calls log)
     lp = T / f"rlog-{len(ran)}.jsonl"
-    _router._append(lp, {"call": "c1", "note": f"before{ch}after"}); _router._append(lp, {"call": "c2", "note": "plain"})
-    got = _router._read(lp)
-    check(f"2 router._read: a line whose field holds a {name} is read whole, and the one after it too", [d["call"] for d in got] == ["c1", "c2"] and got[0]["note"] == f"before{ch}after", got)
+    _jl.append_record(lp, {"call": "c1", "note": f"before{ch}after"}); _jl.append_record(lp, {"call": "c2", "note": "plain"})
+    got = _jl.records(lp)
+    check(f"2 lines.records: a line whose field holds a {name} is read whole, and the one after it too", [d["call"] for d in got] == ["c1", "c2"] and got[0]["note"] == f"before{ch}after", got)
 
     # the page keeper's read of the turn: the prompt that opened it holds the character
     tp = tr([{"type": "user", "timestamp": "2026-06-09T00:00:00Z", "message": {"content": f"[anchor] a notice{ch}with a break"}},
              {"type": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}}], f"turn-{len(ran)}.jsonl")
     act = pages.turn_activity(str(tp))
     check(f"2 pages.turn_activity: a prompt with a {name} in it is the turn's start (an anchor notice reads as inbound)", act["start"] > 0 and act["inbound"] is True, act)
+
+new = T / "made" / "on" / "write.jsonl"
+check("3 lines.records: a file that is not there reads as none", _jl.records(new) == [])
+_jl.append_record(new, {"a": 1})
+with open(new, "a", encoding="utf-8") as f:
+    f.write('not json\n[1]\n3\n\n')
+_jl.append_record(new, {"a": 2})
+check("3 lines.append_record makes the folder; records skips a line that does not parse or holds no object", _jl.records(new) == [{"a": 1}, {"a": 2}], _jl.records(new))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))
 sys.exit(1 if fails else 0)

@@ -116,6 +116,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+    from stackshot.core import lines as _jl
     from stackshot.web import server
     from stackshot.web import wiring
     from stackshot.service import messaging as _messaging
@@ -146,7 +147,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     CMD = [sys.executable, str(T / "fake_claude.py")]
     def cfg(): _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20, "general_home": "home-front"}
     def rule_of(i): return next(n for n in routing.read("projects/alpha") if n["id"] == i)
-    def lines(): return router._read(live.live_path())
+    def lines(): return _jl.records(live.live_path())
     def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": f"canned {i}", "for_owner": fo} for i, r, t, fo in rows])
     def stage(text, sender="home-peer"):
         _messaging._message("projects/alpha", text, sender)
