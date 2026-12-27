@@ -26,7 +26,9 @@ small label fill, text and outline), five presets, and saved combinations, in TH
 import json, logging, math, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance, _colors as C
+import _scratch, _instance, _no_units, _colors as C
+
+_no_units.stub()      # the pages it renders ask systemd which releases run
 
 tmp = _scratch.mkdtemp(prefix="colortool-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())

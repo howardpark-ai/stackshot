@@ -11,17 +11,14 @@ small readers the sections of both suites use. A suite imports it whole:
 the checks and their order unchanged. A suite ends with `finish()`. The lists `fails`, `ran`, `dirs` and `POLLS` are this module's own, one set per suite process. Nothing here runs a check by itself.
 """
 import fcntl, json, os, pathlib, re, shlex, shutil, socket, subprocess, sys, tempfile, threading, time
-import _scratch, _runahead
+import _scratch, _runahead, _no_units
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 fails = []; ran = []; dirs = []
 # Nothing a suite starts reads the host's units or home folder: deploy.sh asks `systemctl --user` which units run and which are on, and looks for unit files under $HOME, so on a host with live units a dry run's plan listed them.
-# Set here, in this process's own environment, before anything copies it: every run of release.sh and deploy.sh gets a stand-in that knows no unit and refuses every other call, and an empty home. A scenario's own bin comes first on PATH.
-HOST = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-host-"))
-(HOST / "home").mkdir(); (HOST / "bin").mkdir()
-NO_UNITS = ('#!/bin/sh\ncase " $* " in\n  *" list-units "*) exit 0 ;;\n  *" is-active "*) echo inactive; exit 3 ;;\n  *" is-enabled "*) echo disabled; exit 1 ;;\n  *" show "*) exit 0 ;;\nesac\n'
-            'echo "stand-in for the host\'s unit tool: a call no scenario expects: $0 $*" >&2\nexit 1\n')
-for n in ("systemctl", "systemd-run"): (HOST / "bin" / n).write_text(NO_UNITS); (HOST / "bin" / n).chmod(0o755)
-os.environ.update(HOME=str(HOST / "home"), PATH=f"{HOST}/bin:" + os.environ.get("PATH", ""))
+# Set here, in this process's own environment, before anything copies it: every run of release.sh and deploy.sh gets the unit stand-ins (tests/_no_units.py) and an empty home. A scenario's own bin comes first on PATH.
+HOST = _no_units.stub()
+(HOST / "home").mkdir()
+os.environ["HOME"] = str(HOST / "home")
 # The environment release.sh and its stubs run in: this process's, without the coverage variables of a measured run (suitemap.py measure sets COVERAGE_PROCESS_START).
 # release.sh is a shell script whose stubs (gh, git, salamander, config ...) are many short Python and shell starts outside the checkout, which coverage does not measure
 # (include = the checkout); but every Python start would still load coverage and write a data file, so a measured run took three times a plain one and set main's wall time.
