@@ -42,8 +42,9 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "memo_box_attach": {"stackshot/web/**", "shared/**", "tests/memo_box_attach_check.py"} | COMMON,   # added later
     "member_pages": {"stackshot/web/**", "shared/sala-menu.json", "tests/member_pages_check.py"} | COMMON,   # added later; the menu it walks is drawn from that record
     "item_flows": {"stackshot/**", "shared/**", "tests/panel_order_check.py", "tests/rendered_line_check.py", "tests/panel_history_check.py", "tests/home_sent_notice_link_check.py"} | COMMON,   # added later
+    "phone_width": {"stackshot/**", "shared/**", "tests/phone_width_check.py"} | COMMON,   # added later
 }
-check("the plan has the nine old workflows' checks, the seven added later, and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
+check("the plan has the nine old workflows' checks, the eight added later, and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
 check("each check's filter is its old workflow's paths, entry for entry", all(set(bp.FILTERS[n]) == OLD[n] for n in OLD), {n: sorted(set(bp.FILTERS[n]) ^ OLD[n]) for n in OLD if set(bp.FILTERS[n]) != OLD[n]})
 
 def planned(event, files=(), check_name=""):
@@ -55,15 +56,15 @@ def on_for(files):
     return {n for n, v in got.items() if v} if rc == 0 else err
 ALL = set(OLD)
 cases = {   # a changed path -> the checks that run
-    "stackshot/web/ui/brief.py": ALL, "stackshot/core/x.py": {"answer_frame", "brief", "canvas", "home_look", "main_user", "release_stage", "invite_expiry", "item_flows"},
-    "stackshot/audit/busy_hold.py": {"answer_frame", "brief", "canvas", "release_stage", "item_flows"}, "tests/release_stage_check.py": {"release_stage"}, "tests/invite_expiry_check.py": {"invite_expiry"},
-    "stackshot/model/ref_links.py": {"answer_frame", "brief", "canvas", "link_chips", "item_flows"},
-    "stackshot/service/x.py": {"answer_frame", "brief", "canvas", "main_user", "pending_buttons", "item_flows"}, "stackshot/other/x.py": {"answer_frame", "brief", "canvas", "item_flows"},
-    "shared/x.js": {"all_boards", "explain", "home_look", "link_chips", "main_user", "memo_box_attach", "pending_buttons", "release_stage", "item_flows"},
+    "stackshot/web/ui/brief.py": ALL, "stackshot/core/x.py": {"answer_frame", "brief", "canvas", "home_look", "main_user", "release_stage", "invite_expiry", "item_flows", "phone_width"},
+    "stackshot/audit/busy_hold.py": {"answer_frame", "brief", "canvas", "release_stage", "item_flows", "phone_width"}, "tests/release_stage_check.py": {"release_stage"}, "tests/invite_expiry_check.py": {"invite_expiry"},
+    "stackshot/model/ref_links.py": {"answer_frame", "brief", "canvas", "link_chips", "item_flows", "phone_width"},
+    "stackshot/service/x.py": {"answer_frame", "brief", "canvas", "main_user", "pending_buttons", "item_flows", "phone_width"}, "stackshot/other/x.py": {"answer_frame", "brief", "canvas", "item_flows", "phone_width"},
+    "shared/x.js": {"all_boards", "explain", "home_look", "link_chips", "main_user", "memo_box_attach", "pending_buttons", "release_stage", "item_flows", "phone_width"},
     "tests/canvas_check.py": {"canvas"}, "tests/embedded_links_check.py": {"canvas"}, "tests/decision_block_check.py": {"canvas"}, "tests/home_look_check.py": {"home_look"},
     "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/runners_hold_check.py": {"account_pages"}, "tests/runners_graph_check.py": {"account_pages"}, "tests/fragment_check.py": {"fragment"}, "tests/font_slices_check.py": {"font_slices"}, "fonts/slices.json": {"font_slices"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"},
     "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/item_address_check.py": {"all_boards"}, "tests/header_search_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"}, "tests/link_chips_check.py": {"link_chips"},
-    "tests/memo_box_attach_check.py": {"memo_box_attach"},
+    "tests/memo_box_attach_check.py": {"memo_box_attach"}, "tests/phone_width_check.py": {"phone_width"},
     "tests/panel_order_check.py": {"item_flows"}, "tests/rendered_line_check.py": {"item_flows"}, "tests/panel_history_check.py": {"item_flows"}, "tests/home_sent_notice_link_check.py": {"item_flows"},
     "tests/_home_look.py": ALL, "tests/run-suite": ALL, "pyproject.toml": ALL, "uv.lock": ALL, "stackshot.example.toml": ALL, "stackshot.example.toml.d/010-instance.toml": {"link_chips"},
     "tests/sub/_x.py": set(), "tests/other_scenario.py": set(), "README.md": set(), "docs/board-ui.md": set(), "CONTRIBUTING.md": set(), ".github/workflows/tests.yml": set(),
@@ -98,7 +99,8 @@ LIGHT = {   # each check of light-checks -> the plan output that asks for it
     "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
     "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
     "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "runners_graph_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach", "member_pages_check": "member_pages",
-    "panel_order_check": "item_flows", "rendered_line_check": "item_flows", "panel_history_check": "item_flows", "home_sent_notice_link_check": "item_flows"}
+    "panel_order_check": "item_flows", "rendered_line_check": "item_flows", "panel_history_check": "item_flows", "home_sent_notice_link_check": "item_flows",
+    "phone_width_check": "phone_width"}
 check("light-checks' lanes hold its checks, each once, each asked for by its plan output", sorted(c[0] for c in bl.CHECKS) == sorted(LIGHT) and {c[0]: c[1] for c in bl.CHECKS} == LIGHT, [c[:2] for c in bl.CHECKS])
 check("every check named exists", all(os.path.isfile(os.path.join(SCR, c[0] + ".py")) for c in bl.CHECKS), [c[0] for c in bl.CHECKS])
 home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
@@ -114,7 +116,7 @@ check("each job that draws screenshots uploads them even after a failure, and a 
 every = {c[1]: "true" for c in bl.CHECKS}
 shots = {k: v for _, _, extra in bl.planned(every, "/r") for k, v in extra.items()}
 check("each check that draws screenshots gets a folder of its own under the one light-checks uploads",
-      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS", "MEMBER_PAGES_SHOTS", "RUNNERS_GRAPH_SHOTS"}
+      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS", "MEMBER_PAGES_SHOTS", "RUNNERS_GRAPH_SHOTS", "PHONE_WIDTH_SHOTS"}
       and len(set(shots.values())) == len(shots) and all(v.startswith("/r/browser-shots/") for v in shots.values()) and uploads["light-checks"][0]["with"]["path"].endswith("/browser-shots"), shots)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 

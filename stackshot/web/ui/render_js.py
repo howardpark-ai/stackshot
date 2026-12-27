@@ -61,7 +61,7 @@ _TOTOP_JS = ("<script>(function(){var b=document.getElementById('totop');if(!b)r
 # panel's sections (Machines, Runners, Anchor hub, Audit, Projects). A panel section's data-fold is its section id, the same on every page that draws the panel, so one choice holds on all of them.
 # The toggle listener is delegated (toggle does not bubble: capture on the document), so a section the in-place update swaps in (_LIVE_JS) keeps recording without a
 # re-bind (the same-hash click on a count card is delegated on the document too); the swap itself carries each fold's live open state over to its new node, and a fold the old block did not have gets its stored state through window.stackshotFold (the
-# one apply function, defined here). The swap's carry-over must not write: it marks every fold it brings in (`_fs`, the open state the node now has: a node that arrives open fires a toggle in the browser even when the swap changed nothing) and the listener skips the toggle that carries the mark, so a stale tab's live refresh never overwrites a choice another tab stored since. Two kinds (the scope groups inside a section collapsible like the sections): a section fold renders closed and opens on a stored '1'; a scope group
+# one apply function, defined here). The swap's carry-over must not write: it marks every fold it brings in (`_fs`, the open state the node now has: a node that arrives open fires a toggle in the browser even when the swap changed nothing) and the listener skips the toggle that carries the mark, so a stale tab's live refresh never overwrites a choice another tab stored since. The first pass on load marks every fold the same way (the parser fires a toggle for each fold the page draws open, and that is no choice of the person's). Two kinds (the scope groups inside a section collapsible like the sections): a section fold renders closed and opens on a stored '1'; a scope group
 # fold renders open and closes on a stored '0'; a fold never touched has nothing stored and keeps what the page renders. A hash to a line opens every fold around it (its group and its
 # section); to a section, the section: the hash stays in the address, and the open is recorded like any other toggle (the listener writes on a programmatic open too).
 # The script runs after the panel's markup (panel_tail and the home page put it at the end of the body), so its first pass reaches the panel's folds as well.
@@ -72,7 +72,7 @@ else for(var d=el.closest&&el.closest('details.fold');d;d=d.parentElement&&d.par
 _FOLD_JS = (r"""(function(){var K='stackshot.fold.';
 function get(k){try{return localStorage.getItem(K+k)}catch(e){return null}}function put(k,v){try{localStorage.setItem(K+k,v)}catch(e){}}
 function ap(d){var v=get(d.getAttribute('data-fold'));if(d.open){if(v==='0')d.open=false}else if(v==='1')d.open=true}
-window.stackshotFold=ap;[].forEach.call(document.querySelectorAll('details.fold'),ap);
+window.stackshotFold=ap;[].forEach.call(document.querySelectorAll('details.fold'),function(d){ap(d);d._fs=d.open});
 """ + _FOLD_GO + r"""document.addEventListener('toggle',function(e){var d=e.target;if(d&&d.matches&&d.matches('details.fold')&&d.isConnected){var m=d._fs;d._fs=null;if(m===d.open)return;put(d.getAttribute('data-fold'),d.open?'1':'0')}},true);
 go(location.hash,false);window.addEventListener('load',function(){if(location.hash)go(location.hash,true)});
 window.addEventListener('hashchange',function(){go(location.hash,true)});
