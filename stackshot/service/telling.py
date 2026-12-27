@@ -31,7 +31,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -1541,7 +1540,7 @@ def push_noted(to: str, note: str) -> None:
     recorded on the open hand-off of any item the text names to that session (service/handoff.py `handoff_told_text`). A failure is a stderr line, as these senders always had it. Never raises."""
     h = _hooks()
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, note], capture_output=True, text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, note], text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         h.handoff_told_text(to, note, (r.stdout.strip().splitlines() or [""])[-1], link_only=True)
     except Exception as e:  # noqa: BLE001
         print(f"push: notice to {to} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -1551,7 +1550,7 @@ def _relay_push(gid: str, keeper: str, note: str) -> None:
     """The keeper's page-owed notice, pushed on a thread of its own; a hand-off to the keeper that this push stands for is delivered (or not) by its outcome."""
     h = _hooks()
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, keeper, note], capture_output=True, text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, keeper, note], text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         out = (r.stdout.strip().splitlines() or [""])[-1]
         h.handoff_pushed(gid, keeper, out or "failed", (r.stderr.strip().splitlines() or [""])[-1])
     except Exception as e:  # noqa: BLE001
@@ -1977,6 +1976,9 @@ def door_target(owner: str, gid: str = "", tag: str = "") -> str:
     return back
 
 
+NOTICE_STAND_IN: "Callable[..., Any] | None" = None      # a test's sender for tell_woken (tests/_env.notices); None in a running server
+
+
 def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict[str, Any] | None" = None) -> "threading.Thread | None":
     """The wake pass's one line to the item's mover, through push.py in the background (as the keeper relay sends). A
     failure is a stderr line and, since the owner's one rule, a record on the item (record_undelivered), never an exception: the
@@ -1986,6 +1988,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
     or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
     with none awake the item records it undelivered and nobody is pushed (a front agent is never on the order). A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
+    if NOTICE_STAND_IN is not None:
+        return NOTICE_STAND_IN(gid, owner, note, tag=tag, **({} if result is None else {"result": result}))
     h = _hooks()
     if not owner:
         print(f"{tag}: {gid} has no owner to tell", file=sys.stderr, flush=True)
@@ -2003,8 +2007,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     except Exception:  # noqa: BLE001
         pass
     def push(to: str, text: str) -> tuple[str, str]:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+        r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, text], text=True, timeout=110,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
         return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:

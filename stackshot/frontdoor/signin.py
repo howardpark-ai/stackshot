@@ -5,45 +5,12 @@
                                                     also holds its board's verify_secret_file, the two hold the same value; `board_secret`; and no running board it
                                                     asks refuses its signature; `probe_secret`)
 
-For each request the proxy asks `GET /verify`, carrying the original request's headers. The service
-  * takes the caller's `Authorization: Bearer <token>`, and asks the board who the token is for: `GET <board_verify_url>` (the board's `/frontdoor/verify`, web/routes/door_verify.py)
-    with the token and the signed header `x-stackshot-verify` (`frontdoor_identity.sign` of the word `token-check` under the secret in `verify_secret_file`; the board checks it first);
-  * on the board's 200, which says who the token is for and never that the person is a member, it takes the address the board names, in lower case, and itself finds the member of the
-    front door's members file whose sign-in addresses hold it (`frontdoor_files.member_of_address`: a person may have several addresses); it answers 200 with the header
-    `X-Verified-User: <the member's key>`, which the proxy copies to the front door's identity header (`copy_headers X-Verified-User>X-Forwarded-User`). An address no member holds is
-    not refused here: it goes on as the identity (lower case), and the front door answers the person in words that they are not a member. One case is refused, 403 with no identity: an
-    address no member holds that is written as a key of the file, because the front door matches keys exactly and would take the caller for that member. A member the file lists
-    under two keys that are one once surrounding spaces are dropped, with different boards, is 503: the member records (what a board reads) take the first entry, the front door's
-    own reader (`read_members`) the last. An address that is not ASCII is no address. The 200 also says what kind of token it was (`via`): a person's own sign-in (`google`) goes on as said; the board's own machine token (`portal`) is 403
-    with no identity unless `accept_portal_token` is true, because that token belongs to one board, and as its person's identity at the front door it would reach every board that
-    person is a member of;
-  * on the board's 200 for an agent key (`{"agent": ..., "board": ..., "via": "agent-key"}`, web/routes/door_verify.py) it answers 200 with the identity `frontdoor_identity.agent(board, agent, sid)`, which the front door reads as an
-    agent of that one board and as a member of nothing (it is no key of the members file and no address). An answer that also names a `member` (a key issued as that member's own agent) gives an identity that carries the member,
-    which the front door checks the board's personal brain against (frontdoor/provider.py). Only a token that starts with `ssk_` is taken for one. The answer is not cached, so a key the board has revoked is refused at the next request;
-  * on the board's 401 (no bearer, a token the board does not know, expired or revoked) it answers 401 with the board's own `WWW-Authenticate` text when the board's answer has one,
-    so a connector's discovery of the sign-in keeps working: nothing of that text is held here;
-  * a token the board refuses (401) is asked, with the same signed header, of each board of `board_verify_urls` in turn (none by default); the first that does not refuse it answers,
-    and when none accepts it and one did not answer, the answer is 503 (`ask`). An agent key only some other board holds writes no refused line on the boards asked before it: one that no board holds writes it on the first;
-  * on the board's 403 that says a registration refuses the sign-in (`{"error": "not_admitted", ...}`, core/invites.py) it answers 200 with an identity that is a member of nothing and
-    carries the reason and the address (`frontdoor_identity.barred`), so the front door tells the person in words; it is not cached;
-  * on anything else it answers 503 with no identity header: any other 403 of the board (a secret that differs, the board's clock), 404 (a board with no sign-in), 5xx, a redirect, a
-    body that is no address or names no kind of token, no answer in `timeout_seconds` (a total deadline), a board that cannot be reached, a secret or members file that cannot be
-    read, or any fault of this service. Never 200, and never 401: a 401 makes a connector throw its token away, which is wrong for an outage.
-
-A 200 of the board that the service accepts, for an address a member holds, is kept for `cache_seconds` (a short time, 5 by default), under a hash of the token, at most MAX_ENTRIES of them. Nothing else is
-kept: a refusal or a failure is never remembered, so a token the board refused is asked again at the next request, and neither is an answer for an address no member holds, so that the next request
-of an address registered a moment later is asked about. An entry can only repeat what the board said of that very token a moment ago (a token revoked at Google keeps working here for at most
-`cache_seconds`). The members file and the secret are read at each request, cached or not. The board is reached directly (a proxy of the environment is ignored), no redirect of it is followed, and
-no cookie it sets is kept: one caller's check carries nothing of another's.
-
-Nothing the caller sent is echoed: the answer's only header of its own is `X-Verified-User`, whatever the request carried under that name. A token, a secret or an address is never
-written to the log or to an answer: a request is logged by the first 8 hex digits of a hash of the token and of the address. There is no access log and no websocket protocol (a
-websocket upgrade is answered as the plain request it also is): both would write a request's query string.
-
-It does not start when the verify secret is the same file as an identity secret the config names (links resolved) or holds the same value, nor when one of them cannot be read
-(`secret_clash`): whoever holds the identity secret can sign any caller's identity to a board, so the token check has a secret of its own.
-
-The service listens on 127.0.0.1 only. See docs/front-door.md, *The sign-in service*.
+What it answers, what it caches and logs, and the verify secret: docs/front-door.md, *The sign-in service* and *What it answers*. Keep to these:
+  * an outage or a fault of this service is 503, never 200 and never 401 (a 401 makes a connector throw its token away);
+  * a refusal or a failure is never cached, and nothing the caller sent is echoed or logged as it is (no access log, which would write query strings);
+  * the board is reached directly (a proxy of the environment is ignored), no redirect of it is followed and no cookie it sets is kept: one caller's check
+    carries nothing of another's;
+  * the members file and the secret are read at each request.
 """
 from __future__ import annotations
 

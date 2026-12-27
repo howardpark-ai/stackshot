@@ -78,6 +78,8 @@ from stackshot.fleet import fleet as _fleet
 from stackshot.github import ghsync as _gh
 from stackshot.core import readonly as _ro
 from stackshot.core import ghbudget as _gb   # the hourly ledger of GitHub calls shared with the mirror and anchor-hub
+from stackshot.core import proc as _proc
+from stackshot.core.text import one_line as _one_line
 
 DEFAULTS: dict[str, Any] = {
     "owner": "",             # the GitHub owner of the repos below; "" = none set (a repo with no ID then reads "set [runners] owner"). no default holds a person's login
@@ -436,10 +438,10 @@ def _job_info(repo: str, hit: dict[str, Any] | None, phase: str = "") -> dict[st
     rr = run.get("repository")
     full = str(rr.get("full_name") or "") if isinstance(rr, dict) else ""
     return {"repo": repo, "full": full if re.fullmatch(r"[\w.-]+/[\w.-]+", full) else "", "pr": prs[0] if prs else 0, "branch": str(run.get("head_branch") or ""),
-            "event": str(run.get("event") or ""), "workflow": _clean_text(" ".join(str(run.get("name") or "").split()), 100),
+            "event": str(run.get("event") or ""), "workflow": _clean_text(_one_line(run.get("name")), 100),
             "url": _github_url(run.get("html_url") or job.get("html_url")), "started": _epoch(job.get("started_at") or run.get("run_started_at")),
-            "run": _clean_text(" ".join(str(run.get("display_title") or run.get("name") or "").split()), 100),
-            "job": _clean_text(" ".join(str(job.get("name") or "").split()), 100), "phase": phase, "gap": 0.0}
+            "run": _clean_text(_one_line(run.get("display_title") or run.get("name")), 100),
+            "job": _clean_text(_one_line(job.get("name")), 100), "phase": phase, "gap": 0.0}
 
 
 def _gap_job(col: str, before: dict[str, Any] | None, before_ts: float | None, now: float) -> dict[str, Any]:
@@ -566,9 +568,8 @@ def _ssh(host: str, timeout: float, flavor: str = "ps") -> str:
     """stdout of the status script run on `host` over ssh with key auth only (no prompt), in the powershell form (flavor "ps") or the shell form ("sh"); RunnersError ("ssh exit N",
     "ssh timed out", "ssh could not start") when ssh or the script fails. Tests replace it."""
     try:
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=no", "-o", "ControlPath=none",
-                            "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "--", host, _ps_command() if flavor == "ps" else _sh_status()],
-                           capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        r = _proc.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=no", "-o", "ControlPath=none",
+                       "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "--", host, _ps_command() if flavor == "ps" else _sh_status()], text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise RunnersError("ssh timed out") from None
     except (OSError, subprocess.SubprocessError):

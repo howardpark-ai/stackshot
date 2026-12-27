@@ -29,7 +29,7 @@ For a board that does not use it, `agentbox.withheld()` is true and nothing is s
 
 This does not close every way to another machine. A `[runners]` table in the board's own config file (or its `include` base) still has the runners page run `ssh` to the boxes it names, and its button run `switch_script`. A `[released.repos]` entry with a local path, the instance config's included, is still read on the server. And with no `[agents_box] ssh` (or one that names the server itself) no board is withheld, so `ssh` entries are used on every board.
 
-The server's relay to the owner's web app (`[sessions_proxy]`, `[sala_app]`) is not part of `[agents_box]` and has its own admission.
+The owner's web app and sessions manager (`[sessions_proxy]`, `[sala_app]`) are on his machine too, although they are not reached through `[agents_box]`: a withheld board passes nothing to them (the sessions page and the app's sign-in and update routes answer 404, its socket is refused, and the sign-in check says no without asking) and finds no transcript in the server's own `~/.claude/projects`.
 
 ## The settings
 

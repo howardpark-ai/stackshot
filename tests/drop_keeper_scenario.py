@@ -61,7 +61,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 SID = _web_page_debts._session_id
 NOKEEP = lambda s: "keeper of record" not in str(s).lower()

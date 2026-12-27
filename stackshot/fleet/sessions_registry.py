@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import filecache as _fc
 from stackshot.core import passmemo as _pm
 from stackshot.core import timing as _timing
@@ -341,6 +342,26 @@ def display_name(x: Any) -> str | None:
         return _text(r.get("name")) or None
     s = _text(x)
     return (_NAMES.get(s) or _NAMES.get(s.lower())) if s else None      # a permanent id the registry does not give now (a read that failed, an empty listing): the name it had when last read
+
+
+_LAST_WHY: dict[tuple[str, str, str], str] = {}      # what _not_followed last answered from a registry that read
+
+
+def _not_followed(sid: str, was: str, now: str) -> str:
+    """Why a board field stored as `was` does not follow the session `sid` to `now` (core/board_fields.py WHY_NOT), "" when it does. Another live session holding `was` also covers an id a server from before the ids left behind."""
+    if not load().rows:
+        return _LAST_WHY.get((sid, was, now), "the session registry reads empty")      # a read that failed: the last answer stands, as the name does (display_name)
+    why = ""
+    if resolve(now) != sid:
+        why = "the new name is not that session's alone"
+    elif any(i != sid and holds for n in spellings(was) for i, holds in carriers(n).items()):
+        why = "another live session holds the stored name"
+    _LAST_WHY[(sid, was, now)] = why
+    return why
+
+
+_bf.NAME_OF = display_name       # the board's front and back fields follow their session's name (core/board_fields.py)
+_bf.WHY_NOT = _not_followed
 
 
 def transcripts(x: Any) -> list[str]:
