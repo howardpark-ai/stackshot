@@ -78,6 +78,9 @@ KNOWN = {"server", "minute", "hub", "puller", "door", "signin", "splitter"}
 bad = [r for r in rules if set(r) != {"globs", "units"} or not r["globs"] or not set(r["units"]) <= KNOWN]
 check("every rule of the map has globs and names only units deploy.sh knows", bool(rules) and not bad, bad or "no map")
 
+paged = flags(STACK, ["stackshot/web/ui/static/brief.js"])
+check("a page's script or stylesheet restarts the units that read it at import", sorted(paged) == ["door", "minute", "server", "signin"], paged)
+
 other = T / "other"; other.mkdir()
 (other / "deploy.sh").write_text('#!/bin/sh\ntouch ran\n')
 out = follow(other, ["stackshot/fleet/puller.py"], other="1")

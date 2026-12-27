@@ -60,9 +60,9 @@ units = ["server", "minute", "hub"]
 globs = ["stackshot/cli.py"]
 units = ["server", "minute", "hub"]
 
-# read once at import: the tools' text files (web/tools/textfile.py), the pages' copy (web/i18n_catalog.py), the pages' colors (core/theme.py)
+# read once at import: the tools' text files (web/tools/textfile.py), the pages' copy (web/i18n_catalog.py), the pages' colors (core/theme.py), the pages' scripts and styles (web/ui/__init__.py asset)
 [[rule]]
-globs = ["stackshot/web/tools/text/*.md", "stackshot/web/i18n_catalog.json", "stackshot/core/theme.css"]
+globs = ["stackshot/web/tools/text/*.md", "stackshot/web/i18n_catalog.json", "stackshot/core/theme.css", "stackshot/web/ui/static/*"]
 units = ["server", "minute"]
 
 # a new icon or code font is a new ?v= in the manifest and the pages' links, read at the start; shared/colortool.js is read at import and inlined in every page
