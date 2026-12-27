@@ -51,14 +51,7 @@ WAITKEYS = ("until", "wait_kind", "wake", "ask_by", "hold", "hold_set")
 def mk_toml(root):
     """A config whose every path is inside `root`, with no GitHub mirror and no commit."""
     t = _instance.apply(_instance.base_toml(), owner=True)
-    t = t.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in t
-    for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
-                     ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-    t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
     t, n = re.subn(r'(?m)^git = true', 'git = false', t, count=1); assert n == 1
-    t, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{root}/no-such-root", "{root}/transcripts"]', t); assert n == 1
-    t, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", t); assert n == 1
     return t
 
 
@@ -66,9 +59,7 @@ def _setup(prefix):
     """The part's scratch folder with its instance (every path inside it, no GitHub mirror, no commit), the environment the server reads, the fleet, the project page and the registry.
     Returns (tmp, T, U, now0)."""
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
-    (T / "stackshot.toml").write_text(mk_toml(tmp), encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, mk_toml(tmp), prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchors", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
     now0 = time.time()

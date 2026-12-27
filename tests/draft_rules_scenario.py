@@ -301,7 +301,8 @@ data, no live store, no network, no server socket.
 
     # ================================================================ 6. the tool text
     import inspect
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft, update clear_draft (the snapshot)", "draft" in snap["create"]["parameters"] and "draft" in snap["update"]["parameters"] and "clear_draft" in snap["update"]["parameters"], None)
     check("6 text: …as the functions do", {"draft"} <= set(inspect.signature(_wt_create.stackshot_create).parameters) and {"draft", "clear_draft"} <= set(inspect.signature(_wt_update.stackshot_update).parameters), None)
     for tool in ("create", "update"):

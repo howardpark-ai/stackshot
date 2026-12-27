@@ -42,6 +42,7 @@ from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import line_forms as _forms
 from stackshot.model import ask_leaves as _askl
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
 from stackshot.model import live_read as _live_read
@@ -113,7 +114,6 @@ from stackshot.model.item import is_completed, is_open, meta_of
 @dataclass(frozen=True)
 class Hooks:
     answers_of: Callable[..., Any]            # web/render.answers_of: the answers an item carries
-    ask_none: Any            # the closed list of words that clear an ask (server._ASK_NONE)
     close_refusal: Any            # the full close rule (server._CLOSE_REFUSAL); a refused close no longer appends it: it shows the accepted call, the tool text carries the rule
     front_held: Callable[..., Any]            # audit/front_step.held: the front agent a step opens with when the write check refuses it (service/ imports no audit/)
     model_page: Any            # the gbrain page of the item model (server._MODEL_PAGE)
@@ -197,7 +197,7 @@ def _front_mover_case(field: str, value: str, sender: str, project: str, current
     already stores in `current` (nothing changes hands). A failing roles read is no case, with one stderr line, as front_sender does."""
     h = _hooks()
     v = _model.clean(value)
-    if not v or v.lower() in h.ask_none or _members.is_member(v):
+    if not v or v.lower() in _ASK_NONE or _members.is_member(v):
         return None
     try:
         nm = _anc.names()
@@ -361,7 +361,7 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
     owner's words (`sibling_quote`, the wake cap's reading). The value is then kept as sent, builder or none, with a note; the hand-off record carries his quoted words and its notice (handoff_notify) tells the sibling. With no
     such words a sibling's swap note says how to send them (`verb`: the call, update or create, the note names)."""
     h = _hooks()
-    if field in ("mover", "then") and _model.clean(value) and _model.clean(value).lower() not in h.ask_none:
+    if field in ("mover", "then") and _model.clean(value) and _model.clean(value).lower() not in _ASK_NONE:
         refuse_door(field, [_model.clean(value)], [current])      # before the builder swap: the front agent is no mover or then, whoever writes it
     case = _front_mover_case(field, value, sender, project, current)
     if case is None:
@@ -754,9 +754,8 @@ def gate_state_args(carry: dict[str, str], split_note: str = "") -> tuple[str, d
     step="none" (or clear, -, like needs="none") withdraws the step: the your-step state and his open step line go in that write (the only way out of his step besides his Done, a close or a hold).
     `split_note` (the update's own: why a long step was not split into lines, step_split.skipped) goes beside the refusal of a step that is too long.
     The other inputs of the old states (state, clear_state, party, chase, end, proof, chase_note) are refused before the tool runs (retired_inputs.py, web/middleware.py _RetiredInputs)."""
-    h = _hooks()
     faults: list[str] = []
-    withdraw = str(carry.get("step") or "").strip().lower() in h.ask_none and bool(str(carry.get("step") or "").strip())
+    withdraw = str(carry.get("step") or "").strip().lower() in _ASK_NONE and bool(str(carry.get("step") or "").strip())
     if withdraw:
         if str(carry.get("supplies") or "").strip():
             faults.append('Refused: step="none" withdraws the step and supplies sets a wait on another item: pass one of them')
@@ -785,13 +784,12 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
     and clear_wait the wait's four (wait_kind, wait_anchor, wait_event, ask_by; the wake and after keep their own flags). A clear does not go with a new value
     for what it drops.     Only the form is judged here (model.check_fields): whether an alive item names a mover or a wait its mover is for the write guards.
     `stored`: the item's metadata as it stands (an update's): the refusal of clear_wait beside a new wait_kind names the stored wait_anchor and wait_event the call to send would keep."""
-    h = _hooks()
     faults: list[str] = []
     setv: dict[str, str] = {}
     drop: set[str] = set()
     for k in _model.MODEL_FIELDS:
         v = _model.clean(vals.get(k))
-        if v.lower() in h.ask_none:
+        if v.lower() in _ASK_NONE:
             drop.add(k)
         elif v:
             setv[k] = v
@@ -865,8 +863,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     wait), the date of a time line against now. Refused, naming the line (waits[2]) and the way out: a list passed beside single-wait parameters (`others`: name → value), a line that is no line (kind, fields,
     an anchor or an item id over 300 characters, an `arrived`), a repeated line, fewer than 2 or more than 8 lines (one line is allowed only as what an edit leaves of a stored list), a list with no backstop day
     (`backstop`: the day the call or the item gives), a time line later than the backstop day, a wait_mode that is not all or any. `stored` = the item's metadata as it stands (empty for a create)."""
-    h = _hooks()
-    mode_given = bool(_model.clean(wait_mode)) and _model.clean(wait_mode).lower() not in h.ask_none
+    mode_given = bool(_model.clean(wait_mode)) and _model.clean(wait_mode).lower() not in _ASK_NONE
     if not _wlw.passed(waits):
         if mode_given:
             raise ToolError("Refused: wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)")
@@ -1583,12 +1580,11 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
                     clear_after: bool = False, clear_wait: bool = False, clear_hold: bool = False, creating: dict[str, Any] | None = None) -> None:
     """Refuse (ToolError) a wait the sender sets on an item it moves when it names no blocker, or when the model says the step can be done now (see the block above).
     `gid` = the stored item ("" when `creating` is given: the item a create makes, as `{subject, project}`); the other arguments are the call's own. A failure of the check itself passes the write."""
-    hk = _hooks()
     try:
         if not _cfg.wait_guard_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
-        basis_given = bool(str(wait_basis or "").strip()) and " ".join(str(wait_basis).split()).lower() not in hk.ask_none      # a word that clears (none, clear, -) is no basis: the wake is judged as sent without one
-        if wait_kind.strip().lower() in hk.ask_none:
+        basis_given = bool(str(wait_basis or "").strip()) and " ".join(str(wait_basis).split()).lower() not in _ASK_NONE      # a word that clears (none, clear, -) is no basis: the wake is judged as sent without one
+        if wait_kind.strip().lower() in _ASK_NONE:
             wait_kind, clear_wait = "", True                # a wait_kind of none, clear or - is a clear of the wait (the update tool reads it so), never a kind
         if hold or str(state or "").strip().lower() in _SELF_WAIT_STATES_OUT or wait_kind.strip():
             return
@@ -1719,10 +1715,9 @@ def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "",
     plain wait on a time), and no clear_* of the park. Never refused: the guard off (`[model] busy_hold_guard`), an owner's write, a write by anyone but the item's mover, a closed item or a write that closes it or
     ticks a step (done=), a hand-off to another session, and anything that cannot be read: a failure of the check itself passes the write, as `gate_self_wait` does. `gid` = the stored item."""
     try:
-        hk = _hooks()
         if live is None or not _cfg.model_busy_hold_guard() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
-        wake_set = _given(wake) and wake.strip().lower() not in hk.ask_none
+        wake_set = _given(wake) and wake.strip().lower() not in _ASK_NONE
         if not (hold or wake_set) or clear_hold or clear_wake or clear_wait or _given(done):
             return
         if wait_kind.strip().lower() not in ("", "time") or _given(ask_by) or _given(after) or _given(needs):
@@ -1754,17 +1749,16 @@ def park_to_step(gid: str, sender: str, *, hold: bool = False, wake: str = "", a
     item's mover, a closed item or a write that closes it or ticks a step (done=), an item on his decision, a park the item already stores on the same date, and an item whose open steps of the mover's are all
     waits (a step with a proof, a condition on an event, a day of its own, words that read as a wait) or all another's or the owner's. A failure of the check itself passes the write unchanged."""
     try:
-        hk = _hooks()
         if not _item_read._model_guards_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
-        wake_set = _given(wake) and wake.strip().lower() not in hk.ask_none
-        by_set = _given(ask_by) and ask_by.strip().lower() not in hk.ask_none
+        wake_set = _given(wake) and wake.strip().lower() not in _ASK_NONE
+        by_set = _given(ask_by) and ask_by.strip().lower() not in _ASK_NONE
         kind_given = wait_kind.strip().lower() in ("time", "relay")
         if not ((hold or by_set or kind_given) and (wake_set or by_set)) or clear_hold or clear_wake or clear_wait or _given(done) or _wlw.passed(waits):
             return
         if wait_kind.strip().lower() not in ("", "time", "relay") or _given(after) or _given(needs):
             return                                                    # a wait on something else, named
-        if _given(wait_event) or _given(said) or (_given(wait_basis) and wait_basis.strip().lower() not in hk.ask_none):
+        if _given(wait_event) or _given(said) or (_given(wait_basis) and wait_basis.strip().lower() not in _ASK_NONE):
             return                                                    # the park names its blocker (a relay's event, an outside date, his recorded words): it stands, with the server's timeline line
         item, mod, who = _busy_mover(gid, mover=mover, next_text=next_text, clear_needs=clear_needs, clear_after=clear_after, clear_next=clear_next)
         if not who or not _handoff.ho_same(who, sender) or not is_open(item):
@@ -1968,15 +1962,14 @@ def until_in(item_id: str, status: str, until: str, wake: str, ask_by: str, hold
     """The update tool's date parameters → (wake, ask_by, until_wait, the old parameters used, the date they gave). `until` goes through the write as the wake it is read as (the same gates:
     the future, the cap, the renewal guard), or as the relay's ask_by when the wait is a relay's; the old wake, ask_by and hold(+wake) are read the same way and listed so that the reply names
     `until`. `until_wait`: the date was given as until (a wait on the date alone: the snooze guard, which judges a hold's wake, does not apply). until=none drops the date."""
-    h = _hooks()
-    none = lambda v: not v.strip() or v.strip().lower() in h.ask_none      # noqa: E731
+    none = lambda v: not v.strip() or v.strip().lower() in _ASK_NONE      # noqa: E731
     used = [n for n, v in (("wake", wake), ("ask_by", ask_by)) if v.strip() and not none(v)]
     given = wake.strip() if used and "wake" in used else ask_by.strip() if used else ""
     u = _model.clean(until)
     if hold and (u or used):
         used.append("hold")
     kind = _model.clean(wait_kind).lower()
-    if not kind or kind in h.ask_none:
+    if not kind or kind in _ASK_NONE:
         try:
             kind = _watch.stored_kind((meta_of(_load(_norm_id(item_id, bare=True))))) if not kind else ""
         except Exception:  # noqa: BLE001  — an unknown item is _update's to refuse
@@ -1993,9 +1986,9 @@ def until_in(item_id: str, status: str, until: str, wake: str, ask_by: str, hold
                 return ask_by, "", False, used, given
         day = ask_by_day(ask_by) if slot == "ask_by" and not none(ask_by) else ask_by
         return wake, day, False, used, day if used == ["ask_by"] and day != ask_by else given       # the note names the day stored, not the time the fix cut
-    if slot == "ask_by" and u.lower() not in h.ask_none:                      # a relay or event wait: its date is a day, judged as one first (a time is cut to its day in the instance zone, a day not ahead is refused naming tomorrow); the read below would log a wake fix for an offset time beside it
+    if slot == "ask_by" and u.lower() not in _ASK_NONE:                      # a relay or event wait: its date is a day, judged as one first (a time is cut to its day in the instance zone, a day not ahead is refused naming tomorrow); the read below would log a wake fix for an offset time beside it
         u = str(ask_by_day(u, "until"))
-    if u.lower() not in h.ask_none:
+    if u.lower() not in _ASK_NONE:
         try:
             at = _wakes.wake_at(_wakes.parse_wake(u))
         except ToolError:

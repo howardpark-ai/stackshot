@@ -334,7 +334,7 @@ def part_marks():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told: list = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     telling.tell_check_closed = lambda gid, item, label: []
     def close(i, outcome="done", sup="", **kw):
         return _update_svc._update(f"board#{i}", status="completed", outcome=outcome, reason="it ended", description=NEW, superseded_by=sup, sender="home-front", **kw)

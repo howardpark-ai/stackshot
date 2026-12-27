@@ -1040,6 +1040,27 @@ def _as_table(v: Any, default: dict[str, Any]) -> dict[str, Any]:
     return v if isinstance(v, dict) else default
 
 
+def _as_is(v: Any, default: Any) -> Any:     # only unset takes the default
+    return default if v is None else v
+
+
+def _park_days(v: Any, default: int) -> int:
+    try:
+        return max(1, int(default if v is None or v == "" else v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _age_seconds(v: Any, default: float) -> float:     # 0 is a value here (no copy is used); NaN and a text are not
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v < 0:
+        return default
+    return float(v)
+
+
+def _int_from_zero(v: Any, default: int) -> int:     # unlike _count: a text is no number
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1108,6 +1129,18 @@ CANVAS_WRITE = Setting("canvas", "write", False, _true)
 FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
 STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
 CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
+STALE_WAITS_MODE = Setting("stale_waits", "mode", "report", lambda v, default: _text(v, default).lower())
+STALE_WAITS_KEEPER = Setting("stale_waits", "keeper", "", _text)
+STALE_WAITS_NEVER_CLOSE: Setting[list[Any]] = Setting("stale_waits", "never_close", [], lambda v, default: v if isinstance(v, list) else default)
+STALE_WAITS_MAX_CALLS = Setting("stale_waits", "max_calls", 10, _int_from_zero)      # model calls one run makes at most
+STALE_WAITS_MODEL = Setting("stale_waits", "model", "", _text)
+ANCHORS_OFFERS = Setting("anchors", "offers", True, lambda v, default: v if isinstance(v, bool) else default)
+CALLER_KEYS_ITEM_PROJECT = Setting("caller_keys", "item_project", "", _text)
+GLOSSARY_TERMS = Setting("glossary", "terms", "", lambda v, _: str(v or ""))
+IDLE_PARK_DAYS = Setting("idle", "park_days", 3, _park_days)
+REGISTRY_SNAPSHOT_MAX_AGE = Setting("registry_snapshot", "max_age_seconds", 3 * 86400.0, _age_seconds)
+MACHINES_PANEL_LATEST_LOOKUPS = Setting("machines_panel", "latest_lookups", True, _as_is)
+MACHINES_PANEL_PACKAGES: Setting[Any] = Setting("machines_panel", "packages", [], lambda v, default: v or default)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
@@ -1117,8 +1150,11 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
                                       AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
                                       SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
-                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES)
+                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
+                                      STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
+                                      CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
+                ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
                 ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared
 

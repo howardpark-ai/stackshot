@@ -520,7 +520,7 @@ def part_anchor_roster():
     _env.no_publish()
     page_debts._owing_note = lambda debtor: ""
     TOLD = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None      # no push leaves this suite: what would be told is recorded
+    _env.notices(lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None)      # no push leaves this suite: what would be told is recorded
     NOW = time.time()
     GONE_ISO = datetime.datetime.fromtimestamp(NOW - 3 * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     LIVE, GONE = ["lab-india-main", "lab-juliet-main"], ["lab-india-hand", "lab-juliet-old"]
@@ -879,10 +879,9 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))

@@ -21,5 +21,25 @@ suites = "select"              # mq only passes this on ("all" | "select"); test
 
 # Two PRs that both change tool text conflict on the generated snapshot and on nothing else (release.sh mends the same conflict for one PR: tools/snapshot_regen.py). Chain mode uses this hook too, at the build of an entry (against the entry ahead) and at the merge step:
 # take the merged tree's snapshot, regenerate it from the merged tree, check it. mq runs this in the entry's worktree and, on exit 0, adds the file and commits the merge; any other conflicted path, or a failure here, ejects the PR as before, and the entries behind it are rebuilt on the one ahead of it.
-on_conflict = "sh -c 'git checkout HEAD -- tests/tool_text.snapshot.json && python3 tools/tool_text.py update && python3 tools/tool_text.py check'"
-conflict_paths = ["tests/tool_text.snapshot.json"]
+# mq adds only the conflicted files after the hook, so the hook stages the whole folder; mq matches conflict_paths by exact name, so every file is named (tests/single_writer_scenario.py).
+on_conflict = "sh -c 'git checkout HEAD -- tests/tool_text.snapshot && python3 tools/tool_text.py update && python3 tools/tool_text.py check && git add -A -- tests/tool_text.snapshot'"
+conflict_paths = [
+    "tests/tool_text.snapshot/_connector.json",
+    "tests/tool_text.snapshot/anchors.json",
+    "tests/tool_text.snapshot/autonomy.json",
+    "tests/tool_text.snapshot/brief.json",
+    "tests/tool_text.snapshot/bump_versions.json",
+    "tests/tool_text.snapshot/canvas.json",
+    "tests/tool_text.snapshot/complete.json",
+    "tests/tool_text.snapshot/confirm.json",
+    "tests/tool_text.snapshot/create.json",
+    "tests/tool_text.snapshot/get.json",
+    "tests/tool_text.snapshot/get_file.json",
+    "tests/tool_text.snapshot/invite.json",
+    "tests/tool_text.snapshot/message.json",
+    "tests/tool_text.snapshot/route.json",
+    "tests/tool_text.snapshot/rules.json",
+    "tests/tool_text.snapshot/sessions.json",
+    "tests/tool_text.snapshot/start.json",
+    "tests/tool_text.snapshot/update.json",
+]

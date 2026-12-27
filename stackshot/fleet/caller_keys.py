@@ -148,6 +148,9 @@ def sender_covers(entry_sender: str, sender: str) -> bool:
 PASS_MACHINE = "pass:"      # a pass stands in for a machine's name as "pass:<fingerprint>" (service/caller_pass.py); a machine name never holds a colon (client.py mint)
 
 
+SIGN_IN_SENDER = "sala-web"      # a key enrolled under exactly this sender asks whether an address may sign in (service/sign_in_check.py) and opens nothing else
+
+
 def member_grant(member: str) -> str:
     """What `keys approve` and `keys list` say of a key that records a member."""
     return (f"recorded as a key of {member}'s machine: unless {member} is an admin of the instance, it is held to what a machine token of theirs may do "
@@ -156,14 +159,14 @@ def member_grant(member: str) -> str:
 
 def grants(sender: str) -> list[str]:
     """Everything an approved key enrolled under `sender` can do, in the words its approver reads (the board item, `keys list`, `keys approve`). It states the gates and grants nothing: a change to what a pass opens
-    changes these lines with it (service/said_vouch.py `sala_key` for the `sala` family, service/sign_in_check.py for `sala-web`, web/routes for the rest)."""
+    changes these lines with it (service/said_vouch.py `sala_key` for the `sala` family, service/sign_in_check.py and service/caller_pass.py `sign_in_only` for SIGN_IN_SENDER, web/routes for the rest)."""
+    if sender == SIGN_IN_SENDER:
+        return ["ask whether any email address may sign in, and be told the name of the member who has it; nothing else"]
     out = []
     if sender_covers("sala", sender):
         out += ["answer your questions as you, Approve included (even for another key), and add notes in your name",
                 "record any words it sends as typed by you to a session you talk to; that can end a wait or a long hold"]
-    if sender == "sala-web":
-        out.append("ask whether any email address may sign in, and be told the name of the member who has it")
-    colors = "see, save and delete" if sender_covers(sender, "sala-web") else "see"
+    colors = "see, save and delete" if sender_covers(sender, SIGN_IN_SENDER) else "see"
     return out + [f"read every item and canvas page on this board, and {colors} the saved colors",
                   "add, rename, move or remove agents on projects, and mark rows of your For you list as seen"]
 

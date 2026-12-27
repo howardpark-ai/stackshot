@@ -306,12 +306,13 @@ C.forEach(function(a){if(N.some(function(n){return a.getAttribute('href')===at(n
 
 
 # The five cards of an item's page sent without their numbers (`counts_later`): asks `/` for the cards of the boards whose chips are marked (none marked but `all`: every board; routes/my_boards.py `root`), so the
-# numbers are the ones `/` shows for the same chips, and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it).
+# numbers are the ones `/` shows for the same chips, and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it). The lines that say a count is last known come after the cards.
 _COUNTS_JS = r"""(function(){var o=document.querySelectorAll('header.top #counts .hcard');if(!o.length)return;
 var b=[].map.call(document.querySelectorAll('nav.bchips a.bchip[aria-current]'),function(a){return (a.getAttribute('href')||'').split('?board=')[1]}).filter(Boolean).join(',');
 fetch('/?part=counts'+(b?'&board='+b:''),{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
-var n=new DOMParser().parseFromString(t,'text/html').querySelectorAll('#counts .hcard');if(n.length!==o.length)return;
-[].forEach.call(o,function(c,i){c.className=n[i].className;if(n[i].title)c.title=n[i].title;c.innerHTML=n[i].innerHTML})}).catch(function(){})})();"""
+var d=new DOMParser().parseFromString(t,'text/html'),n=d.querySelectorAll('#counts .hcard');if(n.length!==o.length)return;
+[].forEach.call(o,function(c,i){c.className=n[i].className;if(n[i].title)c.title=n[i].title;c.innerHTML=n[i].innerHTML});
+var at=o[0].parentNode;[].forEach.call(d.querySelectorAll('.bdown'),function(m){at.insertAdjacentElement('afterend',m);at=m})}).catch(function(){})})();"""
 _LISTS = ("your-move", "agents", "release", "waiting", "closed")
 
 

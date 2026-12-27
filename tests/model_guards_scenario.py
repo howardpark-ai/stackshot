@@ -1264,5 +1264,19 @@ check("14 paste_unboxed: another session's line is not judged", _pu(f"team-back:
 check("14 paste_unboxed: only the lines this write sets: windows_text '' (a write that leaves next alone) judges none, the lines it sets are judged",
       _pu(f"{_OWN}: paste {_PU_URL}", windows="") == [] and len(_pu("team-back: x", windows=f"{_OWN}: paste {_PU_URL}")) == 1, None)
 
+# ---- the order of the text rules: one write that breaks every one of them gets them in this order, ahead of the state rules, and a line next_defers refused is not the line next_wait names
+def _all(next_, **extra):
+    it_ = {"status": "open", "subject": "[home] the leak", "description": "word " * 70,
+           "metadata": {"project": "projects/alpha", "owner": U["home-front"], "goal": "TBD", "ask": "Decide: TBD · Recommend: stop the leak · Stakes: low · By: no date", "next": next_, **extra}}
+    return mg.check(it_, mg.Ctx(), gid="a1", named_open=lambda r: "a5" if r.endswith("#5") else "", work_text="waiting on Robin")
+_probs, _flags = _all(f"home-front: ship it once board#5 lands\nhome-front: waiting on Robin about the leak\nhome-front: TBD\n{_OWN}: ! gh pr merge 1\n{_OWN}: paste {_PU_URL}\ndo the thing", wait_event="?")
+_got = [(p.key, p.field) for p in _probs]
+_WANT = [("alarm", ""), ("alarm", ""), ("alarm", ""), ("description", ""), ("filler", "goal"), ("filler", "next"), ("filler", "ask"), ("filler", "wait_event"), ("next_windows", ""), ("paste_unboxed", ""),
+         ("next_unnamed", ""), ("next_defers", ""), ("next_wait", ""), ("work_wait", "")]
+check("15 text rules: every one of them, in this order, before any state rule", _got[:len(_WANT)] == _WANT, _got)
+check("15 text rules: alarm reads subject, then ask, then next", [p.text.split()[0] for p in _probs if p.key == "alarm"] == ["subject", "ask", "next"], [p.text[:40] for p in _probs if p.key == "alarm"])
+check("15 text rules: next_wait names the line next_defers did not take", any(p.key == "next_wait" and "waiting on Robin about" in p.text and "board#5" not in p.text for p in _probs), [p.text for p in _probs if p.key == "next_wait"])
+check("15 text rules: the broad words are flagged only where no line is refused as a wait", _flags == [] and _all("home-front: run it when ready")[1] == ["when"], (_flags, _all("home-front: run it when ready")[1]))
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

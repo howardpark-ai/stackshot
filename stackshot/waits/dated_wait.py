@@ -35,6 +35,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open
 
 
 MAX_AHEAD_DAYS = 60          # a date further than this past the wake's day is no wait (a yearless date that rolled a year ahead: "Dec 28th the run finished" read in January)
@@ -110,7 +111,7 @@ def _entries(text: Any) -> list[str]:
 def of(item: dict[str, Any], now: float) -> DatedWait | None:
     """The item's dated wait, or None when it has none (every condition in the module doc)."""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") != "open" or _states.of(item)[0] != "doing" or _wt.is_held(item):      # no stored state reads as doing too (an after link reads as blocked: no wait here)
+    if not is_open(item) or _states.of(item)[0] != "doing" or _wt.is_held(item):      # no stored state reads as doing too (an after link reads as blocked: no wait here)
         return None
     if _wt.mover_of(m)["kind"] != "session":
         return None
@@ -140,7 +141,7 @@ def held_wait(item: dict[str, Any], now: float) -> DatedWait | None:
     """The wait of a stored doing item that is on hold with a wake: `until` the wake, when it is more than [waiting] dated_wait_min_hours ahead; None for a hold with no readable wake, a wake already past or
     within the hour, an item that is not doing or whose mover is not a session. (An on-hold item with no stored state already reads as parked, so only a stored doing one needs this.)"""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") != "open" or _states.stored(item) != "doing" or not _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
+    if not is_open(item) or _states.stored(item) != "doing" or not _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
         return None
     wake = _wt.wake_epoch(_wt.wake_value(m)) if _wt.wake_value(m) else None
     soon = now + _wt.dated_wait_min_hours() * 3600.0
@@ -154,7 +155,7 @@ def basis_wait(item: dict[str, Any], now: float, after_open: Any = None) -> Date
     wait_basis (a wake with none is a backstop: the item stays active), an item that is on hold (held_wait reads it), not doing, whose mover is not a session, or that names a decision or an outside party in needs or waits after another item
     (those say their own state). `after_open(item)` says which of the items it waits after are still open, as model.derive takes it (without it every `after` link counts as open): a closed link is no wait."""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") != "open" or _states.of(item)[0] != "doing" or _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
+    if not is_open(item) or _states.of(item)[0] != "doing" or _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
         return None
     if _states.kinds_of(m) or str(m.get("wait_kind") or "").strip():
         return None

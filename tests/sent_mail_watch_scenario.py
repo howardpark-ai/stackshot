@@ -260,8 +260,19 @@ check("5 thread: the answer is not counted as his words (the store attributes on
 check("5 thread: no pending answer is filed for escalation, and the For you list does not count it as an answer of his", answers_mod._answers_load() == {} and _fy.watched(rd(101))[0] is False, (answers_mod._answers_load(), _fy.watched(rd(101))))
 check("5 thread: the History sentence is the server's, not his: the stored note says the server ticked the step on a mail he sent",
       "ticked by the server" in answers_mod._answer_note(a) and "answer:" not in answers_mod._answer_note(a), answers_mod._answer_note(a))
-src_ui = (pathlib.Path(STACK) / "stackshot/web/ui/render_item.py").read_text(encoding="utf-8"); src_rd = (pathlib.Path(STACK) / "stackshot/web/render.py").read_text(encoding="utf-8")
-check("5 thread: both History renderers fall back to the server's sentence when an answer has no text of his", 'a.get("server_note")' in src_ui and 'a.get("server_note")' in src_rd)
+import html as _html
+from stackshot.web import render as _render_old
+from stackshot.web.ui import render as _render_ui
+_after = rd(101); _before = json.loads(json.dumps(_after)); del _before["metadata"]["answers"]
+def history_answers(renderer):
+    """The History's answer entries for the server-ticked item, drawn by `renderer` from the two versions around the tick."""
+    bd = renderer.Board(str(T / "store"))
+    row = next(r for r in bd.rows if r["gid"] == "a101")
+    bd.item_versions = lambda r: [(now0 - 100, _before), (now0, _after)]
+    return [_html.unescape(ev["html"]) for ev in bd.item_log(row)[0] if ev["kind"] == "answer"]
+_drawn = {m.__name__: history_answers(m) for m in (_render_ui, _render_old)}
+check("5 thread: both History renderers fall back to the server's sentence when an answer has no text of his",
+      all(len(x) == 1 and a.get("server_note") in x[0] for x in _drawn.values()), _drawn)
 reset("on"); item(101); spool(row("m1", tid=THREAD, to=(("Oliver", "oliver@example.com"),)), row("m2", tid=THREAD, to=()))
 tick()
 check("5 thread: a mail on the thread to nobody but himself, or to nobody, is no reply", len(open_steps(101)) == 1 and not rd(101)["metadata"].get("answers"), counts())
