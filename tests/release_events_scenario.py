@@ -41,7 +41,7 @@ rows = [json.loads(l) for l in said(ok).splitlines()]
 check("1 every line is one JSON object of ts, stage, event, sha, detail", rows and all(list(r) == KEYS and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", r["ts"]) for r in rows), said(ok))
 by_events, by_log = stages(rs._event_entries(said(ok))), stages(rs._log_entries(ok["log"]))
 check("1 the events give the stages the log's words give, in the same order", by_events == by_log and by_events[-1] in ("deployed", "live_check"), (by_events, by_log, said(ok), ok["log"][-900:]))
-check("1 …the steps are named: the start (with the repository), the merge, done", rows[0]["event"] == "start" and rows[0]["detail"] and {"merged", "done"} <= {r["event"] for r in rows}, [r["event"] for r in rows])
+check("1 …the steps are named: the start (with the repository), the merge, done", rows[0]["event"] == "start" and rows[0]["detail"] and {"queue_merged", "done"} <= {r["event"] for r in rows}, [r["event"] for r in rows])
 
 bad = fast("ev-fail", merge="ok", deploy_fail="1")
 last = [json.loads(l) for l in said(bad).splitlines()]
