@@ -8,10 +8,11 @@ Covers: the printed plan against tests/vm_plan.golden (UPDATE_GOLDEN=1 rewrites 
 root as it was; a create that fails half way leaves nothing; only create formats the data disk, on the host, and the guest is told to format nothing; a rebuild replaces the system disk only; a folder copied to another host is adopted there; the seed files, which
 `cloud-init schema` reads too where cloud-init is installed; the disks' and keys' file modes; a rebuild shuts the guest down or refuses; one changing
 command at a time; a record that names another folder, and unreadable host networks, are refused; every command that is started fails, hangs or is
-missing, one at a time and from each point of a run on (section 8); the test-VM scripts refuse on a question that got no answer.
+missing, one at a time and from each point of a run on (section 8); a rebuild without the rules' unit active is refused; a command that gets
+SIGTERM or SIGHUP, at each command it starts, undoes what a failed one would; the test-VM scripts refuse on a question that got no answer.
 
     tests/run-suite vm   → exit 0 / 1"""
-import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, subprocess, sys
+import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, signal, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -29,10 +30,12 @@ CREATE = os.path.join(STACK, "vm", "create.py")
 
 # one stand-in for every command vm/create.py starts: what virsh and systemctl know is a folder of marker files, and each call is logged.
 # FAKE_FAULT=MODE:WHERE breaks some of them. WHERE is a command ("virsh"), one with its subcommand ("virsh undefine --nvram"), "=N" (the Nth call
-# alone) or "@N" (the Nth and every later one). MODE is fail, hang, or either with "late-" before it: the command does its work first
+# alone) or "@N" (the Nth and every later one). MODE is fail, hang, or either with "late-" before it: the command does its work first.
+# MODE term or hup: it does its work, sends that signal to vm/create.py and waits to be ended by it. FAKE_AGAIN=WHERE sends SIGHUP and goes
+# on; FAKE_PAUSE=WHERE waits for the test before it does anything
 REAL = {t: shutil.which(t) for t in ("openssl", "chmod")}      # these do their real work
-FAKE = f"#!{sys.executable} -IS\nREAL = {REAL!r}\n" + r'''
-import fcntl, os, pathlib, sys, time
+FAKE = f"#!{sys.executable} -IS\nREAL = {REAL!r}\nCREATE = {CREATE!r}\n" + r'''
+import fcntl, os, pathlib, signal, sys, time
 name, args, state = os.path.basename(sys.argv[0]), sys.argv[1:], pathlib.Path(os.environ["FAKE_STATE"])
 with open(state / "calls", "a") as f: f.write(name + " " + " ".join(args) + "\n")
 sub = args[2:3] + [a for a in args[3:] if a[:2] == "--"] if name == "virsh" else args[:1] if name in ("systemctl", "qemu-img") else []
@@ -72,7 +75,10 @@ def virsh(verb, *rest):
     elif verb in ("destroy", "net-destroy"):
         if was != on: return 1
         f.write_text("shut off" if on == "running" else "inactive")
-    elif verb == "shutdown" and not os.environ.get("FAKE_DEAF"): f.write_text("shut off")
+    elif verb == "shutdown" and not os.environ.get("FAKE_DEAF"):
+        f.write_text("shut off")
+        if os.environ.get("FAKE_UNIT_STOPS"):
+            for unit in state.glob("unit-*"): unit.write_text("stopped")
     elif verb in ("undefine", "net-undefine") and was != on: f.unlink()      # what is running stays, as libvirt keeps it
 
 
@@ -80,7 +86,9 @@ def systemctl(verb, *rest):
     units, unit = pathlib.Path(os.environ["FAKE_ROOT"]) / "etc/systemd/system", rest[-1] if rest else ""
     on = state / ("unit-" + unit)
     if verb == "daemon-reload": (state / "required").write_text(" ".join(sorted({f.stem for f in units.glob("*.service.d/*.conf")})))
-    elif verb == "show": print("ActiveState=" + ("active" if on.exists() else "inactive") + "\nUnitFileState=" + ("enabled" if on.exists() else ""))
+    elif verb == "show":      # a unit marked "stopped" is enabled and not active, as `systemctl stop nftables.service` leaves it
+        active = on.exists() and on.read_text() != "stopped"
+        print("ActiveState=" + ("active" if active else "inactive") + "\nUnitFileState=" + ("enabled" if on.exists() else ""))
     elif verb == "enable":
         if not (units / unit).is_file(): return 1
         on.write_text("on")
@@ -104,8 +112,29 @@ def work():
     elif name == "genisoimage": pathlib.Path(args[args.index("-output") + 1]).write_text("iso")
 
 
-if hit and mode[:5] != "late-": fault()
+SIGNALS = {"term": signal.SIGTERM, "hup": signal.SIGHUP}
+
+
+def send(sig):
+    """to the command under test, and to nothing else"""
+    parent = os.getppid()
+    if CREATE.encode() in pathlib.Path(f"/proc/{parent}/cmdline").read_bytes().split(b"\0"): os.kill(parent, sig)
+
+
+if os.environ.get("FAKE_PAUSE") == key:
+    (state / "paused").write_text("")
+    end = time.monotonic() + 60
+    while not (state / "go").exists() and time.monotonic() < end: time.sleep(0.05)
+if hit and mode in ("fail", "hang"): fault()
 code = work()
+if os.environ.get("FAKE_AGAIN") == key:
+    send(signal.SIGHUP)
+    time.sleep(0.2)
+if hit and mode in SIGNALS:
+    parent, end = os.getppid(), time.monotonic() + 60
+    send(SIGNALS[mode])
+    while os.getppid() == parent and time.monotonic() < end: time.sleep(0.05)     # the command ends this one, or has ended itself
+    sys.exit(9)
 if hit: fault()
 sys.exit(code or 0)
 '''
@@ -406,12 +435,87 @@ for verb in (["remove", "bob"], ["rebuild", "bob", "--image", str(image)], ["ado
     check(f"{verb[0]} of a folder whose record names another VM is refused", rc == 1 and "records the VM alice" in out
           and (h / "var/lib/stackshot-vm/alice/data.qcow2").is_file() and (tmp / "renamed-fake/dom-alice").read_text() == "running", out)
 
-# 8. every command vm/create.py starts fails, hangs or is not installed, one at a time and from each point of a run on. Whatever happens:
+# 8. rebuild starts the guest only with the unit that holds its rules active: asked of systemd before anything changes, and again before the start
+UNIT = "stackshot-vm-alice-firewall.service"
+VM = "var/lib/stackshot-vm/alice"
+h = host("ruled")
+run(h, *create("alice"), "--apply")
+vm, marker = h / VM, tmp / "ruled-fake" / f"unit-{UNIT}"
+(vm / "os.qcow2").write_text("used")
+
+
+def not_rebuilt(what, **extra):
+    seen = len(calls(h))
+    rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply", **extra)
+    check(f"rebuild with {what} is refused with nothing changed", rc == 1 and "done:" not in out and (vm / "os.qcow2").read_text() == "used"
+          and (tmp / "ruled-fake/dom-alice").read_text() == "running" and not re.search(r" (shutdown|start) alice", calls(h)[seen:]), (rc, out))
+
+
+not_rebuilt("every systemctl call failing", FAKE_FAULT="fail:systemctl")
+marker.write_text("stopped")
+not_rebuilt("the rules' unit enabled and not active")
+marker.unlink()
+not_rebuilt("the rules' unit off")
+marker.write_text("on")
+seen = len(calls(h))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply", FAKE_UNIT_STOPS="1")
+check("a rules' unit that stops while the guest shuts down leaves the guest off", rc == 1 and "not active" in out and "is off" in out
+      and " start alice" not in calls(h)[seen:] and (tmp / "ruled-fake/dom-alice").read_text() == "shut off", (rc, out))
+marker.write_text("on")
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("... and the same rebuild starts it once the unit is active", rc == 0 and (tmp / "ruled-fake/dom-alice").read_text() == "running", out)
+
+# 9. a command that is killed, or whose session drops, is undone as a failed one is
+for sig, name in (("term", "SIGTERM"), ("hup", "SIGHUP")):
+    h = host(f"killed-{sig}")
+    before = tree(h)
+    rc, out = run(h, *create("alice"), "--apply", FAKE_FAULT=f"{sig}:virt-install")
+    check(f"a create ended by {name} is undone", rc == 1 and f"killed by {name}" in out and tree(h) == before and not known(h), (rc, tree(h), known(h), out))
+    h = host(f"killed-adopt-{sig}")
+    run(host(f"source-{sig}"), *create("alice"), "--apply")
+    shutil.copytree(tmp / f"source-{sig}/var/lib/stackshot-vm", h / "var/lib/stackshot-vm")
+    (h / VM / "data.qcow2").write_text("the user's files")
+    rc, out = run(h, "adopt", "alice", "--apply", FAKE_FAULT=f"{sig}:virt-install")
+    check(f"an adopt ended by {name} is undone, and keeps the data disk", rc == 1 and not known(h) and not list((h / "etc/systemd/system").glob("*.service"))
+          and (h / VM / "data.qcow2").read_text() == "the user's files", (rc, known(h), out))
+    rc, out = run(h, "adopt", "alice", "--apply")
+    check(f"... and the same adopt then goes through ({name})", rc == 0 and (h / VM / "data.qcow2").read_text() == "the user's files", out)
+
+for what, extra in (("a failed create", {"FAKE_FAILS": "virt-install"}), ("a killed create", {"FAKE_FAULT": "term:virt-install"})):
+    h = host(f"again-{what.split()[1]}")
+    before = tree(h)
+    rc, out = run(h, *create("alice"), "--apply", FAKE_AGAIN="virsh net-undefine", **extra)
+    check(f"a second signal does not cut off the undo of {what}", rc == 1 and tree(h) == before and not known(h), (rc, tree(h), known(h), out))
+
+# a dropped session takes the terminal with it: what cannot be printed any more is no reason to leave the undo undone
+h = host("gone")
+before = tree(h)
+fake = tmp / "gone-fake"
+env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(fake), "FAKE_ROOT": str(h),
+       "FAKE_PAUSE": "virt-install", "FAKE_FAULT": "hup:virt-install"}
+p = subprocess.Popen([sys.executable, CREATE, *create("alice"), "--apply", "--host-root", str(h)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+try:
+    end = time.monotonic() + 60
+    while not (fake / "paused").exists() and p.poll() is None and time.monotonic() < end: time.sleep(0.05)
+    p.stdout.close()
+    (fake / "go").write_text("")
+    p.wait(60)
+finally:
+    if p.poll() is None: p.kill(); p.wait()
+check("a create whose terminal is gone is still undone", tree(h) == before and not known(h), (p.returncode, tree(h), known(h)))
+
+h = host("nohup")
+was = signal.signal(signal.SIGHUP, signal.SIG_IGN)      # inherited by the command, as under nohup
+try:
+    rc, out = run(h, *create("alice"), "--apply", FAKE_AGAIN="virt-install")
+finally:
+    signal.signal(signal.SIGHUP, was)
+check("a command started with SIGHUP ignored keeps going", rc == 0 and (tmp / "nohup-fake/dom-alice").read_text() == "running", (rc, out))
+
+# 10. every command vm/create.py starts fails, hangs or is not installed, one at a time and from each point of a run on. Whatever happens:
 # no command hangs or ends in a traceback; a question without an answer changes nothing; as long as libvirt has the guest, its rules,
 # their unit, what makes libvirt require them, its record and its disks are all there; a failed create or adopt is undone, and where the host stops answering
 # half way, what is left can be removed later
-UNIT = "stackshot-vm-alice-firewall.service"
-VM = "var/lib/stackshot-vm/alice"
 fresh, made, moved = host("fresh"), host("made"), host("moved")
 rc, out = run(made, *create("alice"), "--apply")
 check("faults: the VM the cases start from is made", rc == 0, out)
@@ -493,12 +597,13 @@ for verb, (start, args) in VERBS.items():
     cases += [(f"{verb}: {tool} is not installed", verb, "", tmp / f"no-{tool}") for tool in dict.fromkeys(k.split()[0] for k in keys)]
     for n, key in enumerate(keys, 1):
         cases += [(f"{verb}: call {n} (`{key}`) {what}", verb, f"fail:{at}{n}", tmp / "bin") for at, what in (("=", "fails"), ("@", "and every later one fail"))]
+        cases += [(f"{verb}: SIG{sig.upper()} at call {n} (`{key}`)", verb, f"{sig}:={n}", tmp / "bin") for sig in ("term", "hup")]
 with concurrent.futures.ThreadPoolExecutor(max(4, min(12, os.cpu_count() or 4))) as pool:
     for (what, *_), bad in zip(cases, pool.map(lambda c: broken(*c[1:]), cases), strict=True): check(what, not bad, bad)
 source = pathlib.Path(CREATE).read_text()
 check("vm/create.py starts commands in one place, which knows a failed one from a hung one", len(re.findall(r"subprocess\.\w+\(|os\.(?:system|popen|exec|spawn)", source)) == 1)
 
-# 9. the test-VM script's disk checks, which run before it writes anything (a stand-in df answers)
+# 11. the test-VM script's disk checks, which run before it writes anything (a stand-in df answers)
 TESTVM = os.path.join(STACK, "vm", "test", "testvm.sh")
 (tmp / "dfbin").mkdir()
 df = tmp / "dfbin" / "df"
