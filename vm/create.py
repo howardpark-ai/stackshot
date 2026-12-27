@@ -168,7 +168,7 @@ def unit_on(unit):
     return said["ActiveState"] not in ("inactive", "failed") or said.get("UnitFileState", "").startswith("enabled")
 
 
-# what a step can depend on. "No" is read off a list libvirt gave, or off systemd's answer, and never off a command that failed
+# what a step can depend on. "No" is read off a list libvirt or nft gave, or off systemd's answer, and never off a command that failed
 QUESTIONS = {
     "the VM {} is defined": lambda n: n in listed("list", "--all"),
     "the VM {} is running": lambda n: n in listed("list"),
@@ -176,6 +176,7 @@ QUESTIONS = {
     "the network {} is up": lambda n: n in listed("net-list"),
     "the unit {} is on": unit_on,
     "the unit {} is active": lambda n: unit_state(n)["ActiveState"] == "active",
+    "the table {} is loaded": lambda n: f"table inet {n}" in [line.strip() for line in ask(["nft", "list", "tables"]).splitlines()],
 }
 
 
@@ -441,6 +442,16 @@ def write(path, content, mode):
 
 # ---- the plans ---------------------------------------------------------------------------------------------------
 
+def ruled(spec):
+    """no guest is started unless its rules are in the kernel now: their unit active, and their table loaded, which the unit stays active
+    without after a flush by hand"""
+    start_it = f"`systemctl restart {spec.unit}`, then run this again"
+    return [
+        Step("need", None, f"{spec.unit} is not active, so the guest could run without its rules. {start_it}", when=("the unit {} is active", spec.unit)),
+        Step("need", None, f"the table inet {spec.table} is not loaded, so the guest would run without its rules. {start_it}", when=("the table {} is loaded", spec.table)),
+    ]
+
+
 def disk_steps(spec, directory, image):
     """the system disk from the image, and the seed cloud-init reads on its first boot"""
     osdisk, seed = directory / "os.qcow2", directory / "seed.iso"
@@ -504,6 +515,7 @@ def host_plan(host, spec, linked):
         Step("run", [*VIRSH, "net-define", d / "network.xml"]),
         Step("run", [*VIRSH, "net-autostart", spec.network]),
         Step("run", [*VIRSH, "net-start", spec.network]),
+        *ruled(spec),
         Step("run", ["virt-install", "--connect", "qemu:///system", "--name", spec.name, "--memory", spec.memory, "--vcpus", spec.cpus,
                      "--import", "--osinfo", "detect=on,require=off",
                      "--disk", f"path={d / 'os.qcow2'},bus=virtio",
@@ -521,15 +533,12 @@ def undo_adopt_plan(host, spec, reached):
 
 
 def rebuild_plan(host, spec, image, wait):
-    # a guest is started only with its rules' unit active: asked before the guest is touched, and again at the start, which may be long after
-    ruled = Step("need", None, f"{spec.unit} is not active, so the guest could run without its rules. `systemctl restart {spec.unit}`, "
-                 "then run rebuild again", when=("the unit {} is active", spec.unit))
     return [
-        ruled,
+        *ruled(spec),                                                # before the guest is touched, and again at the start, which may be long after
         Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
         *disk_steps(spec, host.vm(spec.name), image),                # the data disk is in none of these
         private(host.vm(spec.name) / "data.qcow2"),
-        ruled,
+        *ruled(spec),
         Step("run", [*VIRSH, "start", spec.name]),
     ]
 
@@ -724,6 +733,8 @@ def command(host, a):
         tools += ["chmod"]
     if a.verb in ("create", "rebuild"):
         tools += ["qemu-img", "genisoimage"]
+    if a.verb == "rebuild":
+        tools += ["nft"]
     if a.verb == "create":
         spec, linked = new_spec(host, a)
         steps = create_plan(host, spec, image_of(a), linked)
