@@ -509,6 +509,7 @@
   "frame.changed": "The question changed since it was shown here.",
   "frame.closed": "There is nothing to answer here now.",
   "frame.answered_by": "Answered by {who}, {when}.",
+  "frame.covered": "Something on this page covers or fades the buttons, so nothing was sent.",
   "frame.sent": "Your answer was recorded.",
   "frame.open_board": "Open on the board",
   "frame.noscript": "Turn on JavaScript to answer here, or open the item on the board.",

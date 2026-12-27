@@ -8,6 +8,13 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - two frames of one item share the pick, the note, the send under way and how it ended;
   - the parent's refresh and theme are taken from the parent window at a listed origin and from nobody else;
   - a parent that is not listed cannot frame it, nor a listed parent that is itself framed by an unlisted page;
+  - an option of an item with no draft is a button: one press records one answer under the member who pressed (not the first member), with a note in the box; a double press records one; a press on a
+    rewritten question records nothing; each is 44 px tall or more. An item with a draft keeps a pick and then Confirm;
+  - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
+    buttons off, so none can be pressed before the script runs;
+  - a frame that loads late or changes width under the finger holds its buttons off for half a second again;
+  - a press on buttons the parent page covers or fades sends nothing and says so (a browser that tracks visibility, as Chromium does; elsewhere the listed parent is trusted);
+  - of several frames on one page, a press answers only its own item;
   - a Korean frame reads the item's question and options in their stored translation, open and answered, and a tap on one records the stored label;
 
     tests/run-suite answer_frame_check     → exit 0 / 1
@@ -19,6 +26,7 @@ import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="framechk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ANSWER_FRAME_SHOTS", "")
 EMAIL = "oliver@example.org"
+PAT = "pat@example.org"
 
 subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
                 "-keyout", str(T / "tls.key"), "-out", str(T / "tls.crt")], check=True, capture_output=True)
@@ -88,8 +96,12 @@ OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": Fa
 LONG = "https://example.org/" + "averyveryveryunbrokenaddress" * 5
 
 
+PICK = {2, 3, 4, 5, 6, 7, 10, 11, 17}
+
+
 def item(i, ask=ASK, opts=OPTS, **meta):
     m = {"owner": OWNER, "project": "projects/alpha", "next": "the next step", "needs": ["decision"], "ask": ask, **meta}
+    if i in PICK: m.setdefault("draft", "a draft to read before answering")      # a draft keeps a pick and then Confirm (the other items' options are one-press buttons)
     if opts: m["options"] = opts
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] titleword a{i}", "description": "Background words.", "status": "open",
                                                      "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600, "metadata": m}))
@@ -207,8 +219,8 @@ srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", por
 th = threading.Thread(target=srv.run, daemon=True); th.start()
 
 
-def cookie():
-    return {"name": _signin._UI_COOKIE, "value": _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600})), "domain": "localhost", "path": "/",
+def cookie(email=EMAIL):
+    return {"name": _signin._UI_COOKIE, "value": _signin._ui_sign(json.dumps({"email": email, "exp": time.time() + 3600})), "domain": "localhost", "path": "/",
             "secure": True, "httpOnly": True, "sameSite": "Lax"}
 
 
@@ -278,6 +290,7 @@ def run(br):
 
     # ---- 3. two frames of one item: one pick, one note, one send, one result
     pg = parent(ctx, ("f", "/items/a1/answer-frame")); wait_state(pg, "open")
+    check("an item with a draft keeps cards to pick and Confirm", inner(pg).query_selector("form.hanswer button[name=choice]") is None and inner(pg).query_selector("form.hanswer button.done") is not None)
     card(pg, "Ship"); inner(pg).fill("form.hanswer textarea", "typed in the first")
     pg.evaluate("(s) => add('g', s)", BOARD + "/items/a1/answer-frame"); wait_state(pg, "open", "g"); pg.wait_for_timeout(800)
     check("a second frame opened later takes the pick and the note", look(pg, "g") == look(pg) and look(pg, "g")["note"] == "typed in the first" and look(pg, "g")["pick"], (look(pg), look(pg, "g")))
@@ -452,7 +465,7 @@ def run(br):
     assert all(translate.wants(o["line"]) for o in opts), opts      # a line the translator does not send would read in English by design
     check("a Korean frame, open: the question, the option labels and their lines read in Korean", reads_korean(words, t) == [], (reads_korean(words, t), t))
     fits("a Korean frame, open", pg); shot(pg, "12-korean-open")
-    inner(pg).tap("form.hanswer .acard:has-text('Wait')"); inner(pg).tap("form.hanswer button[name=act]"); wait_state(pg, "answered")
+    inner(pg).tap("form.hanswer button[name=choice]:has-text('Wait')"); wait_state(pg, "answered")
     got = [a.get("choice") for a in answers(18)]
     check("a Korean frame, a tapped option: the recorded answer is the stored label, not the translation", got == ["Wait"], got)
     inner(pg).wait_for_selector("form.hanswer", state="detached", timeout=8000); pg.wait_for_timeout(800)
@@ -460,6 +473,107 @@ def run(br):
     words = ["whether to ship zebraword", "Wait", OPTS[0]["line"]]
     check("a Korean frame, answered: the question and the picked option read in Korean", reads_korean(words, t) == [], (reads_korean(words, t), t))
     fits("a Korean frame, answered", pg); shot(pg, "13-korean-answered"); done(pg); korean.close()
+
+    # ---- 9. one press, as a member who is not the first
+    del cfg.CFG["ui"]["locale_dir"]      # English again
+    cfg.CFG["members"] = [{"name": "Oliver", "emails": [EMAIL]}, {"name": "Pat", "emails": [PAT]}]
+    _uiprefs.set_frame_origins(PAT, [LISTED])
+    PATS = "Decide: Pat to ship zebraword or not · Recommend: ship · Stakes: none either way · By: no date"
+    PATS2 = "Decide: Pat to ship the rewritten question or not · Recommend: ship · Stakes: none either way · By: no date"
+    for i in (20, 21, 22, 25, 26, 27): item(i, ask=PATS)
+    item(23, ask="", opts=None, needs=[])
+    item(24, ask=PATS, opts=[{"label": "A" * 40, "line": LONG, "recommended": True}, {"label": "B", "line": LONG, "recommended": False}])
+    def as_pat(**kw):
+        c = br.new_context(viewport={"width": 390, "height": 900}, ignore_https_errors=True, has_touch=True, **kw); c.add_cookies([cookie(PAT)]); return c
+    button = "form.hanswer button[name=choice]:has-text('Ship')"
+    heights = lambda pg, fid="f": inner(pg, fid).evaluate("() => [...document.querySelectorAll('form.hanswer button[name=choice]')].map(b => b.getBoundingClientRect().height)")
+
+    pat = as_pat()
+    pat.add_init_script("if (location.search.includes('surface=early')) addEventListener('DOMContentLoaded', () => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b) { window.early = true; b.click() } })")
+    pg = parent(pat, ("f", "/items/a20/answer-frame?surface=early")); wait_state(pg, "open")
+    pg.wait_for_timeout(1500)
+    check("a press just after the frame is drawn does nothing", inner(pg).evaluate("() => window.early === true") and answers(20) == [] and msgs(pg)[-1]["state"] == "open", (answers(20), msgs(pg)[-1]))
+    got = heights(pg)
+    check("one press: a button per option, each 44 px tall or more, no card to pick and no Confirm", len(got) == 3 and min(got) >= 44 and inner(pg).query_selector("form.hanswer input[name=choice], form.hanswer button.done") is None, got)
+    check("...the note box and Send stay, Send off until there is a note", look(pg) == {"pick": "", "note": "", "send": False, "busy": False}, look(pg))
+    fits("one press, open", pg); shot(pg, "14-one-press")
+    inner(pg).fill("form.hanswer textarea", "a note with the press")
+    inner(pg).tap(button); wait_state(pg, "answered"); pg.wait_for_timeout(500)
+    a = answers(20)
+    check("one press records one answer, with the note, by the member who pressed", len(a) == 1 and a[0].get("choice") == "Ship" and a[0].get("text") == "a note with the press" and a[0].get("by") == "Pat" and a[0].get("via") == "board", a)
+    done(pg)
+
+    pg = parent(pat, ("f", "/items/a21/answer-frame"), ("g", "/items/a21/answer-frame")); wait_state(pg, "open"); wait_state(pg, "open", "g"); pg.wait_for_timeout(700)
+    posts = []; pg.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/items/a21/answer") else None)
+    inner(pg).evaluate("() => { const b = document.querySelectorAll('form.hanswer button[name=choice]'); b[0].click(); b[0].click(); b[1].click() }")
+    wait_state(pg, "sending", "g", 5000)
+    check("a send under way locks every button, in the frame beside it too", all(inner(pg, fid).evaluate("() => [...document.querySelectorAll('form.hanswer button')].every(b => b.disabled)") for fid in ("f", "g")))
+    wait_state(pg, "answered"); wait_state(pg, "answered", "g"); pg.wait_for_timeout(500)
+    a = answers(21)
+    check("a double press, and another button's after it, send once and record one answer", len(posts) == 1 and len(a) == 1 and a[0].get("choice") == "Wait" and a[0].get("by") == "Pat", (posts, a))
+    done(pg)
+
+    pg = parent(pat, ("f", "/items/a22/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(700)
+    item(22, ask=PATS2); inner(pg).tap(button); wait_state(pg, "changed")
+    check("one press on a question rewritten since it was drawn records nothing and says changed", answers(22) == [] and i18n.EN["frame.changed"] in body_text(pg), (answers(22), body_text(pg)))
+    done(pg)
+
+    pg = parent(pat, ("f", "/items/a23/answer-frame")); wait_state(pg, "closed")
+    inner(pg).evaluate("() => new MutationObserver(() => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b && !window.early) { window.early = true; b.click() } }).observe(document.getElementById('afbody'), {childList: true})")
+    item(23, ask=PATS); pg.evaluate("(m) => send('f', m)", {**ASKD, "do": "refresh"}); wait_state(pg, "open"); pg.wait_for_timeout(1500)
+    check("a press just after the buttons are swapped in does nothing", inner(pg).evaluate("() => window.early === true") and answers(23) == [], answers(23))
+    inner(pg).tap(button); wait_state(pg, "answered")
+    check("...and half a second on it answers", [(x.get("choice"), x.get("by")) for x in answers(23)] == [("Ship", "Pat")], answers(23))
+    done(pg)
+
+    served = pat.request.get(BOARD + "/items/a25/answer-frame").text()
+    tags = re.findall(r'<button[^>]*name="choice"[^>]*>', served)
+    check("the page is served with the option buttons off", len(tags) == 3 and all(" disabled " in x for x in tags), tags)
+
+    pg = parent(pat, ("f", "/items/a25/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    box_of = lambda label: inner(pg).query_selector(f"form.hanswer button[name=choice]:has-text('{label}')").bounding_box()
+    mid_of = lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    ship, wait = mid_of(box_of("Ship")), mid_of(box_of("Wait"))
+    for to in (wait, (ship[0], 880)):
+        pg.mouse.move(*ship); pg.mouse.down(); pg.mouse.move(*to, steps=5); pg.mouse.up()
+    cdp = pat.new_cdp_session(pg)
+    touch = lambda kind, at=None: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": at[0], "y": at[1]}] if at else []})
+    touch("touchStart", ship); touch("touchMove", (ship[0], ship[1] + 60)); touch("touchMove", (ship[0], ship[1] + 160)); touch("touchEnd")
+    pg.wait_for_timeout(1500)
+    check("a press that slips off its button sends nothing, by mouse or by touch", answers(25) == [] and msgs(pg)[-1]["state"] == "open", answers(25))
+
+    inner(pg).evaluate("() => addEventListener('resize', () => { window.early = true; const b = document.querySelector('form.hanswer button[name=choice]'); window.wasOff = b.disabled; b.click() }, {once: true})")
+    pg.evaluate("() => { document.getElementById('f').style.width = '340px' }"); pg.wait_for_timeout(100)
+    pg.mouse.move(*mid_of(box_of("Ship"))); pg.mouse.down(); pg.wait_for_timeout(900); pg.mouse.up(); pg.wait_for_timeout(1500)
+    check("a frame resized under the finger holds its buttons off again", inner(pg).evaluate("() => window.early === true && window.wasOff === true"))
+    check("a press begun while they are held off and let go later sends nothing", answers(25) == [] and msgs(pg)[-1]["state"] == "open", answers(25))
+
+    COVER = "() => { const d = document.createElement('div'); d.id = 'cover'; d.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:%s'; document.body.appendChild(d) }"
+    covers = (("under a see-through layer", COVER % "transparent", "() => document.getElementById('cover').remove()"),
+              ("under a faint layer", COVER % "rgba(255,0,0,.02)", "() => document.getElementById('cover').remove()"),
+              ("faded out", "() => { document.getElementById('f').style.opacity = '0.01' }", "() => { document.getElementById('f').style.opacity = '' }"))
+    for what, lay, lift in covers:
+        pg.evaluate(lay); pg.wait_for_timeout(800)
+        inner(pg).click(button); pg.wait_for_timeout(1500)
+        check(f"buttons {what}: a press sends nothing and the frame says so", answers(25) == [] and i18n.EN["frame.covered"] in body_text(pg), (answers(25), body_text(pg)))
+        pg.evaluate(lift); pg.wait_for_timeout(1000)
+    check("...uncovered, the line goes", i18n.EN["frame.covered"] not in body_text(pg), body_text(pg))
+    inner(pg).tap(button); wait_state(pg, "answered")
+    check("...and the press answers", [x.get("choice") for x in answers(25)] == ["Ship"], answers(25))
+    done(pg)
+
+    pg = parent(pat, ("f", "/items/a26/answer-frame"), ("g", "/items/a27/answer-frame")); wait_state(pg, "open"); wait_state(pg, "open", "g"); pg.wait_for_timeout(800)
+    inner(pg, "g").tap(button); wait_state(pg, "answered", "g"); pg.wait_for_timeout(700)
+    check("several frames on one page: a press answers only its own item", [x.get("choice") for x in answers(27)] == ["Ship"] and answers(26) == [] and msgs(pg)[-1]["state"] == "open"
+          and inner(pg).query_selector("form.hanswer button[name=choice]:not([disabled])") is not None, (answers(26), answers(27), msgs(pg)[-1]))
+    done(pg)
+
+    pg = parent(pat, ("f", "/items/a24/answer-frame")); wait_state(pg, "open"); fits("one press, long unbroken words", pg); done(pg)
+    pg = pat.new_page(); said = []; pg.on("console", lambda m: said.append(m.text))
+    pg.goto(UNLISTED + "/"); pg.evaluate("(s) => add('f', s)", BOARD + "/items/a24/answer-frame"); pg.wait_for_timeout(3000)
+    drawn = [f for f in pg.frames if f.url.startswith(BOARD) and f.query_selector("#aframe")]
+    check("an unlisted parent cannot frame the buttons: nothing drawn, nothing recorded", drawn == [] and answers(24) == [] and any("frame-ancestors" in s for s in said), (drawn, said))
+    pg.close(); pat.close()
 
     # ---- every message of the run
     check("every message held exactly the contract's fields and a contract state", seen and all(set(m) == FIELDS and m["state"] in STATES and m["source"] == "stackshot" and m["v"] == 1 and isinstance(m["typing"], bool) and isinstance(m["height"], int) for m in seen),

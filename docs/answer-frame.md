@@ -29,7 +29,7 @@ POST /prefs/frame-origins
 - `theme` sets the colors. Without it, or with another value, the frame follows the device.
 - `surface=<name>` (optional) names the screen of the site that holds the frame, for the log of sends ([the request log](request-log.md#sends-from-the-pages)); without it a send from the frame is logged as `answer-frame`.
 
-The page is the answer block alone, as the home page's Your move draws it: the question, the item's draft if it has one, the option cards, the note box and Confirm. It draws no title and no link to the item; the page that holds it knows both. It is as tall as its content and fits a width of 390 px without scrolling.
+The page is the answer block alone, as the home page's Your move draws it: the question, the item's draft if it has one, the options, the note box and Send. An option is a one-press button (see [Sending an answer](#sending-an-answer)) or a card to pick before Confirm. It draws no title and no link to the item; the page that holds it knows both. It is as tall as its content and fits a width of 390 px without scrolling.
 
 ## What it shows
 
@@ -77,14 +77,27 @@ Frames of the same item on one page share the pick, the note, a send under way a
 
 ## Sending an answer
 
-Confirm (or the Send arrow) posts the form to the board's one answer route, `POST /items/<key>/answer`, with every check that route makes: a board session, the board's own origin, the token of this person and this item, and the reference of the question the form showed (a pick on a question rewritten since is not recorded). The answer is recorded under the signed-in member, as from the item's page. A request whose `Accept` header is exactly `application/json` gets `{"sent": "<code>"}` in place of the redirect, with the same codes the item page's notices read; nothing else about the route differs. The frame words those codes as the home page does, except a recorded answer, where it says only that the answer was recorded: the item may stay on the person's move for a step. A session's or a machine's token is not a board session and cannot answer here.
+**One press.** Where the item has stored options, or its ask has a Recommend part, each option is a button: a press sends it, with whatever the note box holds. Those are the items a chat page's one-tap buttons answer, except these, which keep a pick and then Confirm: an item with a draft to read first, a consent step, and a Yes / No question whose ask recommends neither. Nothing in the address, the parent's messages or the config turns one press on or off.
+
+A button takes no press it should not:
+
+- The page is served with the buttons off; its script turns them on.
+- For half a second after they are drawn, drawn again or the frame changes width, they are off, and a press begun then sends nothing when it is let go.
+- A press that slides off its button sends nothing.
+- They are locked while a send is under way.
+- Where the browser tracks visibility (`IntersectionObserver` with `trackVisibility`, as Chromium does), a press on buttons that the parent page covers or fades sends nothing and the frame says so; uncovered, they are off for half a second again. This also refuses a press while something legitimate lies over part of the options, such as a floating button of the parent's.
+- Each frame holds one item, so of several frames on a page a press answers only its own.
+
+The frame cannot see that the parent moved it on the page. A page that embeds it keeps a card from moving under a finger and keeps its own elements off the buttons.
+
+A press on a button, Confirm or the Send arrow posts the form to the board's one answer route, `POST /items/<key>/answer`, with every check that route makes: a board session, the board's own origin, the token of this person and this item, and the reference of the question the form showed (a pick on a question rewritten since is not recorded). The answer is recorded under the signed-in member, as from the item's page. A request whose `Accept` header is exactly `application/json` gets `{"sent": "<code>"}` in place of the redirect, with the same codes the item page's notices read; nothing else about the route differs. The frame words those codes as the home page does, except a recorded answer, where it says only that the answer was recorded: the item may stay on the person's move for a step. A session's or a machine's token is not a board session and cannot answer here.
 
 ## What protects it
 
 - Only this route's responses say who else may show them: `Content-Security-Policy: frame-ancestors 'self' <the viewing person's origins>` and no `X-Frame-Options`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every other response keeps what `stackshot/web/frame_guard.py` gives it. `frame-ancestors` is checked against every page above the frame, so a listed origin that is itself framed by another site shows nothing.
 - A GET writes nothing to the board's data. Loading the frame counts as a visit for the length of the sign-in, as opening any board page does.
 - What an item says is escaped, and the page's script reads its data from escaped attributes, never from text written into the script.
-- Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Answering takes two presses at two places (a card, then Confirm), nothing is picked beforehand, Confirm stays off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
+- Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Where the options are one-press buttons, one press answers, so a listed embedding page is trusted not to lay itself over the frame or move it under a finger (what the frame refuses of that itself is under [Sending an answer](#sending-an-answer)). Elsewhere answering takes two presses at two places (a card, then Confirm). Nothing is picked beforehand, Send and Confirm stay off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
 
 ## Known limit: an installed web app
 

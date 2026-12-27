@@ -1,5 +1,5 @@
 """answer_frame.py: the page of GET /items/<key>/answer-frame (docs/answer-frame.md is the contract): one item's answer block as the home page's Your move draws it (the question, the option cards,
-the note box, Send), for another site of the instance to show in a frame, and the script that tells that parent page the frame's height and state. The question, the form, the cards, the notices and
+the note box, Send), with each option a one-press button where one_press says so, for another site of the instance to show in a frame, and the script that tells that parent page the frame's height and state. The question, the form, the cards, the notices and
 the stylesheet are the board's own (ui/render_brief.py Board._css, ui/render_css.py); this module adds the page around them and the states a framed block goes through:
 
     open         he can answer (also after a send that failed, which the frame says in words)
@@ -18,11 +18,12 @@ from typing import Any
 
 from stackshot.core import config as _cfg, members as _members
 from stackshot.core.keep_span import unkeep
-from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, member_gates as _mgates, model as _model, option_labels as _ol
+from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, draft as _draft, member_gates as _mgates, model as _model, option_labels as _ol
 from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import item_words as _words, render as _r
+from stackshot.model.ask_shape import parse_ask
 from stackshot.model.item import meta_of
 
 esc = _r.esc
@@ -41,6 +42,14 @@ def last_answer(r: dict[str, Any]) -> dict[str, Any] | None:
     return next((a for a in reversed(_r.answers_of(r)) if a.get("kind") == "decision" and not a.get("step") and a.get("via") != "mail"), None)
 
 
+def one_press(r: dict[str, Any], member: str = "") -> bool:
+    """True when a press on an option sends it (the items a chat page's one-tap buttons answer: stored options, or an ask with a Recommend part). Else a pick and then Confirm: an item with a draft to read
+    first, a consent step, and a Yes / No question whose ask recommends neither."""
+    if _draft.of(r) or _consent_step.asks(meta_of(r), member):
+        return False
+    return bool(_r.open_options(r, member)) or parse_ask(_r.open_ask(r, member)) is not None
+
+
 def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float | None, member: str = "") -> tuple[str, Any]:
     """The frame's state of the item for a signed-in member, with what it draws: ("open", (question html, form html)), ("answered", the answer record), ("changed", None) or ("closed", None).
     `was` is the reference (model/ask_ref.py) of the question this frame first drew ("" when it has drawn none) and `since` when it first drew that question, or, before it has drawn one, when
@@ -51,7 +60,7 @@ def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float |
     lst = _home.list_of(mod, member, meta) if mod.state == _model.WAITING else _home.list_of(mod)      # a waiting item is on a member's move only by the consent step, which asks one member (model/consent_step.py)
     mine = lst == _home.YOUR_MOVE and (not member or _mgates.may_answer(meta, member) or _consent_step.asks(meta, member))      # on his move, by the same rule as the home page's list (a closed item is in none)
     if mine:
-        ask = board.home_ask(r, token, member)
+        ask = board.home_ask(r, token, member, one_press(r, member))
         if ask and (_r.open_options(r, member) or _r.yesno_options(r)):      # with cards to pick from
             return ("changed", None) if was and _r.question_ref(r) != was else ("open", ask)
     a = last_answer(r)
@@ -115,7 +124,7 @@ def page(body: str, *, key: str, state: str, href: str, origins: list[str], lang
     """The whole frame page, drawn in the request's language (the caller sets it, i18n.use(lang)). `key` is the item as the address names it (what the messages carry), `href` the board link the
     script falls back to, `channel` what two frames of one item share their pick and note over ("" = nothing to share), `theme` "dark", "light" or "" for the device's own."""
     data = {"item": key, "state": state, "ref": ref, "chan": channel, "drawn": f"{drawn:.6f}", "href": href, "origins": json.dumps(origins), "msgs": json.dumps(_notices()),
-            "quiet": " ".join(_QUIET), "lines": json.dumps({"changed": _t("frame.changed"), "closed": _t("frame.closed"), "answered": _t("frame.sent"), "link": _t("frame.open_board"), "signed_out": _t("frame.signed_out"), "signed_out_link": _t("frame.signed_out_link")})}
+            "quiet": " ".join(_QUIET), "lines": json.dumps({"changed": _t("frame.changed"), "closed": _t("frame.closed"), "answered": _t("frame.sent"), "link": _t("frame.open_board"), "signed_out": _t("frame.signed_out"), "signed_out_link": _t("frame.signed_out_link"), "covered": _t("frame.covered")})}
     attrs = " ".join(f'data-{k}="{esc(v)}"' for k, v in data.items())      # everything the script reads is an escaped attribute: no value is written into script text
     font_css = str(_cfg.get("instance", "font_css") or "")
     # _css(None): the board's stylesheet reads nothing of a board, and a signed-out page is drawn without opening the store
@@ -145,6 +154,10 @@ body.aframe::before,body.aframe::after{display:none}
 .afpick .adesc{white-space:pre-line}
 .aftext{margin:8px 0 0;white-space:pre-wrap}
 #afmsg .isent{margin:8px 0 0}
+#aframe .acards .apress{width:100%;min-height:44px;grid-template-columns:minmax(0,1fr);align-content:center;line-height:1.5}
+#aframe .acards .apress.arec{border-color:var(--acc)}
+#aframe .acards .apress:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#aframe .acards .apress:disabled{opacity:.5;cursor:default}
 """
 
 # The frame's script. What it holds: the state and what the parent is told of it (post: height, state, typing; only ever to a configured origin by name), the parent's two requests (refresh,
@@ -161,6 +174,13 @@ function J(n,d){try{return JSON.parse(A(n))||d}catch(e){return d}}
 var item=A('item'),since=A('drawn'),origins=J('origins',[]),msgs=J('msgs',{}),lines=J('lines',{}),quiet=A('quiet').split(' ');
 var state=A('state'),first=state,was=state==='open'?A('ref'):'',typing=false,busy=false,mine=false,seq=0,last='',drafts={},bc=null,bcName='',watch=0;
 function form(){return M.querySelector('form.hanswer')}
+var armed=0,down=0,eye=null,shown=null,covered=false,wide=window.innerWidth;
+function choices(){var f=form();return f?[].slice.call(f.querySelectorAll('button[name=choice]')):[]}
+function hold(){var off=busy||performance.now()<armed;choices().forEach(function(b){b.disabled=off})}
+function arm(){armed=performance.now()+500;hold();setTimeout(hold,510)}
+function look(){if(eye)eye.disconnect();eye=null;shown=null;covered=false;var b=choices()[0];if(!b||!window.IntersectionObserver)return;
+eye=new IntersectionObserver(function(es){var e=es[es.length-1];if(e.isVisible===undefined)return;var now=e.isIntersecting&&e.isVisible;covered=e.isIntersecting&&!e.isVisible;
+if(now&&shown===false){arm();if(state==='open'&&M.querySelector('#afmsg .icovered'))say('','')}shown=now},{threshold:[0],trackVisibility:true,delay:100});eye.observe(b.parentNode)}
 function box(f){return f&&f.querySelector('textarea')}
 function isNote(t){return !!(t&&t.tagName==='TEXTAREA'&&M.contains(t))}
 function post(){if(!framed)return;var m={source:'stackshot',kind:'answer-frame',v:1,item:item,height:Math.ceil(document.body.getBoundingClientRect().height),state:state,typing:typing},s=JSON.stringify(m);
@@ -176,7 +196,7 @@ function lock(on){var f=form();busy=on;if(!f)return;var b=f.querySelector('butto
 if(on)f.setAttribute('aria-busy','true');else f.removeAttribute('aria-busy');
 [].forEach.call(f.querySelectorAll('input[name=choice],button'),function(x){x.disabled=on});box(f).readOnly=on;
 if(b){if(on)b.setAttribute('aria-busy','true');else b.removeAttribute('aria-busy')}
-if(!on&&window.ssCards)ssCards.sync(f)}
+if(!on){arm();if(window.ssCards)ssCards.sync(f)}}
 function tell(m){if(bc)try{bc.postMessage(m)}catch(e){}}
 function share(){var f=form();if(f&&state==='open'&&!busy)tell({k:'edit',ref:A('ref'),pick:picked(f),note:box(f).value})}
 function join(){var n=A('chan');if(n===bcName||!window.BroadcastChannel)return;if(bc)bc.close();bc=null;bcName=n;if(!n)return;
@@ -201,7 +221,7 @@ keep();M.querySelector('#afbody').innerHTML=n.querySelector('#afbody').innerHTML
 ['ref','chan','href'].forEach(function(k){M.setAttribute('data-'+k,n.getAttribute('data-'+k)||'')});
 state=next;M.setAttribute('data-state',next);busy=false;
 if(next==='open'){if(!was){was=ref;since=n.getAttribute('data-drawn')}f=form();if(f&&drafts[ref])put(f,drafts[ref]);grow(box(f))}
-join();document.dispatchEvent(new Event('stackshot:swapped'));typing=isNote(document.activeElement);post();hello()}
+arm();look();join();document.dispatchEvent(new Event('stackshot:swapped'));typing=isNote(document.activeElement);post();hello()}
 function refresh(){if(busy)return Promise.resolve();var s=++seq;return load().then(function(n){if(s===seq&&!busy){var before=state;show(n);return before!==state?state:''}},function(){})}
 function fall(code){var s=code==='decision'?'answered':code==='stale'||code==='stalenote'?'changed':'closed',b=M.querySelector('#afbody');b.textContent='';
 var p=document.createElement('p');p.className='afline';p.textContent=lines[s]||'';b.appendChild(p);
@@ -215,14 +235,18 @@ if(quiet.indexOf(res.code)>=0){lock(false);to('open');say(m[0],m[1]);return}
 delete drafts[ref];var s=++seq;
 load().then(function(n){if(s!==seq)return;var f=form();if(f){box(f).value='';put(f,{pick:'',note:''})}lock(false);show(n);delete drafts[ref];say(m[0],m[1])},
 function(){if(s!==seq)return;busy=false;say(m[0],res.code==='decision'?'':m[1]);fall(res.code)})}
-function send(f,submitter){var ref=A('ref'),data=new URLSearchParams(new FormData(f)),ctl=window.AbortController?new AbortController():null,timer=ctl&&setTimeout(function(){ctl.abort()},60000);
-if(!picked(f)&&!box(f).value.trim())return;
-data.set('act','answer');seq++;say('','');tell({k:'sending',ref:ref,pick:picked(f),note:box(f).value});mine=true;lock(true);to('sending');
+function send(f,submitter){var ref=A('ref'),data=new URLSearchParams(new FormData(f)),choice=submitter&&submitter.name==='choice'?submitter.value:picked(f),ctl=window.AbortController?new AbortController():null,timer=ctl&&setTimeout(function(){ctl.abort()},60000);
+if(!choice&&!box(f).value.trim())return;
+if(choice)data.set('choice',choice);data.set('act','answer');seq++;say('','');tell({k:'sending',ref:ref,pick:choice,note:box(f).value});mine=true;lock(true);to('sending');
 fetch(f.getAttribute('action'),{method:'POST',body:data,credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'},signal:ctl?ctl.signal:undefined})
 .then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}if(r.ok&&j&&typeof j.sent==='string')return {code:j.sent};
 if(r.status>=500)return {why:SST('js.brief.unsure'),lost:1};
 t=String(t||'').replace(/\s+/g,' ').trim();return {why:!r.ok&&t&&t.length<400&&!/^</.test(t)?t:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}})}).catch(function(){return {why:SST('js.brief.unsure'),lost:1}})
 .then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why,lost:res.lost});finish(ref,res)})}
+document.addEventListener('pointerdown',function(){down=performance.now()},true);
+document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||!t.closest('form.hanswer button[name=choice]'))return;
+if(performance.now()<armed||(e.detail>0&&down<armed)){e.preventDefault();return}
+if(covered){e.preventDefault();say('warn icovered',lines.covered)}},true);
 document.addEventListener('submit',function(e){var f=e.target;if(f!==form())return;e.preventDefault();if(!busy&&state==='open')send(f,e.submitter)});
 document.addEventListener('input',function(e){if(!M.contains(e.target))return;if(isNote(e.target))grow(e.target);share();post()});
 document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('form.hanswer input[name=choice]')){share();post()}});
@@ -233,9 +257,9 @@ window.addEventListener('message',function(e){if(!framed||e.source!==window.pare
 var d=e.data;if(!d||typeof d!=='object'||typeof d.source!=='string'||d.kind!=='answer-frame'||d.v!==1)return;
 if(d['do']==='refresh')refresh();else if(d['do']==='theme'&&(d.theme==='dark'||d.theme==='light')){root.setAttribute('data-theme',d.theme);post()}});
 function back(){if(state==='signed_out'&&document.visibilityState!=='hidden')refresh()}
-window.addEventListener('focus',back);document.addEventListener('visibilitychange',back);window.addEventListener('pageshow',function(e){if(e.persisted)back()});
+window.addEventListener('focus',back);document.addEventListener('visibilitychange',back);window.addEventListener('pageshow',function(e){if(e.persisted){arm();back()}});
 window.addEventListener('pagehide',function(){if(busy&&mine)tell({k:'gone',ref:A('ref')})});
-window.addEventListener('resize',function(){grow(box(form()));post()});
+window.addEventListener('resize',function(){if(window.innerWidth!==wide){wide=window.innerWidth;arm()}grow(box(form()));post()});
 document.addEventListener('toggle',post,true);window.addEventListener('load',post);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(post);
 if(window.ResizeObserver)new ResizeObserver(function(){post()}).observe(document.body);
-grow(box(form()));join();post();hello()})();</script>"""
+arm();look();grow(box(form()));join();post();hello()})();</script>"""
