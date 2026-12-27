@@ -1931,7 +1931,7 @@ with sync_playwright() as p:
     ct_cnt = lambda: pg.text_content("#ct-cnt")
     ct_names = lambda: pg.locator("#ct-list .ct-use").all_inner_texts()
     ctx = br.new_context(viewport={"width": 1100, "height": 800}, color_scheme="dark"); ctx.route(re.compile(r"^http://board\.test/"), ct_handler); pg = ctx.new_page()
-    pg.goto("http://board.test/"); pg.wait_for_timeout(150); ct_show(pg); pg.click("#ct-btn"); ct_until(pg, lambda: ct_cnt() == "0 of 50 saved")
+    pg.goto("http://board.test/"); pg.wait_for_timeout(150); ct_show(pg); pg.click("#ct-btn"); ct_until(pg, lambda: ct_cnt() == "0 of 50 saved"); pg.wait_for_timeout(100)
     check("colors: opening the panel reads the saved list once (a GET of the board's own address) and shows the count", ct_mode["calls"] == [("GET", "/colors/combos")] and pg.text_content("#ct-cnt") == "0 of 50 saved" and pg.locator("#ct-list li").count() == 0, (ct_mode["calls"], pg.text_content("#ct-cnt")))
     pg.click(".ct-preset[data-p=rose]"); pg.fill("#ct-name", "Trial A"); pg.click("#ct-save"); ct_until(pg, lambda: ct_note() == "Saved Trial A."); got = _cc.listing()
     check("colors: Save under a name stores the 14 resolved values on the server (via board) and lists it; the note says Saved", len(got) == 1 and got[0]["name"] == "Trial A" and got[0]["via"] == "board" and len(got[0]["values"]) == 14
@@ -1972,7 +1972,7 @@ with sync_playwright() as p:
     pg.evaluate("() => { window.__fetch0 = window.fetch; window.__held = []; window.fetch = () => new Promise(res => window.__held.push(res)); }")
     pg.tap("#ct-btn"); pg.wait_for_timeout(60); pg.tap("#ct-btn"); pg.wait_for_timeout(100)
     pg.evaluate("() => { document.getElementById('ct-pop').scrollTop = 0; }"); before = pg.evaluate(CT_END)
-    pg.evaluate(ct_ans(["Held"])); ct_until(pg, lambda: ct_names() == ["Held"]); after = pg.evaluate(CT_END)
+    pg.evaluate(ct_ans(["Held"])); ct_until(pg, lambda: ct_names() == ["Held"]); pg.wait_for_timeout(100); after = pg.evaluate(CT_END)
     check("colors: a saved list that answers after the person scrolled the panel up does not snap it back to the end (the panel is long here: fields open at 360 px)", before[2] and before[0] == 0 and after[0] == 0 and not after[1] and pg.locator("#ct-list .ct-use").all_inner_texts() == ["Held"], (before, after))
     pg.evaluate("() => { const p = document.getElementById('ct-pop'); p.scrollTop = p.scrollHeight; }"); pg.fill("#ct-name", "Held"); pg.tap("#ct-save"); pg.wait_for_timeout(60)
     pg.evaluate("() => { const p = document.getElementById('ct-pop'); p.scrollTop = p.scrollHeight; }")
