@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from stackshot.core import nums as _nums
 from stackshot.fleet import caller_keys as _keys
 from stackshot.service import machines_list as _list
 
@@ -45,7 +46,7 @@ def _texts(v: Any) -> list[str]:
 
 def _time(v: Any) -> float | None:
     """A stored time as a number: a finite number of 0 to the list's bound that is no bool, else None (a hand-edited file may hold anything)."""
-    n = _list._num(v)
+    n = _nums.finite_or_none(v, _list.NUMBER_MAX)
     return n if n is not None and n >= 0 else None
 
 
