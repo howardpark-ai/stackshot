@@ -537,6 +537,18 @@ def update_unlocked(call: UpdateArgs) -> str:
         if steps_on or not marks:      # on a closed item the checklist is not read at all (no steps above), and the refusal above already says that: its marks are not refused a second time for finding no step
             fc.add(f"Refused: {e}")
         done_ix, drop_ix, reword_ix, marks_bad = [], [], {}, True      # the marks of this call cannot be read: what depends on them is judged once they can
+    if not (marks_bad or closing or call.clear_next or server_next or str(call.step or "").strip()) and (done_ix or drop_ix) and next.strip():      # next still lists a step this call marks: the mark is explicit, so the line leaves next
+        kept, clash = _steps.relisted(steps_old, next, {*done_ix, *drop_ix} - _settle.SERVER_MARKS.get())      # only a mark the writer passed: one step_settle.py added says nothing about the writer's line
+        listed = {_steps.key(c) for c in kept}
+        made_line = _hs.recorded(meta)
+        unsure = any(s_["status"] == _steps.OPEN and s_.get("writer") and _handoff.ho_same(str(s_["writer"]), next_writer) and _steps.key(s_["text"]) not in listed
+                     and not (made_line and _hs.same_line(s_["text"], made_line)) and i not in {*done_ix, *drop_ix, *reword_ix}
+                     for i, s_ in enumerate(steps_old))      # a step of the writer's that next leaves out too: the mark may name the wrong step, so the call stays refused (steps.apply)
+        if clash and kept and not unsure:
+            next = "\n".join(kept)
+            one = len(clash) == 1
+            _calls.fixed("next-relisted", f"next still listed {'a step' if one else 'steps'} this call marks done or dropped, so {'that line was' if one else 'those lines were'} left out of next: "
+                         + "; ".join(_clip_line(c, 90) for c in clash) + f". If {'it is' if one else 'one is'} still to do, write it as a new line of next", fields=["next"])
     if closing and steps_old and not marks_bad and (_writes.session_next() or _writes.close_tool()):      # a session's close ticks its own steps only: another session's open step is never settled by it
         fc.call(_gates.gate_close_steps, gid, steps_old, _steps.others_open(steps_old, lambda w: not w or _handoff.ho_same(w, next_writer), {*done_ix, *drop_ix}, lambda nm: _handoff.ho_same(nm, next_writer)))
     elif closing and steps_old and marks_bad and (_writes.session_next() or _writes.close_tool()):
@@ -576,7 +588,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                     his_rw[i] = text
                 continue
             if w and not _handoff.ho_same(w, next_writer):
-                fc.add(f"Refused: reword: step {i + 1} is a line of {_session_label(w) or w}, not of this write's sender; only the session that wrote a step rewords it (ask it, or mark the step done or dropped)")
+                fc.add(f"Refused: reword: step {i + 1} is a line of {_session_label(w) or w}, not of this write's sender; only the session that wrote a step rewords it. Take it out of reword and send the call again: to replace the step, pass dropped=[{i + 1}] and write yours as a new line of next; otherwise ask its writer")
                 bad_rw.add(i)
                 continue
             if _writes.session_next() and _nr.grows(_steps.first_line(steps_old[i]["text"]), _steps.first_line(text)):       # N3 holds for a reword as for a rewritten line: the old text plus added words is progress, which goes on the page
