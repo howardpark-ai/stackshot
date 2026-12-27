@@ -120,6 +120,9 @@ for name, events, lines, want in (
 ):
     got = rs.stage_of(events, log(*lines), NOW)
     check(f"events: {name}", got is not None and (got.key, round((NOW - got.since) / 60)) == want, got)
+try: got = rs.stage_of("[" * 100000 + "\n", log(*M), NOW)
+except RecursionError as e: got = f"raised {type(e).__name__}"
+check("events: a line nested too deep to read is passed over like any other that does not read", got is not None and got[0] == "main_tests", got)
 got = rs.stage_of(ev(60, "queue", "enqueued"), log(ENQ, line(59.5, "FAILED at merge queue: no")), NOW)
 check("events: a failure the log says and no event does clears the stage, however soon after the last event", got is None, got)
 got = rs.stage_of(E + ev(20, "", "failed"), log(*M), NOW)

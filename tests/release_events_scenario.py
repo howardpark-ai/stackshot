@@ -80,8 +80,9 @@ with tempfile.TemporaryDirectory(prefix="relevents-") as d:
     head = f'set -euo pipefail\nLOGDIR=$1\n{FN}pr=5\n'
     os.mkfifo(os.path.join(d, "pr-9.events.jsonl"))
     t0 = time.time()
-    r = subprocess.run([bash, "-c", head + 'EV_PRS="9 8" stage_event done deployed\necho "after ${EV_OFF:-on}"', "bash", d], capture_output=True, text=True, timeout=30)
-    check("4 a FIFO at the events path is not opened: no wait, and the next PR's file is written", r.returncode == 0 and r.stdout == "after on\n" and time.time() - t0 < 5 and pathlib.Path(d, "pr-8.events.jsonl").is_file(), (time.time() - t0, r.stdout, r.stderr))
+    os.symlink("/dev/zero", os.path.join(d, "pr-10.events.jsonl")); os.symlink(os.path.join(d, "pr-11.events.jsonl"), os.path.join(d, "pr-11.events.jsonl"))
+    r = subprocess.run([bash, "-c", head + 'EV_PRS="9 10 11 8" stage_event done deployed\necho "after ${EV_OFF:-on}"', "bash", d], capture_output=True, text=True, timeout=30)
+    check("4 a FIFO, a device or a link to itself at the events path is not opened: no wait, and the next PR's file is written", r.returncode == 0 and r.stdout == "after on\n" and time.time() - t0 < 5 and pathlib.Path(d, "pr-8.events.jsonl").is_file(), (time.time() - t0, r.stdout, r.stderr))
     slow = pathlib.Path(d, "bin"); slow.mkdir()
     (slow / "bash").write_text("#!/bin/sh\nexec sleep 30\n"); (slow / "bash").chmod(0o755)       # the writing child, stalled
     t0 = time.time()

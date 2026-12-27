@@ -41,6 +41,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch
 sys.path.insert(0, os.path.join(STACK, "tools"))
 import release_speed_report as RS
+from _odd_files import MB_MAX, ODD, reads
 
 tmp = _scratch.mkdtemp(prefix="relspeed-"); T = pathlib.Path(tmp)
 TOOL = os.path.join(STACK, "tools", "release_speed_report.py")
@@ -881,6 +882,18 @@ w.log(303, [(T0, S), (T0 + mins(9), "done: abc1234, restarted app.service "), (T
 got = [[(k, int((t - T0).total_seconds() // 60)) for t, k, _ in s["events"]] for s in RS.read_segments(str(w.logs / "pr-303.log"), SLUG, [])]
 check("events: a lost start event gives nothing to the release before, and a lost event keeps the log's line", got == [[("done", 9)], [("checks_pass", 31), ("done", 39)]], got)
 w.log(302, [(T0, "words no table knows")])
+for what, plant in ODD:
+    p = w.logs / "pr-304.events.jsonl"; p.unlink(missing_ok=True); plant(p)
+    (w.logs / "pr-304.log").write_text(""); w.log(304, [(T0, f"release of PR #304 starts in /srv/widgets ({SLUG})"), (T0 + mins(9), "done: abc1234, restarted app.service ")])
+    got, grew = reads(f"import sys\nsys.path.insert(0, {os.path.dirname(TOOL)!r})\nimport release_speed_report as RS\nnotes = []", f"[[k for s in RS.read_segments({str(w.logs / 'pr-304.log')!r}, {SLUG!r}, notes) for _, k, _ in s['events']], notes]")
+    check(f"events: {what} in the place of the events file: the log is read, and a note says why the events are not", got == [["done"], [f"the events {p} cannot be read: not a regular file"]] and grew < MB_MAX, (got, grew))
+p.unlink()
+p.write_text("[" * 200000 + "\n" + ev(T0 + mins(8), "done"))
+try: got = [k for s in RS.read_segments(str(w.logs / "pr-304.log"), SLUG, []) for _, k, _ in s["events"]]
+except RecursionError as e: got = type(e).__name__
+check("events: a line nested too deep to read is passed over, and the next one is read", got == ["done", "done"], got)
+p.write_text('{"x": "' + "y" * (RS.EVENTS_MAX + 10) + '"}\n' + ev(T0 + mins(8), "done"))
+check("events: of a file that has grown past any release's, only the end is read", [k for s in RS.read_segments(str(w.logs / "pr-304.log"), SLUG, []) for _, k, _ in s["events"]] == ["done", "done"] and len(RS.events_text(str(p))) == RS.EVENTS_MAX)
 check("events: a release only the events name is read, under its repository", RS.read_segments(str(w.logs / "pr-302.log"), SLUG, []) == [] and [k for _, k, _ in RS.read_segments(str(w.logs / "pr-302.log"), "acme/other", [])[0]["events"]] == ["done"])
 
 
