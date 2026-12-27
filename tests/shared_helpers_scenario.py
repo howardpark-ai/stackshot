@@ -1,4 +1,4 @@
-"""Scenario test for the shared helpers of core/: atomic.py (a file replaced whole), statefile.py (a state file read), proc.py (a child process), text.py and nums.py.
+"""Scenario test for the shared helpers of core/: atomic.py (a file replaced whole), statefile.py (a state file read), proc.py (a child process), flock.py (a file lock), text.py and nums.py.
 A scratch folder and this Python as the one child process; no live store, no network, no server.
 
     tests/run-suite shared_helpers        → exit 0 / 1"""
@@ -8,7 +8,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch
 
-from stackshot.core import atomic, nums, proc, statefile, text
+from stackshot.core import atomic, flock, nums, proc, statefile, text
 
 fails = []; ran = []
 def check(name, ok, detail=""):
@@ -110,6 +110,37 @@ check("run: stdout and stderr come back as bytes, and a nonzero exit does not ra
 e = raised(lambda: proc.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.2))
 check("run: the time limit raises TimeoutExpired", isinstance(e, subprocess.TimeoutExpired), e)
 check("run: a call with no time limit is refused", isinstance(raised(lambda: proc.run([sys.executable, "-V"])), TypeError) and isinstance(raised(lambda: proc.git(T, "status")), TypeError))
+
+# ---- flock.held
+import fcntl
+
+def is_free(path):
+    """whether another open of `path` can take the lock now"""
+    with open(path, "a") as g:
+        try: fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: return False
+        fcntl.flock(g, fcntl.LOCK_UN)
+        return True
+
+lk = T / "locks" / "deeper" / "a.lock"
+with flock.held(lk):
+    check("flock.held: makes the folder, and the lock is taken inside the block", lk.is_file() and not is_free(lk))
+check("flock.held: free after the block, the file stays", lk.is_file() and is_free(lk))
+
+def body():
+    with flock.held(str(lk)): raise KeyError("body")
+check("flock.held: a failing block raises its own error and frees the lock", isinstance(raised(body), KeyError) and is_free(lk))
+lk.write_text("kept")
+with flock.held(lk, mode="a"): pass
+kept = lk.read_text()
+with flock.held(lk): pass
+check("flock.held: mode a leaves the file's text, the default w empties it", (kept, lk.read_text()) == ("kept", ""), (kept, lk.read_text()))
+real_fcntl, flock.fcntl = flock.fcntl, None
+try:
+    with flock.held(lk): unlocked = is_free(lk)
+finally:
+    flock.fcntl = real_fcntl
+check("flock.held: without fcntl the file is opened and no lock is taken", unlocked)
 
 # ---- text and numbers
 check("one_line: runs of white space become one space, the ends are trimmed", text.one_line("  a \n\t b\r\n c ") == "a b c")

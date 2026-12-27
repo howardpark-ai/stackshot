@@ -89,10 +89,11 @@ sys.exit(1 if bad else 0)
         check("the puller and every module it loaded import with fcntl, pwd, grp, termios, resource, pty and syslog refused", rc == 0 and "bad []" in out, out)
 
         rc, out = run("""
-import importlib
+import importlib, sys
 for m in ("inbox", "inbox_holds", "clients", "push"):
-    mod = importlib.import_module("stackshot.fleet." + m)
-    assert mod.fcntl is None, m
+    importlib.import_module("stackshot.fleet." + m)
+for m in ("stackshot.core.flock", "stackshot.fleet.clients"):
+    assert sys.modules[m].fcntl is None, m
 print("fleet modules ok")
 """)
         check("fleet/inbox.py, inbox_holds.py, clients.py and push.py import with fcntl refused", rc == 0 and "fleet modules ok" in out, out)
