@@ -87,6 +87,8 @@ for d in ("store", "state", "secrets", "fleet"): (T / d).mkdir()
 import uvicorn
 from stackshot.core import config as _cfg
 from stackshot.web import server
+from stackshot.core import readonly as _ro
+from stackshot.service import vm_github as _svc
 from stackshot.fleet import client
 
 check("the shipped example leaves the route off", _cfg.get("vm_github", "machine") == "" and _cfg.get("vm_github", "write") == [])
@@ -198,6 +200,51 @@ check("a cut revocation: 502, nothing served", st == 502 and "ghs_" not in text,
 check("a cut revocation does not stop the others", len(MINTED) - before == 2 and REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
 check("a cut revocation: each said, no token", sum("could not be revoked" in ln for ln in said) == 2 and "ghs_" not in "".join(said), said)
 MODE["wider"], MODE["cut"] = "", ""
+
+# an unexpected error (no Failed) after the tokens were made: each is revoked, and the line says its type alone
+real = _svc._checked
+
+
+def broken(owner, perms, names, got):
+    if owner == "acme-org":
+        raise RuntimeError("leaky-text-marker " + got["token"])
+    return real(owner, perms, names, got)
+
+
+before, gone = len(MINTED), len(REVOKED)
+_svc._checked = broken
+try:
+    st, text, _h = call(VM)
+finally:
+    _svc._checked = real
+said = lines()
+check("an unexpected error: 500, nothing served", st == 500 and "ghs_" not in text and "leaky-text-marker" not in text, (st, text))
+check("an unexpected error: the earlier tokens are revoked", len(MINTED) - before == 2 and REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
+check("an unexpected error: the line holds its type, never its text", said == ["vm-github: machine=builder-vm failed: RuntimeError"], said)
+
+# ---- a read-only standby copy mints nothing
+before = len(ASKED)
+_ro._reload_for_test(True)
+try:
+    st, text, _h = call(VM)
+finally:
+    _ro._reload_for_test(False)
+check("standby: 503, GitHub not asked", st == 503 and text == _ro.REFUSAL and len(ASKED) == before, (st, text, ASKED[before:]))
+lines()
+
+# ---- a table in an included base does not count
+(T / "base.toml").write_text(f'[vm_github]\nmachine = "builder-vm"\napp_dir = "{APP}"\nwrite = ["acme-org/app"]\n')
+(T / "board.toml").write_text('include = "base.toml"\n')
+loaded = _cfg.load(T / "board.toml")
+kept, _cfg.CFG = _cfg.CFG, loaded
+try:
+    check("a base's table leaves the route off", _svc.machine() == "", loaded.get("vm_github"))
+    check("a base's table is said in one line", [n for n in _cfg.notes() if "vm_github" in n] == ["[vm_github] in the included base is not read: only the board's own config file counts"], _cfg.notes())
+finally:
+    _cfg.CFG = kept
+(T / "board.toml").write_text(f'include = "base.toml"\n[vm_github]\nmachine = "own-vm"\napp_dir = "{APP}"\nread = ["acme/notes"]\n')
+own = _cfg.load(T / "board.toml")["vm_github"]
+check("the board's own table counts, with nothing of the base's", own == {"machine": "own-vm", "app_dir": str(APP), "read": ["acme/notes"]}, own)
 
 # ---- a config or a key that cannot be used
 for label, conf in (("one owner in both lists", {**CONF, "read": ["acme-org/other"]}), ("a repo that is no owner/name", {**CONF, "write": ["stackshot"]}),

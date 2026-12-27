@@ -11,6 +11,7 @@ reload unit cover the base too, so an edit of the base alone reloads. Secrets st
 
 The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings of the server, not of one board: they are written once, in the instance config
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
+The tables of BOARD_FILE_ONLY hand out access, so they count in the board's own file alone: one in an included base is dropped, and notes() says so.
 The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
@@ -99,6 +100,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
 )
+BOARD_FILE_ONLY = ("vm_github",)                          # read from the board's own file alone, never from an included base (service/vm_github.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -110,9 +112,11 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
-    its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read."""
+    its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read.
+    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read."""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
+    base_ignored: tuple[str, ...] = ()
 
 
 def _members_file(cfg: dict[str, Any]) -> str | None:
@@ -172,7 +176,10 @@ def _read_file(p: Path) -> dict[str, Any]:
         raise IncludeError(f"{p}: include {bp} is not valid TOML ({e})") from None
     if "include" in base:
         raise IncludeError(f"{p}: include {bp} itself has an include line; only one level is read, so move its keys into the base or the board file")
-    return _merge(base, own)
+    dropped = [t for t in BOARD_FILE_ONLY if base.pop(t, None)]
+    out = Loaded(_merge(base, own))
+    out.base_ignored = tuple(dropped)
+    return out
 
 
 def read(p: Path = PATH) -> Loaded:
@@ -181,7 +188,9 @@ def read(p: Path = PATH) -> Loaded:
     (a ValueError) for a base that is missing, unreadable or no TOML, a value that is no non-empty string, or an `include` inside the base; the key itself is not in the result.
     When `p` is a board of the instance other than the main one, the INSTANCE_TABLES and INSTANCE_KEYS of the result are the instance config's (see Loaded); a board behind a front door
     whose instance config cannot be read raises IncludeError."""
-    out = Loaded(_read_file(p))
+    raw = _read_file(p)
+    out = Loaded(raw)
+    out.base_ignored = getattr(raw, "base_ignored", ())
     door, ip = _members_file(out), _other_instance_file(p)
     if door is None or ip is None:
         return out

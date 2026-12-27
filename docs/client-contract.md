@@ -536,12 +536,13 @@ stackshot/fleet/client.py get job-drift [--json] [--board <name>]    # exit 0 no
 
 ## GitHub tokens for one VM
 
-`POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]` (stackshot.example.toml); with it unset the route is 404 and writes no line of its own (the request log still has the request).
+`POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]` (stackshot.example.toml); from the board's own config file (a table in an included base is not read). With it unset the route is 404 and writes no line of its own (the request log still has the request).
 
 - **Auth.** The machine token `[vm_github] machine` names, and no other: another machine's token is 403; no token, a pass, a session's key or a sign-in is 401. The body and the query are never read. The verb sends this machine's token, as every verb does, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
 - **Answer.** `{"tokens": {"<owner, lower case>": {"token", "expires_at", "repositories": ["owner/name"], "permissions": {...}}}}`: one token per owner, one hour each (`expires_at` in epoch seconds). The client writes exactly this object, mode 0600, replaced whole.
 - **Picking.** A caller takes the entry of the repository's owner.
-- **Refused.** 503 for a config that cannot be used; 502 when GitHub does not give exactly what was asked. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
+- **Refused.** 503 for a config that cannot be used (the lists, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
+- **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the machine token stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also remove the `[vm_github] machine` setting.
 
 ## A hook's catch of a turn that signed off with no question
 

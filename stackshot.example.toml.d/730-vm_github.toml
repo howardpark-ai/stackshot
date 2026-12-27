@@ -1,7 +1,7 @@
 
 [vm_github]                                         # GitHub installation tokens for one VM, minted here so the GitHub App's private key stays on this machine
                                                     # (stackshot/service/vm_github.py; `stackshot client vm-github-tokens` in the VM). Off until machine, app_dir and a repo list are set.
-                                                    # Put it in the one board's own file, never in an included base.
+                                                    # Put it in the one board's own file: a table in an included base is not read.
 machine = ""                                        # the name of the one machine token (`stackshot client mint <name>`) that may fetch
 app_dir = ""                                        # the folder with app.json (app_id, installations = owner -> installation id) and the App's private key (*.pem)
 write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
