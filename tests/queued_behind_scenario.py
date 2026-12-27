@@ -91,7 +91,7 @@ from stackshot.model import queued as Q, model as MODEL
 from stackshot.tools import next_report as NR
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-_env.no_push()
+telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
     """The server's `time` module for the passes below: each is given its `now`, and the saves stamp from the server's own clock."""
     t = None
