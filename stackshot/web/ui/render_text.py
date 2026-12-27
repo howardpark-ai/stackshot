@@ -368,9 +368,9 @@ def md_block(text):
 def md_inline(text):
     """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
     text, md = _keep.unkeep(str(text or "")), _md()
-    return linkify(text) if md is None else _inline(text, _board_host(), board_canvas_base(), mockup_hosts())
+    return linkify(text) if md is None else _inline(text, _i18n.current(), _i18n.signature(), _board_host(), board_canvas_base(), mockup_hosts())
 @functools.lru_cache(maxsize=8192)
-def _inline(text, _own_host, _canvas, _mockups):
-    """md_inline's parse, kept: a list draws the same lines on every draw and parsing is most of what a line costs. The HTML depends on the text and on the three settings in the key alone (the board's own host, its canvas address, the hosts that serve mockups), so a change of any of them parses again."""
+def _inline(text, _lang, _catalogs, _own_host, _canvas, _mockups):
+    """md_inline's parse, kept: a list draws the same lines on every draw and parsing is most of what a line costs. The HTML depends on the text and on what the key holds: the request's language and the stamps of the catalog files (link_label words a link in them), the board's own host, its canvas address and the hosts that serve mockups. A change of any of them parses again."""
     return _md().renderInline(text)
 def badge(txt, cls=""): return f'<span class="badge {cls}">{esc(txt)}</span>'

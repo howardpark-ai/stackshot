@@ -601,6 +601,7 @@ def part_home_rows_redraw():
   3  a write to one item redraws its row; the other rows are unchanged
   4  a translation stored after a draw shows on the next one
   5  each setting a kept line depends on (the board's own host, its canvas address, the mockup hosts) changes what the same text draws
+  6  link labels are in the reader's language, whoever drew the line first, and follow an edit of the catalog file
 
     tests/run-suite home_rows      -> exit 0 / 1"""
     import json, os, re, sys, pathlib, time
@@ -687,6 +688,22 @@ def part_home_rows_redraw():
     _inst.BOARD_URL = "https://board.example.test"
     canvas = RT.md_inline(text)
     check("5 the board's canvas address: its page is labelled a mockup too", re.sub(r'href="[^"]*"', "", canvas).count("mockup") == 2, canvas)
+
+    loc = T / "locale"; loc.mkdir()
+    def catalog(mark):
+        (loc / "ko.json").write_text(json.dumps({"link.releases": mark + " {repo}", "link.google_doc": mark + " doc"}), encoding="utf-8")
+    catalog("second")
+    _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(loc)
+    def drawn(line, lang):
+        with _i18n.use(lang):
+            return RT.md_inline(line), real_inline(line)      # the kept line, and a fresh parse of the same text
+    for order in (("en", "ko"), ("ko", "en")):
+        line = f"{order[0]} first: https://github.com/acme/widgets/releases and [a label](https://example.test/a) and https://docs.google.com/document/d/1"
+        got = [drawn(line, lang) for lang in order]
+        check(f"6 a line drawn in {order[0]} then {order[1]} reads in each reader's language", all(kept == fresh for kept, fresh in got) and got[0][0] != got[1][0], got)
+    catalog("edited words")
+    kept, fresh = drawn(line, "ko")
+    check("6 an edited catalog file changes what a kept line says", kept == fresh and "edited words widgets" in kept, (kept, fresh))
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
