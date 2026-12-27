@@ -403,7 +403,8 @@ check("text: create's description says agent work carries no expected time, and 
       "Agent work carries no expected time: a create sets none" in cd and "never past due" not in cd and "A doing item is never past due" not in cd and "timed in hours" not in cd + ud, None)
 check("text: update's wait form says an open item waits on its real dates only, that no expected time is derived for any item, and that a parked item carries no stale mark",
       "waits on its real dates only (until, due): no expected time is derived for any item" in ud and "a parked item waits until its date or its blocker closes, with no stale mark" in ud and "is shown as past due" not in ud, None)
-cli = pathlib.Path(STACK, "stackshot/fleet/client.py").read_text(encoding="utf-8")
+from stackshot.fleet import client
+cli = client._usage()
 check("text: client.py's usage lists neither --expected-by nor --expected-reason (post state, which took them, is retired: tests/retired_inputs_scenario.py)",
       "[--expected-reason" not in cli and "[--expected-by T]" not in cli and "--expected-by" not in cli, None)
 
