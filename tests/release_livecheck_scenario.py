@@ -50,7 +50,7 @@ DRIVER = '''set -uo pipefail
 D="$RT_DIR"; HERE="$RT_DIR/co"; cd "$HERE"
 LOCK_FILE="$D/deploy.lock"; LAST_GOOD="$D/last-good"; LOGDIR="$D/releases"; QUEUE="$LOGDIR/queue"; REPORT_TO=projects/example
 trace() { :; }
-OTHER="${RT_OTHER:-}"; E="${RT_E:-}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
+OTHER="${RT_OTHER:-}"; ENGINE="${RT_ENGINE:-$D/co}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
 say() { echo "SAY $*"; }
 tell() { printf '%s\\n' "$1" >> "$D/tell.log"; }
 @FUNCS@
@@ -425,7 +425,7 @@ r = run(d, "live_line", "7", MERGE)
 check("live_line, this repository, no live check that passed: no call", r.returncode == 0 and not uv_calls(d) and "live line" not in r.stdout, (r.stdout, uv_calls(d)))
 d = world("live-line-other")
 head = git(d, "rev-parse", "HEAD")
-r = run(d, "live_line", "7", MERGE, RT_OTHER=1, RT_E=f"{d}/engine/")
+r = run(d, "live_line", "7", MERGE, RT_OTHER=1, RT_ENGINE=f"{d}/engine")
 check("live_line, another repository (--repo, no live check), after its deploy: one `released --checked <the checkout's HEAD>` call through the engine's client",
       r.returncode == 0 and len(uv_calls(d)) == 1 and uv_calls(d)[0].endswith(f"{d}/engine/stackshot/fleet/client.py released --pr https://github.com/example-owner/other/pull/7 --sha {MERGE} --checked {head}") and "live line of PR #7" in r.stdout, (r.stdout, uv_calls(d)))
 d = world("live-line-other-fail")

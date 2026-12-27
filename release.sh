@@ -32,21 +32,24 @@
 #   ./release.sh --copy-record                     copy the last-good record to the server box
 #   ./release.sh --run <pr> [--recycle | --no-recycle]    the steps themselves (what the unit runs)
 set -uo pipefail
-ENGINE="$(cd "$(dirname "$0")" && pwd)"; HERE="$ENGINE"   # ENGINE: the folder this script and its helpers are in. HERE: the checkout that is released
-# --repo <dir>: HERE is <dir>. When that is another repository (OTHER), its release.toml says how it is released (repo_config) and the engine's own files are named by their full paths (E).
-# LIVE_ENGINE is where the next release starts from: this run may itself be the copy a unit was given (engine_for_unit). Without --repo every one of these is what it was.
-OTHER=""; E=""; LIVE_ENGINE="$ENGINE"; REPO_ARG=(); UNIT_ENV=(); UNIT_PREFIX="stackshot-release-"; CHECK_CMD=""; OTHER_CODEX=""; HOST_MQ=true
+ENGINE="$(cd "$(dirname "$0")" && pwd)"   # ENGINE: the folder this script and its helpers are in: a unit's private copy (engine_for_unit), or the checkout on a run by hand
+LIVE_ENGINE="$ENGINE"; [ ! -f "$ENGINE/.engine-of" ] || LIVE_ENGINE="$(<"$ENGINE/.engine-of")"   # the checkout a copy was made from: where the next release starts from
+HERE="$LIVE_ENGINE"   # the checkout that is released
+# --repo <dir>: HERE is <dir>. When that is another repository (OTHER), its release.toml says how it is released (repo_config).
+OTHER=""; REPO_ARG=(); UNIT_PREFIX="stackshot-release-"; CHECK_CMD=""; OTHER_CODEX=""; HOST_MQ=true
 # what another repository's release.toml may set about its deploy and main's run: [deploy] rollback_cmd, env and hold_until_resume, [repo] main_step
 ROLLBACK_CMD=""; DEPLOY_ENV=(); PAUSE_HOLDS=""; MAIN_STEP="run every suite, measured"
 RETRY_FAILED=false; MEND_LIST=""; AFTER_CMD=""; NO_CHECKS_GRACE=0; QUIET_UNCHANGED=false   # set for another repository only (repo_config)
 if [ "${1:-}" = --repo ]; then
     { [ -n "${2:-}" ] && HERE="$(cd "$2" 2>/dev/null && pwd)"; } || { echo "release.sh --repo <dir>: '${2:-}' is not a folder: nothing was started" >&2; exit 2; }
     shift 2
-    if ! [ "$HERE" -ef "$ENGINE" ]; then
-        OTHER=1; E="$ENGINE/"; LIVE_ENGINE="${RELEASE_ENGINE_LIVE:-$ENGINE}"; REPO_ARG=(--repo "$HERE"); UNIT_ENV=("--setenv=RELEASE_ENGINE_LIVE=$LIVE_ENGINE")
+    if ! [ "$HERE" -ef "$LIVE_ENGINE" ]; then
+        OTHER=1; REPO_ARG=(--repo "$HERE")
     fi
 fi
 cd "$HERE"
+CODE="$ENGINE"; [ -z "$OTHER" ] || CODE="$HERE"
+engine_py() { (cd "$CODE" && python3 "$@"); }   # `python3 -c` imports stackshot from the folder it runs in: the engine's, never the checkout a deploy rewrites (--repo: the released repository, which has no stackshot to import)
 # RELEASE_TRACE=<file>: the decision trace. One line is appended per branch taken (a function entered, a line the release says) and per outside call (gh, git, the client, deploy, tell, notice, recycle, warm,
 # ssh, systemd-run, salamander). A line holds words only: no time, no number, no commit id, so the same scenario gives the same lines on every run (tests/_release_harness.py reads the file back as s["trace"]).
 # Unset (the default) it costs one test of the variable and nothing else; it never changes a status, an output or a decision: nothing in this script reads it back. A `--warm` unit writes <file>.warm, a file of its own
@@ -94,7 +97,7 @@ own_state() {   # $1 = a folder: 0 when it is a state folder of the engine's own
 cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it
 repo_config() {   # --repo, another repository: every setting is its release.toml's (a RELEASE_* variable still wins), and nothing falls back to what is right for the engine's own repository: a file that cannot be read stops here, and so does one that asks for a step the engine can only do for its own
     local want
-    ENGINE_STATE="$(python3 "${E}stackshot/core/config.py" state releases)" && [ -n "$ENGINE_STATE" ] ||
+    ENGINE_STATE="$(python3 "$ENGINE/stackshot/core/config.py" state releases)" && [ -n "$ENGINE_STATE" ] ||
         { echo "STOPPED: the engine's own state folder could not be read, so another repository cannot be kept out of it: nothing was released" >&2; exit 1; }
     CFG="$(python3 -I "$ENGINE/tools/release_config.py" "$HERE" 2>&1)" ||
         repo_stop "release.toml could not be read ($(printf '%s' "$CFG" | tail -1 | cut -c1-200)): nothing was released; another repository is released by its own release.toml only" "$HOME/.local/state/$(basename "$HERE")/releases" "$@"
@@ -121,14 +124,14 @@ repo_config() {   # --repo, another repository: every setting is its release.tom
 }
 if [ -n "$OTHER" ]; then repo_config "$@"
 else
-LOGDIR="$(python3 stackshot/core/config.py state releases)"; mkdir -p "$LOGDIR"
-REPORT_TO="$(python3 -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
-DEPLOY_SSH="$(python3 -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
+LOGDIR="$(python3 "$ENGINE/stackshot/core/config.py" state releases)"; mkdir -p "$LOGDIR"
+REPORT_TO="$(engine_py -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
+DEPLOY_SSH="$(engine_py -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
 fi
 deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of release.toml, through tools/release_config.py. Each is off only when the file says so (ssh = "", a boolean false): a missing key and a file that cannot be read leave it on, as before the switch existed. They only switch: the host is the host file's [release] deploy_ssh
     local out
     SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
-    if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then
+    if out="$(python3 -I "$ENGINE/tools/release_config.py" "$ENGINE" 2>&1)"; then
         if grep -qE '^deploy\.ssh=[[:space:]]*$' <<<"$out"; then SSH_ON=false; fi
         if grep -qx 'deploy\.last_good_copy=false' <<<"$out"; then RECORD_ON=false; fi
         if grep -qx 'deploy\.running_notice=false' <<<"$out"; then RUNNING_ON=false; fi
@@ -139,11 +142,11 @@ SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
 [ "$SSH_ON" = true ] || DEPLOY_SSH=""     # [deploy] ssh = "": this repository has no server box, so every step takes the one-box path
 # [release] deploy_request (default off; docs/deploy-unit.md): the deploy and the rollback on that box are asked of its stackshot-deploy.service through the deploy request ref, never run from here
 DEPLOY_REQUEST=""
-[ -z "$DEPLOY_SSH" ] || [ ! -f tools/deploy_unit.py ] || DEPLOY_REQUEST="$(python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_deploy_request", lambda: False)() else "")' 2>/dev/null)" || DEPLOY_REQUEST=""
+[ -z "$DEPLOY_SSH" ] || [ ! -f "$ENGINE/tools/deploy_unit.py" ] || DEPLOY_REQUEST="$(engine_py -c 'from stackshot.core import config; print("on" if getattr(config, "release_deploy_request", lambda: False)() else "")' 2>/dev/null)" || DEPLOY_REQUEST=""
 # [release] deploy_request_unit and deploy_checkout_unit: system units of that box to start instead of the login's own unit, and after a deploy. A name that cannot be used stops the release here, before any step
 REQUEST_FLAG="--user"; REQUEST_UNIT="stackshot-deploy.service"; CHECKOUT_UNIT=""
 if [ -n "$DEPLOY_REQUEST" ]; then
-    units="$(python3 -c 'import sys
+    units="$(engine_py -c 'import sys
 from stackshot.core import config
 try: print(*getattr(config, "release_deploy_units", lambda: ("", ""))(), sep="\n")
 except ValueError as e: sys.exit(str(e))')" || { echo "release refused: a unit named under [release] cannot be used; nothing was done" >&2; exit 1; }
@@ -241,7 +244,7 @@ say() {   # one line of the release's log; the trace keeps its words with every 
 tell() {  # one message to the project; never fails the run. Extra arguments go to client.py (--release green --pr <url>)
     trace "fn tell"
     local text="$1"; shift
-    python3 "${E}stackshot/fleet/client.py" message "$REPORT_TO" "$text" --sender release "$@" >/dev/null 2>&1 9>&- 7>&- 6>&- || say "message not sent: $text"
+    python3 "$ENGINE/stackshot/fleet/client.py" message "$REPORT_TO" "$text" --sender release "$@" >/dev/null 2>&1 9>&- 7>&- 6>&- || say "message not sent: $text"
 }
 drift_note() {  # $1 = the step, $2 = why: for a deploy the production checkout refused because it drifted off main, what that means for the reader (only the message to the project carries it; the log keeps the words as they are)
     [ "$1" = deploy ] && case "$2" in *"has drifted"*) printf ' The merge is NOT live. Every release is refused the same way until a session puts the production checkout back on main and clean; then run ./release.sh --merged <pr> to deploy it. This needs a session to act.' ;; esac
@@ -255,7 +258,7 @@ released() {  # $1 = a PR, $2 = its merge commit: main's full run passed on it a
     local out uv
     uv="$(command -v uv || echo "$HOME/.local/bin/uv")"   # as install.sh's server_python: the server extra's python has the registry database's driver, the bare system python3 has not (the step then read the last-good copy); a missing or failing uv is a failed call below, a log line
     record_sync   # deploy_ssh: the server reads its own copy of the record, so it has to have it before it is asked
-    if out="$("$uv" run --project "$LIVE_ENGINE" --locked --extra server python "${E}stackshot/fleet/client.py" released --pr "https://github.com/$REPO/pull/$1" --sha "$2" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "items of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
+    if out="$("$uv" run --project "$LIVE_ENGINE" --locked --extra server python "$ENGINE/stackshot/fleet/client.py" released --pr "https://github.com/$REPO/pull/$1" --sha "$2" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "items of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
     else say "the items of PR #$1 were not settled: $(echo "$out" | tail -1 | sed 's/^stackshot: //')"; fi
     return 0
 }
@@ -279,7 +282,7 @@ codex_review_start() {  # $1 = a PR that was just read as open: start `salamande
         if [ -z "$sal" ]; then why="salamander is not on PATH"
         else
             if [ -n "${OTHER_CODEX:-}" ]; then cfg="$OTHER_CODEX"   # another repository: its [review] codex
-            else cfg="$(python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_codex_review", lambda: True)() else "off")' 2>/dev/null)" || cfg=""; fi   # a config.py without the key, or one that does not run, reads as on
+            else cfg="$(engine_py -c 'from stackshot.core import config; print("on" if getattr(config, "release_codex_review", lambda: True)() else "off")' 2>/dev/null)" || cfg=""; fi   # a config.py without the key, or one that does not run, reads as on
             [ "$cfg" != off ] || why="[release] codex_review is off"
         fi
     fi
@@ -314,20 +317,21 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
                          # unit's whole cgroup when its main process exits; with no user manager (systemd-run fails) it is started with setsid nohup, holding none of the locks (fds 4 to 9), and then a stop of the
                          # release ends it with it. Nothing retries: a warm that failed is the next pick's own build, as it was before there was one. Never on this box's own CPU: the command is the test runner's
                          # (it sends the tree to the box that picks suites); this function and `--warm` start no test and no suitemap call themselves
-    local sha="$1" unit="" wlog="$LOGDIR/suitemap-warm-${1:0:12}.log" rc=0 cmd0=""
-    cmd0="$(python3 -c 'from stackshot.core import config; print((getattr(config, "release_suitemap_warm", lambda: [])() or [""])[0])' 2>/dev/null)" || cmd0=""   # a config.py without the key, or one that does not run, reads as none
+    local sha="$1" unit="" script wlog="$LOGDIR/suitemap-warm-${1:0:12}.log" rc=0 cmd0=""
+    cmd0="$(engine_py -c 'from stackshot.core import config; print((getattr(config, "release_suitemap_warm", lambda: [])() or [""])[0])' 2>/dev/null)" || cmd0=""   # a config.py without the key, or one that does not run, reads as none
     if [ -z "$cmd0" ]; then say "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started"; return 0; fi
     if ! warm_enabled; then say "suitemap warm: switched off by release.toml ([warm] cmd = \"\"), nothing started"; return 0; fi
     [[ "$sha" =~ ^[0-9a-f]{7,64}$ ]] || { say "suitemap warm: no commit to build the index of: nothing started"; return 0; }
     unit="stackshot-suitemap-warm-${sha:0:12}"
+    script="$(engine_for_unit "$unit")" || { say "suitemap warm: not started for ${sha:0:7}: the engine could not be copied for $unit"; return 0; }
     trace "call systemd-run warm"
     timeout -k 2 10 systemd-run --user --quiet --collect --unit "$unit" -p WorkingDirectory="$HERE" -p "StandardOutput=append:$wlog" -p "StandardError=append:$wlog" \
-        --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HERE/release.sh" --warm "$sha" </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
+        --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$script" --warm "$sha" </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
     if [ "$rc" = 0 ]; then
         say "suitemap warm: started $unit for ${sha:0:7} (output $wlog); the release does not wait for it"
     elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
         say "suitemap warm: systemd-run did not answer within 10 s (status $rc), so unit $unit may have started; not started again (output $wlog); the release does not wait for it"
-    elif ( setsid nohup "$HERE/release.sh" --warm "$sha" </dev/null >>"$wlog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null; then
+    elif ( setsid nohup "$script" --warm "$sha" </dev/null >>"$wlog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null; then
         say "suitemap warm: systemd-run failed (status $rc); started detached, no user unit, for ${sha:0:7} (output $wlog); the release does not wait for it"
     else
         say "suitemap warm: not started for ${sha:0:7}: neither systemd-run nor setsid could start it"
@@ -343,7 +347,7 @@ after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what 
     for v in GH_TOKEN GH_HOST XDG_STATE_HOME; do [ -z "${!v:-}" ] || envs+=("--setenv=$v"); done   # by name: a token is never on a command line
     trace "call systemd-run after"
     timeout -k 2 10 systemd-run --user --quiet --collect --unit "$unit" -p WorkingDirectory="$HERE" -p "StandardOutput=append:$alog" -p "StandardError=append:$alog" \
-        "${envs[@]}" "${UNIT_ENV[@]}" "$script" "${REPO_ARG[@]}" --after </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
+        "${envs[@]}" "$script" "${REPO_ARG[@]}" --after </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
     if [ "$rc" = 0 ]; then say "after the deploy: started $unit (output $alog); the release does not wait for it"
     elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then say "after the deploy: systemd-run did not answer within 10 s, so $unit may have started; not started again (output $alog)"
     else
@@ -372,7 +376,7 @@ warm_run() {  # `release.sh --warm <sha>` (what suitemap_warm_start's unit runs)
     trace "fn warm_run"
               # and removed after, one at a time (a second waits for the first for up to WARM_TIMEOUT s), stopped after WARM_TIMEOUT s. Always 0: what it says goes to the log, and nothing reads its status
     local sha="$1" rc=0; local -a cmd
-    mapfile -t cmd < <(python3 -c 'from stackshot.core import config; print("\n".join(getattr(config, "release_suitemap_warm", lambda: [])()))' 2>/dev/null)
+    mapfile -t cmd < <(engine_py -c 'from stackshot.core import config; print("\n".join(getattr(config, "release_suitemap_warm", lambda: [])()))' 2>/dev/null)
     if [ -z "${cmd[0]:-}" ]; then say "suitemap warm ${sha:0:7}: no [release] suitemap_warm_cmd is set"; return 0; fi
     if ! warm_enabled; then say "suitemap warm ${sha:0:7}: switched off by release.toml ([warm] cmd = \"\")"; return 0; fi
     if ! command -v "${cmd[0]}" >/dev/null 2>&1; then say "suitemap warm ${sha:0:7}: ${cmd[0]} is not on PATH: nothing run"; return 0; fi
@@ -395,7 +399,7 @@ warm_run() {  # `release.sh --warm <sha>` (what suitemap_warm_start's unit runs)
 session_enabled() {   # [session] enabled of release.toml, read once through tools/release_config.py (the shell never parses TOML): 0 when on. A file that cannot be read leaves the steps on, as before the switch existed
     if [ -z "${SESSION_ON:-}" ]; then
         local out
-        if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then SESSION_ON="$(printf '%s\n' "$out" | sed -n 's/^session\.enabled=//p')"; SESSION_ON="${SESSION_ON:-true}"
+        if out="$(python3 -I "$ENGINE/tools/release_config.py" "$ENGINE" 2>&1)"; then SESSION_ON="$(printf '%s\n' "$out" | sed -n 's/^session\.enabled=//p')"; SESSION_ON="${SESSION_ON:-true}"
         else SESSION_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the session steps run as before"; fi
     fi
     [ "$SESSION_ON" != false ]
@@ -403,7 +407,7 @@ session_enabled() {   # [session] enabled of release.toml, read once through too
 snapshot_mend_enabled() {   # [snapshot_mend] enabled of release.toml, read once through tools/release_config.py: 0 when on (a missing key and a file that cannot be read leave the mend on, as before the switch existed)
     if [ -z "${MEND_ON:-}" ]; then
         local out
-        if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then MEND_ON="$(printf '%s\n' "$out" | sed -n 's/^snapshot_mend\.enabled=//p')"; MEND_ON="${MEND_ON:-true}"
+        if out="$(python3 -I "$ENGINE/tools/release_config.py" "$ENGINE" 2>&1)"; then MEND_ON="$(printf '%s\n' "$out" | sed -n 's/^snapshot_mend\.enabled=//p')"; MEND_ON="${MEND_ON:-true}"
         else MEND_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the snapshot mend runs as before"; fi
     fi
     [ "$MEND_ON" != false ]
@@ -411,7 +415,7 @@ snapshot_mend_enabled() {   # [snapshot_mend] enabled of release.toml, read once
 warm_enabled() {   # [warm] cmd of release.toml, read once through tools/release_config.py: 0 unless it is empty (a missing key and a file that cannot be read leave the warm run on, as before the switch existed). It only switches: the command that runs is the host file's [release] suitemap_warm_cmd
     if [ -z "${WARM_ON:-}" ]; then
         local out
-        if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then
+        if out="$(python3 -I "$ENGINE/tools/release_config.py" "$ENGINE" 2>&1)"; then
             if grep -qE '^warm\.cmd=[[:space:]]*$' <<<"$out"; then WARM_ON=false; else WARM_ON=true; fi
         else WARM_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the suitemap warm runs as before"; fi
     fi
@@ -420,7 +424,7 @@ warm_enabled() {   # [warm] cmd of release.toml, read once through tools/release
 idle_recycle() {  # ask the fleet tool for a recycle once the box is idle: [fleet] recycle_when_idle, the reason appended; 1 when none is set or it failed
     trace "fn idle_recycle"
     local -a cmd
-    mapfile -t cmd < <(python3 -c 'from stackshot.core import config; print("\n".join(config.recycle_when_idle()))' 2>/dev/null)
+    mapfile -t cmd < <(engine_py -c 'from stackshot.core import config; print("\n".join(config.recycle_when_idle()))' 2>/dev/null)
     [ "${#cmd[@]}" -gt 0 ] && [ -n "${cmd[0]}" ] && command -v "${cmd[0]}" >/dev/null 2>&1 && { trace "call recycle"; true; } && "${cmd[@]}" "$1" >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&-
 }
 notice_send() {  # [fleet] notice_cmd with ONE argument appended: "<title> — <summary>", a newline or tab turned into a space and the whole cut to 400 characters
@@ -428,7 +432,7 @@ notice_send() {  # [fleet] notice_cmd with ONE argument appended: "<title> — <
                  # (ending in "…" when cut), the most a fleet notice takes. 0 sent · 1 no command set · 2 the command failed or is not found
                  # · 3 it did not finish within NOTICE_TIMEOUT seconds (it is stopped: a hung command must not hold the report and the queue's next release)
     local -a cmd; local nrc text
-    mapfile -t cmd < <(python3 -c 'from stackshot.core import config; print("\n".join(config.notice_cmd()))' 2>/dev/null)
+    mapfile -t cmd < <(engine_py -c 'from stackshot.core import config; print("\n".join(config.notice_cmd()))' 2>/dev/null)
     [ "${#cmd[@]}" -gt 0 ] && [ -n "${cmd[0]}" ] || return 1
     command -v "${cmd[0]}" >/dev/null 2>&1 || return 2
     text=$(python3 -c 'import sys
@@ -813,7 +817,7 @@ running_start() {   # $1 = the PR, $2 = its release log
     [[ "$DEPLOY_SSH" =~ ^[A-Za-z0-9_][A-Za-z0-9._@:-]*$ ]] || return 0   # unset: one box, nothing to tell; not a host name: record_sync says so when the release ends
     RUN_PR="$1"; RUN_LOG="$2"
     trace "call running beat"
-    ( exec python3 stackshot/core/release_running.py beat "$RUN_PR" "$RUN_LOG" "$DEPLOY_SSH" --parent $$ --every "$RUN_BEAT" --limit "$RUN_LIMIT" ) </dev/null >>"$LOGDIR/running-publish.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+    ( exec python3 "$ENGINE/stackshot/core/release_running.py" beat "$RUN_PR" "$RUN_LOG" "$DEPLOY_SSH" --parent $$ --every "$RUN_BEAT" --limit "$RUN_LIMIT" ) </dev/null >>"$LOGDIR/running-publish.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
     RUN_PID=$!
 }
 running_end() {
@@ -821,7 +825,7 @@ running_end() {
     [ -n "$RUN_PID" ] || return 0
     local why
     kill "$RUN_PID" 2>/dev/null; wait "$RUN_PID" 2>/dev/null; RUN_PID=""   # gone, with any send of its own, before the last word: what a send of it still does over there is older than the last word and changes nothing
-    why="$(python3 stackshot/core/release_running.py end "$RUN_PR" "$RUN_LOG" "$DEPLOY_SSH" --limit "$RUN_LIMIT" </dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-)" ||
+    why="$(python3 "$ENGINE/stackshot/core/release_running.py" end "$RUN_PR" "$RUN_LOG" "$DEPLOY_SSH" --limit "$RUN_LIMIT" </dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-)" ||
         say "$DEPLOY_SSH was not told that this release ended ($(echo "$why" | tail -1 | mq_plain)): it may count it as running for up to 5 more minutes"
 }
 failed_runs() {   # the main push runs that FAILED on a commit in $1..$2: "<run> <sha>" per line and a last line "ok"; "unreadable" when GitHub's answer cannot be read, its pages (up to 10 of 100
@@ -871,10 +875,10 @@ no_rollback_words() { echo "no rollback command for ${1:0:7}: it is known to han
 board_health() {   # $1 = seconds to wait, then units to ask for by name: tools/board_health.py on the box that serves them, its status. 3 = no check (switched off, --repo, or a checkout without the tool)
     trace "fn board_health"
     local wait="$1"; shift
-    [ "${RELEASE_BOARD_CHECK:-on}" != off ] && [ -z "$OTHER" ] && [ -f tools/board_health.py ] && [ -z "$DEPLOY_REQUEST" ] || return 3   # deploy_request: the deploy unit asks the boards itself
-    if [ -z "$DEPLOY_SSH" ]; then timeout -k 5 "$((wait + 60))" python3 -I - --retry-seconds "$wait" "$@" < tools/board_health.py 2>&1 6>&- 7>&- 8>&- 9>&-; return; fi
+    [ "${RELEASE_BOARD_CHECK:-on}" != off ] && [ -z "$OTHER" ] && [ -f "$ENGINE/tools/board_health.py" ] && [ -z "$DEPLOY_REQUEST" ] || return 3   # deploy_request: the deploy unit asks the boards itself
+    if [ -z "$DEPLOY_SSH" ]; then timeout -k 5 "$((wait + 60))" python3 -I - --retry-seconds "$wait" "$@" < "$ENGINE/tools/board_health.py" 2>&1 6>&- 7>&- 8>&- 9>&-; return; fi
     [[ "$DEPLOY_SSH" =~ ^[A-Za-z0-9_][A-Za-z0-9._@:-]*$ ]] || { echo "[release] deploy_ssh = \"$DEPLOY_SSH\" is not an ssh host name"; return 2; }
-    timeout -k 5 "$((wait + 75))" ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "cd ~/stackshot && exec timeout -k 5 $((wait + 60)) python3 -I - --retry-seconds $wait $*" < tools/board_health.py 2>&1 6>&- 7>&- 8>&- 9>&-
+    timeout -k 5 "$((wait + 75))" ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "cd ~/stackshot && exec timeout -k 5 $((wait + 60)) python3 -I - --retry-seconds $wait $*" < "$ENGINE/tools/board_health.py" 2>&1 6>&- 7>&- 8>&- 9>&-
 }
 board_units_in() {   # stdin = board_health's output, $1 = ok|FAIL (a regex): the units on those lines, on one line
     sed -nE "s/^($1) (stackshot-board-[A-Za-z0-9_.@-]+\.service)(:.*)?$/\2/p" | paste -sd' ' -
@@ -979,7 +983,7 @@ deploy_request() {
             echo "no rollback for this deploy: ${back:0:7} is older than tools/deploy_unit.py, so the unit could not go back to it"; back=-
         fi
     fi
-    id="$(python3 tools/deploy_unit.py write "$sha" "$back")" || { echo "deploy refused: the deploy request could not be written"; return 1; }
+    id="$(python3 "$ENGINE/tools/deploy_unit.py" write "$sha" "$back" "$HERE")" || { echo "deploy refused: the deploy request could not be written"; return 1; }
     echo "deploy request ${id:0:7} written; starting $REQUEST_UNIT on $DEPLOY_SSH ([release] deploy_request)"
     trace "call deploy request${2:+ rollback}"
     said="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "systemctl $REQUEST_FLAG start $REQUEST_UNIT" </dev/null 2>&1)" || [ -z "$said" ] || echo "$said"
@@ -2195,7 +2199,7 @@ live_check_item() {   # $1 = hard | soft, $2 = label, $3 = commit, $4 = url, $5 
     local kind="$1" label="$2" sha="$3" url="$4" fails="$5" mv step key out l pline="The release queue is paused; nothing was rolled back. Resume: ./release.sh queue --resume"
     [ "${lc_paused:-1}" = 1 ] || pline="The release queue was NOT paused (its lock was busy); nothing was rolled back. Pause it by hand: write the words into $QUEUE.paused"
     local -a args=()
-    mv="$(python3 stackshot/core/config.py get release.item_mover 2>/dev/null)"
+    mv="$(python3 "$ENGINE/stackshot/core/config.py" get release.item_mover 2>/dev/null)"
     key="$(printf '%s' "$fails" | sha1sum | cut -c1-8)"
     args+=(--line "Live check $(echo "$kind" | tr a-z A-Z) on $url after $label at ${sha:0:7}")
     while IFS= read -r l; do [ -z "$l" ] || args+=(--line "${l:0:112}"); done < <(printf '%s\n' "$fails" | head -3)
@@ -2203,7 +2207,7 @@ live_check_item() {   # $1 = hard | soft, $2 = label, $3 = commit, $4 = url, $5 
     lc_item_note=""
     step="look at the failing checks, fix the site or roll back by hand"
     [ -z "$mv" ] || { args+=(--mover "$mv"); step="$mv: $step"; }   # unset: the board takes the mover from the page (a fixed name no page lists is refused)
-    if out="$(python3 stackshot/fleet/client.py post item-open "live_check:$kind-$key" --project "$REPORT_TO" --subject "Fix the live site: a $kind live check failed after a release" \
+    if out="$(python3 "$ENGINE/stackshot/fleet/client.py" post item-open "live_check:$kind-$key" --project "$REPORT_TO" --subject "Fix the live site: a $kind live check failed after a release" \
              --step "$step" --sender release "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then
         say "live check: board item $(echo "$out" | tail -1 | cut -c1-80) (marker live_check:$kind-$key; the same failure files no second one while it is open)"
     else
@@ -2261,7 +2265,7 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
     [ -z "${BOARDS_BAD:-}" ] || return 0   # a board that did not pass: paused and reported already (boards_pause, boards_report), and no PASS, whatever the public site says
     [ "${RELEASE_LIVE_CHECK:-on}" = off ] && return 0   # switched off by the operator (the release tests, whose stubs know no public site): no check, no line, no report
     local label="$1" dep="$2" lg="$3" back="${4:-}" url raw auth uiopen head out rc host; local -a args=()
-    raw="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"; url="$(lc_origin "$raw")"   # the host root only: see lc_origin
+    raw="$(python3 "$ENGINE/stackshot/core/config.py" get instance.board_url 2>/dev/null | tail -1)"; url="$(lc_origin "$raw")"   # the host root only: see lc_origin
     host="${url#*://}"; case "$host" in "["*) host="${host%%]*}"; host="${host#[}" ;; *) host="${host%%:*}" ;; esac; url="${url:-$raw}"
     case "$host" in ''|example.com|*.example.com|example.org|*.example.org|example.net|*.example.net)
         say "WARNING: live_check: skipped, [instance] board_url is ${url:-not set} (no public address): the site was not checked after the deploy"
@@ -2275,10 +2279,10 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
         return 0
     fi
     args=(--url "$url" --expect-sha "$head" --repo "$PWD" --retry-seconds "$LIVE_CHECK_RETRY")   # the checkout's tip: a later release may have deployed past this one since, and then that commit is what must answer
-    auth="$(python3 stackshot/core/config.py get auth.base_url 2>/dev/null | tail -1)"; [ -z "$auth" ] || args+=(--auth-base "$auth")
-    uiopen="$(python3 stackshot/core/config.py get auth.ui_open 2>/dev/null | tail -1)"; [ "$uiopen" != true ] || args+=(--ui-open)
+    auth="$(python3 "$ENGINE/stackshot/core/config.py" get auth.base_url 2>/dev/null | tail -1)"; [ -z "$auth" ] || args+=(--auth-base "$auth")
+    uiopen="$(python3 "$ENGINE/stackshot/core/config.py" get auth.ui_open 2>/dev/null | tail -1)"; [ "$uiopen" != true ] || args+=(--ui-open)
     say "live_check: $url expects ${head:0:7}"
-    rc=0; out="$(timeout "$LIVE_CHECK_TIMEOUT" python3 -I tools/live_check.py "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
+    rc=0; out="$(timeout "$LIVE_CHECK_TIMEOUT" python3 -I "$ENGINE/tools/live_check.py" "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
     live_check_act "$rc" "$out" "$label" "$head" "$url" "$lg" "$dep" "$back"
     return 0
 }
@@ -2289,7 +2293,7 @@ live_line() {   # $1 = a PR, $2 = its merge commit: after live_check_after. Only
     elif [ "${lc_passed:-0}" = 1 ]; then at="${lc_sha:-}"; fi
     [ -n "$at" ] || return 0
     uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-    if out="$("$uv" run --project "$LIVE_ENGINE" --locked --extra server python "${E}stackshot/fleet/client.py" released --pr "https://github.com/$REPO/pull/$1" --sha "$2" --checked "$at" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "live line of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
+    if out="$("$uv" run --project "$LIVE_ENGINE" --locked --extra server python "$ENGINE/stackshot/fleet/client.py" released --pr "https://github.com/$REPO/pull/$1" --sha "$2" --checked "$at" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "live line of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
     else say "the live line of PR #$1 was not written: $(echo "$out" | tail -1 | sed 's/^stackshot: //')"; fi
     return 0
 }
@@ -2305,8 +2309,8 @@ live_guard_after() {   # $1 = PR number, $2 = its merge commit, $3 = the log
     [ "${RELEASE_LIVE_GUARD:-on}" = off ] && return 0
     [ -z "$OTHER" ] || return 0   # --repo: another repository has no copy catalog or theme of this board
     local pr="$1" sha="$2" lg="$3" url out rc=0 line last=""
-    url="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"
-    out="$(timeout "$LIVE_GUARD_TIMEOUT" python3 -I tools/live_guard.py --pr "$pr" --merge "$sha" --repo "$REPO" --repo-dir "$PWD" --url "${url:-not-set}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
+    url="$(python3 "$ENGINE/stackshot/core/config.py" get instance.board_url 2>/dev/null | tail -1)"
+    out="$(timeout "$LIVE_GUARD_TIMEOUT" python3 -I "$ENGINE/tools/live_guard.py" --pr "$pr" --merge "$sha" --repo "$REPO" --repo-dir "$PWD" --url "${url:-not-set}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
     while IFS= read -r line; do [ -z "$line" ] || { say "$line"; last="$line"; }; done <<< "$out"
     local left="check the page by hand, and look for a branch fix/revert-pr-$pr left without a pull request (open one from it, or delete it)"
     case "$rc" in
@@ -2893,7 +2897,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     fi
     if [ "$recycle" = --recycle ]; then   # flag the items the PRs serve; with none flagged, the fleet tool is asked once for a recycle when the box is idle
         for m in "${merged_prs[@]}"; do
-            if rd="$(python3 stackshot/fleet/client.py recycle-due --pr "https://github.com/$REPO/pull/$m" 2>&1)"; then flagged=1; rc_note="$rc_note; recycle (PR #$m): $(echo "$rd" | sed 's/^stackshot: //' | paste -sd ';' -)"; fi
+            if rd="$(python3 "$ENGINE/stackshot/fleet/client.py" recycle-due --pr "https://github.com/$REPO/pull/$m" 2>&1)"; then flagged=1; rc_note="$rc_note; recycle (PR #$m): $(echo "$rd" | sed 's/^stackshot: //' | paste -sd ';' -)"; fi
         done
         if [ $flagged = 1 ]; then :
         elif idle_recycle "release: stackshot $live_pr"; then rc_note="$rc_note; recycle: no item flagged, so the fleet tool was asked for one once the box is idle"
@@ -3267,7 +3271,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     fi
     if [ "$recycle" = --recycle ]; then   # flag the item the PR serves; a recycle is never an item of its own
         local url="https://github.com/$REPO/pull/$pr" rd
-        if rd="$(python3 stackshot/fleet/client.py recycle-due --pr "$url" 2>&1)"; then rc_note="; recycle: $(echo "$rd" | sed 's/^stackshot: //' | paste -sd ';' -)"
+        if rd="$(python3 "$ENGINE/stackshot/fleet/client.py" recycle-due --pr "$url" 2>&1)"; then rc_note="; recycle: $(echo "$rd" | sed 's/^stackshot: //' | paste -sd ';' -)"
         elif idle_recycle "release: stackshot PR #$pr: $title"; then
             rc_note="; recycle: no item flagged ($(echo "$rd" | tail -1 | sed 's/^stackshot: //' | cut -c1-160)), so the fleet tool was asked for one once the box is idle"
         else rc_note="; recycle NOT marked: $(echo "$rd" | tail -1)"; fi
@@ -3308,12 +3312,13 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     esac
 }
 
-engine_for_unit() {   # $1 = the unit's name: the release.sh it runs. For another repository it is a copy of the engine in that repository's state folder, so a deploy of the engine's checkout cannot rewrite a script bash is reading; copies older than a day (no release runs that long) go
-    [ -n "$OTHER" ] || { echo "$HERE/release.sh"; return 0; }
-    local d="$LOGDIR/engine/$1"
+engine_for_unit() {   # $1 = the unit's name: the release.sh it runs, in a private copy of the engine under the released repository's state folder, so no deploy rewrites the script bash is reading or a helper it calls; copies older than a day (no release runs that long) go
+    local d="$LOGDIR/engine/$1" f
     find "$LOGDIR/engine" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null
-    rm -rf "$d" && mkdir -p "$d" && cp -R "$ENGINE/release.sh" "$ENGINE/tools" "$ENGINE/stackshot" "$d/" || return 1
-    local f; for f in "$ENGINE"/stackshot*.toml; do [ ! -e "$f" ] || cp "$f" "$d/" || return 1; done   # the config reader also looks for them at the checkout root
+    rm -rf "${d:?}" && mkdir -p "$d/.github" && cp -R "$ENGINE/release.sh" "$ENGINE/tools" "$ENGINE/stackshot" "$d/" || return 1
+    for f in "$ENGINE"/stackshot*.toml "$ENGINE/release.toml"; do [ ! -e "$f" ] || cp "$f" "$d/" || return 1; done   # the config reader and tools/release_config.py look for them at the engine's root
+    f="$ENGINE/.github/single-writer-files"; [ ! -e "$f" ] || cp "$f" "$d/.github/" || return 1   # tools/snapshot_regen.py: without it no file is mended
+    printf '%s\n' "$LIVE_ENGINE" > "$d/.engine-of" || return 1
     echo "$d/release.sh"
 }
 # Another repository has no session steps and no warm run (repo_config refuses a release.toml that asks for one): they are off here, and its file is not read again. Its mend goes by its own list
@@ -3352,7 +3357,7 @@ case "${1:-}" in
         run_sh="$(engine_for_unit "$UNIT_PREFIX$1")" || { echo "could not copy the engine for $UNIT_PREFIX$1: nothing was started" >&2; exit 1; }
         trace "call systemd-run group"
         systemd-run --user --quiet --collect --unit "$UNIT_PREFIX$1" -p WorkingDirectory="$HERE" \
-            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run-group "$@" \
+            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$run_sh" "${REPO_ARG[@]}" --run-group "$@" \
             || { echo "could not start $UNIT_PREFIX$1 (systemd-run failed): nothing was started" >&2; exit 1; }
         hold_note
         echo "started $UNIT_PREFIX$1: hands the PRs $* to the merge queue as one group, deploys what it merges once, and reports to $REPORT_TO · log $LOGDIR/group-$1.log (and each PR's pr-N.log)"; exit 0 ;;
@@ -3374,7 +3379,7 @@ case "${1:-}" in
         run_sh="$(engine_for_unit "$UNIT_PREFIX$pr")" || { echo "could not copy the engine for $UNIT_PREFIX$pr: nothing was started" >&2; exit 1; }
         trace "call systemd-run release"
         systemd-run --user --quiet --collect --unit "$UNIT_PREFIX$pr" -p WorkingDirectory="$HERE" \
-            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run ${MERGED_ONLY:+--merged} "$pr" ${2:+"$2"} \
+            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$run_sh" "${REPO_ARG[@]}" --run ${MERGED_ONLY:+--merged} "$pr" ${2:+"$2"} \
             || { echo "could not start $UNIT_PREFIX$pr (systemd-run failed): nothing was started" >&2; exit 1; }     # uv, gh, python3 and the fleet tool as the shell sees them; a start that failed is said so (the queue skips it)
         hold_note
         will="enqueues PR #$pr in the merge queue when its checks pass, deploys what GitHub merges"

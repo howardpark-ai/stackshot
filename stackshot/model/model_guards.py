@@ -54,6 +54,7 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.core import members as _members
 from stackshot.fleet import fleet as _fleet
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import states as _states
@@ -80,15 +81,13 @@ class Problem:
 
 
 # ---------------------------------------------------------------------------------------------------------------- the words
-_FENCE_RX = re.compile(r"(?m)^[ \t]*(?:```|~~~)[^`\n]*\n(?:.*\n)*?[ \t]*(?:```|~~~)[ \t]*$")      # a fenced block, its fence lines included: a fence line holds only the marker and an optional info string (no second ```); an unclosed fence is no fence
 _CODE_RX = re.compile(r"`[^`\n]*`|https?://\S+|\]\([^)\s]*\)")
-_MARK_RX = re.compile(r"^\s*(?:[-*+•]|\d+[.)])?\s*")
 
 
 def _plain(text: str) -> str:
     """The text with code spans and links blanked, so a command or a URL is not read as prose."""
     blank = lambda m: re.sub(r"[^\n]", " ", m.group(0))
-    return _CODE_RX.sub(lambda m: " " * len(m.group(0)), _FENCE_RX.sub(blank, str(text or "")))
+    return _CODE_RX.sub(lambda m: " " * len(m.group(0)), _forms.BLOCK_RX.sub(blank, str(text or "")))
 
 
 _FILLER_WORD_RX = re.compile(r"(?:tbd|tbc|tba|to be (?:determined|decided|confirmed|announced|defined))", re.I)
@@ -106,13 +105,12 @@ def is_filler(text: Any) -> bool:
 
 def _line_content(line: str) -> str:
     """A next line without its list marker, its bold marks and its `<name>:` opener."""
-    c = _MARK_RX.sub("", line.strip().replace("**", ""))
-    m = _NAME_RX.match(c)
+    c = _forms.MARK_RX.sub("", line.strip().replace("**", ""))
+    m = _forms.NAME_RX.match(c)
     return c[m.end():].strip() if m else c
 
 
 _BARE_RX = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+\S")      # a bullet or numbered line (a sub-line when a named step stands above it)
-_NAME_RX = re.compile("^" + _cfg.actor_name() + r"(?:\s*\([^)\n]{1,40}\))?\s*:(?:\s+|$)")      # an optional parenthetical after the name (`my-agent (builder):`) is a role, not part of the name
 # Labels that open a line the way a name would but name nobody: a status or a note is not an actor. Used by the write checks only (next_rules.unnamed, the next_unnamed guard);
 # a line already stored is read as it is (steps.opener), so no stored step changes hands.
 NOT_ACTORS = frozenset({"status", "note", "notes", "result", "results", "progress", "update", "updates", "done", "summary", "fyi", "blocked", "todo", "to do", "tbd", "n/a"})
@@ -127,8 +125,8 @@ def not_actor(name: Any) -> bool:
 def line_hint(line: Any) -> str:
     """Why a next line that names no one was refused, in one clause the refusal can add ("" when the line is just bare): a label such as `Status:` is not an actor; a missing space after the colon
     (`my-agent:do`) hides the name. A `://` link is no opener."""
-    c = _MARK_RX.sub("", str(line or "").strip().replace("**", ""))
-    m = _NAME_RX.match(c)
+    c = _forms.MARK_RX.sub("", str(line or "").strip().replace("**", ""))
+    m = _forms.NAME_RX.match(c)
     if m and not_actor(m.group("name")):
         return f"`{m.group('name')}:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)"
     m = _NOSPACE_RX.match(c)
@@ -227,9 +225,9 @@ def wait_lines(text: Any, own_step: Any = "") -> tuple[list[tuple[str, str]], li
     hits: list[tuple[str, str]] = []
     broad: list[str] = []
     from stackshot.model import owner_steps as _os      # noqa: PLC0415  (owner_steps reaches this module through nextlines)
-    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():      # a fenced block is code, not a line of next
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():      # a fenced block is code, not a line of next
         line = clean(raw)
-        if not line or line.startswith("(") or _MARK_RX.sub("", line).startswith("("):
+        if not line or line.startswith("(") or _forms.MARK_RX.sub("", line).startswith("("):
             continue
         if own_step and _os.same_line(line, own_step):
             continue
@@ -281,7 +279,7 @@ def reads_as_wait(text: Any) -> str:
     "in the morning", "once the run finishes", "until 09:00", "waiting on the 09:00 timer", "nightly"), else "". until and waiting on count only with a time or a day after them. A negation
     before the match ("no need to wait for") passes it; a code span or a link is not read. The wording of work in hand matches none: building, running tests until green, reviewing, a release
     running, a builder waiting on its own CI or review, "preparing tomorrow's demo"."""
-    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
         plain = _plain(clean(raw))
         for name, rx in _doing_wait():
             if any(not _negated(plain, m.start()) for m in rx.finditer(plain)):
@@ -293,7 +291,7 @@ def work_wait(text: Any) -> "tuple[str, str]":
     """(the line, the pattern) of the first line of a step status (`work`) that reads as a wait, else ("", ""). A status line says what is done now, as a line of next says the action taken now, so it is read with both
     wait readings: the precise list of next (wait_lines: wait for/on/until, blocked on, until a date, once X lands, and the instance's own wait words) and reads_as_wait (a wait on a time or an event: "in the morning",
     "once the run finishes", "waits for Tue records"). A builder waiting on its own CI, tests or review is work in hand under both (the precise list's hit is let go when the line names its own CI)."""
-    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
         line = clean(raw)
         if not line:
             continue
@@ -347,9 +345,9 @@ def _window_hit(text: Any, wake: Any) -> "tuple[str, str]":
     rx = _wake_window_rx(wake)
     if rx is None:
         return "", ""
-    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
         line = clean(raw)
-        if not line or line.startswith("(") or _MARK_RX.sub("", line).startswith("("):
+        if not line or line.startswith("(") or _forms.MARK_RX.sub("", line).startswith("("):
             continue
         plain = _plain(line)
         for m in rx.finditer(plain):
@@ -492,8 +490,8 @@ def reads_as_timed_step(text: Any, wake: Any, today: Any = None, dated_only: boo
     if parts is None:
         return ""
     day, hhmm = parts
-    first = next((ln for ln in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines() if ln.strip()), "")
-    plain = _MARK_RX.sub("", _QUOTED_RX.sub(lambda m: " " * len(m.group(0)), _plain(clean(first))).replace("**", "")).strip()
+    first = next((ln for ln in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines() if ln.strip()), "")
+    plain = _forms.MARK_RX.sub("", _QUOTED_RX.sub(lambda m: " " * len(m.group(0)), _plain(clean(first))).replace("**", "")).strip()
     if not plain:
         return ""
     for st in [0] + ([] if dated_only else [m.end() for m in re.finditer(r"\bthen[,\s]+", plain, re.I)]):      # the step's start, and (the note's reading only) the text after each "then"
@@ -561,8 +559,8 @@ def reads_as_opening_wait(text: Any, now: Any) -> str:
     +09:00) is no local time. "until|till <time>, <work>" is work done during the time and does not read, unless the step ends there, a dash follows or the words after the comma start with "then". The Korean forms: a time of day, with its subject particle, then the words for "after" or "once past", or the word for "until" followed by a waiting verb; a negation anywhere in the
     step ("do not wait, check now") makes it work. Or an outside event as reads_as_timed_step reads it. The time must still be ahead of `now` (a clock that passed today, a date that is today or earlier is work to do
     now); a time later in the step is not read. A negation, a code span, a link, a fenced block and a single-quoted span are not read. A miss is fine, a false flag is not."""
-    first = next((ln for ln in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines() if ln.strip()), "")
-    plain = _MARK_RX.sub("", _QUOTED_RX.sub(lambda m: " " * len(m.group(0)), _plain(clean(first))).replace("**", "")).strip()
+    first = next((ln for ln in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines() if ln.strip()), "")
+    plain = _forms.MARK_RX.sub("", _QUOTED_RX.sub(lambda m: " " * len(m.group(0)), _plain(clean(first))).replace("**", "")).strip()
     if not plain:
         return ""
     day, minute = now.date(), now.hour * 60 + now.minute
@@ -598,7 +596,7 @@ def reads_as_follow_up(text: Any) -> bool:
     """Is this step (one line of next, its opener off) a conditional follow-up, one that only applies once something else is known ("if both posts are up, announce them")? True only when its first clause
     (up to the first comma or sentence end, at most 80 characters) is a condition: English opens with "if " and has a comma; Korean has a conditional ending (the words for "if" / "when it is") closing a word of that clause. Anything else is work."""
     first = next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
-    plain = _MARK_RX.sub("", _plain(clean(first))).replace("**", "").strip()
+    plain = _forms.MARK_RX.sub("", _plain(clean(first))).replace("**", "").strip()
     if _IF_CLAUSE_RX.match(plain):
         return True
     clause = re.split(r"[,.;!?]", plain, 1)[0][:80]
@@ -631,9 +629,9 @@ def deferral_refs(text: Any) -> list[tuple[str, list[str]]]:
     parentheses. An id before an English word ("board#N is the review before the release") is not deferred on."""
     out: list[tuple[str, list[str]]] = []
     after_id = _cfg.kw_rx("mg.afterid", lambda a: a, (("model_guards", "defer_after_id"),), re.I) if _cfg.kw_alt("model_guards", "defer_after_id") else None
-    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
         line = clean(raw)
-        if not line or line.startswith("(") or _MARK_RX.sub("", line).startswith("("):
+        if not line or line.startswith("(") or _forms.MARK_RX.sub("", line).startswith("("):
             continue
         plain = _plain(line)
         refs: list[str] = []
@@ -711,7 +709,7 @@ def description_units(text: Any) -> tuple[list[str], bool]:
             units.append((clean(" ".join(cur)), cur_bullet))
         cur, cur_bullet = [], False
 
-    for raw in _FENCE_RX.sub("\n", str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub("\n", str(text or "")).splitlines():
         if _QUOTE_LINE_RX.match(raw) or not raw.strip():
             flush()
             continue
@@ -751,13 +749,13 @@ def next_openers(text: Any) -> list[tuple[str, str]]:
     """[(line, name)] for every top-level next line: the name before its colon ("" when it opens with none). Server notes in parentheses, indented continuation lines and
     blank lines are not lines of the item's own next."""
     out: list[tuple[str, str]] = []
-    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():      # a fenced block and its fence lines are code, not lines of next
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():      # a fenced block and its fence lines are code, not lines of next
         if not raw.strip() or raw[:1] in (" ", "\t"):
             continue
-        c = _MARK_RX.sub("", raw.strip().replace("**", ""))
+        c = _forms.MARK_RX.sub("", raw.strip().replace("**", ""))
         if not c or c.startswith("("):
             continue
-        m = _NAME_RX.match(c)
+        m = _forms.NAME_RX.match(c)
         out.append((clean(raw), m.group("name") if m else ""))
     return out
 
@@ -770,7 +768,7 @@ def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[
     owners = _members.names_cf()
     src = str(text or "")
     in_fence: set[int] = set()
-    for fm in _FENCE_RX.finditer(src):
+    for fm in _forms.BLOCK_RX.finditer(src):
         first = src.count("\n", 0, fm.start())
         in_fence.update(range(first, first + fm.group(0).count("\n") + 1))
     out: list[tuple[str, list[str]]] = []
@@ -784,17 +782,17 @@ def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[
             continue
         if raw[:1] in (" ", "\t"):
             if cur is not None:
-                nm = _NAME_RX.match(_MARK_RX.sub("", raw.strip().replace("**", "")))
+                nm = _forms.NAME_RX.match(_forms.MARK_RX.sub("", raw.strip().replace("**", "")))
                 if nm and roster and nm.group("name").casefold() in roster and nm.group("name").casefold() not in owners:
                     cur = None                                # another session's line, indented under his: his line has ended
                 else:
                     cur.append(raw)
             continue
-        c = _MARK_RX.sub("", raw.strip().replace("**", ""))
+        c = _forms.MARK_RX.sub("", raw.strip().replace("**", ""))
         cur = None
         if not c or c.startswith("("):
             continue
-        m = _NAME_RX.match(c)
+        m = _forms.NAME_RX.match(c)
         if m and m.group("name").casefold() in owners:
             body = c[m.end():].strip()
         elif _members.opener_rx().match(c):

@@ -55,7 +55,8 @@ def rss_kib(pid):
 def _board_patches():
     from stackshot.web.auth import signin as _signin
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    import _env
+    _env.sign_in("google")
 
 
 # ---------------------------------------------------------------- modes this file has when it is started by itself (the board process under test, the client of the 90 MiB runs)

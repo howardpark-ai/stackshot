@@ -29,7 +29,8 @@ def serve(port, how):
     from stackshot.web.auth import signin
     from stackshot.web.routes import sessions_proxy as sp
     signin._ui_client_id = lambda: "test-client"
-    signin._auth_mode = lambda: "google"
+    import _env
+    _env.sign_in("google")
     if how == "open":
         async def anyone(request, script=False):
             return "stranger@example.invalid", None

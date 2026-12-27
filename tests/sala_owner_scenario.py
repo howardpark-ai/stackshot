@@ -143,7 +143,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import sessions_proxy as _sp
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 from starlette.testclient import TestClient
 
 KEYF = T / "sala.key"

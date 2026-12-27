@@ -1061,13 +1061,14 @@ for i in range(1, 12):
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 sh = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 sh("init", "-q"); sh("add", "-A"); sh("commit", "-q", "-m", "fixture")
-sys.path.insert(0, os.getcwd()); logging.disable(logging.INFO)
+sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.path.join(os.getcwd(), "tests")); logging.disable(logging.INFO)
+import _env
 from fastmcp.exceptions import ToolError
 from stackshot.core import members
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, server
 from stackshot.web.tools import anchors as _wa, route as _wr, update as _wu, create as _wc, text as _text
 from stackshot.service import telling
-_web_publish._publish = _wa._publish = _wr._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
