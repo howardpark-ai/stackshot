@@ -3,7 +3,7 @@ question with no options, a mockup linked outside the ask, several decisions in 
 (the Recommend part that names no option; an option label or line that says I, you, we, us or me, and an ask line that says I, you or me, without naming who acts).
 
 Each gate is a pure function of the item's metadata (and the description) that raises ToolError with its row's refusal; each note returns its words. None reads the store or changes anything.
-The refusals' sentences are rows of the table (model_guards.rules), beside the finder here that each row names. The create and update writes
+The refusals' sentences are rows of the table (model_guards.rules), under the key each gate here passes with what its finder found. The create and update writes
 (`service/create.py`, `service/update.py`) call them on this module, and the suites that stub one set it here. `_gate_options`, the shape of options=[...], is in
 `service/wait_gates.py`: it also turns the shown form of an id back to the stored one (a save hook), which looks an item up in the store."""
 from __future__ import annotations
@@ -25,6 +25,7 @@ from stackshot.model.needs import _needs_kinds
 from stackshot.waits import watchers as _watch
 from stackshot.model import ask_shape as _ask
 from stackshot.core import members as _members
+from stackshot.model import model_guards as _mg
 from stackshot.model.bullet_text import _clip_line
 
 # What a gate's finder returns: the values of its sentence's slots and, for a gate with several sentences, which one.
@@ -42,14 +43,13 @@ _lettered_alternatives = _ar.lettered_alternatives
 _alternatives = _ar.alternatives
 
 
-def _refusal(key: str, *args: Any) -> str:
-    """The refusal of the gate `key`, "" when it refuses nothing: its row of the table (model_guards.rules) holds the finder below and the sentence."""
-    from stackshot.model import model_guards as _mg      # not at the top: the table imports this module for its finders
-    return _mg.asked_refusal(key, *args)
+def _refusal(key: str, found: Refused | None) -> str:
+    """The refusal of the gate `key` for what its finder found, "" when it found nothing: the sentence is its row of the table (model_guards.rules)."""
+    return _mg.asked_refusal(key, *found) if found else ""
 
 
-def _refuse(key: str, *args: Any) -> None:
-    text = _refusal(key, *args)
+def _refuse(key: str, found: Refused | None) -> None:
+    text = _refusal(key, found)
     if text:
         raise ToolError(text)
 
@@ -63,7 +63,7 @@ def _unlisted_alternatives(meta: dict[str, Any], description: str) -> Refused | 
 
 def _gate_alternatives(meta: dict[str, Any], description: str) -> None:
     """Refuse a needs=decision item whose ask or description names alternatives while it lists no options."""
-    _refuse("alternatives", meta, description)
+    _refuse("alternatives", _unlisted_alternatives(meta, description))
 
 
 # An open question as the Decide part of an ask with no options. The item page draws Yes / No when the item lists none, and Yes / No cannot answer "which layout the
@@ -86,7 +86,7 @@ def _optionless_question(meta: dict[str, Any]) -> Refused | None:
 
 def _gate_open_question(meta: dict[str, Any]) -> None:
     """Refuse a needs=decision item that lists no options while the Decide part of its ask is an open question: the page would draw Yes / No under it."""
-    _refuse("open_question", meta)
+    _refuse("open_question", _optionless_question(meta))
 
 
 # A decision with no options is a yes/no: the page draws Yes / No under it, so its Recommend part is a yes or a no. The Decide part's wording cannot tell (a noun phrase, a question in another
@@ -105,7 +105,7 @@ def _optionless_recommend(meta: dict[str, Any]) -> Refused | None:
 
 def _gate_recommend_stance(meta: dict[str, Any]) -> None:
     """Refuse a needs=decision item that lists no options while the Recommend part of its ask is not a yes or a no: the page would draw Yes / No under a question they cannot answer."""
-    _refuse("recommend_stance", meta)
+    _refuse("recommend_stance", _optionless_recommend(meta))
 
 
 # ----------------------------------------------------------------------------- a design decision's mockup rides on the ask
@@ -142,7 +142,7 @@ def _mockup_off_the_ask(meta: dict[str, Any], description: str) -> Refused | Non
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
     """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page a /mockup/<n> page or the board's /canvas/<n> page) while its ask names none."""
-    _refuse("mockup", meta, description)
+    _refuse("mockup", _mockup_off_the_ask(meta, description))
 
 
 # ----------------------------------------------------------------------------- a decision's link is a short decision page
@@ -232,7 +232,7 @@ def _long_page_link(hit: str, where: str, option: bool, meta: dict[str, Any] | N
 
 def long_link_refusal(hit: str, where: str = "the ask", option: bool = False, meta: dict[str, Any] | None = None) -> str:
     """The refusal of a link to a long page: `where` is "the ask" or "option N (label)". An option holds no link, so the refusal of one (`option`) says the short link goes in the ask's Decide part. `meta`: the item's, whose asked member the refusal names (none: model.member_word)."""
-    return _refusal("long_link", hit, where, option, meta)
+    return _refusal("long_link", _long_page_link(hit, where, option, meta))
 
 
 def _gate_ask_links(ask: Any, meta: dict[str, Any] | None = None) -> None:
@@ -412,7 +412,7 @@ def _packed_decision(meta: dict[str, Any], description: str, lifted: bool) -> Re
 def _gate_one_decision(meta: dict[str, Any], description: str, lifted: bool = False) -> None:
     """Refuse an ask that is being written when it asks more than one decision or points at choices by an undefined code.
     `lifted`: the ask came from the first line of next, which the reply says."""
-    _refuse("one_decision", meta, description, lifted)
+    _refuse("one_decision", _packed_decision(meta, description, lifted))
 
 
 # ----------------------------------------------------------------------------- a decision on a design carries the link to it
@@ -481,7 +481,7 @@ def _design_without_link(meta: dict[str, Any]) -> Refused | None:
 
 def _gate_design_link(meta: dict[str, Any]) -> None:
     """Refuse a needs=decision write whose Decide part asks to approve or pick a design, plan, proposal, draft, spec or package while the ask line links none."""
-    _refuse("design_link", meta)
+    _refuse("design_link", _design_without_link(meta))
 
 
 # ----------------------------------------------------------------------------- his own step is not a decision
@@ -600,7 +600,7 @@ def _own_step_asked(meta: dict[str, Any], create: bool, next_only: bool) -> Refu
 
 def _gate_own_action(meta: dict[str, Any], create: bool = False, next_only: bool = False) -> None:
     """Refuse a needs=decision write whose ask only confirms the owner's own action: that is his step, not a decision."""
-    _refuse("own_action", meta, create, next_only)
+    _refuse("own_action", _own_step_asked(meta, create, next_only))
 
 
 _recommend_missing = _ar.recommend_missing

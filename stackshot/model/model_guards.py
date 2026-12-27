@@ -54,7 +54,6 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.core import members as _members
 from stackshot.fleet import fleet as _fleet
-from stackshot.model import decision_gates as _dg
 from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.fleet import sessions_registry as _sr
@@ -1002,7 +1001,8 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # ---------------------------------------------------------------------------------------------------------------- the write rules: one table
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
-# item as the write leaves it. Last the decision gates, which no `check` runs: decision_gates raises each when a create or an update calls it (asked_refusal). Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# item as the write leaves it. Last the decision gates' sentences, which no `check` runs: their finders are in decision_gates, which raises each when a create or an update calls it (asked_refusal). This module does not import decision_gates: the
+# client reads this table with the standard library alone. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1046,7 +1046,7 @@ class Found(NamedTuple):
 
 class Rule(NamedTuple):
     key: str
-    find: "Callable[..., Any]"      # Write -> Found, one per thing broken; an ASKED row takes its gate's own arguments and returns decision_gates.Refused or None
+    find: "Callable[[Write], Iterator[Found]] | None"      # one Found per thing broken; None in an ASKED row, whose finder is its gate's, in decision_gates
     say: "str | dict[str, str]"      # the refusal, a str.format template; a dict holds one per Found.variant
     on: str = ""                     # "" a text rule; ASKED a decision gate; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
 
@@ -1058,11 +1058,9 @@ def _sentence(rule: Rule, slots: dict[str, Any], variant: str) -> str:
     return (rule.say[variant] if variant else rule.say).format(**slots)
 
 
-def asked_refusal(key: str, *args: Any) -> str:
-    """The refusal of the ASKED row `key` for its gate's arguments, "" when it refuses nothing."""
-    rule = next(r for r in rules() if r.key == key)
-    hit = rule.find(*args)
-    return "Refused: " + _sentence(rule, *hit) if hit else ""
+def asked_refusal(key: str, slots: dict[str, Any], variant: str) -> str:
+    """The refusal of the ASKED row `key`, its sentence filled with what the gate found."""
+    return "Refused: " + _sentence(next(r for r in rules() if r.key == key), slots, variant)
 
 
 def _sets(w: Write, *names: str) -> bool:
@@ -1452,14 +1450,14 @@ def rules() -> tuple[Rule, ...]:
         Rule("no_end", _wait_without_end, {
             "relay": _NO_END + ".{drop}",
             "other": _NO_END + " (a backstop date does the same).{drop}"}, on=_model.WAITING),
-        Rule("alternatives", _dg._unlisted_alternatives, _SAY_ALTERNATIVES, on=ASKED),
-        Rule("open_question", _dg._optionless_question, _SAY_OPEN_QUESTION, on=ASKED),
-        Rule("recommend_stance", _dg._optionless_recommend, _SAY_RECOMMEND_STANCE, on=ASKED),
-        Rule("mockup", _dg._mockup_off_the_ask, _SAY_MOCKUP, on=ASKED),
-        Rule("long_link", _dg._long_page_link, _SAY_LONG_LINK, on=ASKED),
-        Rule("one_decision", _dg._packed_decision, _SAY_ONE_DECISION, on=ASKED),
-        Rule("design_link", _dg._design_without_link, _SAY_DESIGN_LINK, on=ASKED),
-        Rule("own_action", _dg._own_step_asked, _SAY_OWN_ACTION, on=ASKED),
+        Rule("alternatives", None, _SAY_ALTERNATIVES, on=ASKED),
+        Rule("open_question", None, _SAY_OPEN_QUESTION, on=ASKED),
+        Rule("recommend_stance", None, _SAY_RECOMMEND_STANCE, on=ASKED),
+        Rule("mockup", None, _SAY_MOCKUP, on=ASKED),
+        Rule("long_link", None, _SAY_LONG_LINK, on=ASKED),
+        Rule("one_decision", None, _SAY_ONE_DECISION, on=ASKED),
+        Rule("design_link", None, _SAY_DESIGN_LINK, on=ASKED),
+        Rule("own_action", None, _SAY_OWN_ACTION, on=ASKED),
     )
 
 
