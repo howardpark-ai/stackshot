@@ -7,7 +7,7 @@
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach."""
-import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, subprocess, sys, time
+import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, signal, subprocess, sys, time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -27,6 +27,40 @@ BLOCKED = (*ipaddress.IPv4Address._constants._private_networks, *map(ipaddress.i
 
 class Refused(Exception):
     pass
+
+
+# ---- being told to end -------------------------------------------------------------------------------------------------
+
+KILLS = (signal.SIGTERM, signal.SIGHUP)      # SIGHUP: the SSH session dropped
+
+
+class Killed(KeyboardInterrupt):
+    """raised where the command stands when it is told to end, so that it is undone as after a Ctrl-C"""
+
+
+def deaf():
+    """from here on these are ignored, by this command and by what it starts, so that an undo runs to its end"""
+    for number in KILLS:
+        signal.signal(number, signal.SIG_IGN)
+
+
+def killed(number, frame):
+    deaf()
+    raise Killed(f"killed by {signal.Signals(number).name}")
+
+
+def catch_kills():
+    for number in KILLS:
+        if signal.getsignal(number) != signal.SIG_IGN:      # under nohup it stays ignored
+            signal.signal(number, killed)
+
+
+def say(*lines, to=None):
+    """to a terminal or pipe that may be gone with the session: what cannot be said is no reason to stop undoing"""
+    try:
+        print(*lines, sep="\n", file=to or sys.stderr, flush=True)
+    except OSError:
+        pass
 
 
 @dataclass
@@ -120,11 +154,17 @@ def listed(*argv):
     return [line.strip() for line in ask([*VIRSH, *argv, "--name"]).splitlines()]
 
 
-def unit_on(unit):
-    """started, or to be started at boot. systemd answers for a unit it does not know too: it is inactive"""
+def unit_state(unit):
+    """systemd answers for a unit it does not know too: it is inactive"""
     said = dict(line.split("=", 1) for line in ask(["systemctl", "show", "--property=ActiveState,UnitFileState", unit]).splitlines() if "=" in line)
     if not said.get("ActiveState"):
         raise Refused(f"cannot tell: systemctl show names no state of {unit}")
+    return said
+
+
+def unit_on(unit):
+    """started, or to be started at boot"""
+    said = unit_state(unit)
     return said["ActiveState"] not in ("inactive", "failed") or said.get("UnitFileState", "").startswith("enabled")
 
 
@@ -135,6 +175,7 @@ QUESTIONS = {
     "the network {} is defined": lambda n: n in listed("net-list", "--all"),
     "the network {} is up": lambda n: n in listed("net-list"),
     "the unit {} is on": unit_on,
+    "the unit {} is active": lambda n: unit_state(n)["ActiveState"] == "active",
 }
 
 
@@ -289,7 +330,7 @@ def dropin(spec):
 
 @dataclass
 class Step:
-    kind: str                 # ask | dir | write | run | end | stop | keys | seed | delete | prune
+    kind: str                 # ask | need | dir | write | run | end | stop | keys | seed | delete | prune
     what: object              # a path, an argv, or for ask the questions
     content: str = ""
     mode: int = 0o644
@@ -300,6 +341,8 @@ class Step:
         when = self.when and self.when[0].format(self.when[1])
         if self.kind == "ask":
             return "\n".join(["ask    all of these before anything is changed   [no answer: refuse]", *(f"    | {what.format(name)}?" for what, name in self.what)])
+        if self.kind == "need":
+            return f"need   {when}   [else refuse]"
         if self.kind == "run":
             note = f"   [if {when}]" if when else "   [may fail]" if self.may_fail else ""
             return f"run    {' '.join(map(str, self.what))}{note}"
@@ -319,6 +362,10 @@ def run_step(step, spec):
         for question in step.what:
             holds(question)
         return
+    if step.kind == "need":
+        if not holds(step.when):
+            raise Refused(step.content)
+        return
     if step.kind == "run":
         if step.when and not holds(step.when):
             return
@@ -327,7 +374,7 @@ def run_step(step, spec):
         except Refused as e:
             if not step.may_fail:
                 raise
-            print(f"went on without it: {e}", file=sys.stderr)
+            say(f"went on without it: {e}")
         return
     if step.kind == "end":                   # whether it ended is asked of the host: the command's own exit code says neither
         if not holds(step.when):
@@ -474,10 +521,15 @@ def undo_adopt_plan(host, spec, reached):
 
 
 def rebuild_plan(host, spec, image, wait):
+    # a guest is started only with its rules' unit active: asked before the guest is touched, and again at the start, which may be long after
+    ruled = Step("need", None, f"{spec.unit} is not active, so the guest could run without its rules. `systemctl restart {spec.unit}`, "
+                 "then run rebuild again", when=("the unit {} is active", spec.unit))
     return [
+        ruled,
         Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
         *disk_steps(spec, host.vm(spec.name), image),                # the data disk is in none of these
         private(host.vm(spec.name) / "data.qcow2"),
+        ruled,
         Step("run", [*VIRSH, "start", spec.name]),
     ]
 
@@ -641,7 +693,7 @@ def undo(verb, host, spec, reached):
             left.pop(0)
     except (Refused, OSError, KeyboardInterrupt) as e:
         how = f"`remove {spec.name} --apply` does it" if verb == "create" else "do it by hand and adopt again (`remove` would delete the disks too)"
-        print(f"not all of it could be removed: {e}\nstill to do, in this order, once the host answers; {how}:", *(s.show() for s in left), sep="\n", file=sys.stderr)
+        say(f"not all of it could be removed: {e}\nstill to do, in this order, once the host answers; {how}:", *(s.show() for s in left))
 
 
 def main(argv=None):
@@ -656,13 +708,17 @@ def main(argv=None):
         with lock_host(host) if a.apply else contextlib.nullcontext():     # held until the command has ended, its undo included
             return command(host, a)
     except (Refused, OSError) as e:
-        print(f"refused: {e}", file=sys.stderr)
+        say(f"refused: {e}")
+        return 1
+    except Killed as e:
+        say(f"stopped: {e}")
         return 1
 
 
 def command(host, a):
     if a.apply:
         os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
+        catch_kills()
     tools = ["virsh", "systemctl"]
     if a.verb != "remove":
         tools += ["chmod"]
@@ -704,13 +760,14 @@ def command(host, a):
             started.append(step)
             run_step(step, spec)
     except (Refused, OSError, KeyboardInterrupt) as e:
+        deaf()
         if a.verb in ("create", "adopt"):
-            print(f"{a.verb} failed: {e}\nremoving what it made", file=sys.stderr)
+            say(f"{a.verb} failed: {e}\nremoving what it made")
             undo(a.verb, host, spec, {s.what[0] for s in started if s.kind == "run"})
-        elif a.verb == "rebuild" and started[-1].kind != "stop":
-            print(f"{a.name} is off and its system disk is not finished; its data disk is as it was. Run the same rebuild again", file=sys.stderr)
+        elif a.verb == "rebuild" and any(s.kind == "stop" for s in started[:-1]):
+            say(f"{a.name} is off and was not rebuilt to the end; its data disk is as it was. Run the same rebuild again")
         raise
-    print(f"done: {a.verb} {a.name}")
+    say(f"done: {a.verb} {a.name}", to=sys.stdout)
     return 0
 
 
