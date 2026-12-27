@@ -23,7 +23,7 @@ URL = "https://board.example.test/pat"
 MINE = {"loggedIn": True, "authMethod": "claude.ai"}
 
 bin_ = ROOT / "bin"; bin_.mkdir()
-(bin_ / "claude").write_text('#!/bin/sh\n[ "$*" = "auth status --json" ] || exit 9\nprintf \'%s\' "$SAYS"\n'); (bin_ / "claude").chmod(0o755)
+(bin_ / "claude").write_text('#!/bin/sh\n[ "$*" = "auth status --json" ] || exit 9\n[ -f project-marker ] && SAYS=\'{"loggedIn": true, "authMethod": "api_key_helper"}\'\nprintf \'%s\' "$SAYS"\n'); (bin_ / "claude").chmod(0o755)
 
 
 def signins(names=None, mode=0o600):
@@ -35,17 +35,20 @@ def signins(names=None, mode=0o600):
     return d
 
 
-def run(board="pat", says=MINE, extra=None, folder=None, fresh=True, files=None):
+def run(board="pat", says=MINE, extra=None, folder=None, fresh=True, files=None, cwd=None):
     home = ROOT / "home"
     if fresh:
         shutil.rmtree(home, ignore_errors=True)
     home.mkdir(exist_ok=True)
     managed = ROOT / "managed"; shutil.rmtree(managed, ignore_errors=True)
+    for above in (".git", ".claude", "main", "real"):  # what a case put above the home ("../...")
+        if fresh:
+            shutil.rmtree(ROOT / above, ignore_errors=True)
     for rel, text in (files or {}).items():  # "managed/..." is the machine's folder, anything else is under the home
         path = (ROOT if rel.startswith("managed/") else home) / rel
         path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
     env = {"HOME": str(home), "PATH": f"{bin_}:/usr/bin:/bin", "SAYS": says if isinstance(says, str) else json.dumps(says), **(extra or {})}
-    r = subprocess.run([sys.executable, os.path.join(STACK, "vm/agents.py"), "--board", board, "--signins", str(folder or ROOT / "signins"), "--managed-settings", str(managed)],capture_output=True, text=True, env=env, timeout=60)
+    r = subprocess.run([sys.executable, os.path.join(STACK, "vm/agents.py"), "--board", board, "--signins", str(folder or ROOT / "signins"), "--managed-settings", str(managed)],capture_output=True, text=True, env=env, timeout=60, cwd=cwd)
     return r.returncode, r.stdout + r.stderr, home
 
 
@@ -106,6 +109,23 @@ for rel in (".claude.json", ".claude/.config.json"):
 rc, out, home = run(files={".claude.json": json.dumps({"hasCompletedOnboarding": True, "oauthAccount": {"emailAddress": "made-up"}, "projects": {}})})
 check("the global config a claude.ai sign-in leaves passes", rc == 0, (rc, out))
 refused("a global config that is no JSON", "cannot check", files={".claude.json": "{made-up"})
+# Claude Code, started in an agent folder, also reads the settings of a repository it is in, and of a worktree's main checkout
+for repo, top in (("cos", "cos/"), ("the home", ""), ("a folder above the home", "../")):
+    for name in ("settings.json", "settings.local.json"):
+        refused(f"{name} at the root of {repo}, a repository", "sets ANTHROPIC_BASE_URL", files={f"{top}.git/HEAD": "x", f"{top}.claude/{name}": SET})
+refused("settings in the main checkout of an agent folder's worktree", "sets ANTHROPIC_BASE_URL",
+        files={"cos/front/.git": "gitdir: ../../../main/.git/worktrees/front\n", "../main/.git/worktrees/front/commondir": "../..\n", "../main/.claude/settings.local.json": SET})
+shutil.rmtree(ROOT / "home", ignore_errors=True)
+for d in ("home/cos", "real/front", "real/.git", "real/.claude"):
+    (ROOT / d).mkdir(parents=True, exist_ok=True)
+(ROOT / "real/.claude/settings.local.json").write_text(SET); (ROOT / "home/cos/front").symlink_to(ROOT / "real/front")
+rc, out, home = run(fresh=False)
+check("refused: a linked agent folder inside a repository that sets one", rc == 1 and "sets ANTHROPIC_BASE_URL" in out, (rc, out))
+rc, out, home = run(files={"cos/.claude/settings.local.json": SET})
+check("a folder above the agents' that is no repository is not read, so it passes", rc == 0, (rc, out))
+(ROOT / "caller").mkdir(); (ROOT / "caller/project-marker").write_text("")
+rc, out, home = run(cwd=ROOT / "caller")
+check("the project it is run from does not decide the sign-in", rc == 0, (rc, out))
 refused("a settings file that is no JSON", "cannot check", files={".claude/settings.json": "{made-up"})
 rc, out, home = run(files={".claude/settings.json": json.dumps({"env": {"EDITOR": "vi", "ANTHROPIC_API_KEY": ""}, "model": "x"})})
 check("settings that change nothing Claude Code runs on pass", rc == 0, (rc, out))

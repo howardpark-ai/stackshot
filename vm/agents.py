@@ -34,11 +34,31 @@ def overriding(values) -> list[str]:
     return sorted(n for n, v in values.items() if v and OVERRIDES.fullmatch(n))
 
 
+def main_checkout(root: Path) -> list[Path]:
+    """The main checkout of the git worktree at `root`, if it is one: there `.git` is a file that names its folder in the main checkout's `.git`"""
+    dot = root / ".git"
+    if not dot.is_file():
+        return []
+    gitdir = root / dot.read_text(errors="replace").removeprefix("gitdir:").strip()
+    common = gitdir / "commondir"
+    return [(gitdir / common.read_text(errors="replace").strip()).resolve().parent] if common.is_file() else []
+
+
+def project_dirs(folder: Path) -> list[Path]:
+    """The folders whose settings Claude Code, started in `folder`, may read: `folder`, each one above it that holds a `.git`, and the main checkout of a worktree among them"""
+    found = [folder]
+    real = folder.resolve()
+    for d in (folder, *folder.parents, real, *real.parents):
+        if (d / ".git").exists():
+            found += [d, *main_checkout(d)]
+    return found
+
+
 def settings_files(home: Path, managed: Path) -> list[Path]:
-    """The account's own (its global config and its copy of the console's managed settings among them), the two agent folders' and the machine's"""
+    """The account's own (its global config and its copy of the console's managed settings among them), those of an agent started in either agent folder, and the machine's"""
     own = [home / name for name in (".claude.json", ".claude/.config.json", ".claude/settings.json", ".claude/remote-settings.json")]
-    agents = [home / "cos" / side / ".claude" / name for side in ("front", "back") for name in ("settings.json", "settings.local.json")]
-    return [*own, *agents, managed / "managed-settings.json", *sorted((managed / "managed-settings.d").glob("*.json"))]
+    agents = [d / ".claude" / name for side in ("front", "back") for d in project_dirs(home / "cos" / side) for name in ("settings.json", "settings.local.json")]
+    return list(dict.fromkeys([*own, *agents, managed / "managed-settings.json", *sorted((managed / "managed-settings.d").glob("*.json"))]))
 
 
 def set_by(path: Path) -> list[str]:
@@ -66,7 +86,8 @@ def signed_in(env, files: list[Path]) -> str | None:
         if held:
             raise Refused(f"{path} sets {', '.join(held)}, so the agents would not run on your own Claude sign-in: take it out of that file, then run this again")
     try:
-        said = json.loads(subprocess.run(["claude", "auth", "status", "--json"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=dict(env)).stdout)
+        said = json.loads(subprocess.run(["claude", "auth", "status", "--json"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=dict(env),
+                                         cwd="/").stdout)  # not the caller's folder: that project's settings are not the agents'
     except FileNotFoundError:
         raise Refused("claude is not installed for this account") from None
     except (OSError, subprocess.TimeoutExpired, ValueError):

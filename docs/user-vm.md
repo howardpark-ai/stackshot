@@ -103,10 +103,10 @@ refuses a checked file that names an `apiKeyHelper` or cannot be read as JSON, a
 (`primaryApiKey`): Claude Code fetches managed settings with that key even on a claude.ai login, and `claude auth login --claudeai`
 removes it. The files checked are `~/.claude.json`, `~/.claude/.config.json` (read in place of the first when it is there),
 `~/.claude/settings.json`, `~/.claude/remote-settings.json` (the copy of the settings managed from the claude.ai console),
-`.claude/settings.json` and `.claude/settings.local.json` in `~/cos/front` and `~/cos/back`, and `managed-settings.json` and
+`.claude/settings.json` and `.claude/settings.local.json` in `~/cos/front` and `~/cos/back` and at the root of any git repository
+either is in (for a worktree, in its main checkout too), and `managed-settings.json` and
 `managed-settings.d/*.json` in `/etc/claude-code`. It checks only at the time it runs: not a variable that a later shell or a
-service file sets, a later change to those files, or console settings that are not yet in that copy. Settings files elsewhere
-(for example at a repository root) are not checked.
+service file sets, a later change to those files, or console settings that are not yet in that copy.
 
 It starts no agent. salamander's `spawn` takes a name that a project's agents map lists, and these two are on none, so starting
 them waits on a change there.
