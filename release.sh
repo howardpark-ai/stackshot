@@ -242,16 +242,18 @@ say() {   # one line of the release's log; the trace keeps its words with every 
     echo "$(date -u +%FT%TZ) $*"
 }
 stage_event() {   # $1 = what happened, $2 = the stage it enters (stackshot/core/release_stage.py STAGES; "" = no stage stands any more; - = the stage does not change), $3 = the commit, $4 = detail.
-    # One JSON line in <state>/releases/pr-<n>.events.jsonl, which the readers prefer to the log's words. It goes to the PRs of EV_PRS, else of a group's live_prs, else this release's $pr. Never fails or stops the release
+    # One JSON line in <state>/releases/pr-<n>.events.jsonl, which the readers prefer to the log's words. It goes to the PRs of EV_PRS, else of a group's live_prs, else this release's $pr. Never fails or stops the release, and cannot hold it:
+    # the clock is bash's own, the append runs in a child cut after 1 s, only a regular file is written, and after one cut no more events are tried
     local k t stage="\"$2\"" d="${4:-}" prs="${EV_PRS:-}"
     [ -n "$prs" ] || { if [ -n "${EV_GROUP:-}" ]; then prs="${live_prs[*]:-}"; else prs="${pr:-}"; fi; }
-    [ -n "$prs" ] || return 0
+    [ -n "$prs" ] && [ -z "${EV_OFF:-}" ] || return 0
     [ "$2" != - ] || stage=null
-    d="${d//[[:cntrl:]]/ }"; d="${d:0:300}"; d="${d//\\/\\\\}"; d="${d//\"/\\\"}"
-    t="$(date -u +%FT%TZ)"
-    for k in $prs; do
-        { printf '{"ts":"%s","stage":%s,"event":"%s","sha":"%s","detail":"%s"}\n' "$t" "$stage" "$1" "${3:-}" "$d" >> "$LOGDIR/pr-$k.events.jsonl"; } 2>/dev/null || :
-    done
+    d="${d:0:300}"; d="${d//[[:cntrl:]]/ }"; d="${d//\\/\\\\}"; d="${d//\"/\\\"}"
+    local -x TZ=UTC0; printf -v t '%(%Y-%m-%dT%H:%M:%SZ)T' -1
+    local files=()
+    for k in $prs; do files+=("$LOGDIR/pr-$k.events.jsonl"); done
+    timeout -k 1 1 bash -c 'line=$1; shift; for f; do [ ! -e "$f" ] || [ -f "$f" ] || continue; printf "%s\n" "$line" >> "$f"; done' _ \
+        "{\"ts\":\"$t\",\"stage\":$stage,\"event\":\"$1\",\"sha\":\"${3:-}\",\"detail\":\"$d\"}" "${files[@]}" >/dev/null 2>&1 9>&- 7>&- 6>&- || { [ $? -lt 124 ] || EV_OFF=1; }
     return 0
 }
 tell() {  # one message to the project; never fails the run. Extra arguments go to client.py (--release green --pr <url>)

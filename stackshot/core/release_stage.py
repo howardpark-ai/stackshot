@@ -2,7 +2,7 @@
 that wrote none, from the end of its log (pr-<n>.log); both as files here or as a release box told this one.
 
 In an event, "stage" is the stage it enters, "" when what was known no longer stands, null when the stage does not change. The log stands in when there is no event, and when it has a line of the table below that is more than STALE_S
-newer than the last event (an engine without events released the PR since, or the writes fail). In the log, only the line that enters a stage counts, and its own UTC stamp is the stage's start: the lines a wait repeats every few minutes are not in the table, so a log cut off above the entering line gives no stage
+newer than the last event (an engine without events released the PR since, or the writes fail), or one that clears the stage and is newer at all. In the log, only the line that enters a stage counts, and its own UTC stamp is the stage's start: the lines a wait repeats every few minutes are not in the table, so a log cut off above the entering line gives no stage
 rather than a wrong time. A line that ends what was known (a new release of the PR, a removal from the merge queue, a failure, a rollback) clears it. A stage that cannot be told is None, never a guess."""
 from __future__ import annotations
 
@@ -101,6 +101,8 @@ def stage_of_log(tail: str, now: float) -> "Stage | None":
 def stage_of(events: str, tail: str, now: float) -> "Stage | None":
     """The stage by the release's events, else by the end of its log; None when neither says."""
     said, logged = _event_entries(events), _log_entries(tail)
-    if said and not (logged and logged[-1][0] - said[-1][0] > STALE_S):
-        return _fold(said, now)
+    if said:
+        ahead = logged[-1][0] - said[-1][0] if logged else 0.0
+        if not (ahead > STALE_S or (ahead > 0 and logged[-1][1] == "")):      # a line that clears the stage is never outvoted: its event, written after it, would not be older
+            return _fold(said, now)
     return _fold(logged, now)

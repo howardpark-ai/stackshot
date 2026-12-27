@@ -4,10 +4,10 @@ release.sh is run by the release suites' harness beside its stubs: no network, n
   1  a lone release: the lines are JSON of five keys and give the same stages, in the same order, as the log's words; a failed release says so and leaves no stage
   2  a write that cannot happen (a folder stands where the file goes): the same exit status, deploy, messages and decision trace, and nothing printed about it
   3  a group release: each PR has its own events, up to deployed
-  4  stage_event itself: quotes, backslashes, control characters and a long detail still make one JSON line; no stage is null
+  4  stage_event itself: quotes, backslashes, control characters and a long detail still make one JSON line; no stage is null; a FIFO at the path or a write that stalls holds nothing
 
     tests/run-suite release_events        -> exit 0 / 1"""
-from _release_harness import BASE, GOOD, STACK, _norm, check, fast, finish, json, pathlib, re, red, subprocess, sys, tempfile, time
+from _release_harness import BASE, GOOD, STACK, _norm, check, fast, finish, json, os, pathlib, re, red, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, STACK)
 from stackshot.core import release_stage as rs
@@ -75,5 +75,17 @@ with tempfile.TemporaryDirectory(prefix="relevents-") as d:
           len(lines) == 1 and one["stage"] is None and one["sha"] == "abc" and one["detail"] == re.sub(r"[\x00-\x1f]", " ", detail)[:300], (r.stderr, lines))
     check("4 EV_PRS names the PRs, \"\" is a cleared stage", all(json.loads(pathlib.Path(d, f"pr-{n}.events.jsonl").read_text())["stage"] == "" for n in (6, 7)), r.stderr)
     check("4 a write that fails returns 0 and prints nothing, under set -euo pipefail", r.returncode == 0 and r.stdout == "after\n" and r.stderr == "", (r.returncode, r.stdout, r.stderr))
+
+    bash = shutil.which("bash")
+    head = f'set -euo pipefail\nLOGDIR=$1\n{FN}pr=5\n'
+    os.mkfifo(os.path.join(d, "pr-9.events.jsonl"))
+    t0 = time.time()
+    r = subprocess.run([bash, "-c", head + 'EV_PRS="9 8" stage_event done deployed\necho "after ${EV_OFF:-on}"', "bash", d], capture_output=True, text=True, timeout=30)
+    check("4 a FIFO at the events path is not opened: no wait, and the next PR's file is written", r.returncode == 0 and r.stdout == "after on\n" and time.time() - t0 < 5 and pathlib.Path(d, "pr-8.events.jsonl").is_file(), (time.time() - t0, r.stdout, r.stderr))
+    slow = pathlib.Path(d, "bin"); slow.mkdir()
+    (slow / "bash").write_text("#!/bin/sh\nexec sleep 30\n"); (slow / "bash").chmod(0o755)       # the writing child, stalled
+    t0 = time.time()
+    r = subprocess.run([bash, "-c", head + 'for i in 1 2 3 4 5 6 7 8; do stage_event done deployed; done\necho "after $EV_OFF"', "bash", d], env={**os.environ, "PATH": f"{slow}:{os.environ['PATH']}"}, capture_output=True, text=True, timeout=60)
+    check("4 a write that stalls is cut after its limit, once: the later events are not tried", r.returncode == 0 and r.stdout == "after 1\n" and 0.9 <= time.time() - t0 < 6, (time.time() - t0, r.stdout, r.stderr))
 
 finish()

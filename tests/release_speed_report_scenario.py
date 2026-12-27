@@ -867,7 +867,7 @@ def ev(t, event, sha="", detail=""):
 
 w = World("events")
 T0 = BASE; T1 = BASE + mins(30)
-w.log(301, [(T0, f"release of PR #301 starts in /srv/widgets ({SLUG})"), (T0 + mins(1), "words no table knows"), (T0 + mins(9), "done: abc1234, restarted app.service "), (T1, f"release of PR #301 starts in /srv/widgets ({SLUG})"), (T1 + mins(1), "checks pass")])
+w.log(301, [(T0, f"release of PR #301 starts in /srv/widgets ({SLUG})"), (T0 + mins(1), "words no table knows"), (T0 + mins(8) + dt.timedelta(seconds=1), "done: abc1234, restarted app.service "), (T1, f"release of PR #301 starts in /srv/widgets ({SLUG})"), (T1 + mins(1), "checks pass")])
 (w.logs / "pr-301.events.jsonl").write_text(ev(T0 + dt.timedelta(seconds=1), "start", detail=SLUG) + ev(T0 + mins(2), "enqueued", "abc1234def") + ev(T0 + mins(5), "queue_merged") + "{cut off\n" + ev(T0 + mins(8), "done"))
 notes = []
 got = RS.read_segments(str(w.logs / "pr-301.log"), SLUG, notes)
@@ -875,6 +875,11 @@ a = [(k, x, int((t - T0).total_seconds() // 60)) for t, k, x in got[0]["events"]
 check("events: the events of a release are read, and stand in place of what the log says of the same kind", len(got) == 2 and a == [("enqueued", "abc1234", 2), ("merged", "", 5), ("queue_merged", "", 5), ("done", "", 8)] and not notes, (a, notes))
 check("events: a release with no events is read from its log", [k for _, k, _ in got[1]["events"]] == ["checks_pass"], got[1])
 (w.logs / "pr-302.events.jsonl").write_text(ev(T0, "start", detail="acme/other") + ev(T0 + mins(1), "done"))
+S = f"release of PR #303 starts in /srv/widgets ({SLUG})"
+w.log(303, [(T0, S), (T0 + mins(9), "done: abc1234, restarted app.service "), (T1, S), (T1 + mins(1), "checks pass"), (T1 + mins(9), "done: abc1234, restarted app.service ")])
+(w.logs / "pr-303.events.jsonl").write_text(ev(T0, "start", detail=SLUG) + ev(T1 + mins(9), "done"))       # the second release's start event and its checks_pass event are lost
+got = [[(k, int((t - T0).total_seconds() // 60)) for t, k, _ in s["events"]] for s in RS.read_segments(str(w.logs / "pr-303.log"), SLUG, [])]
+check("events: a lost start event gives nothing to the release before, and a lost event keeps the log's line", got == [[("done", 9)], [("checks_pass", 31), ("done", 39)]], got)
 w.log(302, [(T0, "words no table knows")])
 check("events: a release only the events name is read, under its repository", RS.read_segments(str(w.logs / "pr-302.log"), SLUG, []) == [] and [k for _, k, _ in RS.read_segments(str(w.logs / "pr-302.log"), "acme/other", [])[0]["events"]] == ["done"])
 

@@ -73,6 +73,7 @@ nothing to report (no release in the window) or GitHub could not be read (3 wins
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime as dt
 import json
 import math
@@ -192,17 +193,27 @@ def segments(lines) -> list[dict]:
 
 def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
     """the releases of one PR, of the repository `slug`: [{"start", "slug", "events": [(time, kind, argument)]}], one per start. `path` is its pr-<N>.log; the events file beside it is read with it, and
-    what it says of a kind stands in place of what the log's words say of it"""
+    an event stands in place of what the log's words say at that moment"""
     segs = segments(log_lines(path, notes))
-    for said in segments(event_lines(path.removesuffix(".log") + ".events.jsonl", notes)):
-        same = next((s for s in segs if abs((s["start"] - said["start"]).total_seconds()) <= SAME_START_S), None)
-        if same is None:
-            segs.append(said)
+    said = list(event_lines(path.removesuffix(".log") + ".events.jsonl", notes))
+    near = dt.timedelta(seconds=SAME_START_S)
+    for ts, began, _ in said:                     # a release starts where the log or the events say so: either may have lost the line
+        if began is False:
             continue
-        have = {k for _, k, _ in said["events"]}
-        same["events"] = sorted(said["events"] + [x for x in same["events"] if x[1] not in have], key=lambda x: x[0])
-        same["slug"] = said["slug"] or same["slug"]
+        same = next((s for s in segs if abs(s["start"] - ts) <= near), None)
+        if same is None:
+            segs.append({"start": ts, "events": [], "slug": began})
+        else:
+            same["slug"] = began or same["slug"]
     segs.sort(key=lambda s: s["start"])
+    told: list[list] = [[] for _ in segs]
+    for ts, _, kinds in said:                     # by time, so a release whose start event was lost does not give its events to the one before it
+        i = bisect.bisect_right([s["start"] for s in segs], ts + near) - 1
+        if i >= 0:
+            told[i] += [(ts, k, a) for k, a in kinds]
+    for s, new in zip(segs, told):                # an event stands in place of the log line beside it; a line with no event beside it stays
+        lost = [x for x in s["events"] if not any(x[1] == k and abs(x[0] - t) <= near for t, k, _ in new)]
+        s["events"] = sorted(new + lost, key=lambda x: x[0])
     return [s for s in segs if slug is None or s["slug"] is None or s["slug"] == slug]
 
 
