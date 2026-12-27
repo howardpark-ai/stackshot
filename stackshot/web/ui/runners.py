@@ -318,7 +318,7 @@ def _plot(points: list[tuple[float | None, str, str]], first: str, top: str, las
 def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) -> str:
     """One count per day for the days ending `today`, which is not over: its dot is hollow and the figure says "so far". `dates` and `counts` are the last hourly count's and can end before `today` (just after
     midnight): a day it did not reach is a gap, "—", never another day's figure."""
-    known = dict(zip(dates, counts))
+    known = dict(zip(dates, counts, strict=True))
     dates = [(today - dt.timedelta(days=i)).isoformat() for i in range(len(dates) - 1, -1, -1)]
     counts = [known.get(d, "—") for d in dates]
     top = max([1, *(n for n in counts if n != "—")])
