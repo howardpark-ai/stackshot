@@ -275,6 +275,11 @@ with mb.Boards("vmkeys-", instance=True) as b:
     check("issue over a record that cannot be read makes nothing and leaves it", rc == 1 and "cannot be read" in out and clients.read_text() == "not json" and not (b.root / "over-bad").exists(), (rc, out))
     clients.write_text(good)
     check("... and the keys it was asked to end are ended", not key_holders(), key_holders())
+    lock = shop / "state/clients/lock"      # a folder in the lock file's place: `forget` fails over a record that reads well
+    lock.unlink(missing_ok=True); lock.mkdir(parents=True)
+    try: rc, out = keys("revoke", "--machine", "vm-one")
+    finally: lock.rmdir()
+    check("revoke that fails beside a readable record gives the real cause", rc == 1 and "not confirmed ended" in out and "IsADirectoryError" in out and "cannot be read" not in out and "vm-one" in records(), (rc, out))
     rc, out = keys("revoke", "--machine", "vm-one")
     check("... and run again over the record put right, it ends the token", rc == 0 and not records(), (rc, out, list(records())))
 

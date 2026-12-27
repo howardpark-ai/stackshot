@@ -791,8 +791,9 @@ def forget(machine: str) -> bool:
 
 def revoke(machine: str) -> bool:
     """Forget the machine's token and its client-state record (a revoked box leaves no record, so it cannot be named stale later). → True when there was a token."""
-    d = _clients()      # first: a record that cannot be read refuses before anything is forgotten
+    _clients()      # first: a record that cannot be read refuses before anything is forgotten
     forget(machine)
+    d = _clients()      # again: `forget` waits on the client-state lock, and a revoke or mint may land meanwhile
     if machine not in d: return False
     del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
     try: os.remove(os.path.join(TOKENS, machine + ".token"))

@@ -99,8 +99,8 @@ def revoke(machine: str) -> list[str] | None:
     try:      # a record that is gone reads as an empty one, and then nothing was revoked
         _client.command_revoke(machine)
         json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise Refused(f"the keys of {', '.join(agents)} are ended, but the token record cannot be read, so the token of {machine} is not confirmed ended: fix the record, then run this again") from None
+    except (OSError, ValueError) as e:
+        raise Refused(f"the keys of {', '.join(agents)} are ended, but the token of {machine} is not confirmed ended. Fix this, then run again: {type(e).__name__}: {e}") from e
     return agents
 
 

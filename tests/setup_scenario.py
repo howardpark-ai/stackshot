@@ -396,6 +396,25 @@ for what, bad in (("is not JSON", b"{half"), ("is not text", bytes((255, 254, 0)
     for p in (SEC / "client-tokens").iterdir():
         if p.name not in files_were: p.unlink()
     for n, b in files_were.items(): (SEC / "client-tokens" / n).write_bytes(b)
+# `revoke` waits on the client-state lock inside `forget`: it refuses an unreadable record before that, and writes back what the record holds after it
+def in_client(code): return subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client, clients\n" + code, STACK], capture_output=True, text=True, env={**ENV, "STACKSHOT_CONFIG": str(CFG)}, stdin=subprocess.DEVNULL, timeout=120)
+r = in_client("st = clients.load(); st['machines']['laptop'] = {'letter': 'q'}; clients._write(clients.STATE, st)")
+good = (SEC / "clients.json").read_bytes()
+(SEC / "clients.json").write_bytes(b"{half")
+b = ss("client", "revoke", "laptop")
+(SEC / "clients.json").write_bytes(good)
+left = in_client("print('laptop' in clients.load()['machines'])")
+check("client revoke over an unreadable record leaves the machine's client state", r.returncode == 0 and b.returncode != 0 and "cannot be read" in b.stderr and left.stdout.strip() == "True", (r.stderr[-400:], b.stderr[-400:], left.stdout, left.stderr[-400:]))
+for n in ("going", "meanwhile"): ss("client", "mint", n)
+r = in_client("""
+real = client.forget
+def forget(machine):
+    if machine == "going": client.revoke("meanwhile")
+    return real(machine)
+client.forget = forget
+print(client.revoke("going"))
+""")
+check("a revoke that lands while another waits in forget stays revoked", r.returncode == 0 and r.stdout.strip() == "True" and rec("going") is None and rec("meanwhile") is None, (r.stdout, r.stderr[-600:], rec("going"), rec("meanwhile")))
 # a jobs-only name: `client mint` takes no --jobs-only, so what it says is a command that works as printed
 kept = (SEC / "clients.json").read_text()
 (SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
