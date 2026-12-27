@@ -1503,6 +1503,15 @@ for source in ("Never deployed to production", "Never tested on Windows", "Don't
     check(f"prohibition: ... and {source!r} is not told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
 for source in ("Never embed the key in the page", "Never pass the token on the command line", "Note: never merge early", "Rebase the branch first. Do not force-push"):
     check(f"prohibition: {source!r} is taken", not refusal(source, DONT, "status"), refusal(source, DONT, "status"))
+for source in ("Do not run the migration on production", "Do not read the secrets file", "Do not set the flag by hand", "Don't run the job twice", "Please do not run it", "WARNING: do not run this",
+               "Do not focus the window", "Do not merge yet", "Do not yet merge", "Never run the migration on production", "Never read the secrets file", "Never set this by hand", "Never put it on the board",
+               "Never again push to main"):
+    for role in ("goal", "status", "closed-title"):
+        check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
+    told = tr.prepare(source); told.role = "status"
+    check(f"prohibition: ... and {source!r} is told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" in told.system(), told.system()[-700:])
+for source in ("Don't need a new host", "Do not know which branch ships", "Don't yet understand the failure", "Don't run yet on the new host", "Never again shipped"):
+    check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
 for source in ("Do not force-push. Rebase the branch first", "Never merge early: the release is waiting for the pick"):
     check(f"prohibition: {source!r} forbids before its last sentence: an answer ending in a prohibition is refused", refusal(source, DONT, "status"), source)
 unspaced = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624"
