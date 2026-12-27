@@ -77,7 +77,7 @@ from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
 from stackshot.core import proc as _proc  # noqa: E402
-from stackshot.audit.run_records import _epoch, last, running, runs  # noqa: E402  — the records are read there; callers go on reading them here
+from stackshot.audit.run_records import _epoch, last, running, runs  # noqa: E402, F401  — the records are read there; callers go on reading them here
 
 FINDINGS_LOG = "findings-log.jsonl"   # <audit state>/findings-log.jsonl: audit_run.log_findings appends to it, audit_overview reads it
 PUSH = [sys.executable, _paths.program("fleet", "push")]
