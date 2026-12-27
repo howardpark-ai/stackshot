@@ -4,7 +4,7 @@ The release settle (service/released.py) and the step proofs (service/proofs.py)
 (this one, or a configured one in [released.repos], which may be on another machine and is then read over ssh), whether a merge is passed and live, the pull requests anchored to each item, and whether an item that names a release is left alone (on hold, or waiting on someone
 else). They are read here, kept by commit (`proof_git`: a commit never changes, so a pass with the same commits costs no git call), and shared by the two passes and the event waits.
 
-What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py, looked up when it runs. A suite that replaces a function of this module sets it here.
+What it still reaches in web/ (the renderer's answer for whose move it is and the session ids) comes through `Hooks` in service/checks_hooks.py, looked up when it runs. A suite that replaces a function of this module sets it here.
 The pull-request key of a URL (`_pr_key`, `_PR_URL`) and this checkout's own repository (`_own_repo`, the list `_OWN_REPO` a suite seeds) live here, below the settle and the proofs that read them.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
