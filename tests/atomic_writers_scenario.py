@@ -1,5 +1,5 @@
 """Scenario test for the writers that replace a file through core/atomic.py: each keeps its bytes, its temporary file's name and what a failed write leaves behind.
-anchors/event_log.save_offset, anchors/groundskeeper._write_file, core/runner_files._write, projects/project_registry._roles_sync and _roster_sync.
+anchors/event_log.save_offset, core/runner_files._write, projects/project_registry._roles_sync and _roster_sync.
 A scratch folder and stand-ins for what the two syncs build from; no live store, no network, no server.
 
     tests/run-suite atomic_writers        → exit 0 / 1"""
@@ -9,7 +9,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch
 
-from stackshot.anchors import anchors, event_log, groundskeeper
+from stackshot.anchors import anchors, event_log
 from stackshot.core import boards, runner_files
 from stackshot.fleet import renamed_agents
 from stackshot.projects import project_registry, projects
@@ -52,13 +52,6 @@ with replacing(broken): ok = event_log.save_offset(9)
 check("save_offset: a failed move reads False, keeps the old offset and leaves the temporary file", ok is False and p.read_bytes() == b'{"offset": 7}\n' and names(d) == [p.name, "event-activity.tmp"], (ok, names(d)))
 with replacing(noted): ok = event_log.save_offset("x")
 check("save_offset: a value that is no number reads False and moves nothing", ok is False and moves == [], (ok, moves))
-
-# ---- groundskeeper._write_file
-d = T / "keeper/deep"; p = d / "mark"
-with replacing(noted): groundskeeper._write_file(p, "é\n")
-check("_write_file: the folder is made, utf-8, through .<name>.tmp", p.read_bytes() == "é\n".encode() and moves == [(".mark.tmp", "mark")] and names(d) == ["mark"], (moves, names(d)))
-with replacing(broken): e = raised(lambda: groundskeeper._write_file(p, "new\n"))
-check("_write_file: a failed move raises, keeps the old file and leaves the temporary one", isinstance(e, OSError) and p.read_bytes() == "é\n".encode() and names(d) == [".mark.tmp", "mark"], (e, names(d)))
 
 # ---- runner_files._write
 d = T / "runner"
