@@ -523,6 +523,9 @@ runs on every box.
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
                                 Exit 0 · 1 refused or not reached.
+  client.py vm-github-tokens [--out <path>]
+                                on the one VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
+                                <secrets>/github-tokens.json). A token lives one hour. On a failure the file is left as it was. Exit 0 written · 1 refused or not reached.
   client.py event --kind recycle|fleet_op [--machine M] [--verb V] [--sessions N] [--result R] [--text "<what happened>"]
                                 a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
                                 wait_event="fleet_op many", until=<backstop day>)). The server turns every open item whose event wait this

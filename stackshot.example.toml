@@ -1331,3 +1331,11 @@ enabled = true                                      # reads every board's <paths
 # no_key_log_from = "2027-01-04"                    # Unset: nothing. A date, quoted or not. The day this line is written: a write that claims a sender and carries no agent key is logged that day and the three full days after it, then refused (here from 2027-01-08), in "observe" and "enforce". A member and a personal board's user agent are not held to it.
 # wrong_key_log_from = "2027-01-04"                 # The same wait, then refusal, for a write whose `X-Stackshot-Agent-Key` belongs to another agent than its sender. (An agent signed in by its key is refused that at once already.)
 
+
+[vm_github]                                         # GitHub installation tokens for one VM, minted here so the GitHub App's private key stays on this machine
+                                                    # (stackshot/service/vm_github.py; `stackshot client vm-github-tokens` in the VM). Off until machine, app_dir and a repo list are set.
+                                                    # Put it in the one board's own file: a table in an included base is not read.
+machine = ""                                        # the name of the one machine token (`stackshot client mint <name>`) that may fetch
+app_dir = ""                                        # the folder with app.json (app_id, installations = owner -> installation id) and the App's private key (*.pem)
+write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
+read = []                                           # ["owner/name"]: read only. One owner cannot be in both lists

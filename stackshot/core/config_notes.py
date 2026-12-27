@@ -128,6 +128,8 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.path_prefix_notes(cfg)
     if note := instance_note(cfg):
         out.append(note)
+    for t in getattr(_c.CFG if cfg is None else cfg, "base_ignored", ()):
+        out.append(f"[{t}] in the included base is not read: only the board's own config file counts")
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)
