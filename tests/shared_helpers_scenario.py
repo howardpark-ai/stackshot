@@ -71,6 +71,32 @@ check("write_fresh: a failed move raises, the old file stays and no temporary fi
 e = raised(lambda: atomic.write_fresh(q, "\udcff", prefix=".list."))
 check("write_fresh: a text utf-8 cannot hold raises and leaves no temporary file", isinstance(e, UnicodeEncodeError) and names(f) == ["list.json"], (e, names(f)))
 
+# ---- atomic: bytes, fsync, mode, quiet_unlink
+b = T / "b"; b.mkdir(); r = b / "r"
+synced = []
+real_fsync = os.fsync
+os.fsync = lambda fd: (synced.append(os.fstat(fd).st_size), real_fsync(fd))[1]
+try:
+    atomic.write_text(r, b"a\r\n\xff", tmp=b / "r.tmp")
+    plain = (r.read_bytes(), list(synced))
+    atomic.write_text(r, "é", tmp=b / "r.tmp", fsync=True)
+    named = (r.read_bytes(), list(synced))
+    del synced[:]
+    atomic.write_fresh(r, b"\x00\xff", prefix=".r.", fsync=True)
+    fresh = (r.read_bytes(), list(synced))
+finally: os.fsync = real_fsync
+check("write_text and write_fresh: bytes are written as they are, text as utf-8", (plain[0], named[0], fresh[0]) == (b"a\r\n\xff", "é".encode(), b"\x00\xff"), (plain, named, fresh))
+check("fsync: the whole file is flushed to disk before the move, and only when asked", (plain[1], named[1], fresh[1]) == ([], [2], [2]), (plain, named, fresh))
+mask = os.umask(0o277)
+try: atomic.write_fresh(r, "x", prefix=".r.", mode=0o600)
+finally: os.umask(mask)
+check("write_fresh, mode: set whatever the umask says", stat.S_IMODE(r.stat().st_mode) == 0o600, oct(r.stat().st_mode))
+(b / "d.tmp").mkdir()      # a temporary name that can be neither written nor unlinked
+loud = raised(lambda: atomic.write_text(r, "x", tmp=b / "d.tmp", unlink_on_error=True))
+quiet = raised(lambda: atomic.write_text(r, "x", tmp=b / "d.tmp", unlink_on_error=True, quiet_unlink=True))
+check("write_text, quiet_unlink: a removal that fails too leaves the first error the one raised", loud is not None and loud.__context__ is not None and isinstance(quiet, IsADirectoryError) and quiet.__context__ is None
+      and r.read_text(encoding="utf-8") == "x", (loud, quiet, getattr(loud, "__context__", None)))
+
 # ---- statefile.read_json
 s = T / "s"; s.mkdir(); j = s / "queue.json"
 def read():

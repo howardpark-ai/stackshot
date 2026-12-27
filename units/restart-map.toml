@@ -83,9 +83,14 @@ units = ["server", "minute", "hub", "puller"]
 globs = ["stackshot/core/retired_inputs.py", "stackshot/core/nowindow.py"]
 units = ["server", "minute", "puller"]
 
-# shared helpers the hub imports at its start, through the modules that write files, lock them and flatten lines
+# the shared whole-file writer: the server, the minute runner and the hub import it, and so does the puller, through version.py, which it imports at its start
 [[rule]]
-globs = ["stackshot/core/atomic.py", "stackshot/core/text.py", "stackshot/core/flock.py"]
+globs = ["stackshot/core/atomic.py"]
+units = ["server", "minute", "hub", "puller"]
+
+# shared helpers the hub imports at its start, through the modules that lock files and flatten lines
+[[rule]]
+globs = ["stackshot/core/text.py", "stackshot/core/flock.py"]
 units = ["server", "minute", "hub"]
 
 # the shared child-process helper: the server, the minute runner, the hub and the puller all import it at their start
