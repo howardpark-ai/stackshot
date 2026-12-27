@@ -22,6 +22,8 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 for pat, rep in ((r'(?ms)^(\[vm_github\][^\n]*\n.*?)^machine = ""', rf'\g<1>machine = "{VM}"'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^app_dir = ""', rf'\g<1>app_dir = "{tmp}/no-app"'),
                  (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^write = \[\]', r'\g<1>write = ["example-org/example-repo"]')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+# both are listed as sala machines, so the list alone refuses neither: a refused claim or rename of the VM below comes from the hold
+toml, n = re.subn(r'(?m)^sala_machines = \[\]', f'sala_machines = ["{VM}", "{OTHER}"]', toml); assert n == 1
 toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n\n[web]\npath_prefix = "bd"\nclient_api_under_name = true\n'
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
