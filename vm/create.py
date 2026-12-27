@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it (keeping the data disk), or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--no-keys] [--restore-from DIR] [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--no-keys | --restore-from DIR] [--apply]
     vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
     vm/create.py remove  NAME [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
@@ -1017,6 +1017,8 @@ def command(host, a):
     if a.verb == "rebuild":
         tools += ["nft"]
     if a.verb == "create":
+        if a.no_keys and a.restore_from:     # a copy can hold credential files (what remove kept does), and a VM without keys takes none
+            raise Refused("--no-keys cannot be combined with --restore-from")
         spec, linked = new_spec(host, a)
         restored = None
         if a.restore_from:

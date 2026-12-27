@@ -6,7 +6,7 @@ backs its data disk up and restores it. The guest is Ubuntu Server 26.04
 write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
-sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--restore-from DIR] [--apply]
+sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--no-keys | --restore-from DIR] [--apply]
 sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--apply]
 sudo vm/create.py remove  NAME [--apply]
 sudo vm/create.py adopt   NAME [--apply]
@@ -41,6 +41,7 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
   `create --no-keys` makes neither, on the host or in the guest, for a VM that serves no listener; `rebuild` and `adopt` keep that.
+  `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
 
 ## A stopped VM's disks

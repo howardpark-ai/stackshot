@@ -343,6 +343,10 @@ for what, name, more, said in (("another VM's", "bob", [], "a copy of the VM 'al
     before = sorted(b.rglob("*"))
     rc, out = create(b, name, "--restore-from", str(first), "--apply", *more)
     check(f"no VM is made with {what} copy", rc == 1 and said in out and "virt-install" not in calls(b) and sorted(p for p in b.rglob("*") if p.name != "lock") == [p for p in before if p.name != "lock"], out)
+before = sorted(b.rglob("*"))
+rc, out = create(b, "alice", "--restore-from", str(first), "--no-keys", "--apply")
+check("no VM without keys is made from a copy", rc == 1 and "--no-keys cannot be combined with --restore-from" in out and "virt-install" not in calls(b)
+      and sorted(p for p in b.rglob("*") if p.name != "lock") == [p for p in before if p.name != "lock"], out)
 rc, out = create(b, "alice", "--restore-from", str(tmp / "flipped"), "--apply")
 check("no VM is made with a copy that was changed", rc == 1 and "changed, cut short" in out and not vm(b).exists(), out)
 for what, extra in (("virt-install fails", {"FAKE_FAIL": "virt-install"}), ("the disk is not the copy", {"FAKE_FAIL": "qemu-img compare"})):
