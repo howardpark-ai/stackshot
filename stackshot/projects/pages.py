@@ -347,8 +347,8 @@ def record_names():
     except Exception: return {}
 
 def _mark_names(key, names):
-    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front agent."""
-    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | ({_bf.get(_bf.FRONT)} - {""})
+    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front and back agents."""
+    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | (set(_bf.pair()) - {""})
 
 def mark_of(key, fms, names):
     """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent the project record lists (`names`, record_names(); role "mark"); else a sub-page takes the mark of the

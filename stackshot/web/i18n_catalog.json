@@ -154,6 +154,8 @@
   "projects.th_project": "Project",
   "projects.th_agents": "Agents",
   "projects.no_agent": "no agent of its own",
+  "projects.board_agents": "Board agents",
+  "projects.no_project": "no project",
   "projects.none_running": "no agent running",
   "projects.background": "background",
   "projects.role_background": "a background agent: it works out of sight and is listed while it is running",

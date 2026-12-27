@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 from stackshot import paths as _paths
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
@@ -1025,9 +1026,10 @@ class Board:
                 sflag = "" if smach == "c" or (sx and _fleet.present(sx)) else "no session"
         out = [(st[0], st[1], "", False, srows, sflag, decl.get(sname, ""))] if st else []   # a keeper the page lists keeps its mandate
         rest, seen = [], set()
+        pair = _bf.pair()      # the board's own agents are its members on every project: never "unlisted"
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and name not in pair and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)

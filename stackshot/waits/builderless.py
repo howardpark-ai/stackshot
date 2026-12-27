@@ -24,9 +24,11 @@ from stackshot.core import members as _members
 
 
 def front_of(row: dict[str, Any] | None, item_project: str) -> bool:
-    """Is the session role row {"role", "project", "retired"} a live front agent of the project an item is filed under: listed on that page, or on a page above it (a sub-page counts)?"""
+    """Is the session role row {"role", "project", "retired"} a live front agent of the project an item is filed under: listed on that page, or on a page above it (a sub-page counts)? The board's front agent that no project lists (`board_agent`) is one of every project."""
     if not row or row.get("role") != "front" or row.get("retired"):
         return False
+    if row.get("board_agent"):
+        return True
     page = str(row.get("project") or "").strip().strip("/")
     proj = str(item_project or "").strip().strip("/")
     return bool(page) and (proj == page or proj.startswith(page + "/"))

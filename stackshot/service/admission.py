@@ -131,7 +131,7 @@ def _front(who: str, project: str) -> bool:
             return False
         roles = _anc.session_roles()
         row = roles.get(_sr._role_name(roles, who) or "") or {}
-        return row.get("role") == "front" and not row.get("retired") and str(row.get("project") or "").strip("/") == str(project).strip("/")
+        return row.get("role") == "front" and not row.get("retired") and bool(row.get("board_agent") or str(row.get("project") or "").strip("/") == str(project).strip("/"))
     except Exception:  # noqa: BLE001  — unreadable roles: not known to be front
         return False
 

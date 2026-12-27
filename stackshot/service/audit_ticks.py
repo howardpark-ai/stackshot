@@ -681,7 +681,7 @@ def _front_of_project(who: str, project: str) -> bool:
         return False
     roles = _anc.session_roles()
     row = roles.get(_sr._role_name(roles, who) or "") or {}
-    return row.get("role") == "front" and not row.get("retired") and bool(project) and str(row.get("project") or "").strip("/") == str(project).strip("/")
+    return row.get("role") == "front" and not row.get("retired") and bool(project) and bool(row.get("board_agent") or str(row.get("project") or "").strip("/") == str(project).strip("/"))
 
 
 class _PresenceUnreadable(Exception):

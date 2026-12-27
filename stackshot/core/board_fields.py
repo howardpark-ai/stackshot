@@ -233,6 +233,11 @@ def get(name: str) -> str:
         return ""
 
 
+def pair() -> "tuple[str, str]":
+    """(front, back): the board's own two agents, members of the board and of no project; "" for one not stored."""
+    return get(FRONT), get(BACK)
+
+
 def laid(ents: Mapping[str, Any]) -> Mapping[str, Any]:
     """`ents` with this board's stored front_agent laid (lay_front_agent); `ents` itself when the board stores none or its fields cannot be read."""
     try:

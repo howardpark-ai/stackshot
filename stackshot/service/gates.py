@@ -462,11 +462,12 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
                 continue
             mv = _session_label(mover) or mover
             # the tail names what works: a plain message to a front agent starts no turn there (it goes to the project's background agent or is held), so it is the hand-over (`mover=`, between front agents of one front-only project) and the `For <agent>,` first line to the agent's page
-            ask = f"ask {key} with a message to {roles[key]['project']} whose first line starts \"For {key},\""
+            listed_on = roles[key]["project"]      # "" for the board's front agent no project lists: a message reaches it by name
+            ask = f"ask {key} with a message to {listed_on or key} whose first line starts \"For {key},\""
             tail = (f"Put an open step before it (the step hand-over moves the item to {key} when that one is done), hand {key} the item with mover={key}, or {ask}." if first
                     else f"Keep the step with {mv}, hand {key} the item with mover={key} (only between front agents of one project that has no builder), or {ask}." if _handoff.ho_same(sender, mover)
                     else f"Give the step to {mv} (open it with \"{mv}:\"), or {ask}.")
-            raise ToolError(f"Refused: the step \"{_clip_line(_steps.quoted(text), 90)}\" opens with {key}, a user-facing agent of {roles[key]['project']}: it gets no work notice and its own wakes are refused, "
+            raise ToolError(f"Refused: the step \"{_clip_line(_steps.quoted(text), 90)}\" opens with {key}, a user-facing agent of {listed_on or 'the board'}: it gets no work notice and its own wakes are refused, "
                             f"so nothing would wake it for the step, and {mv} moves {_gh.shown(gid) if gid else 'the item'}. {tail}")
     except ToolError:
         raise
@@ -496,9 +497,9 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
             return h.store_ref(key)
         ptr = _sibling_pointer(key, verb) if sib else ""
         if _anc.front_only(project) and _bl.front_of(roles[key], project):      # no builder: the peer's part is a hand-over (mover=) or its own item
-            raise ToolError(f"Refused: {key} is a front agent of {roles[key]['project']}, and needs names a background agent or this project's keeper" + (f" ({keeper})" if keeper else f", which {hub or 'the project'} lacks") + ". "
+            raise ToolError(f"Refused: {key} is a front agent of {roles[key]['project'] or 'the board'}, and needs names a background agent or this project's keeper" + (f" ({keeper})" if keeper else f", which {hub or 'the project'} lacks") + ". "
                             f"To hand {key} the item set mover={key} (it is told); for its part of a plan open its own item and link it with after=[{key}'s item]." + (f" {ptr[:1].upper()}{ptr[1:]}." if ptr else ""))
-        raise ToolError(f"Refused: {key} is a user-facing agent of {roles[key]['project']}, and needs names a background agent "
+        raise ToolError(f"Refused: {key} is a user-facing agent of {roles[key]['project'] or 'the board'}, and needs names a background agent "
                         f"of any project, or this project's keeper; a user-facing agent's part is its own item, linked with after=[{key}'s item]. "
                         f"For {hub}: {', '.join(x for x in dict.fromkeys([stew, *back]) if x) or 'no background agent named'}" + (f"; {ptr}" if ptr else ""))
     if key and roles[key].get("retired"):           # the name-line session of a page that lists user-facing agents: its pane is gone, nothing may be sent to it

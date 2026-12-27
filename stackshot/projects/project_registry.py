@@ -386,7 +386,12 @@ def _status_word(cur_word: str, status: str, retired: set) -> str:
     return cur if cur.lower() not in retired else "active"
 
 
-def _overlay(cur: dict, e: dict, retired: set, board_front: str | None = None) -> dict:
+def _board_names() -> "frozenset[str]":
+    """The names the board's `front` and `back` fields store (core/board_fields.py): agents of the board, listed on a project or not."""
+    return frozenset(n for n in _bf.pair() if n)
+
+
+def _overlay(cur: dict, e: dict, retired: set, board: "frozenset[str] | None" = None) -> dict:
     new = dict(cur)
     for f in ("title", "type", "scope"):
         if e.get(f):
@@ -398,13 +403,13 @@ def _overlay(cur: dict, e: dict, retired: set, board_front: str | None = None) -
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)
-    board_front = _bf.get(_bf.FRONT) if board_front is None else board_front      # the board's own front is a member wherever a page lists it (core/roster.py, the board-membership rule): its page mark stands though the record's list omits it
-    if page_mark and page_mark not in listed and page_mark != board_front:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
+    board = _board_names() if board is None else board      # the board's own front and back are members wherever a page lists them (core/roster.py, the board-membership rule): their page mark stands though the record's list omits them
+    if page_mark and page_mark not in listed and page_mark not in board:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
         problems = [*problems, f"`keeper: {page_mark}` on the page names an agent the project record does not list; the record's agents rule, so the line is ignored"]
     elif page_mark and _kp.off_sala(listed.get(page_mark)):      # a Slack agent is never the keeper: the line is read as a name the record does not list is
         problems = [*problems, f"`keeper: {page_mark}` on the page names a {surface_of(listed[page_mark])} agent, and the keeper is a sala session; the line is ignored"]
         page_mark = ""
-    mark = mark or (page_mark if page_mark in listed or page_mark == board_front else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
+    mark = mark or (page_mark if page_mark in listed or page_mark in board else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
     if mark:                                                     # the marked agent is the row's keeper; the name line stays beside it
         new["session"] = mark; new["role"] = _kp.MARK
     elif cur.get("role") == _kp.MARK:                            # a page mark whose agent the record no longer lists: the page keeps no one by it
@@ -495,7 +500,7 @@ def _lay_page_keepers(base: dict, ents: dict) -> dict:
             elif row.get("role") == _kp.MARK:
                 why = "has a `keeper:` line of its own, which rules"
             elif who:
-                known = _listed_agents(out, ents, True) if known is None else known
+                known = _listed_agents(out, ents, True) | _board_names() if known is None else known
                 if who not in known:
                     why = f"{who} is not an agent any project lists" if who not in _listed_agents(out, ents) else f"{who} is not a sala session (the project lists it as a Slack agent, which never keeps a page)"
             else:
@@ -557,20 +562,20 @@ def rekey_page_marks(e: dict, old: str, new: str) -> list:
 
 
 def agent_gone(raw: dict, ents: dict, name: str) -> bool:
-    """Whether no project lists the agent `name` any more, read from the pages `raw` with the entries `ents` laid over them (the page lines of a project with an entry are the entry's)."""
+    """Whether no project lists the agent `name` any more, read from the pages `raw` with the entries `ents` laid over them (the page lines of a project with an entry are the entry's). The board's front and back agents are never gone this way."""
     n = str(name or "").casefold()
-    return n not in {x.casefold() for x in _listed_agents(apply(raw, ents), ents)}
+    return n not in {x.casefold() for x in {*_listed_agents(apply(raw, ents), ents), *_board_names()}}
 
 
 def _lay_entries(reg: dict, ents: dict) -> dict:
     retired = _retired_words()
-    front = _bf.get(_bf.FRONT)      # one read of the board's fields for every entry
+    board = _board_names()      # one read of the board's fields for every entry
     out: dict | None = None; changed = []; tops = set()
     for pid, e in sorted(ents.items()):
         k = page_key(e); cur = reg.get(k) if k else None
         if not isinstance(cur, dict):
             continue
-        new = _overlay(cur, e, retired, front)
+        new = _overlay(cur, e, retired, board)
         if not _differs(new, cur):
             continue
         if out is None:
