@@ -89,14 +89,16 @@ refused("an answer that is no object", "claude auth login", says="[]")
 for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR"):
     refused(f"{var} is set", var, extra={var: "made-up"})
 for var in ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_MODEL", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-            "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR"):
+            "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_HOST_CREDS_FILE"):
     refused(f"{var} is set", var, extra={var: "made-up"})
 
 SET = json.dumps({"env": {"ANTHROPIC_BASE_URL": "made-up"}})
 for rel in (".claude/settings.json", "cos/front/.claude/settings.json", "cos/front/.claude/settings.local.json", "cos/back/.claude/settings.json",
             "cos/back/.claude/settings.local.json", "managed/managed-settings.json", "managed/managed-settings.d/10-x.json"):
     refused(f"{rel} sets a variable", "sets ANTHROPIC_BASE_URL", files={rel: SET})
-for var in ("ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"):
+for var in ("ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+            "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_HOST_CREDS_FILE"):
     refused(f"the settings env block sets {var}", f"sets {var}", files={".claude/settings.json": json.dumps({"env": {var: "made-up"}})})
 refused("a settings file names a key helper", "sets apiKeyHelper", files={"cos/back/.claude/settings.json": json.dumps({"apiKeyHelper": "made-up"})})
 refused("a settings file that is no JSON", "cannot check", files={".claude/settings.json": "{made-up"})

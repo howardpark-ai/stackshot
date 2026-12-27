@@ -97,11 +97,12 @@ when `claude` gives one (check that it is yours), then salamander's member insta
 the member's address.
 
 It also refuses while one of these variables is set, in its own environment or in the `env` block of a settings file it checks:
-any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_CONFIG_DIR`, or
-any `*_FILE_DESCRIPTOR`. It refuses a checked file that names an `apiKeyHelper` or cannot be read as JSON. The files checked are
+any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_CONFIG_DIR`,
+`CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `CLAUDE_CODE_HOST_CREDS_FILE`, or any `*_FILE_DESCRIPTOR`. It refuses a checked file that names an `apiKeyHelper` or cannot be read as JSON. The files checked are
 `~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` in `~/cos/front` and `~/cos/back`, and
 `managed-settings.json` and `managed-settings.d/*.json` in `/etc/claude-code`. It checks only at the time it runs: not a variable
 that a later shell or a service file sets, a later change to those files, or settings managed from the claude.ai console.
+The `env` block of `~/.claude.json` and of settings files elsewhere (for example at a repository root) is not checked.
 
 It starts no agent. salamander's `spawn` takes a name that a project's agents map lists, and these two are on none, so starting
 them waits on a change there.

@@ -22,7 +22,8 @@ from pathlib import Path
 from create import GUEST_DIR, SHAPES, SIGNINS, Refused, line_of
 
 # variables that can make Claude Code use something other than the login `claude auth login` made in this account, while `claude auth status` may still say claude.ai
-OVERRIDES = re.compile(r"ANTHROPIC_.*|CLAUDE_CODE_USE_.*|.*_FILE_DESCRIPTOR|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_REFRESH_TOKEN|CLAUDE_CONFIG_DIR")
+OVERRIDES = re.compile(r"ANTHROPIC_.*|CLAUDE_CODE_USE_.*|.*_FILE_DESCRIPTOR|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_REFRESH_TOKEN|CLAUDE_CONFIG_DIR"
+                       r"|CLAUDE_SECURESTORAGE_CONFIG_DIR|CLAUDE_CODE_CUSTOM_OAUTH_URL|CLAUDE_CODE_HOST_CREDS_FILE")
 LOGIN = "claude auth login --claudeai"
 MANAGED = "/etc/claude-code"
 
