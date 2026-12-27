@@ -95,7 +95,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 _env.no_publish()
 _ab.TIMEOUT_SECONDS = 60.0      # a slow machine must not turn the board's rows into "slow"
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 
 from starlette.testclient import TestClient
 

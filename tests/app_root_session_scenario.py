@@ -24,7 +24,7 @@ from urllib.parse import quote, unquote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="app-root-session-"); T = pathlib.Path(tmp)
 NAME = "sala.example.test"
@@ -174,7 +174,7 @@ from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{PORT}", "host": NAME, "key_file": str(KEYF)}
 _cfg.CFG["sala_app"] = {}
 app = server.mcp.http_app()

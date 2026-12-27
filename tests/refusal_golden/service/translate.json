@@ -10,6 +10,7 @@
   "service/translate.py::Prepared.restore::a person's board answer was read as a board named after the person": [],
   "service/translate.py::Prepared.restore::a person's name is not in the spelling the names file gives, or as written | {}": [],
   "service/translate.py::Prepared.restore::a placeholder is missing, repeated or made up": [],
+  "service/translate.py::Prepared.restore::a statement where a title or a choice is meant": [],
   "service/translate.py::Prepared.restore::half a character, which cannot be saved": [],
   "service/translate.py::Prepared.restore::plain register": [],
   "service/translate.py::Prepared.restore::the model's own words came with the translation": [],

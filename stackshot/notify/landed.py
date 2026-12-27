@@ -1,11 +1,11 @@
 """landed.py — the Landed list's rules: the closes of agents that the owner did not make, and which of them he has cleared (until cleared).
 
-An item an agent finishes and closes never reached him unless his words were on it (that is the For you list, foryou.py, hidden). This is the other half: every close
+An item an agent finishes and closes never reached him unless his words were on it (that is the For you list, foryou.py, which no board page draws). This is the other half: every close
 whose outcome is done or dropped and that he did not make himself is one record here; the board's header counts the uncleared ones ("Landed N", muted at 0) and links to the Landed page
 (render.Board.landed_html, GET /landed), which lists them. Like a phone's notifications, an entry stays until he clears it (a Clear button per line, Clear all at the top); opening the page clears nothing.
 
 Why a store of its own and not the For you rows: a For you row is made only for a watched item (it needs his decision, his words are on it, or he answered on it), has no outcome or closer as fields (only one line of text), and leaves the
-list when seen; this set is every close of an agent, with its outcome and closer, and keeps each until he clears it. The For you list is unchanged and stays hidden (render._SHOW_FOR_YOU).
+list when seen; this set is every close of an agent, with its outcome and closer, and keeps each until he clears it. The For you list is unchanged; the board page draws no section for it.
 
 What is stored, in one small JSON file in the state dir (<state>/landed.json), written atomically by service/landed.py (which owns the file, its lock and the clock):
 

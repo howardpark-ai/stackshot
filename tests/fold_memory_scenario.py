@@ -207,7 +207,7 @@ const PANEL = new Set(data.panel);
     const st = makeStore(false); const r = await load(n, st); const drawn = {};
     parse(data.pages[n]).querySelectorAll('details.fold').forEach(d => drawn[d.attrs['data-fold']] = d.open);
     out.defaults[n] = JSON.stringify(r.folds()) === JSON.stringify(drawn);
-    out.untouched[n] = st.log.every(([k, v]) => v === (drawn[k.slice('stackshot.fold.'.length)] ? '1' : '0'));
+    out.untouched[n] = st.log.length === 0;
   }
   // a toggle writes the key and a reload applies it, on each page kind; a panel section and a main-column fold
   out.toggle = {}; out.reload = {}; out.headOnly = {}; out.bodyOnly = {}; out.rest = {}; out.panelShared = {};
@@ -351,7 +351,7 @@ else:
         o = json.loads(sp.stdout)
         pg = [n for n, _p in PAGES]
         check("untouched: an empty store draws every page as the page renders it", all(o["defaults"][n] for n in pg), o["defaults"])
-        check("untouched: a page nobody touched writes no choice that differs from the page's own defaults", all(o["untouched"][n] for n in pg), o["untouched"])
+        check("untouched: a page nobody touched stores nothing (the toggles the page's own load fires are not choices)", all(o["untouched"][n] for n in pg), o["untouched"])
         check("a toggle writes the key (1 open, 0 closed), for a main-column fold and a side-panel section, on every page",
               all(o["toggle"][n][0] and o["toggle"][n][1] for n in pg), o["toggle"])
         check("a reload applies what was left, on every page: the two folds as left, every other fold at its default", all(o["reload"][n] and o["rest"][n] for n in pg), (o["reload"], o["rest"]))

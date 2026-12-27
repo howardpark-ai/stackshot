@@ -13,7 +13,7 @@ Covers:
     outcome tag, the id and subject (a link), the relative close time (exact time on hover), the close reason under it, a Clear button; Clear all at the top; nothing escaped wrongly; behind the sign-in;
   * Clear and Clear all refuse a visitor not signed in and a foreign origin; a close that lands after the page was drawn stays on the list;
   * a reopened item loses its record, and its next close is a new uncleared record whatever the first one's state;
-  * the For you list is untouched: still hidden (render._SHOW_FOR_YOU), its rows unchanged by a clear here;
+  * the For you list is untouched: not drawn on the board page, its rows unchanged by a clear here;
   * a landed.json that does not parse is moved aside and the list starts empty.
 
     tests/run-suite landed        → exit 0 / 1"""
@@ -527,7 +527,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     agree("a close by Oliver after a reopen", 0)
 
 # ---- 7. the For you list is untouched
-check("the For you list is still hidden and none of this made or took a row of it", render._SHOW_FOR_YOU is False and 'id="for-you"' not in board().html() and fy.rows() == [], fy.rows())
+check("the board page draws no For you section and none of this made or took a row of it", 'id="for-you"' not in board().html() and fy.rows() == [], fy.rows())
 
 
 # every page's title bar is the home h1 (logo and title) as a link to "/", and the side panel stands on it, pinned by default as on home

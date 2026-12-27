@@ -1,10 +1,5 @@
 {
  "sites": {
-  "web/whatschanged.py::lines::stackshot changed on {}: {}; see {}": [],
-  "web/whatschanged.py::record::what changed: first start with a snapshot: its copy is kept{, the history is seeded|}": [],
-  "web/whatschanged.py::record::what changed: no snapshot to compare (not an object)": [],
-  "web/whatschanged.py::record::what changed: no snapshot to compare ({})": [],
-  "web/whatschanged.py::record::what changed: the tools' text is as at the last start": [],
-  "web/whatschanged.py::record::what changed: {{}|the snapshot differs but names no tool change}": []
+  "web/whatschanged.py::lines::stackshot changed on {}: {}; see {}": []
  }
 }

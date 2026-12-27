@@ -31,10 +31,10 @@ MISSED, NOTICED, BROKEN = 0, 10, 20      # what a run of the cases says with its
 EQUIVALENT = {name: why for why, names in {
     "an empty text, line or quote holds nothing the next step could find": (
         "filler_in: ln.strip() and is_filler(_line_content(ln)) -> without ln.strip()",
-        "wait_lines: not line or line.startswith('(') or _MARK_RX.sub('', line).startswith('(') -> without not line",
+        "wait_lines: not line or line.startswith('(') or _forms.MARK_RX.sub('', line).startswith('(') -> without not line",
         "wait_lines: own_step and _os.same_line(line, own_step) -> without own_step",
         "work_wait: not line -> always false", "work_wait: continue -> pass",
-        "deferral_refs: not line or line.startswith('(') or _MARK_RX.sub('', line).startswith('(') -> without not line",
+        "deferral_refs: not line or line.startswith('(') or _forms.MARK_RX.sub('', line).startswith('(') -> without not line",
         "description_units: cur -> always true", "description_units: u -> always true",
         "next_openers: not raw.strip() or raw[:1] in (' ', '\\t') -> without not raw.strip()",
         "has_wait_words: bool(q.strip()) and (_wt.park_words(q) or bool(_words_rx().search(q))) -> without bool(q.strip())",
@@ -43,9 +43,9 @@ EQUIVALENT = {name: why for why, names in {
         "check: wtext and runs('next') -> without wtext", "check: scoped -> always true", "check: nxt and runs('next') -> without nxt", "check: named_open is not None and dtxt -> without dtxt",
         "check: work_text and mod is not None and (mod.state == _model.ALIVE) and runs('work') -> without work_text",
         "check: quote and has_wait_words(quote) -> without quote"),
-    "the list marker is optional in _MARK_RX, so the test after it finds the bracket too": (
-        "wait_lines: not line or line.startswith('(') or _MARK_RX.sub('', line).startswith('(') -> without line.startswith('(')",
-        "deferral_refs: not line or line.startswith('(') or _MARK_RX.sub('', line).startswith('(') -> without line.startswith('(')"),
+    "the list marker is optional in MARK_RX, so the test after it finds the bracket too": (
+        "wait_lines: not line or line.startswith('(') or _forms.MARK_RX.sub('', line).startswith('(') -> without line.startswith('(')",
+        "deferral_refs: not line or line.startswith('(') or _forms.MARK_RX.sub('', line).startswith('(') -> without line.startswith('(')"),
     "neither a line in brackets nor an empty one opens with a name, so the last branch leaves it out": (
         "owner_next_lines: not c or c.startswith('(') -> always false", "owner_next_lines: not c or c.startswith('(') -> without not c",
         "owner_next_lines: not c or c.startswith('(') -> without c.startswith('(')", "owner_next_lines: continue -> pass (4)"),
