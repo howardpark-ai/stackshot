@@ -94,12 +94,15 @@ def main(argv: list[str] | None = None) -> int:
                         return 1
                     print(f"agent_keys: no key issued: {a.agent.strip()} is not an agent of {member}'s on this board: list it as theirs first", file=sys.stderr)
                     return 2
+            paired = bool((_store.live_entry(a.agent) or {}).get("side"))
             key = _store.issue(a.agent, session=_os.environ.get("STACKSHOT_KEY_SESSION"), member=a.member)
             print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = observe or enforce", file=sys.stderr)
             if a.member is not None:
                 print(f"agent_keys: the key is marked as {a.member}'s own agent: at the front door it also reaches this board's personal brain", file=sys.stderr)
             elif kept:
                 print("agent_keys: the new key keeps the member the earlier key recorded: it is that member's own agent still (`revoke` drops it)", file=sys.stderr)
+            if paired:
+                print("agent_keys: the earlier key was a VM's cos front or back; this one is not, so the two no longer write to each other (vm/keys.py issues the pair)", file=sys.stderr)
             print(key)
         elif a.cmd == "revoke":
             print(f"agent_keys: {'revoked the key of' if _store.revoke(a.agent) else 'no key to revoke for'} {a.agent.strip()}", file=sys.stderr)
