@@ -12,7 +12,7 @@ from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from stackshot import version as _version
-from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, store as _store
+from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, readonly_standby as _standby, store as _store
 from stackshot.core import timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
@@ -248,7 +248,7 @@ def _ro_with_banner(resp):
         return resp
     try:
         raw = Path(resp.path).read_bytes() if isinstance(resp, FileResponse) else bytes(resp.body)
-        page = _ro.with_banner(raw.decode("utf-8", "replace"), _store.STORE, ZONE)
+        page = _standby.with_banner(raw.decode("utf-8", "replace"), _store.STORE, ZONE)
     except Exception:  # noqa: BLE001  — a page that cannot carry the banner is served without it, never refused for it
         return resp
     drop = {"content-length", "content-type", "etag", "last-modified", "content-encoding"}
@@ -564,7 +564,7 @@ def build(
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
             f"{NAME} — {_BOARD_OF} task board (web UI: {_inst.BOARD_URL}). {_cfg.kind_line()} Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
-            f"input {_WHO} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
+            f"input {_WHO} must give, a blocker on someone outside, a handoff — never a working step. Subject = the work that closes the item, worded as a task and never as a finished state, with no tag (the group comes from the item's project); the finished outcome is the description's `Goal:` bullet. "
             f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
             f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {_WHO} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
             f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder or fallback agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {_WHO}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "

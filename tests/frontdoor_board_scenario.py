@@ -509,6 +509,19 @@ def part_on():
                 return tools, got.content[0].text
         tools_d, text_d = asyncio.run(through_door(door_settings(paths["secret"]), ALICE))
         check("front door: what the front door's transport sends (its signed identity, its bearer) is accepted by the board and the call is the member's", "get" in tools_d and "door fixture item" in text_d, (tools_d, text_d[:120]))
+        from stackshot.service import member_scope as scope_
+        @server.mcp.tool
+        def probe_held(sender: str = "") -> str:      # `sender`: the board writes a signed-in member's own into every call
+            return json.dumps([oauth._who(), scope_.OWN_ONLY.get()])
+        async def probed(signed_as):
+            b = fdback.Backends(door_settings(paths["secret"])); b.signed_as = signed_as
+            async with b.client("main", ALICE) as c:
+                return json.loads((await c.call_tool("probe_held", {})).content[0].text)
+        try:
+            check("front door: a held connection reaches the board as the member, marked held", asyncio.run(probed(ident.own_only)) == [ALICE, True])
+            check("front door: ... and any other is not marked", asyncio.run(probed(None)) == [ALICE, False])
+        finally:
+            server.mcp.local_provider.remove_tool("probe_held")
         e = raises(lambda: asyncio.run(through_door(door_settings(secret("wrong.key", OTHER)), ALICE)))
         check("front door: a front door that signs with another secret is refused by the board", e is not None, e)
         async def call_through_door(settings_, caller):

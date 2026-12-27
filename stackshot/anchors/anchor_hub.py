@@ -20,18 +20,18 @@ import json, os, sys, glob, signal, threading, time
 HUP = threading.Event()
 if __name__ == "__main__": signal.signal(signal.SIGHUP, lambda *_: HUP.set())
 
-from stackshot.core import readonly as _ro
+from stackshot.core import readonly as _ro, readonly_standby as _standby
 def standby() -> None:
     """STACKSHOT_READ_ONLY=1 (a warm standby copy): no receiver (no Slack socket, no Google, Notion or GitHub poll), no rescan, no
     delivery, no write to the board data or the hub's state. Only the hook port stays bound, 127.0.0.1:hook_port, and answers every request
-    503 `standby (STACKSHOT_READ_ONLY)` (readonly.standby_hook_server), so the per-minute port check gets an HTTP answer. Runs before anything
+    503 `standby (STACKSHOT_READ_ONLY)` (readonly_standby.standby_hook_server), so the per-minute port check gets an HTTP answer. Runs before anything
     of the hub is imported, so nothing of it can start. Promotion = remove the drop-in and restart: the hub then starts as usual."""
     from stackshot.core import config as _c
     port = int(_c.get("anchor_hub", "hook_port") or 8010)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    srv = _ro.standby_hook_server(port)
+    srv = _standby.standby_hook_server(port)
     print(f"anchor-hub: read-only standby (STACKSHOT_READ_ONLY): no receivers; answering 503 on 127.0.0.1:{port}", file=sys.stderr, flush=True)
     while not stop.wait(timeout=60): HUP.clear()          # a reload (SIGHUP) has nothing to re-read here
     srv.shutdown()
