@@ -26,6 +26,7 @@
   24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
   27  the model is told what a string is (a title, a button, an option's line, a step): a title is never stored as a statement, a label is kept whatever its ending
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
+  31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -1336,7 +1337,11 @@ check("marks: the model is told the code a mark stands for", len(got) == 1 and "
 got = legend("Robin picked the second plan.", ["Robin"])
 check("marks: ... and the name", len(got) == 1 and "Robin" in got[0], got)
 got = legend("Read https://example.com/a and tracker#12 before the change")
-check("marks: a link or an id is not told", got == [], got)
+check("marks: ... and an id as a thing that does not act, a link not at all", len(got) == 1 and "tracker#12" in got[0] and "never the one who acts" in got[0], got)
+got = legend("Read https://example.com/a before the change")
+check("marks: a link is not told", got == [], got)
+got = legend(f"There is no VM before the {SID} pick")
+check("marks: an agent is told as one that can act", len(got) == 1 and "AI agent" in got[0], got)
 
 HE_DA = "\uD568\uAED8 \uD655\uC778\uD558\uACE0 \uB2EB\uB294\uB2E4"                  # a Korean sentence in the plain register
 PLAIN_KO = f"{HE_DA.split()[0]} daemon {HE_DA}"                                    # its writer's own, with an English word: it is sent
@@ -1412,6 +1417,47 @@ for wrong, right in (("C774", "AC00"), ("C740", "B294"), ("C744", "B97C"), ("ACF
 p = tr.prepare("It is a card for the whole team to read.")
 COPULA = KO + " card" + korean("C774 C5D0 C694")
 check("rd: a copula is left as it is", p.restore("1| " + COPULA) == COPULA, p.restore("1| " + COPULA))
+
+# ---------------------------------------------------------------- 31  a finished answer is not thrown away, and what a string is in its item reaches the model
+def first_mark(p):
+    return MARK.search(p.request()).group()
+
+
+p = tr.prepare("The idea about omit_facts stays open for now")
+got = restored(p, f"1| omit_facts {KO}")
+check("written out: a mark the model wrote as its own words is put back", got == f"omit_facts {KO}", got)
+p = tr.prepare("Robin moves his branch to the new base", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: a name said again where the English has a pronoun is taken", got == f"Robin {KO} Robin {KO}", got)
+p = tr.prepare("Robin moves the branch to the new base", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: ... and without a pronoun is still refused", got.startswith("rejected"), got)
+UPSTREAM = "Upstream's census closed the report, and upstream made no decision"
+check("possessed: a capitalized common word is not taken for a person", not refusal(UPSTREAM, KO), refusal(UPSTREAM, KO))
+p = tr.prepare("The dashboard stays in use for the whole team")
+got = restored(p, "1| dashboard\uC774(\uAC00) " + KO)
+check("rd: a particle written both ways after such a word is not doubled", got == "dashboard\uAC00 " + KO, got)
+ASK = KO + " \uBCF4\uC138\uC694"
+for role in ("closed-title", "goal", "status"):
+    check(f"unasked: a request is refused for a {role}", refusal("Try the notes tool as a second reader", ASK, role), role)
+
+reset()
+AIM_EN = "Robin has tried the notes tool and knows what is missing"
+WAIT_EN = "Full checks running before the release"
+TAG_EN = "Review running before the merge"
+NAMED_EN = "Try the notes tool as a second reader"
+LABEL_EN, LINE_EN = "Robin holds the robot", "The robot stays in the box until spring"
+told = put(1, NAMED_EN, status="completed", goal=AIM_EN, wait_reason=WAIT_EN, steps=[{"text": "Write the notes down", "status": "done", "tag": {"text": TAG_EN}}])
+asked = put(2, "Decide what happens to the robot", options=[{"label": LABEL_EN, "line": LINE_EN}])
+fake = Fake()
+t = translator(fake)
+run(t, "a1", told)
+run(t, "a2", asked)
+for source, words in ((NAMED_EN, "names a piece of work"), (AIM_EN, "the state aimed at"), (WAIT_EN, "status line"), (TAG_EN, "status line")):
+    check(f"role: {source!r} is told as: {words}", words in system_of(fake, source), system_of(fake, source)[-900:])
+check("pair: a label is told what picking it does", f"what picking this choice does: {LINE_EN}" in system_of(fake, LABEL_EN), system_of(fake, LABEL_EN)[-900:])
+check("pair: ... and a line the choice it explains", f"the choice this line explains: {LABEL_EN}" in system_of(fake, LINE_EN), system_of(fake, LINE_EN)[-900:])
+check("form: the numbered form is asked for after everything else", "`1| ...`" in system_of(fake, AIM_EN).splitlines()[-1], system_of(fake, AIM_EN)[-300:])
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
