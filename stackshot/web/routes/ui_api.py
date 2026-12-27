@@ -304,7 +304,8 @@ async def site_search(request: Request):
     chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
     def page() -> str:         # the filters (When, Kind, State, how many rows) come from the address too
-        html = smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params, chips=chips)
+        from stackshot.web import search_json as _sj
+        html = smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params, chips=chips, held=_sj.held_viewer(_signin._ui_email(request)))
         name = _mb.resolve_board(request) if _mb.enabled() else ""
         if name:      # in the shell a hit's link is the item's address (`/<board>/items/<key>`), the one the page's script opens in its side panel and a new tab or no script follows to the full view
             from stackshot.web import all_boards_view as _view, ui as _ui

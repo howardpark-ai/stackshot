@@ -20,6 +20,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 from typing import Any
@@ -272,6 +273,9 @@ def _own_roster(doc: dict) -> dict:
             "projects": {k: v for k, v in (doc.get("projects") or {}).items() if v.get("board") == doc.get("board")}, "drift": []}
 
 
+_HELD_MACHINE = ("letter", "fleet", "online", "master", "master_session")      # what of a machine.json a held caller's box mirrors: which machine, and whether it is up
+
+
 def _own_fleet(fleet: dict) -> dict:
     """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them."""
     out = {}
@@ -280,7 +284,7 @@ def _own_fleet(fleet: dict) -> dict:
         mine = dict(_scope.own_rows(rows))
         if not mine:
             continue
-        machine = {**(v["machine"] or {})}
+        machine = {k: x for k, x in (v["machine"] or {}).items() if k in _HELD_MACHINE}      # no CLI version, setup or update record
         for field in ("master", "master_session"):
             if machine.get(field) and not _scope.own(machine[field]):
                 machine[field] = ""
@@ -329,11 +333,12 @@ def _state_files() -> tuple[int, str, str]:
     state folder. `projects` is projects.json, `fleet` is {letter: {machine, sessions}} (clients/fleet/<letter>/machine.json and sessions.json, a letter only when both read), `versions` is
     site/versions.json and `advertised_commit` the text of clients/advertised-commit; one that is not there is null (or "" for the commit), never an empty stand-in. `host` is the server's
     own hostname: the puller writes nothing on the box that carries it. roles.json is `get roles`. Read only; the machine token the route checks is the gate. A held caller
-    gets this board's own projects and sessions alone, and no `versions` (the instance's machine list, the admin's in the web panel too)."""
+    gets this board's own projects and sessions alone, no `versions` (the instance's machine list, the admin's in the web panel too) and of a machine its name and whether it is online alone."""
     broken = set(_fleet.sessions_unreadable())
     fleet = {L: {"machine": _fleet.read(L, "machine"), "sessions": _fleet.read(L, "sessions")} for L in _fleet.letters() if L not in broken}
     held = _held()
     if held:
+        print(f"state-files: machine details withheld from {_scope.CALLER.get()!r}", file=sys.stderr, flush=True)
         fleet = _own_fleet(fleet)
     try:
         sha = _cfg.state("clients", "advertised-commit").read_text(encoding="utf-8").strip()
