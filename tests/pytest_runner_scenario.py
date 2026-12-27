@@ -1,6 +1,6 @@
 """Scenario test for the suites as pytest items (tests/_pytest_suites.py, tests/conftest.py) on a throwaway repository of fake
 suites -- no network. Covers: `suitemap.py run` runs the named suites in the order named, one twice when named twice, with the
-rerun, the quarantine, a name with no file and the report; a bare `pytest` runs a suite's file without importing it and takes
+rerun, the quarantine, a name with no file and the report, also from a python without pytest; a bare `pytest` runs a suite's file without importing it and takes
 `-k`; and in this checkout `pytest` collects exactly the suites `suitemap.py list` names.
 
     tests/run-suite pytest_runner        → exit 0 / 1"""
@@ -43,6 +43,13 @@ rc, out, marks = run("--report", str(REPORT), "bad", "once", "a")
 got = json.loads(REPORT.read_text())["suites"]
 check("run: a failed suite is run once more and fails the run, a flaky one passes, and the suites after them run",
       rc == 1 and [m.split()[0] for m in marks] == ["bad", "bad", "once", "once", "a"] and not got["bad"]["ok"] and got["bad"]["retried"] and got["once"]["flaky"] and got["a"]["ok"], (rc, marks, got, out))
+rc, out, marks = call(sys.executable, "-S", "tests/suitemap.py", "run", "-T", "120", "a")   # -S: a python with no pytest, as a bare python3 is
+check("run: typed on a python without pytest, it runs the suite in the test environment", rc == 0 and marks == ["a __main__"], (rc, marks, out))
+for opt in ("--collect-only", "--setup-only", "--setup-plan"):
+    ENV["PYTEST_ADDOPTS"] = opt
+    rc, out, marks = run("a")
+    check(f"run: PYTEST_ADDOPTS={opt} in the shell does not turn a run into a green run of nothing", rc == 0 and marks == ["a __main__"], (rc, marks, out))
+del ENV["PYTEST_ADDOPTS"]
 rc, out, marks = run("gone", "a")
 check("run: a name with no suite file fails the run, and the named suites after it run", rc == 1 and "no such suite" in out and marks == ["a __main__"], (rc, marks, out))
 (R / "tests/quarantine.toml").write_text(f'[[quarantine]]\nsuite = "bad"\nowner = "t"\nexpires = {__import__("datetime").date.today()}\nreason = "r"\n')

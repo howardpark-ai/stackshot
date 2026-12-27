@@ -61,5 +61,8 @@ class Named(Quiet):
 
 
 def run_named(run, names, root):
-    """pytest's exit code for the named suites. No ini file and no conftest: the run is the same in any tree."""
+    """pytest's exit code for the named suites. No ini file, no conftest and no options or plugins from the environment (a
+    `--collect-only` there would exit 0 having run nothing): the run is the same in any tree and from any shell."""
+    for var in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
+        os.environ.pop(var, None)
     return int(pytest.main(["-q", "-s", "-p", "no:cacheprovider", "--noconftest", "-c", os.devnull, "--rootdir", root], plugins=[Named(run, names)]))

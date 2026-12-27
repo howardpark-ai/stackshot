@@ -2881,7 +2881,14 @@ def run(args):
         for why in problems:
             print(f"::error::suitemap run: {why}", flush=True)
         return 2
-    import _pytest_suites   # imports pytest, which only `run` needs: the other commands run on a bare python3
+    try:
+        import _pytest_suites   # imports pytest, which only `run` needs: the other commands run on a bare python3
+    except ModuleNotFoundError as e:
+        if e.name != "pytest":
+            raise
+        root = os.path.dirname(HERE)   # typed as `python3 tests/suitemap.py run`, or sent so by the launcher: go on in the test environment
+        os.environ.setdefault("UV_PROJECT_ENVIRONMENT", os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "stackshot", "test-venv"))   # tests/run-suite's
+        os.execvp("uv", ["uv", "run", "--locked", "--project", root, "--only-group", "tests", "python", *sys.argv])
     state = SuiteRun(args.timeout, quarantine)
     rc = _pytest_suites.run_named(state, args.suites, ROOT)
     if rc not in (0, 1):   # a cancel, or pytest itself broke: the suites did not all run, so no report
@@ -4466,7 +4473,8 @@ def fetch_before_launch(args):
 def relaunch(args):
     """a machine that sends its test runs elsewhere (tests/_launcher.py: the launcher file and the contract) runs this invocation there, as typed:
     the subcommands that run or read the test tree, never --help or a bad command line (argparse has ended those already). `measure` needs the
-    test environment's coverage, so it goes as the `uv run` form CI uses; the others need only git and the standard library."""
+    test environment's coverage, so it goes as the `uv run` form CI uses; the others go as `python3` (`run` moves itself into the test environment when that
+    python has no pytest; the rest need only git and the standard library)."""
     if args.cmd not in ("run", "measure", "select", "pickstat", "audit", "list", "plan"):
         return
     import _launcher
