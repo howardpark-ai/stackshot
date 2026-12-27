@@ -80,6 +80,8 @@ The `suites` job's step "no new lint finding" runs `tools/lint_ratchet.py`: a fi
 | push to `queue/**`, manual run on a branch | the merge base with origin's main |
 | manual run on main | main itself: the run can find nothing new |
 
+The next step, "no new type error", runs `tools/type_ratchet.py` against the same base commit: a file of `stackshot/model/` may not have more pyright errors of a rule than it has there. The settings are `[tool.pyright]` in pyproject.toml, the version is the one uv.lock pins, and pyright uses the runner's `node`. It counts an error that a change elsewhere causes in `stackshot/model/`. `tools/prepush` runs it only for a change of `stackshot/model/` or of what sets the check up.
+
 ## Dependencies and the one test environment
 
 Dependencies are pinned: the package has one pyproject.toml and one uv.lock, and the suites run with --locked against it (the `tests` dependency group); the first step fails when uv.lock is stale.

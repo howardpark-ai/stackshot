@@ -23,14 +23,14 @@ NAME_MAX = 100      # the characters of the line the wait is named with
 
 def _line(item: dict[str, Any]) -> str:
     """The first next line of the item (the immediate step the home row shows; a step is a line of next), "" when it has none."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     lines = _mg.next_openers(meta.get("next"))
     return lines[0][0] if lines else ""
 
 
 def said(item: dict[str, Any]) -> str:
     """What the item's line says it waits on, the line without its list marker and `<name>:` opener cut to NAME_MAX characters; "" when the line does not say it waits."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     line = _line(item)
     if not line:
         return ""
