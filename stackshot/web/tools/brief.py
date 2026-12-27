@@ -24,6 +24,7 @@ from stackshot.web.auth import admin as _admin, oauth as _oauth
 from stackshot.web.page_debts import _nag
 from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
+from stackshot.model.item import is_completed, is_open, meta_of
 
 _T = load_text("brief", {"BOARD_URL": str(_inst.BOARD_URL)})
 
@@ -72,7 +73,7 @@ def _completed_text(spec: str) -> str:
     start = _since(spec, now)
     rows: list[tuple[float, str]] = []
     for gid, _p, it in item_rows():
-        if it.get("status") != "completed":
+        if not is_completed(it):
             continue
         try:
             if float(it.get("updated") or 0) < start - 3600:      # an item's clock is never earlier than its close: skip it before its History is read
@@ -83,7 +84,7 @@ def _completed_text(spec: str) -> str:
         done = tm.completed or float(it.get("state_updated") or it.get("updated") or 0) or None      # a History that cannot be read: the close as the file dates it
         if not done or done < start:
             continue
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         steps = _steps.view(m, closed=True)
         prs = sorted(x[len(_progress.MERGED):] for x in _progress.merges(it))
         outcome = _rmod.outcome_word(str(m.get("outcome") or "")) or "closed"
@@ -110,7 +111,7 @@ def _world_waits_text() -> str:
     sc = _anc.scope_ctx()
     for gid, _p, it in open_items():
         try:
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             kind = _watch.stored_kind(m)
             if kind == "relay":
                 rows.append((_model.clean(_watch.relay_day(m)) or "9999", _watch.world_line(_gh.shown(gid), _anc.group_title(it, sc), m)))
@@ -179,7 +180,7 @@ def _stackshot_brief_body() -> str:
     mine, held = [], []
     for gid, _p, it in item_rows(open_only=True):
         _legacy_hold(it); _ip.read_through(it)
-        if it.get("status") == "open":
+        if is_open(it):
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
     tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool" + _nag()
     cut = _fit([held, mine], REPLY_MAX - _wire(head + tail) - 1000)      # the parked ones are shortened first; 1000 covers the lines between
