@@ -1067,9 +1067,6 @@ srv.should_exit = True; th.join(10)
     SH = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
     found = re.search(r"(?m)^# --- the live guard of a fast-lane release \(begin.*?^# --- the live guard of a fast-lane release \(end\) ---$", SH, re.S)
     check("release.sh has the live guard block", found is not None)
-    check("release.sh runs the guard after each of its four live checks",
-          len([ln for ln in SH.split("\n") if re.search(r"live_check_after \"", ln) and "live_guard" in ln]) == 4,
-          [ln.strip()[:160] for ln in SH.split("\n") if "live_check_after \"" in ln])
     if found:
         box = tmp / "sh"; (box / "tools").mkdir(parents=True); (box / "stackshot/core").mkdir(parents=True)
         (box / "stackshot/core/config.py").write_text("print('https://board.test/main')\n")
@@ -1100,6 +1097,28 @@ srv.should_exit = True; th.join(10)
         for off in ({"RELEASE_LIVE_GUARD": "off"}, {"RELEASE_LIVE_CHECK": "off"}, {"OTHER": "/srv/demo/other"}):
             out = sh(**off)
             check(f"not run with {off}", out.strip() == "RC 0", out)
+
+    # ---- whole releases: each of the four ways a release reports its deploy runs the guard, once for every PR it released, with that PR's merge commit
+    os.environ["RELEASE_SUITE_PAR"] = "1"
+    import shutil
+    import _release_harness as rh
+    m1, m2 = "a1a1a1a" + "0" * 33, "b2b2b2b" + "0" * 33
+    guard = 'import os, sys\nopen(os.environ["RT_DIR"] + "/guarded", "a").write(" ".join(sys.argv[1:5]) + "\\n")\n'
+    on = {"files": {"box/tools/live_guard.py": guard}, "extra": {"RELEASE_LIVE_CHECK": "on"}}   # the live check finds no tools/live_check.py in the copy: nothing reaches a network
+    group = dict(merge="ok", raw=["--run-group", "23", "25"], pr="23", mqhost='mode = "on"\ndeploy_lock = "@DIR@/releases/deploy.lock"\n', mq="off", units="", history=",".join([rh.GOOD, rh.BASE, m1, m2]),
+                 live=rh.BASE, live_after=m2, tip=m2, fullshas=f"{m1},{m2}", runs=json.dumps([{"databaseId": 7, "headSha": m2}]), mq_prs=f"23=merged@{m1[:7]},25=merged@{m2[:7]}",
+                 files={**on["files"], "releases/queue": "23\n25\n", "releases/queue.started": "23\n"}, extra=on["extra"])
+    one, both = [f"--pr 23 --merge {rh.MERGE}"], [f"--pr 23 --merge {m1[:7]}", f"--pr 25 --merge {m2[:7]}"]
+    # the last value: the line of the release log that says which way this release went, so that the four runs stay four different paths
+    for what, run, want, way in (("a lone release that deploys after main's run", lambda: rh.scenario("guard-lone", merge="ok", **on), one, "not deployed at the merge: "),
+                                 ("a lone release that finds its merge live already", lambda: rh.fast("guard-lone-live", merge="ok", heads=rh.NEWER, **on), one, "already live: "),
+                                 ("a group that deploys after main's run", lambda: rh.scenario("guard-group", **group), both, "not deployed at the merge yet: "),
+                                 ("a group that deploys at the merge", lambda: rh.fast("guard-group-fast", **group), both, "deploying b2b2b2b at once: ")):
+        s = run()
+        got = (s["dir"] / "guarded").read_text().splitlines() if (s["dir"] / "guarded").exists() else []
+        logs = "".join(p.read_text() for p in s["dir"].glob("releases/*.log"))
+        check(f"{what}: the guard runs once for each released PR, on its merge commit", s["rc"] == 0 and got == want and way in logs, (s["rc"], got, [l for l in logs.splitlines() if "deploy" in l or "live" in l]))
+    for d in rh.dirs: shutil.rmtree(d, ignore_errors=True)
 
     print(f"release_liveguard: {len(ran) - len(fails)}/{len(ran)} passed")
     sys.exit(1 if fails else 0)
