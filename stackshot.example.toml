@@ -896,6 +896,14 @@ request_item_senders = []                           # the agents whose hand-off 
 # read_timeout_seconds = 60                         # read limit of a call; a body that keeps moving has no total limit (above 0, up to 600). Default 60
 # origins = ["https://app.example.test"]              # the full origins (https, host, optional port) the app's pages post from, as their Origin (else Referer) header says: a write of the board's own pages (answer, Done, comment, files of a note) from one of them is accepted when the request also carries a valid sala app cookie (web/app_origin.py). Exact match, never taken from Host. Default none
 
+# [user_vms."person@example.com"]                   # a person's shell on their own machine (docs/front-door.md, "A person's own shell"): one table per person, keyed by their sign-in address. The instance's main config alone holds it. Read live; no table = no shell
+# origin = "https://person-shell.example.net"       # REQUIRED: the web address this person's shell is served from; no one else's and never the board's
+# url = "https://192.0.2.20:24001"                  # REQUIRED: their machine's private HTTPS listener (an https address, optional port, no path); no one else's
+# host = "person-vm"                                # REQUIRED: the name in that listener's certificate, sent as the TLS server name and as Host; no one else's
+# cert_file = "~/.config/stackshot/vms/person-vm.crt"   # REQUIRED: that certificate; no other is accepted. No one else's
+# key_file = "~/.config/stackshot/vms/person-vm.key"    # REQUIRED: that machine's own relay key (private to the owner, mode 600; 16 characters or more); no one else's, nor the key of [sessions_proxy]
+# timeout_seconds = 30                              # connect and read limit of a call (above 0, up to 300)
+
 # [android_app_links]                               # the Android App Links file, GET /.well-known/assetlinks.json, served without sign-in (web/routes/app_links.py). Both keys are needed; unset or malformed answers 404 and logs a line. Read live
 # package_name = "com.example.app"                  # the Android package that may open this address's links
 # sha256_cert_fingerprints = ["00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"]   # SHA-256 of each signing certificate, 32 hex pairs joined by colons
