@@ -24,7 +24,6 @@ class Hooks:
     answers_of: Callable[..., Any]  # web.render.answers_of
     ask_form: Callable[[], Any]  # web.render.ASK_FORM
     ask_max: Callable[[], Any]  # web.render.ASK_MAX
-    ask_none: Callable[[], Any]  # web.tools.text._ASK_NONE
     audit_mod: Callable[[str], Any]  # the audit module of that name (audit/ sits outside the layers: it is imported when the hook runs)
     gmail_terms: Callable[[], Any]  # web.tools.text._GMAIL_TERMS
     msg_max: Callable[[], Any]  # web.tools.text.MSG_MAX
