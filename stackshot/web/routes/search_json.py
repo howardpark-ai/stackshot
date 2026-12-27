@@ -6,6 +6,7 @@ only on a board that checks a front door's identity."""
 from __future__ import annotations
 
 import sys
+from functools import partial
 from typing import Any
 
 from starlette.concurrency import run_in_threadpool
@@ -29,9 +30,9 @@ from stackshot.web.routes import my_boards_links as _links
 _NO_STORE = {"Cache-Control": "no-store"}
 
 
-def _own(q: str, limit: int) -> dict[str, Any]:
+def _own(q: str, limit: int, viewer: str) -> dict[str, Any]:
     from stackshot.web.ui import render as R
-    return _sj.own(R.Board(str(_store.STORE)), q, limit)
+    return _sj.own(R.Board(str(_store.STORE)), q, limit, _sj.held_viewer(viewer))
 
 
 async def search_json(request: Request) -> Response:
@@ -49,9 +50,10 @@ async def search_json(request: Request) -> Response:
             lang = _i18n.norm(chosen) if chosen != _i18n.DEFAULT else chosen
     if not (opened or (who and (not shell or _members.listed(who)))):
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_NO_STORE)
+    own = partial(_own, viewer=who or _signin._ui_email(request))      # an open board asks no sign-in, and judges a member who has one by it
     # The app's cookie makes no session, so nothing above has said who reads: an admin of the instance keeps the links.
     with _i18n.use(lang), _board_home.use_links_open(_board_home.links_open() or bool(who) and not _scope.restricted(who)):
-        got = await (_sj.every_board(who, _own, q, limit) if shell else _sj.this_board(_own, q, limit))
+        got = await (_sj.every_board(who, own, q, limit) if shell else _sj.this_board(own, q, limit))
     return JSONResponse(got, headers=_NO_STORE)
 
 
@@ -70,7 +72,7 @@ def register_door(mcp: Any) -> None:
 
             def search() -> dict[str, Any]:
                 with _i18n.use(lang), _board_home.use_links_open(_scope.opens_sessions(who)):
-                    return {"total": 0, "results": [], "building": False} if _sj.problem_of(q) else _own(q, limit)
+                    return {"total": 0, "results": [], "building": False} if _sj.problem_of(q) else _own(q, limit, who)
             return JSONResponse(await run_in_threadpool(search), headers=_NO_STORE)
         except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)
             print(f"search read failed: {e.__class__.__name__}", file=sys.stderr, flush=True)

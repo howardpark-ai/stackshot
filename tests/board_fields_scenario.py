@@ -226,7 +226,7 @@ def set_record(agents, board):
 FA = {"name": FRC, "mandate_line": MAN, "keeper": True}
 def reads9():
     from stackshot.router import router as RT
-    from stackshot.tools import registry_report as rreport, page_agent_report as PAR
+    from stackshot.audit import page_agents as PAR; from stackshot.tools import registry_report as rreport
     ros = pr.roster_build(others={}); reg = anchors.registry(); roles = anchors.file_roles(reg, None, {}, ros)
     pr._roster_sync_safe(); pub = json.loads(ROSTER.read_text(encoding="utf-8"))
     row = reg["projects/cosp"]; cx = RT.Context()

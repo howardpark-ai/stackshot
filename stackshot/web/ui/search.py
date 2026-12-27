@@ -244,9 +244,9 @@ def _hit_ts(board: Any, kind: str, x: dict[str, Any], r: dict[str, Any] | None) 
         return 0.0
 
 
-def hits_of(board: Any, ws: list[str], run: bool = True) -> tuple[list[dict[str, Any]], bool]:
+def hits_of(board: Any, ws: list[str], run: bool = True, held: str | None = None) -> tuple[list[dict[str, Any]], bool]:
     """(what `board`'s index holds for the words `ws`, each hit with its item `r`, time `t` and `closed`; whether the index was found corrupt and is being rebuilt): the search both the page and
-    /search.json make. The index is brought up to the board first; `run` False does that and finds nothing."""
+    /search.json make. The index is brought up to the board first; `run` False does that and finds nothing. `held` as search.find takes it."""
     rebuilding = False
     found: list[dict[str, Any]] = []
     if _ro.is_read_only():
@@ -262,7 +262,7 @@ def hits_of(board: Any, ws: list[str], run: bool = True) -> tuple[list[dict[str,
                 raise
             print(f"search: sync failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         if run:
-            found = _s.find(ws)
+            found = _s.find(ws, held)
     except sqlite3.DatabaseError as e:
         if not _corrupt(e):
             raise
@@ -286,7 +286,7 @@ def newest_first(h: dict[str, Any]) -> tuple[float, int, str, str]:
 
 
 @one_read()
-def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
+def results_html(board: Any, q: str, opts: Any = None, chips: str = "", held: str | None = None) -> str:
     """The results page for `q` (drawn as the fleet tool's search page): the board's chrome, the query box and the When, Kind and State filters,
     the summary line, one newest-first list of rows and "Show 25 more". `opts` is the request's query parameters (see Filters). Escapes everything it draws."""
     q = one_line(q)[:MAX_Q]
@@ -295,7 +295,7 @@ def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
     wide = _s.unit_count(q) > _s.MAX_TERMS
     short = not wide and not _s.long_enough(ws)
     since, until, window_words, problem = _window(f, board.now)
-    hits, rebuilding = hits_of(board, ws, not short and not wide and not problem)
+    hits, rebuilding = hits_of(board, ws, not short and not wide and not problem, held)
     in_window = [h for h in hits if (since is None or h["t"] >= since) and (until is None or h["t"] <= until)]
     kind_ok = lambda h: h["kind"] in f.kinds
     state_ok = lambda h: h["closed"] is None or ("closed" if h["closed"] else "open") in f.states      # projects and sessions have no state: the State boxes leave them alone
