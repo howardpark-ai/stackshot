@@ -50,6 +50,7 @@ from stackshot.service import handoff_cold as _hcold
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.handoff_hooks import hooks as _hooks
+from stackshot.service.items import item_rows
 from stackshot.service.store import _legacy_hold, _legacy_needs, _load
 from stackshot.waits import builderless as _bl
 from stackshot.waits import handoff as _ho
@@ -868,9 +869,7 @@ def handoff_brief() -> str:
         return ""
     try:
         all_open: dict[str, dict[str, Any]] = {}
-        for gid, p in _item_files():
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
+        for gid, _p, it in item_rows(open_only=True):
             if it.get("status") == "open":
                 _ip.read_through(it)
                 it["gid"] = gid
