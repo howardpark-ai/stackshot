@@ -5,19 +5,15 @@ which holds them live. Covers: `fields` by key, by bare slug and by id, and `fie
 project only the other board holds is found; with two archived entries this board's answers; a bare slug that names two keys gives the live one; this board's project with no page wins over another board's page of the same slug; a board with an empty page list has no pages; a board whose published file cannot be read, is missing or is stale is never read as "no such project" (exit 2).
 
     tests/run-suite fields_boards      -> exit 0 / 1"""
-import json, os, pathlib, re, subprocess, sys, time
+import json, os, pathlib, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="fieldsboards-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False)
 SIDE = T / "boards" / "side-board"
 for d in (T / "store", T / "state", SIDE / "store", SIDE / "state"): d.mkdir(parents=True)
 (SIDE / "stackshot.toml").write_text(f'[paths]\nstore = "{SIDE}/store"\nstate = "{SIDE}/state"\n', encoding="utf-8")
