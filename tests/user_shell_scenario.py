@@ -406,13 +406,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("two records at one address: nobody is served", r.status_code == 404 and not got, (r.status_code, got))
     _cfg.CFG["user_vms"] = {BEA: record("bea-vm", BEA_AT, PORTS["cal-vm"], host="cal-vm")}      # cal's listener and its name, bea's certificate
     trusted, os.environ["SSL_CERT_FILE"] = os.environ["SSL_CERT_FILE"], str(T / "cal-vm.crt")
-    r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+    r, got = req("GET", BEA_AT + "/shell/", shell=open_shell(BEA, BEA_AT))
     os.environ["SSL_CERT_FILE"] = trusted
     check("a certificate the system trusts but the record does not: 502 and nothing is sent", r.status_code == 502 and not got, (r.status_code, got))
     for label, key in (("the owner's key", KEYS["owner-box"]), ("another machine's key", KEYS["cal-vm"]), ("an empty key", "")):
         (T / "bea-copy.key").write_text(key); os.chmod(T / "bea-copy.key", 0o600)
         _cfg.CFG["user_vms"] = {BEA: record("bea-vm", BEA_AT, key_file=str(T / "bea-copy.key")), CAL: record("cal-vm", CAL_AT)}
-        r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+        r, got = req("GET", BEA_AT + "/shell/", shell=open_shell(BEA, BEA_AT))
         check(f"a key file holding {label}: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
 
     # ------------------------------------------------------------ a changed record ends what was opened under the old one
@@ -436,6 +436,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # ------------------------------------------------------------ the socket
     _cfg.CFG["user_vms"] = records(WS_PORTS)
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     PATH = "/shell/tty/ws?arg=s1"
 
     def wsargs(at=BEA_AT, shell=None, origin=BEA_AT, extra=None):
@@ -508,6 +509,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         return "its own end" in got["r"].text if started and "r" in got and got["r"].status_code == 200 else None
 
     _cfg.CFG["user_vms"] = records()
+    mine = open_shell(BEA, BEA_AT)
     check("a streamed answer that nothing ends reaches the machine's own end", streamed(lambda: None) is True)
     check("a streamed answer ends when the record goes", streamed(lambda: _cfg.CFG.__setitem__("user_vms", {CAL: record("cal-vm", CAL_AT)})) is False)
     _cfg.CFG["user_vms"] = records()
@@ -570,7 +572,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     long = open_shell(BEA, BEA_AT, exp=time.time() + 30 * 86400)
     check("a shell session of a long sign-in ends after its own 12 hours", (later(12 * 3600 - 60, lambda: answers(BEA_AT, long)), later(12 * 3600 + 60, lambda: answers(BEA_AT, long))) == ((200, True), (401, False)))
     _cfg.CFG["user_vms"] = records(WS_PORTS)
-    code = closed_by(lambda: setattr(_signin, "_ui_now", lambda: real_now() + 1900), mine)
+    code = closed_by(lambda: setattr(_signin, "_ui_now", lambda: real_now() + 1900), open_shell(BEA, BEA_AT, exp=time.time() + 1800))
     _signin._ui_now = real_now
     check("an open socket is closed when its sign-in runs out", code == 1008, code)
     _cfg.CFG["user_vms"] = records()
@@ -620,12 +622,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     got = logged(lambda: open_shell(BEA, BEA_AT))
     check("a session opened: one line with the account and the board", got == [("shell_open", "ok", "", BEA, BEA, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records(WS_PORTS)
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     got = logged(lambda: refused(shell=mine))
     check("a terminal socket opened: one line with the account and the board", got == [("shell_socket", "ok", "", BEA, BEA, BOARD_NAME)], got)
     for label, kw, line in (("no session", {}, ("no_session", BEA, "")), ("another person's session", {"shell": theirs}, ("not_theirs", BEA, CAL)), ("another origin", {"shell": mine, "origin": CAL_AT}, ("cross_origin", BEA, ""))):
         got = logged(lambda kw=kw: refused(**kw))
         check(f"a socket refused for {label}: one line that says so", got == [("shell_socket", "refused", *line, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records()
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     _, _, ticket = handover(BEA)
     _, _, other = handover(CAL)
     for label, call, line in (("a made-up ticket", lambda: enter(BEA_AT, "forged"), ("shell_open", "bad_ticket", BEA, "")), ("another person's ticket", lambda: enter(BEA_AT, other), ("shell_open", "not_theirs", BEA, CAL)),
