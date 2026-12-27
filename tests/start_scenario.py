@@ -39,25 +39,19 @@ def decision(who, text):
 
 def instance(T, door_table="", own_members=None):
     """One board's instance under T: config, store folders, page and rulebook; sets the environment the board reads at import."""
-    import _instance
+    import _instance, _env
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", f"{T}"), ("store", f"{T}/store"), ("markdown", f"{T}/board.md"), ("brain", f"{T}/brain"),
-                     ("state", f"{T}/state"), ("secrets", f"{T}/secrets"), ("project_touch", f"{T}/touch"), ("rules", f"{T}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     if own_members is None:
         toml = _instance.drop_members(toml) + door_table
     else:
         toml = _instance.drop_members(toml) + own_members
     for d in ("store/a", "fleet/a", "state", "brain/projects", "member-rules"): (T / d).mkdir(parents=True, exist_ok=True)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(T, toml, prefixes=True, rulebook=False)
     (T / "RULES.md").write_text("# rules\n\nOWNER-RULEBOOK-MARKER\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "sparrow", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": ""}}}))
     (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
-    os.environ.update(STACKSHOT_CONFIG=f"{T}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{T}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 
 
 def fill(T, board):

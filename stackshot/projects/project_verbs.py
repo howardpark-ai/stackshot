@@ -1,40 +1,11 @@
 """project_verbs.py — the verbs that write a project's identity: the record first, then the page mirror.
 
-A project is defined by its entry in the project record (project_registry.py). Every write to what a project is goes through one of these verbs, so that the
-record is always the one that is right and the page is a copy stackshot writes from it:
+See docs/project-modules.md, "project_verbs.py": each verb, the lock, the page mirror and dry runs.
 
-    create       a new project: name, scope, and optionally a page (made from the template only when asked to)
-    adopt        a project from a page that never had one: the page is read once, the entry is written from it (`how: adopted`, with the page revision read), and from then on the page is only a pointer
-    rename       the project's name: the id stays, the old name goes to `former_names`, the pending agents under the old name are dropped
-    move_page    the project's page moves to another key (rename_page.py does the page half): the old key goes to `former_keys`
-    set_page     points an existing project's entry at a page key (the entry's `page` and its id row only; no page is made or moved, no line written); another page already there needs `replace`, and the old key goes to `former_keys`
-    archive      status archived, with who, when and how; reopen puts it back to active
-    agent_move   an agent's entry from a project of one board to a project of another (the target first, then the source's retire; the target board's own tool writes its record)
-    agent_add / agent_mandate / agent_background / agent_retire / agent_rename   the project's agents map, with its mandate lines (agent_mandate changes the line of an agent already listed;
-                 agent_background turns a listed front agent into a background one, mark and status kept). The keeper is a mark
-                 on one agent of the map (keeper.py): agent_add marks a project's first agent, agent_retire moves the mark of the agent that leaves (to the builder, else the -main agent, else nobody, said in
-                 the answer), agent_rename makes it follow the new name, and the board's own fields (front, audit_agent, builder) that name the agent
-    keeper       moves the mark to another listed agent: a dry run unless asked to apply, and the apply keeps an undo file (project_restore.py's, taken back with `restore --undo`)
-    page_keeper  sets the own mark of sub-pages (`page_keepers` on the entry of the project above each page), or clears them so they follow the keeper above: the same dry run, undo file and record-only write as `keeper`
-    restore      the record, or one project of it, put back from a past revision of the store's history in its repository (project_restore.py): a dry run unless asked to apply, with an undo file
+Every write to what a project is goes through one of these verbs. Every verb takes `dry=True`; `restore` is a dry run unless `apply=True`.
 
-Each verb is one atomic change of the record under the record's own lock (projects.locked: the same flock every writer of the file takes), then a write of the page mirror if
-the project has a page in this instance's page store. The mirror is two lines of the page's frontmatter and nothing else: `display-name:` (the project's name) and `status:`;
-the project's agents are in the record alone, and a page's `agents:` block is neither read nor written. It is computed from the record as it is when it is written, never from what an earlier step meant to write, so two
-verbs at once leave the same page whichever writes last; a page edit by anyone else to one of the two lines is overwritten by the next mirror write. If the mirror cannot be
-written the verb says so in its answer (`mirror.state` = "failed") and the record is already right: nothing is rolled back, and `mirror()` writes it again.
-
-The copy is retired per page and everywhere: a page in a brain marked `shared` ([[brains]] shared = true, brains.shared_refusal) is never written, and `[pages] copy_project_lines = false` stops it on every brain; the
-verb's answer then says `mirror.state` = "retired" with the reason, and the page store is not called. The switch retires the copied lines only: a page asked for with `make_page` is still made from the template on a brain not marked shared (`mirror.state` = "written", the template's own `display-name:` and `status:` lines), while a shared brain is never written, a new page included. The record is what readers use: `projects.fields` (python3 -m stackshot projects fields) reads it first and the page's lines
-for a project the record does not hold yet.
-
-A project with no entry yet (the migration has not run, or not reached it) gets its entry from the page lines the registry derives, with the migration's own function (`derive_entry`), at its
-first verb; the project's pending agents (agents the form registered before this) are folded into the entry in the same write. A project with no page has no mirror and no page store call at all.
-
-Every verb takes `dry=True`: the answer is what would be written (the new entry, the page text it would put as a diff summary), and nothing is written to the record or the page.
-`restore` is the one verb that is a dry run unless `apply=True`, and the one that writes no page mirror: it puts the record back as it was saved, and `mirror` writes the page lines from it after.
-
-Stdlib plus the repo's modules (config, projects, project_registry, pages, page_debt); no network, no gbrain call except through the page store the caller passes."""
+Stdlib plus the repo's modules (config, projects, project_registry, pages, page_debt); no network, no gbrain call except through the page store the caller passes.
+"""
 from __future__ import annotations
 
 import contextlib
