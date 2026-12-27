@@ -1408,7 +1408,7 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
     HINTS: list[str] = []          # the kind the sender hinted the front gate for each notice (telling.tell_kind), aligned with SENT
-    telling.tell_woken = lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", "")))
+    _env.notices(lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", ""))))
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 56 * DAY, "seen": {}, "reported": []}))
     ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving

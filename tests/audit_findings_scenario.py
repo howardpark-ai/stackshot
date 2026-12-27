@@ -483,7 +483,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []
     def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
     handoff_svc.handoff_status = lambda who, idx=None: ("idle", now0 - 3600)
