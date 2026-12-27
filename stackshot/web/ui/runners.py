@@ -354,7 +354,7 @@ def pace_html(viewer: str, now: float) -> str:
     if _figure.stale(d, now):
         head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")))}</p>'
     cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k]) for k in ("merged", "items") if p[k] is not None]
-    return head + f'<div class="dcards">{"".join(cards)}</div>'
+    return head + f'<div class="dcards dpace">{"".join(cards)}</div>'
 
 
 def _versus(median: float | None, week: float | None) -> str:
