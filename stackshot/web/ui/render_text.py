@@ -1,10 +1,11 @@
 """The text and link helpers of ui/render.py: splitting and bulleting of step text, linkify and the bare-address rule, the markdown subset, the escapes, the command boxes, the short ages and labels.
 Pure string helpers: no board state. render.py imports every name below back, so `render.esc` and the rest keep working. This module never imports render.py."""
-import sys, re, html as H
+import sys, re, functools, html as H
 from stackshot.core import keep_span as _keep   # unkeep: the `{keep}` markers of a span the author keeps as written are not drawn
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web.i18n import t as _t
 from stackshot.web.render import mockup_hit   # the one rule for what counts as a mockup link (render.py): server.py's write gate uses it too
+from stackshot.model.ask_shape import board_canvas_base, mockup_hosts   # the two addresses that rule reads
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.model import step_commands as _sc   # the step of a your-step item: numbered list, commands to copy (step_commands.py)
 
@@ -366,7 +367,10 @@ def md_block(text):
     return md.render(_md_prep(text))
 def md_inline(text):
     """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
-    text = _keep.unkeep(str(text or ""))
-    md = _md()
-    return linkify(text) if md is None else md.renderInline(str(text or ""))
+    text, md = _keep.unkeep(str(text or "")), _md()
+    return linkify(text) if md is None else _inline(text, _board_host(), board_canvas_base(), mockup_hosts())
+@functools.lru_cache(maxsize=8192)
+def _inline(text, _own_host, _canvas, _mockups):
+    """md_inline's parse, kept: a list draws the same lines on every draw and parsing is most of what a line costs. The HTML depends on the text and on the three settings in the key alone (the board's own host, its canvas address, the hosts that serve mockups), so a change of any of them parses again."""
+    return _md().renderInline(text)
 def badge(txt, cls=""): return f'<span class="badge {cls}">{esc(txt)}</span>'

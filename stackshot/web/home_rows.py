@@ -250,8 +250,8 @@ def pages_of(n: int) -> int:
 
 
 def _draw(viewer: str, page: int = 1, closed_rows: bool = True, cards: bool = True) -> dict[str, Any]:
-    from stackshot.core import members as _members
-    with _members.held():
+    from stackshot.web.ui import render_state as _state
+    with _state.one_read():      # as every page draw: the members, the fleet's session names and whatever else no row changes are read once a draw, not once a row
         return _lists(viewer, page, closed_rows, cards)
 
 
