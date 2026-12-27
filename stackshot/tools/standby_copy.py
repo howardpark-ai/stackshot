@@ -12,7 +12,8 @@ How the picture is made, in order:
      writes each record whole, a temporary file renamed over the old one, so a copy of it is consistent without its lock;
   3. under them, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is appended to all the time, so it
      is read again under the locks, a git object already copied (GIT_OBJECT) excepted: it is only listed; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole. When PASSES passes all found something, or the hold reaches its longest, the locks are
-     let go and steps 1 to 3 are done again, TRIES times in all: the hosted boards in the settings folder have servers and locks of their own, so they go on writing meanwhile;
+     let go and steps 1 to 3 are done again, TRIES times in all: the hosted boards in the settings folder have servers and locks of their own, so they go on writing meanwhile. A file a pass had to touch may be
+     written more often than a pass takes, so from then on it is read just before each pass, with the others of its kind, until all of them hold still at one moment, and the pass looks only at the rest;
   4. the locks are let go; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
 
 Left out: in the state dir `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index,
@@ -83,6 +84,7 @@ JOURNAL_SOCKETS = "/run/systemd/journal/"          # a standard output connected
 PASSES = 5                        # passes under the locks in one try; then they are let go, so that the server's writes get through
 TRIES = 6                         # tries before a copy that does not settle, or outlasts the longest hold, fails
 EXTRA_TRIES = 6
+HOT_TRIES = 20                    # reads of the changing files before a pass, until all of them hold still at one moment
 RACY_NS = 2_000_000_000           # a file written this shortly before the first copy read it is copied again under the locks, whatever its size and times say; a log written this shortly ago may be mid-line
 LOG_WHOLE_BELOW = 1 << 20         # a log this small is copied whole again under the locks; a larger one gets the lines written since the first copy
 TAIL = 1 << 16                    # bytes compared before lines are added to the first copy of a log
@@ -141,6 +143,7 @@ class Tree:
         self.dst = os.path.join(stage, name)
         self.staged: dict[str, Entry] = {}
         self.dirs: set[str] = set()
+        self.hot: set[str] = set()          # files a pass under the locks had to touch: collect() reads them, not the passes
         self.skipped: dict[str, str] = {}
         self.other_roots: set[tuple[int, int]] = set()      # another folder of this copy that lies inside this one is copied once, as itself
 
@@ -310,16 +313,79 @@ def _stands(have: Entry | None, sig: Sig, log: bool) -> bool:
     return have.sig == sig
 
 
+def _drop(tree: Tree, rel: str) -> None:
+    tree.staged.pop(rel, None)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(tree.dst, rel))
+
+
+def _take(tree: Tree, rel: str, *, locked: bool, check: Callable[[], None]) -> None:
+    """Stage one file of the folder; one that is gone or changed while it was read is not staged."""
+    try:
+        got = copy_file(os.path.join(tree.src, rel), os.path.join(tree.dst, rel), log=rel.endswith(LOG_SUFFIXES), have=tree.staged.get(rel), locked=locked, check=check)
+    except (FileNotFoundError, NotADirectoryError):
+        got = None
+    if got is None:
+        _drop(tree, rel)
+    else:
+        tree.staged[rel] = got
+
+
+def _hot(tree: Tree, dirs: set[str]) -> list[str]:
+    """The changing files collect() reads: those whose directory the staged copy has. One in a directory that came or went, or that is a directory now, is left to the pass."""
+    return sorted(r for r in tree.hot if r not in dirs and (not os.path.dirname(r) or os.path.dirname(r) in dirs))
+
+
+def _heat(tree: Tree, rel: str) -> None:
+    """A pass under the locks had to touch `rel`. A git object never changes under its name, so it is not one of the changing files."""
+    if not GIT_OBJECT.search(rel):
+        tree.hot.add(rel)
+
+
+def _now(path: str) -> Sig | None:
+    """The signature of the file at `path`, None when there is no file there."""
+    try:
+        st = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return _sig(st) if stat.S_ISREG(st.st_mode) else None
+
+
+def collect(trees: list[Tree], check: Callable[[], None]) -> list[str]:
+    """Read the changing files until a second look finds every one as it was read: they were then all so at one moment, after the last read and before that look -> the paths that never held still.
+    The pass that follows begins after that moment and finds any other file that changed since it was staged, so a pass that finds nothing shows the whole copy as it stood then. A later write to one of these files is not part of the picture."""
+    hot = [(t, r, os.path.join(t.src, r), r.endswith(LOG_SUFFIXES)) for t in trees for r in _hot(t, t.dirs)]
+    moving: list[str] = []
+    for _ in range(HOT_TRIES):
+        for t, rel, src, log in hot:
+            check()
+            sig = _now(src)
+            if sig is None:
+                _drop(t, rel)
+            elif not _stands(t.staged.get(rel), sig, log):
+                _take(t, rel, locked=True, check=check)
+        moving = []
+        for t, rel, src, log in hot:
+            check()
+            sig, have = _now(src), t.staged.get(rel)
+            if have is not None if sig is None else not _stands(have, sig, log):
+                moving.append(f"{t.name}/{rel}")
+        if not moving:
+            break
+    return moving
+
+
 def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
-    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch."""
+    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch. Under the locks the changing files (collect) are left as they are, and each file touched joins them."""
     files, dirs = scan(tree, check, tree.staged if locked else None)
     os.makedirs(tree.dst, mode=0o700, exist_ok=True)
     touched: list[str] = []
-    for rel in [r for r in tree.staged if r not in files]:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(os.path.join(tree.dst, rel))
-        del tree.staged[rel]
+    collected = set(_hot(tree, dirs)) if locked else set()
+    for rel in [r for r in tree.staged if r not in files and r not in collected]:
+        _drop(tree, rel)
         touched.append(rel)
+        if locked:
+            _heat(tree, rel)
     for rel in sorted(tree.dirs - dirs, reverse=True):
         shutil.rmtree(os.path.join(tree.dst, rel), ignore_errors=True)
         touched.append(rel)
@@ -329,31 +395,21 @@ def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
     tree.dirs = dirs
     for rel in sorted(files):
         check()
-        sig, _ = files[rel]
-        log = rel.endswith(LOG_SUFFIXES)
-        have = tree.staged.get(rel)
-        if locked and _stands(have, sig, log):
+        if rel in collected or (locked and _stands(tree.staged.get(rel), files[rel][0], rel.endswith(LOG_SUFFIXES))):
             continue
-        dst = os.path.join(tree.dst, rel)
-        try:
-            got = copy_file(os.path.join(tree.src, rel), dst, log=log, have=have, locked=locked, check=check)
-        except (FileNotFoundError, NotADirectoryError):
-            got = None
         touched.append(rel)
-        if got is None:
-            tree.staged.pop(rel, None)
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(dst)
-        else:
-            tree.staged[rel] = got
+        _take(tree, rel, locked=locked, check=check)
+        if locked:
+            _heat(tree, rel)
     return touched
 
 
 def settle(trees: list[Tree], check: Callable[[], None]) -> None:
-    """Passes under the locks until one finds nothing to do: the staged copy is then the folders as they stand."""
+    """Passes under the locks until one finds nothing to do: the staged copy is then the folders as they stood at one moment, the one collect() found just before that pass."""
     touched: list[str] = []
     for _ in range(PASSES):
-        touched = [f"{t.name}/{r}" for t in trees for r in sync(t, locked=True, check=check)]
+        touched = collect(trees, check)
+        touched += [f"{t.name}/{r}" for t in trees for r in sync(t, locked=True, check=check)]
         if not touched:
             return
     names = ", ".join(touched[:5]) + (f" and {len(touched) - 5} more" if len(touched) > 5 else "")

@@ -152,10 +152,10 @@ def child_hooked(hook, argv):
             (STATE / "vanishing.json").write_text("changed, so that it is read again under the locks")
             return real_held(*a, **k)
         s.held_locks = held
-    elif hook == "unsettled":                 # a file is written before every pass under the locks
+    elif hook == "unsettled":                 # a new file appears before every pass under the locks
         def sync(tree, **k):
             if k["locked"] and tree.name == "state":
-                seen["n"] += 1; (STATE / "busy.json").write_text("n" * seen["n"])
+                seen["n"] += 1; (STATE / f"busy-{seen['n']}.json").write_text("n")
             return real_sync(tree, **k)
         s.sync = sync
     elif hook == "boardindex":                # a hosted board writes its search index, its scratch and its diagnostic log before every pass under the locks
@@ -166,14 +166,36 @@ def child_hooked(hook, argv):
                     put(BOARD / rel, "NEVERBOARDEND" * seen["n"])
             return real_sync(tree, **k)
         s.sync = sync
-    elif hook == "boardburst":                # a hosted board saves before every pass under the locks, until they have been let go once
+    elif hook in ("rewritten", "torn"):       # the server and a hosted board rewrite the same files before every pass under the locks, as a busy one does
+        pair = (STATE / "clients/state.json", BOARD / "state/inbox/leases.json")
+
+        def write():
+            seen["n"] += 1
+            for path in pair:
+                new = path.parent / "new.tmp"; new.write_text(f"{seen['n']:06d}"); os.replace(new, path)
+
+        def sync(tree, **k):
+            if k["locked"] and tree.name == "state":
+                write()
+            return real_sync(tree, **k)
+
+        real_now = s._now
+
+        def now(path):                      # "torn": one more write between the looks at the two files, once
+            if path == str(pair[1]) and not seen.get("torn"):
+                seen["torn"] = 1; write()
+            return real_now(path)
+        s.sync = sync
+        if hook == "torn":
+            s._now = now
+    elif hook == "boardburst":                # a hosted board saves a new file before every pass under the locks, until they have been let go once
         def held(*a, **k):
             seen["held"] = seen.get("held", 0) + 1
             return real_held(*a, **k)
 
         def sync(tree, **k):
             if k["locked"] and seen["held"] == 1:
-                seen["n"] += 1; put(BOARD / "state/beat.json", "n" * seen["n"])
+                seen["n"] += 1; put(BOARD / f"state/beat-{seen['n']}.json", "n")
             return real_sync(tree, **k)
         s.held_locks, s.sync = held, sync
     elif hook == "boardmoves":                # between the first copy and the locks, between two passes, and between two tries: commits, packed refs and objects, a renamed branch, files that change places
@@ -192,7 +214,7 @@ def child_hooked(hook, argv):
 
         def sync(tree, **k):
             if k["locked"] and tree.name == "settings" and seen["n"] < 5:      # five passes: the whole of the first try
-                seen["n"] += 1; put(BOARD / "state/beat.json", "n" * seen["n"])
+                seen["n"] += 1; put(BOARD / f"state/beat-{seen['n']}.json", "n")
                 if seen["n"] == 2:
                     commit(pages, "three"); git("gc", "-q", "--prune=now", cwd=pages); os.replace(BOARD / "moving.json", beta / "moving.json")
             return real_sync(tree, **k)
@@ -958,6 +980,17 @@ def main():
     check("boards: a burst of saves that outlasts one try's passes ends that try, not the run", rc == 0 and manifest_of(d)["lock_attempts_abandoned"]["count"] == 1 and given_up(err), (rc, err))
     if rc == 0:
         check("boards: the copy of the later try is the folders as they stand", not differs(d), differs(d))
+    pair = ("state/clients/state.json", "settings/boards/alpha/state/inbox/leases.json")
+    for name, hook in (("rewritten before every pass", "rewritten"), ("rewritten between the reads of them too", "torn")):
+        for path in (STATE / "clients/state.json", BOARD / "state/inbox/leases.json"):
+            put(path, "000000")
+        d = T / f"boards-{hook}"
+        rc, _, err = standby("--out", str(d), env=env, hook=hook)
+        check(f"boards: files {name} do not fail the run or cost it a try", rc == 0 and manifest_of(d)["lock_attempts_abandoned"]["count"] == 0, (rc, err))
+        if rc == 0:
+            got = [(d / p).read_text() for p in pair]
+            check(f"boards: files {name} are in the copy as they stood at one moment", got[0] == got[1] != "000000", got)
+            check(f"boards: files {name}: the copy verifies", s.verify(str(d))[1] == [], s.verify(str(d))[1])
     d = T / "boards-moves"
     rc, _, err = standby("--out", str(d), env=env, hook="boardmoves")
     check("boards: commits, packing and moves between the passes do not fail the run", rc == 0, err)
@@ -1015,9 +1048,10 @@ def main():
     check("failure: the disk of --out fills: no directory, nothing beside it", rc == 1 and os.strerror(errno.ENOSPC) in err and not list((T / "outfull").iterdir()), (rc, err, list((T / "outfull").iterdir())))
     clean("failure: --out write")
     rc, out, err = standby(hook="unsettled")
-    check("failure: a folder that never settles, named", rc == 1 and "kept changing" in err and "state/busy.json" in err and not out, (rc, err))
+    check("failure: a folder that never settles, named", rc == 1 and "kept changing" in err and "state/busy-" in err and not out, (rc, err))
     clean("failure: unsettled")
-    (STATE / "busy.json").unlink()
+    for path in STATE.glob("busy-*.json"):
+        path.unlink()
     put(STATE / "vanishing.json", "here")
     d = T / "vanish"
     rc, _, err = standby("--out", str(d), hook="vanish")
