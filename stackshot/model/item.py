@@ -17,5 +17,5 @@ def is_open(item: Mapping[str, Any]) -> bool:
 
 
 def is_completed(item: Mapping[str, Any]) -> bool:
-    """Not the opposite of is_open: an old file's "on_hold" is neither until service/store.py reads it as open."""
+    """Not the opposite of is_open: a status that is neither (the retired "on_hold") is neither."""
     return item.get("status") == COMPLETED

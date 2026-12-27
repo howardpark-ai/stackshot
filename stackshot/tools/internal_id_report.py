@@ -53,7 +53,7 @@ def findings(items: dict[str, dict[str, Any]]) -> list[tuple[str, str, str]]:
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="The open items whose title, next line, description or ask show an internal message or session id (read only).")
     ap.add_argument("--store", help="read the items from this folder (a copy of the store) instead of [paths] store")
     a = ap.parse_args(argv)
@@ -76,4 +76,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

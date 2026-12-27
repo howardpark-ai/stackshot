@@ -14,6 +14,7 @@ import urllib.parse
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.service import decision_figure as _figure
 from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
@@ -188,9 +189,7 @@ def _kst(t: float) -> str:
     import datetime as dt
     from zoneinfo import ZoneInfo
     d = dt.datetime.fromtimestamp(t, ZoneInfo("Asia/Seoul"))
-    day = d.day
-    suf = "th" if 11 <= day % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
-    return f"{d.strftime('%a %b')} {day}{suf} {d.strftime('%H:%M')} KST"
+    return f"{d.strftime('%a %b')} {d.day}{_datewords.ordinal(d.day)} {d.strftime('%H:%M')} KST"
 
 
 def vars_html(snap: dict[str, Any], now: float) -> str:

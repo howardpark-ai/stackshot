@@ -242,7 +242,7 @@ check("no item is tied to it on any board: the line says which boards were looke
 n_sent = len(sent)
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()): rc = client.main(["client.py", "released", "--pr", PR, "--checked", "abc"])
 check("--checked with no --sha: usage, exit 1, nothing sent", rc == 1 and len(sent) == n_sent)
-check("client.py's help and usage name --checked", "--checked <commit>" in pathlib.Path(client.__file__).read_text() and "--checked" in client.RELEASED_USAGE)
+check("client.py's help and usage name --checked", "--checked <commit>" in client._usage() and "--checked" in client.RELEASED_USAGE)
 
 # ---- 7b. a [released.repos] repository: its release deploys the merge to its own checkout, and that deploy is the proof (`released --checked <the checkout's HEAD>`): the live line says "deployed at"
 SIB = "example-owner/sibling"; SC = T / "sib"
