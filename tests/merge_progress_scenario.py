@@ -708,5 +708,24 @@ check("a wait on that pull request's merge (a311) ends in the same pass: the ite
 check("an ordinary live item (a312) is as before: its line and one notice", len(tl(312)) == 1 and len(pushes_to("home-peer", "item 312")) == 1, tl(312))
 close(310, 311, 312)
 
+# a bare #N that is an item of this board is that item, never a pull request; `PR #N` and an anchor still name the pull request
+for i in (320, 321, 322, 323): fixture(i, project="projects/alpha")
+d_ = rd(321); d_["description"] = '- #320 title "load-tested and ready" reads as already done'; (T / "store/a/321.json").write_text(json.dumps(d_))
+d_ = rd(322); d_["description"] = "- Waits for PR #320 to land"; (T / "store/a/322.json").write_text(json.dumps(d_))
+d_ = rd(323); d_["description"] = "- #320 is the follow-up"; (T / "store/a/323.json").write_text(json.dumps(d_))
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{G_}/pull/1"}, {"url": f"{G_}/pull/320", "items": ["a323"]}]}))
+mprog_svc._merge_progress_save(ML.size()); ML.append(gline(320, at=62 * MIN)); drain()
+with _cl.redirect_stderr(_io.StringIO()): merge_pass(now0 + 63 * MIN)
+drain()
+check("an item whose words name another item of the board as #N is not tied to the pull request of that number",
+      "merged_seen" not in mt(321) and not tl(321) and not pushes_to("home-peer", "item 321"), (mt(321).get("merged_seen"), pushes_to("home-peer", "item 321")))
+check("...while PR #N in its words, or the pull request anchored to it, still ties it", all(mt(i).get("merged_seen") == ["alpha-org/gadgets#320"] for i in (322, 323)), [mt(i).get("merged_seen") for i in (322, 323)])
+from stackshot.model import merge_tie as MT_
+own_ = lambda text, n=5: MT_.names(text, f"o/r#{n}", ["o/r"], items={4, 5})
+check("merge_tie.names: a bare item number names no pull request; PR #n, pull request #n, a list after PRs and a URL do, and a number that is no item still does",
+      not own_("see #5") and not own_("#4 and #5 are done") and own_("PR #5") and own_("pull request #5") and own_("PR 5") and own_("PRs #4 and #5") and own_("PRs #3, #4, #5")
+      and own_("https://github.com/o/r/pull/5") and own_("see #6", 6), None)
+close(320, 321, 322, 323)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
