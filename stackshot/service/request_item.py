@@ -49,6 +49,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.waits import stall_alarm as _stall_alarm
+from stackshot.model.item import is_completed, is_open, meta_of
 
 KEY = "request"                    # the metadata key of an item filed from a message
 EVENT = "cross_board_request"      # the access-log line of a request filed or refused
@@ -223,7 +224,7 @@ def _filed() -> list[tuple[str, dict[str, Any]]]:
             item = _svcstore._load(gid)
         except Exception:  # noqa: BLE001  — one unreadable file hides no other
             continue
-        if isinstance((item.get("metadata") or {}).get(KEY), dict):
+        if isinstance((meta_of(item)).get(KEY), dict):
             out.append((gid, item))
     return out
 
@@ -239,7 +240,7 @@ def _reusable(digest: str, now: float) -> str:
     for gid, item in _filed():
         if item["metadata"][KEY].get("hash") != digest:
             continue
-        if item.get("status") == "open" or now - _closed_at(item) <= REUSE_CLOSED_S:
+        if is_open(item) or now - _closed_at(item) <= REUSE_CLOSED_S:
             return gid
     return ""
 
@@ -332,9 +333,9 @@ def reply_line(gid: str, repeat: bool, to: str) -> str:
 
 
 def _row(gid: str, item: dict[str, Any], names: dict[str, str], words: _words.Words) -> dict[str, Any]:
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     rec = meta[KEY]
-    done = item.get("status") == "completed"
+    done = is_completed(item)
     work = None if done else _stall_alarm.work_line(meta)
     full = dict(item, gid=gid)
     return {
@@ -366,7 +367,7 @@ def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None) -> 
     for gid, item in _filed():
         if item["metadata"][KEY].get("board"):      # another board's agent asked, not the person
             continue
-        if item.get("status") != "open" and (_model.is_moved_stub(item) or _closed_at(item) < since):
+        if not is_open(item) and (_model.is_moved_stub(item) or _closed_at(item) < since):
             continue
         rows.append(_row(gid, item, names, words))
     return {"items": sorted(rows, key=lambda r: (r["asked_at"], r["number"]), reverse=True)}

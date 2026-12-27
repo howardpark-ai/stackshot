@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
+from stackshot.model.schema import NEEDS_KINDS as _NEEDS_KINDS
 
-_NEEDS_KINDS = ("decision", "external")
 
 
 def _needs_list(value: Any) -> list[str]:

@@ -27,6 +27,7 @@ from stackshot.model import option_labels as _option_labels
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
 
 def _same(a: str, b: str) -> bool:
@@ -38,7 +39,6 @@ def _same(a: str, b: str) -> bool:
 OWNER_KIND = _cfg.OWNER_KIND      # the mover kind of an item that is the owner's move, inside the code (the items API words it by [items_api] owner_mover_kind: service/client_reads._wait_fields)
 MAX_EPOCH = 32503680000.0     # Jan 1st 3000: a date beyond it is not a date (the stored value is garbage), so it counts as no date at all
 _WAKE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$")
-_KINDS = ("decision", "external")
 
 
 # ---------------------------------------------------------------- settings ([waiting], read at use: a reload is live)

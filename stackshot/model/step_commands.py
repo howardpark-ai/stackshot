@@ -38,6 +38,7 @@ from stackshot.core import machine_names as _machine_names
 from stackshot.model import draft as _draft
 from stackshot.model.line_forms import FENCE_RX, NUM_RX, lines_of, structured
 from stackshot.model import model as _model
+from stackshot.model.item import is_completed, meta_of
 
 SUB_RX = re.compile(r"^[ \t]*(?:[-*+\u2022]|\d{1,3}[.)])[ \t]+(\S.*)$")      # a bullet or a numbered line, the marker off in group 1: under an item (more indented than it) it is a sub-item
 SHELL_TAGS = frozenset("sh bash shell powershell pwsh console".split())      # a fence in a description holds commands only when tagged so; an untagged one holds pasted output
@@ -1414,10 +1415,10 @@ _PANE_LINE_RX = re.compile(rf"^{_LEAD}!(?:[ \t]+\S.*)$")                # `! cmd
 def owner_facing(item: dict[str, Any]) -> bool:
     """Is the open item his to move: the owner is its stored mover, or its state (stored, else derived from its fields) is one that is his move (your-step, your-call), or its needs hold his
     decision even with no state or mover stored? The item page shows such an item's step or ask first, and its description is the Background, never steps."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return False
     from stackshot.model import states as _states      # states imports this module, so it is read when called
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     s, _derived = _states.of(item)
     return s in OWNER_STATES or _members.is_member(_model.norm_who(m.get("mover"))) or "decision" in _states.kinds_of(m)
 
@@ -1489,7 +1490,7 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
                 "never in the description")
     if not owner:
         return ""
-    step = (item.get("metadata") or {}).get("step")
+    step = (meta_of(item)).get("step")
     hit = points_elsewhere(step)
     if hit:
         return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_who(who)} does and may name his Next line, but never the description or \"below\": "

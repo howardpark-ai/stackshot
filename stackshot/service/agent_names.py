@@ -35,6 +35,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.service.store import _path
 from stackshot.waits import held as _held
+from stackshot.model.item import is_open, meta_of
 
 
 # The server links a background agent to the item it works on, in code and at
@@ -199,7 +200,7 @@ def _auto_name_save(gid: str, item: dict[str, Any], agent: str, writer: str, why
     that handed over itself is not told). Nothing on a closed item or for an agent already named; a session already named stays,
     and the mover hears once that the agent now works on it too. Nothing for an agent listed in [pilot] never_named. → the reply
     line, or ""."""
-    if item.get("status") != "open" or not agent:
+    if not is_open(item) or not agent:
         return "", lambda: ""
     nm = _anc.names() if nm is None else nm
     if _never_named(agent, nm):
@@ -238,8 +239,8 @@ def _not_handed(agent: str, text: str, nm: dict[str, str]) -> str:
             it = _svcstore._load(g)
         except ToolError:
             continue
-        meta = it.get("metadata") or {}
-        if it.get("status") != "open" or any(_anc.canonical(s, nm) == me for s in _needs_sessions(meta)):
+        meta = meta_of(it)
+        if not is_open(it) or any(_anc.canonical(s, nm) == me for s in _needs_sessions(meta)):
             continue
         if "decision" not in _needs_kinds(meta) and not _one_mover_clash(it, agent):      # else the words offered would name nobody (_auto_name_save)
             missed.append(_gh.shown(g))

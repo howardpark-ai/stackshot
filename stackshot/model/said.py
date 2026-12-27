@@ -41,6 +41,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
+from stackshot.model.item import is_completed, meta_of
 
 TAGS = ("Acked-by", "Suggested-by", "Reported-by")      # his words: the only tags any check of his words or decision reads
 ACTED = "acted"                     # the kind of an entry that proves he did his steps (a queued message of his, origin human), never his words
@@ -552,10 +553,10 @@ def _owner_words(item: dict[str, Any]) -> str:
     """What shows the owner's own words (the owner's) are on the item, in the order of how certain it is: "a said entry", "quoted in
     the text"; "" when none (see _owner_quoted). A board answer alone is not his words about the close: answering a decision is
     picking an option, not asking to hear of the close."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if any(e["quote"] and e["tag"] in TAGS for e in entries_of(meta)):     # unchecked counts on purpose: a quote attached with Acked-by is still his words on record
         return "a said entry"
-    if item.get("status") == "completed" and str(meta.get("outcome_text") or "").strip():      # a close keeps the description (the item's background, which may quote him for any reason): what the close wrote is its outcome text and its reason
+    if is_completed(item) and str(meta.get("outcome_text") or "").strip():      # a close keeps the description (the item's background, which may quote him for any reason): what the close wrote is its outcome text and its reason
         text = f"{meta.get('outcome_text')}\n{meta.get('reason') or ''}"
     else:
         text = f"{item.get('description') or ''}\n{meta.get('reason') or ''}"

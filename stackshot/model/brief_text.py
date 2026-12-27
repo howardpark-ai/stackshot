@@ -19,6 +19,7 @@ from typing import Any
 from stackshot.model import draft as _draft
 from stackshot.model.needs import _needs_of
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 MAX = 2000                                    # the characters a brief may hold
 NONE = ("none", "clear", "-")                 # a whole value of these clears the field (brief="" is the default and means "not passed")
@@ -69,7 +70,7 @@ def is_clear(text: Any) -> bool:
 
 def kept(item: dict[str, Any]) -> str:
     """The brief an item holds; "" when it has none."""
-    v = (item.get("metadata") or {}).get(KEY)
+    v = (meta_of(item)).get(KEY)
     return v.strip() if isinstance(v, str) else ""
 
 
@@ -100,8 +101,8 @@ def folded_note(text: str) -> str:
 
 def hint(item: dict[str, Any]) -> str:
     """The one line a write's reply adds when the item is an open decision with no brief; "" otherwise (an item that is not put to him, a closed item, an item that has one)."""
-    deciding = "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
-    return HINT if item.get("status") == "open" and deciding and not kept(item) else ""
+    deciding = "decision" in [x.lower() for x in _needs_of(meta_of(item))]
+    return HINT if is_open(item) and deciding and not kept(item) else ""
 
 
 REFUSAL = ("Refused: {what} needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, "
@@ -115,22 +116,22 @@ CLEAR_NOTE = (" This write only clears the ask of a decision that is still open,
 
 def clears_ask(item: dict[str, Any], was: dict[str, Any] | None) -> bool:
     """Does this write take the ask off a decision that had one (so a refusal for the brief reads as a clear, not as a new question)?"""
-    return bool(was) and bool(str((was.get("metadata") or {}).get("ask") or "").strip()) and not str((item.get("metadata") or {}).get("ask") or "").strip()
+    return bool(was) and bool(str((meta_of(was)).get("ask") or "").strip()) and not str((meta_of(item)).get("ask") or "").strip()
 
 
 def deciding(item: dict[str, Any] | None) -> bool:
     """Is this an open item that holds the owner's decision (needs has decision)?"""
-    return bool(item) and item.get("status") == "open" and "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
+    return bool(item) and is_open(item) and "decision" in [x.lower() for x in _needs_of(meta_of(item))]
 
 
 def stepping(item: dict[str, Any] | None) -> bool:
     """Is this an open item that holds a step for the owner (state your-step, the owner as the mover, a step written)? A done or dropped step is not one: it is no longer the item's step."""
-    return bool(item) and item.get("status") == "open" and _draft.owner_steps(item) and bool(_draft.clean((item.get("metadata") or {}).get("step")))
+    return bool(item) and is_open(item) and _draft.owner_steps(item) and bool(_draft.clean((meta_of(item)).get("step")))
 
 
 def _put(item: dict[str, Any] | None) -> tuple[Any, Any]:
     """What the item puts to him, as a write can change it: the decision's ask and options (None when it holds no decision) and the step's text (None when it holds no step of his)."""
-    m = (item or {}).get("metadata") or {}
+    m = meta_of(item or {})
     return ((str(m.get("ask") or "").strip(), m.get("options")) if deciding(item) else None, str(m.get("step") or "").strip() if stepping(item) else None)
 
 
@@ -226,18 +227,18 @@ STALE = ("Refused: the item's brief was written for an earlier step, and this wr
 def _owner_next(item: dict[str, Any] | None) -> tuple[str, ...]:
     """The texts of the item's next lines that are his (model_guards.owner_next_lines), imported at call time: that module reads this one's neighbours."""
     from stackshot.model import model_guards as _mg
-    return tuple(" ".join(t.split()) for _, t in _mg.owner_next_lines(((item or {}).get("metadata") or {}).get("next")))
+    return tuple(" ".join(t.split()) for _, t in _mg.owner_next_lines((meta_of(item or {})).get("next")))
 
 
 def _step_text(item: dict[str, Any] | None) -> str:
-    return one_line(((item or {}).get("metadata") or {}).get("step"))
+    return one_line((meta_of(item or {})).get("step"))
 
 
 def stale(item: dict[str, Any], was: dict[str, Any] | None, touched: bool) -> bool:
     """Does this write leave the item's brief behind a step it changed? The item is open and holds a brief, the call passes none (`touched`: it sets or clears the brief), and the call changes the step
     text to another text or adds or rewrites a next line of his (a cleared step or line, and a line that leaves the list with the others as they were, are no new step). Nothing records which step a brief was written for, so a changed step is the whole rule: a write
     that leaves the step text as it was is never judged."""
-    if touched or item.get("status") != "open" or not kept(item):
+    if touched or not is_open(item) or not kept(item):
         return False
     step, step_was = _step_text(item), _step_text(was)
     nxt, nxt_was = _owner_next(item), _owner_next(was)
@@ -266,7 +267,7 @@ def language_of(text: Any) -> str:
 def language_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
     """The reply line of a write on an open item whose step, next lines of his and brief are not all in one language (language_of; a neutral text agrees with any): which part is in which. Only a write that changes
     one of the three (`was`: the item before, none for a create). "" when they agree. A note, never a refusal."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
     was = was or {}
     parts = [("the step", _step_text(item), _step_text(was)), ("his next line" if len(_owner_next(item)) < 2 else "his next lines", "\n".join(_owner_next(item)), "\n".join(_owner_next(was))), ("the brief", kept(item), kept(was))]
