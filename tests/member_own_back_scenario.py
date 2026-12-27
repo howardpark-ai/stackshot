@@ -2,7 +2,7 @@
 owner's `main` and the member's personal board `shop`, where `zed` is the one member and runs no instance. The VM's keys are issued with vm/keys.py, and the member signs in as the front door signs them.
 
     tests/run-suite member_own_back        -> exit 0 / 1"""
-import json, os, pathlib, subprocess, sys
+import json, os, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
