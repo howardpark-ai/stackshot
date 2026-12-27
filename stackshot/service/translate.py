@@ -127,7 +127,7 @@ def _fitted(kept: str, tail: str) -> str:
 def _put_back(out: str, marks: dict[str, str]) -> str:
     """`out` with each mark replaced by what it stands for, exactly, and the particles of the words around them fitted."""
     head, *rest = _MARK.split(out)
-    return _fitted("", head) + "".join(marks[n] + _fitted(marks[n], tail) for n, tail in zip(rest[::2], rest[1::2]))
+    return _fitted("", head) + "".join(marks[n] + _fitted(marks[n], tail) for n, tail in zip(rest[::2], rest[1::2], strict=True))
 
 
 def _as_said(source: str, out: str) -> bool:
