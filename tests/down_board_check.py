@@ -206,7 +206,7 @@ try:
             importlib.reload(_ab); wire(); DOWN.add("side")      # a restart: nothing of the board is held in memory
             pg.reload(); s = pg.evaluate(STATE); DOWN.clear()
             check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good, s))
-            marks = pg.locator("#boards p.lastk").all_inner_texts()
+            marks = [m.strip() for m in pg.locator("#boards p.lastk").all_text_contents()]   # text, not inner text: a mark in a folded section is not rendered
             check(f"{tag}: the notice and each section say the numbers are last known, with their time", "last known numbers, from " in s["notice"] and marks and all(re.match(r"Last known, .*\d\d:\d\d", m) for m in marks), (s["notice"], marks))
             check(f"{tag}: the marks are drawn", pg.locator("#boards details[open] p.lastk").first.is_visible())
             fits(tag, s)
