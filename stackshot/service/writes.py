@@ -106,7 +106,7 @@ def _marked(*flags: threading.local):
     try:
         yield
     finally:
-        for flag, before in zip(flags, was):
+        for flag, before in zip(flags, was, strict=True):
             flag.on = before
 
 
