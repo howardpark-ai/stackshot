@@ -33,9 +33,11 @@ import contextlib
 import datetime as _dt
 import functools
 import json
+import os
 import re
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
@@ -178,18 +180,64 @@ def find_by_quote(path: Path, quote: str, prefixes: tuple[str, ...] | list[str] 
     entry that carries the quote's longest word, or a \\u escape (which may spell it), is parsed. OSError when the file cannot be read."""
     q = norm_ws(quote)
     words = sorted(set(re.findall(r"[A-Za-z0-9]{4,}", q)), key=len, reverse=True)[:1]
+
+    def step(line: str, found: str) -> str:
+        if '"user"' not in line or (any(w not in line for w in words) and "\\u" not in line):      # a line with a \u escape may spell a word of the quote in escapes: parse it
+            return found
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return found
+        if isinstance(e, dict) and e.get("uuid") and check(e, q, prefixes, phrases, marker)[0] == "ok":
+            return str(e["uuid"]).lower()
+        return found
+
+    if not isinstance(path, _ab.RemoteFile):
+        return _scan(path, ("quote", q, tuple(prefixes), tuple(phrases), marker), step, "")
     found = ""
     with _lines_of(path, all_of=('"user"',), any_of=(*words, "\\u") if words else ()) as f:
         for line in f:
-            if '"user"' not in line or (any(w not in line for w in words) and "\\u" not in line):      # a line with a \u escape may spell a word of the quote in escapes: parse it
-                continue
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(e, dict) and e.get("uuid") and check(e, q, prefixes, phrases, marker)[0] == "ok":
-                found = str(e["uuid"]).lower()
+            found = step(line, found)
     return found
+
+
+_KEPT = threading.local()           # what this thread's write has read of the transcripts on this box (`kept_scans`)
+
+
+@contextlib.contextmanager
+def kept_scans():
+    """Around a write that takes the item lock: what find_entry and find_by_quote read of a transcript on this box before the lock is kept, and the same lookup under the lock reads only what was appended since
+    (a transcript is only appended to), so the lock is not held while a whole transcript is read. Nested: the outer one stays. A file on the agents' box is agentbox.lookaside's."""
+    if getattr(_KEPT, "d", None) is not None:
+        yield
+        return
+    _KEPT.d = {}
+    try:
+        yield
+    finally:
+        _KEPT.d = None
+
+
+def _scan(path: Path, what: tuple, step: Callable[[str, Any], Any], start: Any, done: Callable[[Any], bool] = lambda _: False) -> Any:
+    """`value = step(line, value)` over the lines of a transcript on this box, from `start`, until `done(value)`. Inside `kept_scans` a second scan for the same `what` goes on from the end of the last whole line
+    the first one read, unless the file was replaced or got shorter. OSError when the file cannot be read."""
+    kept = getattr(_KEPT, "d", None)
+    with open(path, "rb") as f:
+        stat = os.fstat(f.fileno())
+        ident, at, value = (stat.st_dev, stat.st_ino), 0, start
+        if kept is not None and (got := kept.get((str(path), what))) and got[0] == ident and got[1] <= stat.st_size:
+            _, at, value = got
+        if not done(value):
+            f.seek(at)
+            for raw in f:
+                value = step(raw.decode("utf-8", errors="replace"), value)
+                if done(value):
+                    break
+                if raw.endswith(b"\n"):      # a line still being written is read again
+                    at += len(raw)
+        if kept is not None:
+            kept[(str(path), what)] = (ident, at, value)
+    return value
 
 
 @contextlib.contextmanager
@@ -242,15 +290,21 @@ def find_entry(path: Path, msg: str) -> dict[str, Any] | None:
     """The transcript entry whose uuid is `msg`, None when none has it. The file is read line by line; only a line that
     carries the uuid is parsed. OSError when the file cannot be read."""
     m = str(msg or "").strip().lower()
+
+    def step(line: str, found: dict[str, Any] | None) -> dict[str, Any] | None:
+        if m not in line.lower():
+            return found
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return found
+        return e if isinstance(e, dict) and str(e.get("uuid") or "").lower() == m else found
+
+    if not isinstance(path, _ab.RemoteFile):
+        return _scan(path, ("entry", m), step, None, done=lambda found: found is not None)
     with _lines_of(path, any_of=(m,), ci=True) as f:
         for line in f:
-            if m not in line.lower():
-                continue
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(e, dict) and str(e.get("uuid") or "").lower() == m:
+            if (e := step(line, None)) is not None:
                 return e
     return None
 
