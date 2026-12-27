@@ -415,6 +415,25 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r, got = req("GET", BEA_AT + "/shell/", shell=mine)
         check(f"a key file holding {label}: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
 
+    # ------------------------------------------------------------ a changed record ends what was opened under the old one
+    HTTPDS["bea-moved"] = listener("bea-vm")
+    (T / "bea-new.crt").write_bytes((T / "bea-vm.crt").read_bytes())
+    (T / "bea-new.key").write_text("kn-" + "n" * 29); os.chmod(T / "bea-new.key", 0o600)
+    for field, value in (("url", f"https://127.0.0.1:{HTTPDS['bea-moved'].server_address[1]}"), ("host", "bea-moved"), ("cert_file", str(T / "bea-new.crt")), ("key_file", str(T / "bea-new.key"))):
+        _cfg.CFG["user_vms"] = records()
+        old = open_shell(BEA, BEA_AT)
+        _, _, unused = handover(BEA)
+        _cfg.CFG["user_vms"] = {**records(), BEA: {**records()[BEA], field: value}}
+        got = []
+        lines = logged(lambda: got.append(req("GET", BEA_AT + "/shell/", shell=old)))
+        r, sent = got[0]
+        check(f"after a change of {field} the session is refused and nothing is sent", r.status_code == 401 and not sent, (r.status_code, sent))
+        check(f"a request refused after a change of {field}: one line that says so", lines == [("shell_request", "refused", "record_changed", BEA, BEA, _signin._board())], lines)
+        r, _ = enter(BEA_AT, unused)
+        check(f"after a change of {field} an unused ticket is refused", bool(unused) and r.status_code == 403 and "set-cookie" not in r.headers, r.status_code)
+        check(f"after a change of {field} a new hand-over opens a shell", bool(open_shell(BEA, BEA_AT)))
+    _cfg.CFG["user_vms"] = records()
+
     # ------------------------------------------------------------ the socket
     _cfg.CFG["user_vms"] = records(WS_PORTS)
     PATH = "/shell/tty/ws?arg=s1"
