@@ -14,7 +14,8 @@ POST /prefs/frame-origins
 ```
 
 - The setting is per person, kept on the server beside the language, and read on every request. An empty list removes it. At most 8 entries; a bad entry refuses the whole save (400) with the entry named.
-- The page uses the viewing person's list. A person with none, and a first load with no board session, get the address answered like one no route has, and no response of the board says anything new about frames. There is no setting in the board's config for it: the board is shared, and the origins are the person's own.
+- The page uses the viewing person's list. A person with none, and a first load with no board session, get the address answered like one no route has, and no response of the board says anything new about frames. There is no setting in the board's config that turns it on: the board is shared, and the list is the person's own.
+- The app: with `[sala_app]` on, an admin who has a list also gets the frame from the origins `[sala_app] origins` names, where the app shows its pages. Nobody has to add them. With an empty list there is still no frame, and another member's list is all their frame takes.
 - Every answer of the page says `Vary: Cookie`, as which origins it names depends on who asks.
 - Each entry is exactly `https://<host>` or `https://<host>:<port>`: no path, query, trailing slash, wildcard, space, semicolon, comma or quote, no user name, and a name in ASCII (a name in another script in its `xn--` form). A bad entry refuses the save. It never reaches a header. The list is read live.
 - The board has to ask for a sign-in itself (`[auth] ui_open = false`, with auth on). A board served open, or with auth off, issues no board session, so the page does not exist there: every request is answered like an address no route has.
@@ -58,7 +59,7 @@ The frame posts this to `window.parent`, on load and whenever a field changes:
 - `state` is one of the states above.
 - `typing` is true while the note box has the focus.
 - No message holds a word of the item, the answer, or a token.
-- The target origin is always one of the origins named for this response (the person's own list), never `*`. A listed origin that is not the parent's receives nothing.
+- The target origin is always one of the origins named for this response (the person's own list, and the app's for an admin), never `*`. A listed origin that is not the parent's receives nothing.
 
 ## Messages from the page that holds it
 
@@ -82,7 +83,7 @@ Frames of the same item on one page share the pick, the note, a send under way a
 A button takes no press it should not:
 
 - The page is served with the buttons off; its script turns them on.
-- For half a second after they are drawn, drawn again or the frame changes width, they are off, and a press begun then sends nothing when it is let go.
+- For half a second after they are drawn, drawn again (a refresh that swaps the block, signing in again, a send that failed, a new frame for the same item) or the frame changes width, they are off, and a press begun then sends nothing when it is let go.
 - A press that slides off its button sends nothing.
 - They are locked while a send is under way.
 - Where the browser tracks visibility (`IntersectionObserver` with `trackVisibility`, as Chromium does), a press on buttons that the parent page covers or fades sends nothing and the frame says so; uncovered, they are off for half a second again. This also refuses a press while something legitimate lies over part of the options, such as a floating button of the parent's.
@@ -94,10 +95,10 @@ A press on a button, Confirm or the Send arrow posts the form to the board's one
 
 ## What protects it
 
-- Only this route's responses say who else may show them: `Content-Security-Policy: frame-ancestors 'self' <the viewing person's origins>` and no `X-Frame-Options`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every other response keeps what `stackshot/web/frame_guard.py` gives it. `frame-ancestors` is checked against every page above the frame, so a listed origin that is itself framed by another site shows nothing.
+- Only this route's responses say who else may show them: `Content-Security-Policy: frame-ancestors 'self' <the viewing person's origins, and the app's for an admin>` and no `X-Frame-Options`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every other response keeps what `stackshot/web/frame_guard.py` gives it. `frame-ancestors` is checked against every page above the frame, so a listed origin that is itself framed by another site shows nothing.
 - A GET writes nothing to the board's data. Loading the frame counts as a visit for the length of the sign-in, as opening any board page does.
 - What an item says is escaped, and the page's script reads its data from escaped attributes, never from text written into the script.
-- Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Where the options are one-press buttons, one press answers, so a listed embedding page is trusted not to lay itself over the frame or move it under a finger (what the frame refuses of that itself is under [Sending an answer](#sending-an-answer)). Elsewhere answering takes two presses at two places (a card, then Confirm). Nothing is picked beforehand, Send and Confirm stay off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
+- Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Where the options are one-press buttons, one press answers, so a listed embedding page is trusted not to lay itself over the frame or move it under a finger (what the frame refuses of that itself is under [Sending an answer](#sending-an-answer)). Elsewhere answering takes two presses at two places (a card, then Confirm). On a button, what guards against a mis-tap in place of that second press is the list under [Sending an answer](#sending-an-answer): the half second with the buttons off after every draw, a slipped press sending nothing, the same half second after a late load or a resize, and a covered press being refused. Nothing is picked beforehand, Send and Confirm stay off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
 
 ## Known limit: an installed web app
 

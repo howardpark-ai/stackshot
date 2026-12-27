@@ -12,9 +12,10 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
     rewritten question records nothing; each is 44 px tall or more. An item with a draft keeps a pick and then Confirm;
   - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
     buttons off, so none can be pressed before the script runs;
-  - a frame that loads late or changes width under the finger holds its buttons off for half a second again;
+  - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again);
   - a press on buttons the parent page covers or fades sends nothing and says so (a browser that tracks visibility, as Chromium does; elsewhere the listed parent is trusted);
   - of several frames on one page, a press answers only its own item;
+  - with [sala_app] origins set, an admin who has a list of their own also gets the frame, its messages and one press from the app's origin; another member does not, nor does a person with no list;
   - a Korean frame reads the item's question and options in their stored translation, open and answered, and a tap on one records the stored label;
 
     tests/run-suite answer_frame_check     → exit 0 / 1
@@ -67,6 +68,7 @@ def parent_server():
 
 
 LISTED_SRV, LISTED = parent_server()
+APP_SRV, APP = parent_server()      # the app's address: named by [sala_app] origins, on nobody's own list
 UNLISTED_SRV, UNLISTED = parent_server()
 
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
@@ -480,7 +482,7 @@ def run(br):
     _uiprefs.set_frame_origins(PAT, [LISTED])
     PATS = "Decide: Pat to ship zebraword or not · Recommend: ship · Stakes: none either way · By: no date"
     PATS2 = "Decide: Pat to ship the rewritten question or not · Recommend: ship · Stakes: none either way · By: no date"
-    for i in (20, 21, 22, 25, 26, 27): item(i, ask=PATS)
+    for i in (20, 21, 22, 25, 26, 27, 28): item(i, ask=PATS)
     item(23, ask="", opts=None, needs=[])
     item(24, ask=PATS, opts=[{"label": "A" * 40, "line": LONG, "recommended": True}, {"label": "B", "line": LONG, "recommended": False}])
     def as_pat(**kw):
@@ -568,12 +570,43 @@ def run(br):
           and inner(pg).query_selector("form.hanswer button[name=choice]:not([disabled])") is not None, (answers(26), answers(27), msgs(pg)[-1]))
     done(pg)
 
+    # every redraw starts the half second again: a press made the moment the buttons are back sends nothing
+    again = "() => { window.early = false; new MutationObserver((_, o) => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b) { o.disconnect(); window.early = true; window.wasOff = b.disabled; b.click() } }).observe(document.getElementById('afbody'), {childList: true}) }"
+    pg = parent(pat, ("f", "/items/a28/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    posts = []; pg.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/items/a28/answer") else None)
+    pat.route("**/items/a28/answer", lambda route: route.abort())
+    inner(pg).evaluate("() => new MutationObserver((_, o) => { const b = document.querySelector('form.hanswer button[name=choice]'); if (document.querySelector('#afmsg .isent')) { o.disconnect(); window.wasOff = b.disabled; b.click() } }).observe(document.getElementById('afmsg'), {childList: true})")
+    inner(pg).tap(button); inner(pg).wait_for_selector("#afmsg .isent.warn", timeout=8000); pg.wait_for_timeout(1500)
+    check("a press the moment the buttons come back from a failed send sends nothing", len(posts) == 1 and inner(pg).evaluate("() => window.wasOff === true") and answers(28) == [], (posts, answers(28)))
+    pat.unroute("**/items/a28/answer")
+    pat.clear_cookies(); reread(pg, 28); wait_state(pg, "signed_out")
+    inner(pg).evaluate(again); pat.add_cookies([cookie(PAT)]); reread(pg, 28); wait_state(pg, "open"); pg.wait_for_timeout(1500)
+    check("a press the moment the buttons are drawn again in place sends nothing", inner(pg).evaluate("() => window.early === true && window.wasOff === true") and len(posts) == 1 and answers(28) == [], (posts, answers(28)))
+    done(pg)
+
     pg = parent(pat, ("f", "/items/a24/answer-frame")); wait_state(pg, "open"); fits("one press, long unbroken words", pg); done(pg)
     pg = pat.new_page(); said = []; pg.on("console", lambda m: said.append(m.text))
     pg.goto(UNLISTED + "/"); pg.evaluate("(s) => add('f', s)", BOARD + "/items/a24/answer-frame"); pg.wait_for_timeout(3000)
     drawn = [f for f in pg.frames if f.url.startswith(BOARD) and f.query_selector("#aframe")]
     check("an unlisted parent cannot frame the buttons: nothing drawn, nothing recorded", drawn == [] and answers(24) == [] and any("frame-ancestors" in s for s in said), (drawn, said))
     pg.close(); pat.close()
+
+    # ---- 10. the app's address, which nobody lists
+    cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:1", "host": "sessions.example.test"}
+    cfg.CFG["sala_app"] = {"origins": [APP]}
+    item(29)
+    ctx = context(has_touch=True)
+    pg = parent(ctx, ("f", "/items/a29/answer-frame"), origin=APP); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    inner(pg).tap("form.hanswer button[name=choice]:has-text('Ship')"); wait_state(pg, "answered")
+    check("an admin whose list has only the web chat: in a page at the app's address the frame is drawn, speaks, and one press answers", [x.get("choice") for x in answers(29)] == ["Ship"], answers(29))
+    done(pg); ctx.close()
+    named = lambda c: c.request.get(BOARD + "/items/a29/answer-frame")
+    pat = as_pat()
+    got = named(pat)
+    check("another member's frame names their own list alone", APP not in got.headers.get("content-security-policy", "") and APP not in got.text(), got.headers.get("content-security-policy"))
+    _uiprefs.set_frame_origins(PAT, [])
+    check("a person with no list gets no frame", named(pat).status == 404)
+    pat.close(); del cfg.CFG["sala_app"], cfg.CFG["sessions_proxy"]
 
     # ---- every message of the run
     check("every message held exactly the contract's fields and a contract state", seen and all(set(m) == FIELDS and m["state"] in STATES and m["source"] == "stackshot" and m["v"] == 1 and isinstance(m["typing"], bool) and isinstance(m["height"], int) for m in seen),
@@ -600,6 +633,6 @@ except Exception as e:
     import traceback; traceback.print_exc(); fails.append(f"stopped: {type(e).__name__}")
 finally:
     srv.should_exit = True; th.join(timeout=10)
-    for s in (LISTED_SRV, UNLISTED_SRV): s.shutdown(); s.server_close()
+    for s in (LISTED_SRV, APP_SRV, UNLISTED_SRV): s.shutdown(); s.server_close()
 
 print(("ok" if not fails else "FAILED") + f": answer frame check, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
