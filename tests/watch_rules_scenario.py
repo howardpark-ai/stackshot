@@ -1060,6 +1060,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
 
     # ================================================================ an open question in an earlier version's words is worded again where it stands, and what was posted from the old page still counts
     from stackshot.model import ask_leaves as _askl, owner_steps as _osteps
+    from stackshot.model import line_forms as _forms
     from stackshot.web.ui import render as ui_render
     from stackshot.web import i18n as _i18n, wait_words as _ww
     from stackshot.projects import project_registry as _pr
@@ -1068,7 +1069,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
         answer_svc._answer(f"a{i}", "", "which one is this?", "comment")
         it = rd(i); m = it["metadata"]
         old = f"Decide: has {event} arrived? · Options: arrived / not yet, ask again on <date> / drop"
-        new_head, old_head = _osteps.decide_of(m["ask"]), _osteps.decide_of(old)
+        new_head, old_head = _forms.decide_of(m["ask"]), _forms.decide_of(old)
         m = json.loads(json.dumps(m, ensure_ascii=False).replace(new_head, old_head))      # the server's step, next and the ask record say what was asked
         m["ask"] = old
         m["options"] = json.loads(json.dumps(OLD_RELAY_OPTS))

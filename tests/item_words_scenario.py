@@ -146,8 +146,7 @@ def forget():
 
 (T / "locale/ko.json").write_text(json.dumps({"item.show_original": SHOW_ORIGINAL, "item.show_translation": SHOW_TRANSLATION}), encoding="utf-8")
 cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
-REAL_MODE, OAUTH = signin._auth_mode, (lambda: "oauth")
-signin._auth_mode = OAUTH
+restore_mode = _env.sign_in("oauth")
 COOKIE = signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 
 
@@ -194,11 +193,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         return stable(get(f"/items/a{i}", **kw)), stable(article(get(f"/items/a{i}/brief", fetch=True, **kw)))
 
     def tools():
-        signin._auth_mode = REAL_MODE      # the tools as a local session calls them
+        restore_mode()      # the tools as a local session calls them
         try:
             return [re.sub(r"\d+[smhd] ago", "", wt_get.stackshot_get(f"a{i}")) for i in (1, 2, 3)]
         finally:
-            signin._auth_mode = OAUTH
+            _env.sign_in("oauth")
 
     SEARCH = "/search?q=archive+sample&f=1&when=all&kind=item&state=open&state=closed"
 

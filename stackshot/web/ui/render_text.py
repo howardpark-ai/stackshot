@@ -132,6 +132,14 @@ def _update_word(latest):
     """A machine row's update notice: `→ <latest version>`, and nothing at all while the latest version is not known (no arrow pointing nowhere)."""
     v = str(latest or "").strip()
     return "" if v in ("", "?") else "→ " + esc(v)
+def _place_words(place):
+    """The line that says where a command runs, in the reader's language: `runs_on` words it in English (step_commands.py). A `host-a → host-b` line has no words."""
+    if place == "In PowerShell":
+        return _t("home.place_powershell")
+    for head, key in (("Type at ", "home.place_type_at"), ("Runs on ", "home.place_runs_on")):
+        if place.startswith(head):
+            return _t(key, host=place[len(head):])
+    return place
 def _cmd_block(text, link=True, label=None, context=""):
     """A command to copy (a step's command or fenced block): its text escaped in a code block, with a Copy button beside it. The one place a command box is drawn. With [steps] owner_shell set, a line
     above the box names where the command runs ("Runs on <machine>", "In PowerShell"); in sala's Shell (owner_shell = "sala-shell") with a valid [steps] shell_url, an "Open shell" link to that page in a new tab
@@ -142,7 +150,7 @@ def _cmd_block(text, link=True, label=None, context=""):
     url = _cfg.shell_url() if in_shell and link else ""
     head = ""
     if place or url:
-        head = ('<div class="cplace">' + (f'<span>{esc(place)}</span>' if place else "")
+        head = ('<div class="cplace">' + (f'<span>{esc(_place_words(place))}</span>' if place else "")
                 + (f'<a class="cshell" href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_shell"))}</a>' if url else "") + '</div>')
     return head + f'<div class="cmd"><pre><code>{esc(text)}</code></pre><button type="button" class="b copy" aria-label="{esc(label)}">{esc(_t("js.copy"))}</button></div>'
 def _cmd_blocks(cmds, seen=None, context="", **kw):

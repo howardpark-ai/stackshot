@@ -19,7 +19,7 @@ Covers:
 import asyncio, contextlib, io, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="sessions-proxy-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -175,7 +175,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import sessions_proxy as _sp
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 from starlette.testclient import TestClient
 
 KEYF = T / "sala.key"

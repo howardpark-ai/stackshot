@@ -131,7 +131,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 with _writes.ITEM_LOCK:
     for k in ("1", "2", "3", "4", "5", "6", "7", "8"):
         _writes.save(f"a{k}", _svcstore._load(f"a{k}"))

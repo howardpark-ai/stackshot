@@ -11,19 +11,15 @@ the home page lists it as the asked member's move (pick_of), a step beside it is
 note (metadata.answers) is the word of the member who made it, nobody else's (said_by): every reader that takes one as a person's answer, approval or note asks that here."""
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
-from stackshot.model import owner_steps as _os
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _needs_kinds
-
-
-_YOU_RX = re.compile(r"[Yy]ou\s*:")          # the opener that names no member (members.opener_rx reads it as the first member's, so it is told apart here)
 
 
 def listed() -> str:
@@ -35,18 +31,9 @@ def many() -> bool:
     return len(_members.members()) > 1
 
 
-def named_in(decide: Any) -> Any:
-    """The member a Decide part names by its opener: `<name>:` or `<name> to …`, the name or an alias in any case; None when it opens with none (`you:` names nobody). The one reading of whom a
-    question names, used for the member asked (asked_member) and for a stored record (partial)."""
-    text = str(decide or "")
-    if _YOU_RX.match(text.lstrip()):
-        return None
-    return _members.person_of(_steps.opener(text)) or _members.opener_person(text)
-
-
 def asked_member(meta: dict[str, Any]) -> str:
     """The member the item's question is asked of: the one the ask's Decide part names (named_in), else the item's member (model.item_person)."""
-    p = named_in(_os.decide_of(meta.get("ask")))
+    p = _forms.named_in(_forms.decide_of(meta.get("ask")))
     return p.name if p else _model.item_person(meta).name
 
 
@@ -90,7 +77,7 @@ def partial(rec: Any) -> bool:
         return False
     if rec.get("asked"):
         return True
-    named = named_in(_os.decide_of(rec.get("ask")))
+    named = _forms.named_in(_forms.decide_of(rec.get("ask")))
     return named is not None and not said_by(rec, named.name)
 
 
@@ -109,7 +96,7 @@ def you_lines(meta: dict[str, Any]) -> list[str]:
     out = []
     for raw in [*str(meta.get("step") or "").splitlines()[:1], *_nl.split(meta.get("next"))]:
         ln = _states._MARK_RX.sub("", raw)
-        if _YOU_RX.match(ln.lstrip()):
+        if _forms.YOU_RX.match(ln.lstrip()):
             out.append(ln.strip())
     return out
 

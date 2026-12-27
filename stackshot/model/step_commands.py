@@ -36,25 +36,15 @@ from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.core import machine_names as _machine_names
 from stackshot.model import draft as _draft
+from stackshot.model.line_forms import FENCE_RX, NUM_RX, lines_of, structured
 from stackshot.model import model as _model
 
-NUM_RX = re.compile(r"^[ \t]*(\d{1,3})[.)][ \t]+(\S.*)$")
 SUB_RX = re.compile(r"^[ \t]*(?:[-*+\u2022]|\d{1,3}[.)])[ \t]+(\S.*)$")      # a bullet or a numbered line, the marker off in group 1: under an item (more indented than it) it is a sub-item
-FENCE_RX = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*([\w+.#-]*)[ \t]*$")      # group 2: the tag (```bash)
 SHELL_TAGS = frozenset("sh bash shell powershell pwsh console".split())      # a fence in a description holds commands only when tagged so; an untagged one holds pasted output
 SPAN_RX = re.compile(r"`([^`\n]+)`")
 
 
 # ------------------------------------------------------------------------------------------------------------ reading a step
-def lines_of(text: Any) -> list[str]:
-    return str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
-
-
-def structured(text: Any) -> bool:
-    """Does the step hold a numbered line or a fenced block (so it is kept as lines, not collapsed to one)?"""
-    return any(NUM_RX.match(ln) or FENCE_RX.match(ln) for ln in lines_of(text))
-
-
 @dataclass
 class Item:
     """One numbered line: its text (command spans still in it), the fenced blocks under it and its sub-items (the bullets or numbers indented under it, one level: a line under a sub-item reads as one of them)."""
