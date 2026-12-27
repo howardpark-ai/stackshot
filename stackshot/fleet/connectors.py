@@ -85,7 +85,7 @@ def host_of(url: str) -> str:
 
 # -------------------------------------------------------------------------------------------------------- catalog
 def catalog_path() -> str:
-    v = _cfg.get("portal", "catalog_file")
+    v = _cfg.PORTAL_CATALOG_FILE.value()
     return os.path.expanduser(str(v)) if v else str(_cfg.state("connectors.json"))
 
 
@@ -664,12 +664,12 @@ def _names_for(host: str, old: dict, direct: dict, cfg: dict, cfg_err: str, cli_
 
 def build(quiet: bool = False) -> str:
     """Regenerate the catalog from the portal and the CLI; write it when it changed; commit it when configured. → the summary."""
-    acct = str(_cfg.get("portal", "account_id") or "")
+    acct = _cfg.PORTAL_ACCOUNT_ID.value()
     if not acct:
         raise SystemExit("connectors: [portal] account_id is empty; nothing to build")
     with open(_cfg.path("portal", "token_file"), encoding="utf-8") as f:
         token = f.read().strip()
-    sid = str(_cfg.get("portal", "server_id") or "")
+    sid = _cfg.PORTAL_SERVER_ID.value()
     portals = cf_get(f"/accounts/{acct}/access/ai-controls/mcp/portals", token) or []
     mine = [p for p in portals if isinstance(p, dict) and any(isinstance(s, dict) and s.get("id") == sid for s in p.get("servers") or [])]
     if not mine:
@@ -677,7 +677,7 @@ def build(quiet: bool = False) -> str:
     direct, cli_err = cli_connectors()
     cfg, cfg_err = config_connectors()
     path = catalog_path()
-    checkout = _checkout_of(path) if _cfg.get("portal", "catalog_commit") else None
+    checkout = _checkout_of(path) if _cfg.PORTAL_CATALOG_COMMIT.value() else None
     # with catalog_commit the pushed catalog is the previous one: the checkout's copy waits for that checkout's next update
     old = (_published(*checkout) if checkout else None) or _read_catalog() or {}
     old_servers = old.get("servers") or {}
@@ -716,7 +716,7 @@ def build(quiet: bool = False) -> str:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         _write(path + ".tmp", cat)
         os.replace(path + ".tmp", path)
-        state = "written; not in a git checkout" if _cfg.get("portal", "catalog_commit") else "written"
+        state = "written; not in a git checkout" if _cfg.PORTAL_CATALOG_COMMIT.value() else "written"
     missing = [k for k, v in servers.items() if not v["connector"]]
     n_alias = sum(len(v["aliases"]) for v in servers.values()) + len(paliases)
     summary = (f"connectors: {len(servers)} servers (" + ", ".join(f"{k} {len(v['tools'])}" for k, v in sorted(servers.items())) + ")"
