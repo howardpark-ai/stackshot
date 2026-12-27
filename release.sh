@@ -878,7 +878,7 @@ else:
 }
 # deploy_run <sha> [rollback]: the deploy step (and the rollback), with the lock held by the caller; its output is deploy.sh's, its status deploy.sh's. [release] deploy_ssh unset: ./deploy.sh here, as ever.
 # Set: the same deploy.sh, with the same variables, runs on that host in ~/stackshot over `ssh -o BatchMode=yes -o ConnectTimeout=15`; a rollback there takes the host's own deploy lock around it (deploy.sh refuses a rollback unless the lock is held
-# where it runs, and the lock this release holds is a file on this box). A deploy that succeeded is followed by follow_local, whose status (FOLLOW_SKIPPED_RC) is deploy_run's: the server is live, this checkout is not at the commit.
+# where it runs, and the lock this release holds is a file on this box). A forward deploy.sh is also named a file (DEPLOY_RESULT_FILE, fetched over ssh) for the facts release.sh acts on (deploy_facts). A deploy that succeeded is followed by follow_local, whose status (FOLLOW_SKIPPED_RC) is deploy_run's: the server is live, this checkout is not at the commit.
 FOLLOW_SKIPPED_RC=75
 NEVER_ROLLBACK="648e390298321c8edc2b5a1bf762be32ed80288c ${RELEASE_NEVER_ROLLBACK:-}"   # commits known to hang a board at start: never a rollback target (THE BOARD CHECK)
 BOARD_WAIT_RELEASE="${RELEASE_BOARD_WAIT:-90}"   # seconds the check after a deploy waits for the boards
@@ -915,7 +915,19 @@ boards_before() {   # before the deploy: which boards there are, and which of th
         *) BOARDS_UNKNOWN="$(tail -1 <<<"$out")"; BOARDS_UNKNOWN="${BOARDS_UNKNOWN:-exit status $rc}"; say "WARNING: the boards were not checked before the deploy: $BOARDS_UNKNOWN" ;;
     esac
 }
-boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = why this release cannot vouch for every board (one down before, or boards not checked, before or after): paused, reported, never green, never last-good
+deploy_result_path() { echo "$LOGDIR/deploy-result.$$"; }   # where this release has deploy.sh's result file on this box
+deploy_result_fetch() {   # $1 = the file's name in the server box's releases folder: bring it here and remove it there. A box or a deploy.sh without one leaves an empty file, and a failure says nothing (deploy_facts reads the text then)
+    timeout -k 5 60 ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" 'cd ~/stackshot && f="$(python3 stackshot/core/config.py state releases)/'"$1"'" && { cat "$f"; rm -f "$f" "$f.tmp"; }' </dev/null >"$(deploy_result_path)" 2>/dev/null || true
+}
+DEPLOY_FACTS=""   # what the last forward deploy did, one fact per line: `restarted <unit>`, `failed board_health`
+deploy_facts() {   # $1 = deploy_run's output. Sets DEPLOY_FACTS from deploy.sh's result file (complete only with its last line), else from the output's text: an older deploy.sh, [release] deploy_request, a file half written
+    local f; f="$(deploy_result_path)"; DEPLOY_FACTS=""
+    [ ! -f "$f" ] || { DEPLOY_FACTS="$(cat "$f")"; rm -f "$f"; }
+    [ "${DEPLOY_FACTS##*$'\n'}" != complete ] || return 0
+    DEPLOY_FACTS="$(sed -n 's/^  restarted /restarted /p' <<<"$1")"
+    ! grep -q "a board's health check failed after the deploy" <<<"$1" || DEPLOY_FACTS+=$'\n'"failed board_health"
+}
+boards_after() {   # $1 = deploy_run's output, deploy_facts already run on it. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = why this release cannot vouch for every board (one down before, or boards not checked, before or after): paused, reported, never green, never last-good
     trace "fn boards_after"
     local out rc=0 u fresh="" still="" restarted fails
     if [ -n "$DEPLOY_REQUEST" ]; then   # the unit's own check, in the deploy's output
@@ -923,7 +935,7 @@ boards_after() {   # $1 = deploy_run's output. 1 when a board that answered befo
         [ -z "$out" ] || { BOARDS_BAD="the deploy unit could not vouch for every board: $out"; say "WARNING: $BOARDS_BAD"; }
         return 0
     fi
-    BOARDS_OUT=""; restarted="$(sed -n 's/^  restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$1" | paste -sd' ' -)"
+    BOARDS_OUT=""; restarted="$(sed -n 's/^restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$DEPLOY_FACTS" | paste -sd' ' -)"
     out="$(board_health "$BOARD_WAIT_RELEASE" $BOARDS_SEEN $restarted)" || rc=$?
     fails="$(board_units_in FAIL <<<"$out")"
     [ $rc -ne 1 ] || [ -n "$fails" ] || rc=2   # as in boards_before
@@ -962,7 +974,9 @@ deploy_run() {
     if [ -n "$rb" ] && never_rollback "$sha"; then echo "rollback refused: ${sha:0:7} is known to hang a board, never a rollback target"; return 1; fi
     [ -z "$BOARDS_UNKNOWN" ] || was=unknown   # deploy.sh's own board check must not fail the deploy, and so roll it back, for a board that may have been down already
     [ -z "$was" ] || down="DEPLOY_BOARDS_DOWN_BEFORE='$was' "
+    [ -n "$rb" ] || rm -f "$(deploy_result_path)"   # a forward deploy's facts are its own; a rollback's are not read
     if [ -z "$DEPLOY_SSH" ]; then
+        [ -n "$rb" ] || local -x DEPLOY_RESULT_FILE="$(deploy_result_path)"
         [ -z "$down" ] || local -x DEPLOY_BOARDS_DOWN_BEFORE="$was"
         trace "call deploy local${rb:+ rollback}"
         local -a how=(./deploy.sh)
@@ -975,12 +989,18 @@ deploy_run() {
     [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] || { echo "deploy refused: $sha is not a full commit id"; return 1; }
     if [ -n "$rb" ]; then cmd='cd ~/stackshot && L="$(python3 stackshot/core/config.py state releases)/deploy.lock" && mkdir -p "$(dirname "$L")" && exec 9>"$L" && { flock -w '"$LOCK_WAIT"' 9 || { echo "rollback not run: another deploy held the deploy lock $L on this box for more than '"$LOCK_WAIT"' s" >&2; exit 1; }; } && env DEPLOY_LOCK_FILE="$L" DEPLOY_ROLLBACK=1 DEPLOY_TO='"$sha"' '"$down"'./deploy.sh'
     else cmd='cd ~/stackshot && DEPLOY_TO='"$sha"' '"$down"'./deploy.sh'; fi
+    local result=""
+    if [ -z "$rb" ] && [ -z "$DEPLOY_REQUEST" ]; then   # the file deploy.sh writes there, in that box's releases folder
+        result="deploy-result.$$-$RANDOM$RANDOM"
+        cmd="${cmd/DEPLOY_TO=/DEPLOY_RESULT_FILE=\"\$(python3 stackshot/core/config.py state releases 2>/dev/null)/$result\" DEPLOY_TO=}"
+    fi
     if [ -n "$DEPLOY_REQUEST" ]; then
         deploy_request "$sha" "$rb" || rc=$?
     else
         echo "deploying on $DEPLOY_SSH over ssh ([release] deploy_ssh)"
         trace "call deploy ssh${rb:+ rollback}"
         ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "$cmd" </dev/null || rc=$?
+        [ -z "$result" ] || deploy_result_fetch "$result"
     fi
     if [ $rc -ne 0 ]; then [ $rc -ne $FOLLOW_SKIPPED_RC ] || rc=1; return $rc; fi   # a deploy.sh that exits with the follow's own status is a plain failure
     follow_local "$sha" "$rb"
@@ -2898,16 +2918,17 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         local before; before="$(git rev-parse HEAD)"
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
+        deploy_facts "$out"
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         rb_note=""
-        if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc" "" "$out"; fi
+        if [ $rc -ne 0 ] && { grep -q "^a board does not answer after the deploy" <<<"$out" || grep -qx 'failed board_health' <<<"$DEPLOY_FACTS"; }; then deploy_fail_rollback "$before" "${good:-}" "$rc" "" "$out"; fi
         [ $rc -eq 0 ] || q_pause_now "deploy"   # a failed deploy (or one this checkout could not follow, deploy_ssh) pauses the queue before the lock is let go (a group's pause; a single release calls dp_write "deploy" and pauses deploys only)
         [ $rc -ne 0 ] || { record_deployed; boards_pause "$live_pr" "$verified"; }
         exec 9>&-
         [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; fail "deploy" "$(follow_why "$verified" "$out")"; }
         [ $rc -eq 0 ] || { pending_clear; fail "deploy" "$(echo "$out" | tail -1) (main is merged at $sha; the checkout is at $(git rev-parse --short HEAD)): merged, not live$rb_note"; }
-        restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
+        restarted="$(sed -n 's/^restarted //p' <<<"$DEPLOY_FACTS" | tr '\n' ' ')"; restarted="${restarted:-nothing}"
     fi
     boards_report "$live_pr" "$verified" "$glog"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
@@ -3270,6 +3291,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         local hlog=""; [ -z "$PAUSE_HOLDS" ] || hlog="$(head_log)"   # as it stands before the deploy (deploy_fail_rollback)
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
+        deploy_facts "$out"
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         if [ $rc -ne 0 ]; then   # a failed deploy (or one this checkout could not follow, deploy_ssh): deploys pause and the checkout goes back, both before the lock is let go
@@ -3282,7 +3304,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     fi
     [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; q_fail=deploy; fail "deploy" "$(follow_why "$verified" "$out" deploy)"; }
     [ $rc -eq 0 ] || { pending_clear; q_fail=deploy; fail "deploy" "$(echo "$out" | tail -1) (main is merged at ${mergeoid:0:7}; the checkout is at $(git rev-parse --short HEAD))$rb_note"; }   # reported red here: nothing left to verify
-    restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
+    restarted="$(sed -n 's/^restarted //p' <<<"$DEPLOY_FACTS" | tr '\n' ' ')"; restarted="${restarted:-nothing}"
     boards_report "PR #$pr" "$verified" "$log"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     stage_event "done" deployed "$sha"

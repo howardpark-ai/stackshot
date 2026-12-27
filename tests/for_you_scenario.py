@@ -672,7 +672,7 @@ check("a file whose only row is a release_failed one: an empty list, and a new r
 
 # ---- 14. which items the due-date pass answers for, and which files it opens
 from stackshot.core import filecache as _fc
-for i, more in ((70, {}), (71, {"status": "on_hold"}), (72, {"test": True}), (73, {"status": "completed"})):      # 71: a hold in the old stored form
+for i, more in ((70, {}), (71, {"hold": True}), (72, {"test": True}), (73, {"status": "completed"})):      # 71: a held one
     due_item(i, 0, mover="osprey-x", said=SAID, **more)
 due_item(76, 10, mover="osprey-x", said=SAID)
 (T / "store/a/74.json").write_text("{"); (T / "store/a/75.json").write_text("[1]")
@@ -680,7 +680,7 @@ def tick14():
     fyev._FORYOU_LAST[0] = 0.0
     return [g for g in fyev._foryou_tick(end30 - 10 * 3600) if g.startswith("a7")]
 made14 = tick14()
-check("open items due within 24 h get a row, a held one in the old form too; a test, a closed, a far-off, an unreadable and a non-object file get none", made14 == ["a70", "a71"], made14)
+check("open items due within 24 h get a row, a held one too; a test, a closed, a far-off, an unreadable and a non-object file get none", made14 == ["a70", "a71"], made14)
 fresh14, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next passes are warm
 tick14()
 opened14, load14 = set(), json.load

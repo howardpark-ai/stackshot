@@ -131,7 +131,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line)
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note)))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note))
     telling.tell_own_move = lambda gid, owner, note, **k: told.append((gid, note))
     telling.gate_result = lambda: ("", "")
@@ -1391,7 +1391,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     from stackshot.web import server, i18n, uiprefs
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.github import ghsync as G
-    from stackshot.service import answer as answer_svc, telling
+    from stackshot.service import answer as answer_svc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, answers as _web_answers
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render, answer_frame as ui_frame
@@ -1400,7 +1400,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     from starlette.testclient import TestClient
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices(lambda *a, **k: None)
     delivered = []
     answer_svc._answer_deliver = lambda *a, **k: delivered.append(a) or []
 

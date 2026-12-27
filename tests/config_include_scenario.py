@@ -16,15 +16,11 @@ signature, reload, base_of; boards.name_exempt; the reload unit's text in instal
     tests/run-suite config_include          → exit 0 / 1"""
 import logging, os, pathlib, re, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="cfginclude-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")                      # the file this process starts on: a whole valid config
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
+toml = _env.write(tmp, toml, rulebook=False, timezone=None)   # the file this process starts on: a whole valid config
+os.environ.pop("STACKSHOT_FLEET_DIR", None)
 for d in ("store", "state", "brain", "secrets"): (T / d).mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
 fails = []; ran = []

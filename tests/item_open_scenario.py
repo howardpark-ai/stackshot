@@ -1397,7 +1397,7 @@ with TestClient(app) as c:
         rc, o, e = run(*SOPEN)
         check("client.py item-sync when the answer has no item and is no no-op: exit 1 with a line on stderr, never silent", rc == 1 and o == "" and "item not synced" in e, (rc, o, e))
     finally: client.post = _post
-    usage_src = pathlib.Path(client.__file__).read_text(encoding="utf-8")
+    usage_src = client._usage()
     check("the client's usage text lists the three item-sync calls", all(f"client.py post item-sync <marker> {v}" in usage_src for v in ("open", "refresh", "close")))
     st, e = _rt_client._client_post(me, "no-such-write", {})
     check("the 404 for an unknown write lists item-sync", st == 404 and "item-sync" in e["error"], (st, e))

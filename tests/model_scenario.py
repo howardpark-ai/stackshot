@@ -121,12 +121,12 @@ m_ = D(state="doing", expected_by=day(2), needs=[])
 check("map: …with no session in needs, the project's builder, else its -main agent, never the creator", m_.state == "alive" and m_.mover == FB, m_)
 m_ = D(state="queued", needs=[OTHER, BACK])
 check("map: a stored queued (retired) loads as doing → alive, the first session in needs the mover", m_.state == "alive" and m_.mover == OTHER and m_.today == "doing", m_)
-m_ = D(state="outside", needs=["external"], party="Acme legal", chase=day(4))
-check("map: outside (no anchor) → waiting on the owner's relay: the party, the chase day as ask-by, the owner post-wake", m_.state == "waiting" and m_.wait.kind == "relay" and not m_.wait.kind_explicit
+m_ = D(state="outside", needs=["external"], wait_event="Acme legal", ask_by=day(4))
+check("map: outside (no anchor) → waiting on the owner's relay: its wait_event, its ask_by, the owner post-wake", m_.state == "waiting" and m_.wait.kind == "relay" and not m_.wait.kind_explicit
       and m_.wait.event == "Acme legal" and m_.wait.until == day(4) and m_.wait.mover == OWN and not m_.wait.post_explicit and m_.mover == "", m_)
-m_ = model.derive(I(state="outside", needs=["external"], party="Acme legal", chase=day(4)), NOW, anchored=lambda it: True)
+m_ = model.derive(I(state="outside", needs=["external"], wait_event="Acme legal", ask_by=day(4)), NOW, anchored=lambda it: True)
 check("map: …an anchor scoped to the item → waiting on an anchor event", m_.state == "waiting" and m_.wait.kind == "anchor" and m_.wait.event == "Acme legal", m_)
-m_ = D(state="outside", needs=["external"], party="Acme legal", chase=day(4), wait_anchor="https://x/pull/1", wait_event="PR merged", wake=FUT)
+m_ = D(state="outside", needs=["external"], wait_anchor="https://x/pull/1", wait_event="PR merged", wake=FUT)
 check("map: …a stored wait_anchor (and event) → an anchor wait, the wake its backstop", m_.wait.kind == "anchor" and m_.wait.anchor == "https://x/pull/1" and m_.wait.event == "PR merged" and m_.wait.backstop == FUT and m_.wait.until == "", m_)
 m_ = D(state="blocked", needs=[BACK], after=["a18", "a19"], supplies="the schema")
 check("map: blocked → waiting on an item's close (the after list), the first session post-wake", m_.state == "waiting" and m_.wait.kind == "item" and m_.wait.after == ("a18", "a19") and m_.wait.mover == BACK, m_)
@@ -134,8 +134,8 @@ m_ = D(state="parked", needs=[BACK], hold=True, wake=FUT, cap_ok={"wake": FUT, "
 check("map: parked → waiting on a time (the wake), with his words noted", m_.state == "waiting" and m_.wait.kind == "time" and m_.wait.until == FUT and m_.wait.owner_words and not m_.wait.due and m_.wait.mover == BACK, m_)
 m_ = D(state="parked", needs=[], hold=True, wake=FUT, wait_basis={"text": "visit booked", "wake": FUT, "by": "x", "at": 1.0})
 check("map: …a wait_basis is the reason (and with no session in needs the post-wake mover is the project's default mover, never the creator)", m_.wait.basis == "visit booked" and not m_.wait.owner_words and m_.wait.mover == FB, m_)
-m_ = D(state="verifying", needs=[BACK], proof="uptime", end=day(6))
-check("map: verifying → waiting on a time (the end date)", m_.state == "waiting" and m_.wait.kind == "time" and m_.wait.until == day(6) and m_.wait.mover == BACK, m_)
+m_ = D(state="verifying", needs=[BACK], wake=day(6))
+check("map: verifying → waiting on a time (the wake)", m_.state == "waiting" and m_.wait.kind == "time" and m_.wait.until == day(6) and m_.wait.mover == BACK, m_)
 m_ = model.derive(I(status="completed", outcome="done", state="doing"), NOW)
 check("map: completed → dead, with nothing else", m_ == Model("dead") and not m_.mover and m_.wait is None, m_)
 # no stored state: states.derive's reading
@@ -179,10 +179,10 @@ check("conflict: wait fields stored on an alive item are named", m_.state == "al
 # ================================================================ the time (due), and the words
 ago, ahead = (datetime.datetime.fromtimestamp(NOW) - datetime.timedelta(days=3)).strftime("%Y-%m-%d"), day(5)
 check("due: a wake that has come is due, one ahead is not", D(needs=[BACK], hold=True, wake=ago).wait.due and not D(needs=[BACK], hold=True, wake=ahead).wait.due, (D(needs=[BACK], hold=True, wake=ago).wait, D(needs=[BACK], hold=True, wake=ahead).wait))
-check("due: a relay's ask-by day that has passed is due; an item wait whose items are all closed is due; a verifying end that passed is due",
+check("due: a relay's ask-by day that has passed is due; an item wait whose items are all closed is due; a verifying item's wake that passed is due",
       D(needs=[BACK], wait_kind="relay", wait_event="x", ask_by=ago).wait.due and not D(needs=[BACK], wait_kind="relay", wait_event="x", ask_by=ahead).wait.due
       and model.derive(I(needs=[BACK], wait_kind="item", after=["a18"]), NOW, after_open=lambda it: []).wait.due and not D(needs=[BACK], wait_kind="item", after=["a18"]).wait.due
-      and D(state="verifying", needs=[BACK], proof="x", end=ago).wait.due, None)
+      and D(state="verifying", needs=[BACK], wake=ago).wait.due, None)
 lab = lambda w: {BACK: "ops-back", OTHER: "ops-other"}.get(w, w)
 shown = lambda g: "board#" + g[1:]
 W_ = lambda mod: model.words(mod, lab, shown)
@@ -416,7 +416,7 @@ check("hint: get's model conflict (a wait beside a your-call state) ends with ho
       any(l.startswith("model conflict: wait_kind=anchor") and "the wait wins" in l and "update clear_wait=true" in l and f"send one update with needs=[{BACK}] and hold=true" in l and "a new until alone leaves it" in l for l in g41.splitlines()), g41)
 refused_nw("hint: wait_event=none on an anchor wait is refused 'input is missing' and names clear_wait=true", 40, lambda: upd(40, wait_event="none"), "input is missing", "clear_wait=true")
 refused_nw("hint: wait_anchor=none on an anchor wait: the same refusal and the same hint", 40, lambda: upd(40, wait_anchor="none"), "input is missing", "clear_wait=true")
-item(42, needs=[BACK], subject="[home] wait derived from the state", state="outside", party="Acme", chase=day(4))
+item(42, needs=[BACK], subject="[home] wait derived from the state", state="outside", wait_event="Acme", ask_by=day(4))
 item(43, needs=[BACK], subject="[home] no ask_by", wait_kind="relay", wait_event="Acme's reply", mover="team-back")
 check("default: a stored wait with no end is no longer refused: the write goes through and the server stores the default end day, marked as its own (tests/close_wait_defaults_scenario.py)", (upd(43, wait_event="Acme replies"), mt(43).get("until_server") == day(14))[1], mt(43))
 check("hint: …a stored wait is dropped by clear_wait=true in one write", (upd(43, clear_wait=True), "wait_kind" not in mt(43))[1], mt(43))
@@ -426,7 +426,7 @@ refused_nw("ask: needs=decision on an item that stores a wait is refused, naming
            "a40 still waits on an anchor event (the PR merges)", "pass clear_wait=true with this update", "do not ask")
 out40 = upd(40, needs=["decision"], ask=ASK2, clear_wait=True)
 check("ask: …with clear_wait=true the same update drops the wait and asks", "wait_kind" not in mt(40) and "decision" in mt(40)["needs"] and "model conflict" not in _wt_get.stackshot_get("a40"), (mt(40), out40))
-item(44, needs=[BACK], subject="[home] derived wait, then ask", state="outside", party="Acme", chase=day(4))
+item(44, needs=[BACK], subject="[home] derived wait, then ask", state="outside", wait_event="Acme", ask_by=day(4))
 upd(44, needs=["decision"], ask=ASK2)
 check("ask: …an item whose wait is only read from its state (no wait_kind stored) is not refused", "decision" in mt(44)["needs"], mt(44))
 item(45, needs=["decision"], ask=ASK2, state="your-call", subject="[home] already asked, with a wait", **WAITK)
