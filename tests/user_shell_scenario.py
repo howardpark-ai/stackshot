@@ -347,6 +347,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"a body {label} that says its length: {want[0]}", (r.status_code, bool(got)) == want, (r.status_code, len(got)))
         r, got = req("POST", BEA_AT + "/shell/api/send", shell=mine, headers={"origin": BEA_AT}, content=(part for part in (big, more) if part))
         check(f"a body {label} that does not: {want[0]}", (r.status_code, bool(got)) == want, (r.status_code, len(got)))
+    r, got = req("POST", BEA_AT + "/shell/api/send", shell=mine, headers={"origin": BEA_AT, "content-length": str(len(big) + 1)}, content=b"x")
+    check("a body that says it is past 1 MiB is refused by what it says, before it is read", (r.status_code, bool(got)) == (413, False), (r.status_code, len(got)))
     _ro._RO = True
     r, got = req("GET", BEA_AT + "/shell/tty/", shell=mine)
     r2, _ = req("GET", "/shell", board=cookie(BEA))
