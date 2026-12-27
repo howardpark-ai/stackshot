@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,6 +18,7 @@ from stackshot.core import members as _members
 from stackshot.service import decision_time as _decision_time
 from stackshot.service import jobs as _jobs_svc
 from stackshot.core import atomic as _atomic
+from stackshot.core import proc as _proc
 
 log = logging.getLogger("stackshot.decision_figure")
 
@@ -55,7 +55,7 @@ def refresh() -> bool:
     """One run of the tool; True when its record replaced the last one."""
     global DATA, FAILED
     try:
-        r = subprocess.run(_interp.resilient([sys.executable, str(TOOL), "--all-boards"]), capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(_paths.ROOT))
+        r = _proc.run(_interp.resilient([sys.executable, str(TOOL), "--all-boards"]), text=True, timeout=TIMEOUT_S, cwd=str(_paths.ROOT))
         got = json.loads(r.stdout) if r.returncode == 0 else None
         if not _valid(got):
             raise RuntimeError(((r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or [""])[-1] or f"exit {r.returncode}")[:200])

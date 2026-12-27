@@ -196,11 +196,10 @@ keeps from an ask is refused, naming the ask; done and dropped keep their rules 
     from stackshot.web.tools import update as _wt_update
     from stackshot.web.ui import render as ui_render
     from stackshot.service import store as _service_store
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._refuse_if_owing = lambda debtor: None        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -858,11 +857,10 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -1296,7 +1294,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/audit/send_recheck.py:already_satisfied": (1, "a test that some step cites an item"),
         "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),
         "stackshot/web/ui/releasing.py:step_prs": (1, "a set of numbers"),
-        "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),
+        "stackshot/audit/page_agents.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
         "stackshot/service/update.py:update_unlocked": (16, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),

@@ -213,7 +213,7 @@ check("6 the GitHub mirror's body and text are the same with and without the fie
 
 # ---- 7. the real call sites: each save the server makes on its own account is filed under the kind that moves (or leaves) the clock
 # (the step-proof saves are driven in tests/step_proof_scenario.py, which has the checkout and pull-request fixtures they need)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 telling.tell_comment = lambda *a, **k: []
 wakes_svc.release_after = lambda *a, **k: None
 for i in range(20, 36): item(i)

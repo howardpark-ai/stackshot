@@ -13,7 +13,8 @@ import json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _env
+import _scratch, _instance, _env, _no_units
+_no_units.stub()      # the app it serves asks systemd which releases run
 tmp = _scratch.mkdtemp(prefix="livechecktest-"); T = pathlib.Path(tmp)
 TOOL = pathlib.Path(STACK, "tools", "live_check.py")
 fails = []; ran = []

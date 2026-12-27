@@ -150,10 +150,6 @@ UNREAD_MIN_S = 600.0     # a done check that could not be read this long (and ov
 UNREAD_MIN_N = 2
 
 
-def _span(s: float) -> str:
-    return f"{s / 60:.0f} minutes" if s < 7200 else _hours(s)
-
-
 def unread_records() -> dict[str, Any]:
     """{item id: the minute pass's record of it} from <state>/checks.json (service/checks.py `unread_tick`); {} when the file is absent or unreadable. Read once for a pass, never written here."""
     try:

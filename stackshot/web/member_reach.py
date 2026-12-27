@@ -25,6 +25,8 @@ CLIENT_READS = frozenset({
     "search", "state-files", "test-items", "whoami", "your-move",
 })
 
+# Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the one machine [vm_github] names (service/vm_github.py),
+# and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
     "/", "/.well-known/assetlinks.json", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",

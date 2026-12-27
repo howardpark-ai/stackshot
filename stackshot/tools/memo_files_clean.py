@@ -20,6 +20,7 @@ from typing import Any, Callable
 from stackshot.core import boards as _boards
 from stackshot.service import memo_files as _memo
 from stackshot.service import store as _svcstore
+from stackshot.core import proc as _proc
 
 TIMEOUT = 600.0      # one board's run (the unit's own limit is 10 minutes in all)
 THIS_BOARD = "--this-board"
@@ -65,7 +66,7 @@ def _run_one(board: Any, dry: bool) -> tuple[int | None, str]:
     if board.config:
         env["STACKSHOT_CONFIG"] = board.config
     try:
-        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+        p = _proc.run(cmd, env=env, text=True, timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         return None, f"no answer in {int(TIMEOUT)} seconds"
     except OSError as e:

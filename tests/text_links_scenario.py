@@ -189,6 +189,7 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         "stackshot/web/tools/get.py": "the client files route (a machine address, not a page)",
         "stackshot/fleet/client.py": "a request path to the board's own API",
         "stackshot/web/ui/brief_assets.py": "a page script: its root is replaced by the prefix when the page is drawn",
+        "stackshot/web/ui/static/brief.js": "a page script: its root is replaced by the prefix when the page is drawn",
         "stackshot/web/ui/render.py": "a page script: its root is replaced by the prefix when the page is drawn",
         "stackshot/web/ui/render_js.py": "a page script: its root is replaced by the prefix when the page is drawn",
     }
@@ -207,6 +208,9 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         if rel in ALLOWED: continue
         for line, s in strings(p):
             if "/items/" in s or s.startswith("items/"): bad.append(f"{rel}:{line}: {s[:60]!r}")
+    for p in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.js")):      # the page scripts kept as files (web/ui/static/), read whole
+        rel = str(p.relative_to(STACK))
+        if rel not in ALLOWED and "/items/" in p.read_text(encoding="utf-8"): bad.append(rel)
     check("no string outside the builder (and the listed readers) spells an item page address: use ghsync.item_page / item_path", not bad, bad)
     b = pathlib.Path(STACK, "stackshot/github/ghsync.py"); check("the builder itself spells /items/ once", sum(s.count("/items/") for _l, s in strings(b)) == 1)
 
