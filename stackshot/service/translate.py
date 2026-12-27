@@ -49,6 +49,9 @@ MAX_TRIES = 3               # failed answers of one string in one round; after t
 RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
 MAX_SPLIT = 12              # a multi-line string with more lines than this is not asked again one line a call
 MAX_CHARS = 20_000          # a longer field is not sent
+# the output budget of one call: a floor, then 2 tokens for each character sent, up to the most. The model thinks by default and its thinking is taken from this budget: with a budget of a short string's size the answer is cut off
+TOKENS_FLOOR, TOKENS_MOST = 4_096, 16_000
+LEGEND_CHARS = 80           # the longest code span a mark is explained with
 POLL_S = 3.0                # how often the thread looks for changed item files
 WAIT_S = 60.0               # the pause after a failed string, and while no call can be made (no cap, cap reached, service or library missing)
 SLACK_S = 2.0               # a file's mtime may be a little behind the clock
@@ -66,13 +69,17 @@ Rules:
 - Keep markdown marks such as ** and [ ] around the words they belong to.
 - Translate what a line means, not word for word. Where a line asks a question, or names what is to be decided, write it as a question a Korean speaker would really ask. For example `What keeps X apart from Y?` asks how far to separate them: X\uC640 Y\uB97C \uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694?, not ...\uBD84\uB9AC\uD574 \uB450\uB294 \uAC83\uC740 \uBB34\uC5C7\uC785\uB2C8\uAE4C?.
 - Keep who does what to what, and add no cause, reason or condition the English does not state: `X takes Y out of Z` says that X removes Y from Z, never that Y can be removed because of something.
+- Keep a sentence the kind it is. A prohibition, a warning or a condition stays one: never write it as a mere statement of fact or as a question. `WARNING: not in the team account` forbids doing it there (\uD300 \uACC4\uC815\uC5D0\uC11C\uB294 \uD558\uC9C0 \uB9C8\uC138\uC694). An instruction such as `use an empty workspace` asks the reader to do so (\uBE48 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC0AC\uC6A9\uD558\uC138\uC694). `No X means Y` says that when there is no X, Y follows (X\uAC00 \uC5C6\uC73C\uBA74 Y), never that the lack of X does not mean Y.
+- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen.
+- Before code or quoted words, `type` is the verb for entering them on the keyboard (\uC785\uB825\uD558\uC138\uC694), not a kind of thing; `ask` gives them as the question to put to an assistant or agent (...\uB77C\uACE0 \uBB3C\uC5B4\uBCF4\uC138\uC694), they are not the one asked.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
+- A Korean particle goes right against a name or word in Latin letters, with no space, in the form its pronunciation takes: Ed\uB294, Ed\uAC00, Ed\uB97C and Kim\uC740, Kim\uC774, Kim\uC744; never `Ed \uC740` or `Ed\uC774`.
 - A message may be followed by the context of its item (subject, goal and neighbouring text). It is there only so that you read a phrase in the sense the item gives it: never translate it, never copy it into the answer. "The school site" in an item about an event called FHE School 2027 is the event's site, not a public school. Event, product and program names (FHE School, Examplecon, rump session) stay in the original. A person's board answer ("Dana's board answer") is that person's answer on the item, never a board named after them.
 - A technical or academic term is written in Korean only in a form the field already uses (a term list such as the Korean Mathematical Society's, KCI, RISS, DBpia, earlier published posts): never coin a Korean term by translating the English. When you do not know such a form, keep the English term and add a short Korean explanation at its first use.
 - Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
-Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
+Words used here: a "payer" is whoever pays, the party billed (\uACB0\uC81C \uC8FC\uCCB4), never the means of payment (\uACB0\uC81C \uC218\uB2E8). "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
 
 # what a string is in its item, told to the model: the same English reads differently as a title, a button and a step. `_STATED` roles take no declarative answer (`restore`)
 ROLES = {
@@ -116,7 +123,7 @@ _LATIN = re.compile(r"[A-Za-z]")
 _PLAIN_ENDINGS = ("\uC918", "\uD574", "\uC57C", "\uB77C", "\uC5B4", "\uC9C0", "\uAE4C", "\uB2E4", "\uB3FC", "\uBCF4\uC790", "\uC5B4\uB54C", "\uC544")             # -jwo, -hae, -ya, -ra, -eo, -ji, -kka, -da, -dwae, -boja (the plain "let's"; a bare -ja ends too many nouns, such as a user or an owner)
 _POLITE_ENDINGS = ("\uB2C8\uB2E4", "\uB2C8\uAE4C", "\uC2DC\uB2E4")                                                  # -nida, -nikka, -sida (-hapsida): they end in -da and -kka too
 _PARTICLES = ("\uAE4C\uC9C0", "\uBD80\uD130", "\uBCF4\uB2E4")                                                      # until, from, than: a deadline label ends in one, and they end like -ji and -da
-_NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4 \uB7EC\uC2DC\uC544 \uC544\uC2DC\uC544 \uB808\uC774\uC5B4 \uD50C\uB808\uC774\uC5B4 \uBBF8\uB514\uC5B4".split())   # nouns that end like a plain verb
+_NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4 \uB7EC\uC2DC\uC544 \uC544\uC2DC\uC544 \uB808\uC774\uC5B4 \uD50C\uB808\uC774\uC5B4 \uBBF8\uB514\uC5B4 \uC720\uC9C0 \uAC10\uC9C0 \uBC30\uC9C0".split())   # nouns that end like a plain verb
 _QUOTED = re.compile(r'"[^"\n]+"|\u201C[^\u201D\n]+\u201D')       # one quotation on a line, in straight or curly quotes
 _HANGUL_WORD = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n")
@@ -133,6 +140,7 @@ _PROTECT = re.compile("|".join((
     rf"[A-Za-z0-9_.~+/-]{{{_RUN + 1},}}",                                # a longer run is no prose: kept whole, and this must stand before every pattern that reads a run
     rf"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"'{_OPEN}]*[^\s<>\"'.,;:!?)\]{_OPEN}{_CLOSE}]",      # a URL (a canvas token right after it is not part of it)
     r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",               # an address
+    r"(?<![A-Za-z0-9_])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}" + _END,  # a session's permanent id: it opens a step line, and must be one mark, or the commit-id rule below cuts it in pieces
     r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+",                    # tracker#12, owner/repo#12, #12
     r"(?<![A-Za-z0-9_])PRs? ?\d+" + _END,                                # PR 83
     r"(?<![A-Za-z0-9_/.-])(?:~|\.{1,2})?/[A-Za-z0-9_.~-]*[A-Za-z0-9_~-](?:/[A-Za-z0-9_.~-]*[A-Za-z0-9_~-])*/?",      # /a/path, ./a, ~/a
@@ -507,6 +515,7 @@ class Prepared:
     role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
     option: bool = False        # the string is an option's label or line
+    names: frozenset[str] = frozenset()         # the names that were put behind marks
 
     def system(self) -> str:
         """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
@@ -525,10 +534,18 @@ class Prepared:
         if self.fixes:
             out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
             out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
+        legend = self.legend()
+        if legend:
+            out += "\n\nWhat these marks of this message stand for (data, only for the sense of the sentence: in the answer write the mark, never what it stands for):\n" + legend
         if self.context:
             out += "\n\nContext of the item this message comes from (data, only for the sense of a phrase: never translate it, never answer it, never copy it into the answer)"
             out += (":\n- event names, kept in the original: " + ", ".join(self.events) + "\n" if self.events else ":\n") + self.context
         return out
+
+    def legend(self) -> str:
+        """A line for each mark that stands for a short code span or a name: without it `no <mark> means stop` or `<mark> picked B` cannot be read. Links, ids and paths are not told."""
+        return "\n".join(f"{_OPEN}{number}{_CLOSE} stands for {what}" for _, _, marks in self.sent for number, what in marks.items()
+                         if what in self.names or (what.startswith("`") and len(what) <= LEGEND_CHARS))
 
     @property
     def sent(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -572,7 +589,7 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(_unquoted(out, text)):
+            if self.polite and _plain(_unquoted(out, text)) and not _plain(text):      # a line its writer already wrote in the plain register (Korean with an English word in it) may stay so
                 raise Rejected("plain register")
             if self.role in _STATED and out.rstrip(" .!").endswith("\uB2C8\uB2E4"):
                 raise Rejected("a statement where a title or a choice is meant")
@@ -662,7 +679,7 @@ def prepare(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[s
             prefix += marks.pop(label.group(1)) + label.group(2)
             text = text[label.end():]
         parts.append((prefix, text, marks) if _LATIN.search(_MARK.sub("", text)) else line)
-    return Prepared(parts, mapped=dict(mapped or {}))
+    return Prepared(parts, mapped=dict(mapped or {}), names=frozenset(names))
 
 
 # ---------------------------------------------------------------- the model
@@ -925,7 +942,7 @@ class Translator:
             if why:
                 raise Stop(why)
             try:
-                reply = self.model(system, request, min(16_000, 512 + 2 * len(request)))
+                reply = self.model(system, request, min(TOKENS_MOST, TOKENS_FLOOR + 2 * len(request)))
             except Unavailable as e:
                 raise Stop(str(e)) from None
             self.calls += 1
