@@ -33,6 +33,10 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 GITENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x", "GIT_CONFIG_NOSYSTEM": "1"}
+# the code under test finds this git first and each of its calls is written down; the suite's own git() keeps GITENV's PATH
+GITLOG = T / "git-calls.log"; (T / "bin").mkdir()
+(T / "bin/git").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{GITLOG}"\nexec "{shutil.which("git")}" "$@"\n'); (T / "bin/git").chmod(0o755)
+os.environ["PATH"] = f'{T / "bin"}{os.pathsep}{os.environ["PATH"]}'
 def git(cwd, *a, ok=True) -> str:
     r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, env=GITENV)
     assert r.returncode == 0 or not ok, (a, r.stderr)
@@ -308,8 +312,8 @@ rc, out = quiet(puller.keep_current, CUR(F14, RW14), [])
 check("ignored file: a name with a tab, quotes and a newline is still guarded (NUL-separated lists)", rc is None and head() == H14 and (BOX14 / ODD).read_text() == "the box's own, ignored\n"
       and puller.attempts()[-1]["reason"].startswith("untracked ignored file(s) in the way: "), (rc, out, puller.attempts()[-1]))
 
-src = pathlib.Path(STACK, "stackshot/fleet/puller.py").read_text(encoding="utf-8")
-check("never --hard: the puller's source runs no `reset --hard`", not re.search(r"""\[\s*["']reset["']\s*,\s*["']--hard""", src))
+resets = [l for l in GITLOG.read_text().splitlines() if "reset" in l.split()]
+check("never --hard: every reset the puller ran in the scenarios above keeps local files", any("--keep" in l.split() for l in resets) and not any("--hard" in l.split() for l in resets), resets)
 
 # ============================================================= 6. an ordinary lag and a box ahead on main are as before
 LG = new_repo("lag-origin"); BOX11 = clone(LG, "box11"); on(BOX11); L1 = commit(LG, "main moves", **{"README.md": "lag\n"})

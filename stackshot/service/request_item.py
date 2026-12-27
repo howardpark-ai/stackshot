@@ -9,8 +9,8 @@ The same words to the same agent file no second item while the first is open, or
 A recipient the roster does not list, a front agent, and an agent of another board get no item: each board is its own server, so this one cannot write there.
 Nothing above stops a message: every failure is a log line, and the message goes as it would have.
 
-A hand-off from another board's agent (no listing needed) goes through this board's front desk (`front_desk`): the board's front agent, else its one front agent a person talks to, else the keeper of the page `[front] request_stand_in_page` names. Sent to that agent it files one item, `metadata.request` also naming the asker's
-`board`, moved by the front (its back session where the board has one). Sent to any other agent or project page of this board it is refused from `REFUSED_FROM` on and the refusal names the front (`skipped_front`); before that moment it is delivered, the reply says from when it will be refused and how to send it, and the access log has it as `observed`. Such an item is no ask of the person: `listing` leaves it out and it closes plainly (checks.delivered_hold).
+A hand-off from another board's agent (no listing needed) goes through this board's front desk (`front_desk`): the board's front agent, or where the board's `back` field stands a back session at that agent's door, that back session (a request sent to the front agent is moved there, never refused); else its one front agent a person talks to, else the keeper of the page `[front] request_stand_in_page` names. Sent to that agent it files one item, `metadata.request` also naming the asker's
+`board`, moved by the front desk. Sent to any other agent or project page of this board it is refused from `REFUSED_FROM` on and the refusal names the front (`skipped_front`); before that moment it is delivered, the reply says from when it will be refused and how to send it, and the access log has it as `observed`. Such an item is no ask of the person: `listing` leaves it out and it closes plainly (checks.delivered_hold).
 A board with no front desk refuses nothing.
 
 `listing(done_hours)` is `GET /client/requests`: every open item filed this way and those closed within `done_hours`, newest request first."""
@@ -163,11 +163,11 @@ def stand_in_page() -> str:
 
 
 def front_desk() -> str:
-    """The agent of this board that takes other boards' requests: the front agent the board names (`[front] agent`, else its record's `front`); else its only front agent a person talks to (no Slack agent);
+    """The agent of this board that takes other boards' requests: the front agent the board names (`[front] agent`, else its record's `front`), or the back session at its door where the board's `back` field names one (anchors.past_door); else its only front agent a person talks to (no Slack agent);
     else the keeper of the stand-in page. Each only when the roster has it on this board; "" for none."""
     ros = _roster_read.load_roster()
     if named := _here(ros, _anc.sole_front()):
-        return named
+        return _here(ros, _anc.past_door(named)) or named
     users = [n for n, e in ros.entries.items() if e.board == ros.board and e.kind == _roster_mod.USER]
     if len(users) == 1:
         return users[0]
@@ -185,7 +185,7 @@ def asker_board(sender: str) -> str:
 
 
 def skipped_front(to: str, page: bool) -> str:
-    """For a hand-off from another board to `to` (`page`: a project page key of the registry): the front it should have gone to when `to` is an agent or page of this board and not that front, else ""."""
+    """For a hand-off from another board to `to` (`page`: a project page key of the registry): the front it should have gone to when `to` is an agent or page of this board and not that front, else "". The front agent behind the desk's door skips nothing: what is sent to it goes to the desk."""
     ros = _roster_read.load_roster()
     desk = front_desk()
     if not desk:
@@ -194,7 +194,7 @@ def skipped_front(to: str, page: bool) -> str:
     if page:
         return desk if ros.board_of_project(to) in (None, ros.board) else ""
     mine = _here(ros, to)
-    return desk if mine and mine != desk else ""
+    return desk if mine and not _anc.same_session(_anc.past_door(mine), _anc.past_door(desk)) else ""
 
 
 def refusing() -> bool:
@@ -273,7 +273,8 @@ def _create(subject: str, by: str, mover: str, project: str, said: str, record: 
                       "- Finished when what was asked is done and the close says what came of it"))
     with _writes.row_write():      # filed by the server: it owes no page, and nobody is charged for it
         gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=project, owner=by, next=_next_line(mover, said),
-                                              mover=mover, by=f"{by} (by message)", extra={KEY: record}, told_by_caller=True)
+                                              mover=mover, by=f"{by} (by message)", extra={KEY: record}, told_by_caller=True,
+                                              line_writer=mover)      # the line asks the mover to rewrite it, and only a step's writer rewords it
     return gid
 
 

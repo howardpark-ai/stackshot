@@ -1,0 +1,148 @@
+"""owners.py: which machine may run each session, when a fleet's sessions can run on more than one machine.
+
+One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
+and only rises: every change adds 1. `claim` makes a record for a name that has none. A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
+`release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
+There is no lease, no expiry and no takeover. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
+A session with no record is not affected: a fleet that claims none is served as before.
+
+The file is `<paths.state>/owners.json` (mode 0600), written whole and renamed into place under `owners.lock`. A file that is there but cannot be read refuses every change and every read, and holds every line back:
+it is never taken for an empty one."""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import logging
+import os
+import time
+from typing import Any, Collection, Iterator
+
+from stackshot.core import config as _cfg
+
+VERB = "owner"          # POST /client/owner
+READ = "owners"         # GET /client/owners
+FILE = "owners.json"    # in <paths.state>
+STATES = ("owned", "moving")
+NAME_MAX = 128
+
+log = logging.getLogger("stackshot.owners")
+
+
+class Unreadable(Exception):
+    """The records file is there and cannot be read as records."""
+
+
+def _record_ok(r: Any) -> bool:
+    return isinstance(r, dict) and isinstance(r.get("machine"), str) and bool(r["machine"]) and type(r.get("epoch")) is int and r.get("state") in STATES
+
+
+def _load() -> dict[str, dict[str, Any]]:
+    try:
+        raw = _cfg.state(FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unreadable(e.__class__.__name__) from None
+    try:
+        owners = json.loads(raw)["owners"]
+        if not (isinstance(owners, dict) and all(_record_ok(r) for r in owners.values())):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise Unreadable("not the records' form") from None
+    return owners
+
+
+def _save(owners: dict[str, dict[str, Any]]) -> None:
+    path = _cfg.state(FILE)
+    tmp = path.with_name(f".{FILE}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"owners": owners}, f, indent=1, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    folder = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+@contextlib.contextmanager
+def _locked() -> Iterator[None]:
+    _cfg.state().mkdir(parents=True, exist_ok=True)
+    with open(_cfg.state("owners.lock"), "a", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def _name(value: Any) -> str:
+    """`value` as a session name, "" when it is none."""
+    return value if isinstance(value, str) and 0 < len(value) <= NAME_MAX and value == value.strip() and value.isprintable() else ""
+
+
+def deliverable(machine: str, live: dict[str, str]) -> dict[str, str]:
+    """Of the sessions a machine reports (uuid → name), those whose lines it may be handed: a name with no record, or one this machine owns in state "owned". Records that cannot be read: none."""
+    try:
+        owners = _load()
+    except Unreadable as e:
+        log.error("owners: %s cannot be read (%s); no line is handed out until it can", FILE, e)
+        return {}
+    return {u: n for u, n in live.items() if (r := owners.get(n)) is None or (r["machine"] == machine and r["state"] == "owned")}
+
+
+def listing(machine: str) -> tuple[int, dict[str, Any]]:
+    """(status, body) of `GET /client/owners`: the caller's machine name and every record."""
+    try:
+        return 200, {"machine": machine, "owners": _load()}
+    except Unreadable:
+        return 503, {"error": "the ownership records cannot be read"}
+
+
+def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tuple[int, dict[str, Any]]:
+    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the only names a record may be set to (they hold a token and are not a member's).
+    {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
+    op, name = body.get("op"), _name(body.get("name"))
+    if op not in ("claim", "set", "rename", "release") or not name:
+        return 400, {"error": "op = claim | set | rename | release, name = the session's name"}
+    to, state, new = body.get("to"), body.get("state", "owned"), _name(body.get("new"))
+    if op == "set" and (not isinstance(to, str) or to not in machines or state not in STATES):
+        return 400, {"error": "to = a machine that holds a token and is not a member's, state = " + " | ".join(STATES)}
+    if op == "rename" and (not new or new == name):
+        return 400, {"error": "new = the session's new name"}
+    with _locked():
+        try:
+            owners = _load()
+        except Unreadable:
+            return 503, {"error": "the ownership records cannot be read; nothing is changed"}
+        rec = owners.get(name)
+
+        def refused(why: str) -> tuple[int, dict[str, Any]]:
+            return 409, {"error": why, "record": rec}
+
+        stands = f"'{name}' is owned by {rec['machine']} ({rec['state']}, epoch {rec['epoch']})" if rec else f"'{name}' has no ownership record"
+        if op == "claim":
+            if rec is not None:
+                if rec["machine"] != machine or rec["state"] != "owned":
+                    return refused(stands)
+                return 200, {"ok": True, "name": name, "record": rec}
+            new, rec = name, {"machine": machine, "epoch": 1, "state": "owned"}
+        else:
+            if rec is None or rec["machine"] != machine or type(body.get("epoch")) is not int or body["epoch"] != rec["epoch"]:
+                return refused(stands)
+            if op == "release":
+                if rec["epoch"] != 1:
+                    return refused(f"{stands}: moved or renamed since it was claimed, so it is not released")
+                del owners[name]
+                _save(owners)
+                return 200, {"ok": True, "name": name, "record": None}
+            if op == "set":
+                new, rec = name, {"machine": to, "epoch": rec["epoch"] + 1, "state": state}
+            else:
+                if new in owners:
+                    return refused(f"'{new}' already has an ownership record")
+                rec = {**owners.pop(name), "epoch": rec["epoch"] + 1}
+        owners[new] = {**rec, "at": int(time.time())}
+        _save(owners)
+        return 200, {"ok": True, "name": new, "record": owners[new]}

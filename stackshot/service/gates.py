@@ -466,7 +466,7 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
             tail = (f"Put an open step before it (the step hand-over moves the item to {key} when that one is done), hand {key} the item with mover={key}, or {ask}." if first
                     else f"Keep the step with {mv}, hand {key} the item with mover={key} (only between front agents of one project that has no builder), or {ask}." if _handoff.ho_same(sender, mover)
                     else f"Give the step to {mv} (open it with \"{mv}:\"), or {ask}.")
-            raise ToolError(f"Refused: the step \"{_clip_line(_steps.first_line(text), 90)}\" opens with {key}, a user-facing agent of {roles[key]['project']}: it gets no work notice and its own wakes are refused, "
+            raise ToolError(f"Refused: the step \"{_clip_line(_steps.quoted(text), 90)}\" opens with {key}, a user-facing agent of {roles[key]['project']}: it gets no work notice and its own wakes are refused, "
                             f"so nothing would wake it for the step, and {mv} moves {_gh.shown(gid) if gid else 'the item'}. {tail}")
     except ToolError:
         raise
@@ -763,7 +763,7 @@ def _refuse_draft(item: dict[str, Any], gid: str, problem: Callable[[], str]) ->
 
 def gate_step(item: dict[str, Any], gid: str = "", prior_description: Any = None, step_set: bool = False) -> None:
     """The step guards (step_commands.py): an item this write leaves his to move (the owner is its mover, it is in your-step or your-call, or its needs hold his decision) has no numbered step and no `! ` line in its description, the
-    Background; an item in state your-step with the owner as the mover carries every shell command he runs in a "<owner>:" line of next, not in its description or its step (the step is a one-line summary):
+    Background; an item in state your-step with the owner as the mover carries every shell command he runs inside the "<owner>:" line of next of the step that runs it, not in its description or its step (the step is a one-line summary):
     a step a write sets (`step_set`) that carries a command is refused, and a step stored with one before keeps the old judgement (the command says where it runs, bash for the host has the ssh form) on a write that leaves it alone; the step does not point
     elsewhere ("see the description"). Refused with one line naming the field and the fix. The caller runs it only for a write that sets the state, step, mover, description or draft. A write that sets the description
     (`prior_description`, the one it replaces) is judged only on the commands it adds or changes. [model] guards = false skips it."""
@@ -1280,7 +1280,7 @@ def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, s
         raise ToolError(head + ". Set needs=decision with an ask (a create stores no state or step), or open next with the agent who takes the step." + tail)
     writer = (_nl.writers_of(m, keeper) or [""])[0]
     if sender and writer and not _handoff.ho_same(writer, sender):      # the first line is another session's, kept at its place by nextlines.write: opening next with an agent cannot move it
-        err = HisStepRefusal(head + f". That line was written by {writer}, not by this write's sender. Drop the step (dropped=[its number], or step='none'), or pass clear_next=true, or pass step=<his step in one line> if it is truly his step. Mark it done only when {who}'s own words for it are recorded on the item." + tail)
+        err = HisStepRefusal(head + f". That line was written by {_session_label(writer)}, not by this write's sender. Drop the step (dropped=[its number], or step='none'), or pass clear_next=true, or pass step=<his step in one line> if it is truly his step. Mark it done only when {who}'s own words for it are recorded on the item." + tail)
     else:
         err = HisStepRefusal(head + ". Pass step=<his step in one line>, or needs=decision with an ask; or open next with the agent who takes the step." + tail)
     err.line, err.gid = first, gid
@@ -2107,7 +2107,7 @@ def gate_close_steps(gid: str, steps: list[dict[str, Any]], others: list[int]) -
     if not others:
         return
 
-    lines = "; ".join(f"{i + 1}. {_clip_line(_steps.first_line(steps[i]['text']), 90)} (owed by {_steps.opener(steps[i]['text'])})" for i in others[:5])
+    lines = "; ".join(f"{i + 1}. {_clip_line(_steps.quoted(steps[i]['text']), 90)} (owed by {_steps.opener(_steps.shown(steps[i]['text']))})" for i in others[:5])
     more = f" and {len(others) - 5} more" if len(others) > 5 else ""
     n = [i + 1 for i in others]
     many = len(others) > 1
@@ -2439,7 +2439,7 @@ def gate_step_gap(meta: dict[str, Any], steps_new: list[dict[str, Any]], steps_o
         n, ref, proof = gaps[0]
         kind = proof.split(" ", 1)[0]
         phrase = f"{_sp.VERB[kind]} {'PR ' if ref.startswith('#') else ''}{ref}"
-        raise ToolError(f"Refused: step {n} ({_clip_line(_steps.first_line(steps_new[n - 1]['text']), 60)}) delivers {ref} and another session's step follows: split it so `{phrase}` is a step of its own (it ticks itself), "
+        raise ToolError(f"Refused: step {n} ({_clip_line(_steps.quoted(steps_new[n - 1]['text']), 60)}) delivers {ref} and another session's step follows: split it so `{phrase}` is a step of its own (it ticks itself), "
                         f"or, if the PR landing finishes the step, add step_proof=[{{\"step\": {n}, \"proof\": \"{proof}\"}}]" + (" (another repository's PR: pr_merged <owner>/<repo>#<n>)" if ref.startswith("#") else "")
                         + (f" (and {len(gaps) - 1} more step{'s' if len(gaps) > 2 else ''})" if len(gaps) > 1 else ""))
 

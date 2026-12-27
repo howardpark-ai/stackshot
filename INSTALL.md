@@ -229,7 +229,7 @@ register themselves and fetch what waits for them at each prompt.
 
 ## 8. The first item
 
-In any session: call `create` with a subject naming the finished outcome (no tag: the board shows the item's group
+In any session: call `create` with a subject naming the work that closes the item (no tag: the board shows the item's group
 from its project), `project = "projects/getting-started"`, and a `next` line. The board at your base URL shows it within seconds,
 the data repository has a commit, and a page update is owed for `projects/getting-started`: that is the page
 rule, and `RULES.md` says how it works. By default (`[pilot] writer_owes_page = false`) the page's keeper is

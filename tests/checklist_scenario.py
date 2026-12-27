@@ -150,7 +150,10 @@ check("the readers of next read the open lines: the home row's first step, the h
 g1 = _get_tool._fmt({**rd(1), "gid": "a1"})
 check("get lists the checklist once a step is done: every step with its position, status, who and when",
       re.search(r"checklist:\n1\. \[done · home-here · [^\]]+\] home-agent: build the thing\n2\. \[open\] home-agent: test it\n3\. \[open\] Oliver: In PowerShell run `ssh -t box-a 'ls'`\n4\. \[open\] home-agent: tell the keeper", g1) is not None, g1[g1.find("next:"):])
-check("get shows no checklist while every step is open", "checklist:" not in _get_tool._fmt({**rd(2), "gid": "a2"}))
+g2 = _get_tool._fmt({**rd(2), "gid": "a2"})
+check("get lists the numbered checklist while every step is still open: the numbers done=[n], dropped=[n] and reword={n:} take",
+      re.search(r"checklist:\n1\. \[open\] home-agent: build the thing\n2\. \[open\] home-agent: test it\n3\. \[open\] Oliver: [^\n]+\n4\. \[open\] home-agent: tell the keeper", g2) is not None, g2[g2.find("next:"):])
+check("the brief keeps the checklist for an item with a marked step only", "checklist:" not in _get_tool._fmt({**rd(2), "gid": "a2"}, brief=True) and "checklist:" in _get_tool._fmt({**rd(1), "gid": "a1"}, brief=True))
 snap()
 
 # ---- 3. done by exact text, by a JSON string and by a digits string; dropped
@@ -822,6 +825,9 @@ _W7, _W9 = f"home-agent: wait for {_BD}7 to close", f"home-agent: wait for {_BD}
 _ra, _rd = _wait_loop.waits_on(_W7), _wait_loop.waits_on(_W9)
 _r142 = _wait_loop.reads({"status": "open", "metadata": mt(142) | {"steps": [op(_W9), op(_W7), op(PB_), op(PC_)], "next": "\n".join([_W7, PB_, PC_, _W9])}})
 check("wait_loop.reads: the ids the open steps wait on come in the order of their lines (7 first), not of the slots (9 first)", len(_ra) == 1 and len(_rd) == 1 and _r142[1] == (*_ra, *_rd), (_r142, _ra, _rd))
+
+aitem(93, [op(A_), op(B_), op(C_)], [C_, A_, B_])
+check("all steps open and written in another order than they were made: get lists them as next does, each under its own number", cl_of(93) == [f"3 open {C_}", f"1 open {A_}", f"2 open {B_}"], cl_of(93))
 
 # ---- 14h. step= beside plain lines of his in next adds its summary step too (by design); dropped=[n] removes it and it is not made again
 P1_, P2_ = "Oliver: p1 gather the papers", "Oliver: p2 visit the office"
