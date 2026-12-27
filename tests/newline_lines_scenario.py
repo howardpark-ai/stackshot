@@ -32,7 +32,6 @@ from stackshot.core.lines import newline_lines
 from stackshot.model import said
 from stackshot.waits import held
 from stackshot.router import routing
-from stackshot.router import router as _router
 from stackshot.core import lines as _jl
 from stackshot.projects import pages
 
