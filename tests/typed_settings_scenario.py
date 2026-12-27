@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence] and [locks].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr] and [waiting].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -15,6 +15,8 @@ from stackshot.core import config_notes  # noqa: E402,F401
 from stackshot.model import step_commands as SC  # noqa: E402
 from stackshot.core import xlock  # noqa: E402
 from stackshot.service import answer_timeline as AT, ladder as LD, telling as TL  # noqa: E402
+from stackshot.service import background_want as BW, green_tick as GT  # noqa: E402
+from stackshot.waits import waiting as WT  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -59,6 +61,19 @@ for key, accessor in (("enabled", AT.enabled), ("second_brain", AT.second_brain)
     reads("answer_timeline", key, accessor, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
 reads("presence", "minutes", TL.presence_minutes, [(UNSET, 30.0), (20, 20.0), (0.5, 0.5), ("7", 7.0), (True, 30.0), (0, 30.0), (-1, 30.0), ("x", 30.0), ([2], 30.0), (float("nan"), 30.0)])
 reads("locks", "cross_process", xlock.enabled, [(UNSET, True), (True, True), (False, False), (0, True), ("false", True)])
+reads("ask", "leaves", C.ask_leaves_on, [(UNSET, True), (True, True), (False, False), (0, True), ("false", True)])
+reads("ask", "refuse_after", C.ask_refuse_after, [(UNSET, ""), ("", ""), (" 2030-01-02 ", "2030-01-02"), (tomllib.loads("d = 2030-01-02")["d"], "2030-01-02"), ("soon", ""), (5, "")])
+link = "https://notes.example.invalid/projects/"
+reads("ask", "refuse_link_prefixes", C.ask_refuse_link_prefixes, [(UNSET, ()), ([], ()), (link, (link,)), ([" " + link, "ftp://x.example.invalid/", "https://a b/c", 7], (link,)), (7, ()), ({"a": 1}, ())])
+reads("background_agent", "enabled", C.background_agent_enabled, [(UNSET, False), (True, True), (" Yes ", True), ("on", True), (1, True), (False, False), ("off", False), ("", False), (2, False)])
+reads("background_agent", "max_open", BW.max_open, [(UNSET, 3), (0, 0), (5, 5), ("7", 7), (2.9, 2), (True, 1), (-1, 3), ("x", 3), ([1], 3), (float("nan"), 3)])
+reads("background_agent", "cooldown_minutes", BW.cooldown_seconds, [(UNSET, 3600.0), (0, 0.0), (2, 120.0), ("3", 180.0), (-1, 3600.0), ("x", 3600.0)])
+reads("green_pr", "repos", GT.green_repos, [(UNSET, []), ([], []), (["Sam/One", " sam/two/ ", "sam/one", "bare", 5], ["sam/one", "sam/two"]), ("sam/one", []), (5, [])])
+reads("green_pr", "minutes", GT.green_minutes, [(UNSET, 30.0), (20, 20.0), (0.5, 0.5), ("7", 7.0), (True, 1.0), (0, 30.0), (-1, 30.0), ("x", 30.0), ([2], 30.0), (float("nan"), 30.0)])
+for key, accessor, default in (("cap_days", WT.cap_days, 7.0), ("dated_wait_min_hours", WT.dated_wait_min_hours, 1.0)):
+    reads("waiting", key, accessor, [(UNSET, default), (20, 20.0), (0.5, 0.5), ("2", 2.0), (True, 1.0), (0, default), (-1, default), ("x", default), ([2], default), (float("nan"), default)])
+reads("waiting", "cap_needs_owner", WT.cap_needs_owner, [(UNSET, True), (True, True), (1, True), ("yes", True), ("", True), (False, False), (0, False), ([], False), (" No ", False), ("off", False), ("0", False), ("false", False)])
+reads("waiting", "basis_weekday", WT.basis_weekday, [(UNSET, 0), (3, 3), (-1, -1), (6, 6), (2.9, 2), ("4", 4), ("2.5", 2), (True, 1), (7, 0), (-2, 0), ("x", 0), ([1], 0), (float("nan"), 0)])
 def presence_notes(value):
     return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
 check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
