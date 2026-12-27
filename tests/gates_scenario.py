@@ -55,17 +55,9 @@ def part_gates():
     sys.path.insert(0, STACK)
 
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml      # never the host's session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1                 # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "home/.claude/sessions").mkdir(parents=True)                                           # an isolated HOME
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True, prefixes=True, require_marks=False, rulebook=False, home=True)
     for d in ("store/a", "brain/projects", "fleet/a", "state", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "marsh-builder", "quill-agent", "home-other"), 1)}
@@ -545,13 +537,13 @@ def part_gates():
     check("5 …and re-exports none of them under an old name (no `from stackshot.service.gates import`, no alias assigned)", not rebound and not [n for n in old_names if re.search(rf"^{re.escape(n)}\s*=\s*_?gates\.", SERVER_SRC, re.M)], rebound)
     check("5 …and each GATES name exists in gates.py as a function", all(isinstance(getattr(gates, n), type(check)) for n in GATES) and set(GATES) <= moved_defs, sorted(set(GATES) - moved_defs))
     called = set()
-    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/create.py", "stackshot/web/server.py", "stackshot/web/wiring.py", "stackshot/web/tools/create.py", "stackshot/web/tools/update.py"):
+    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/create.py", "stackshot/web/server.py", "stackshot/web/wiring.py", "stackshot/web/tools/create.py", "stackshot/web/tools/update.py"):
         for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_gates": called.add(node.attr)
     missing = sorted(n for n in called if not hasattr(gates, n))
     check("5 every name the server, the tool modules and the two services take from `_gates` exists on it", not missing and {"gate_cap", "gate_model", "gate_after", "gate_close", "fix_front_mover", "until_in", "ask_pre"} <= called, (missing, sorted(called)))
     hook_gates = []
-    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/create.py"):
+    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/create.py"):
         for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute) and node.attr.startswith("gate_") and isinstance(node.value, ast.Name) and node.value.id in ("h", "hk"): hook_gates.append(f"{f}:{node.attr}")
     stayed = {"gate_ask", "gate_options"}
@@ -565,14 +557,7 @@ def part_form():
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="formgatestest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in ("store/a", "fleet/a", "state/s1", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
     NAMES = ("falcon-main", "home-other")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}

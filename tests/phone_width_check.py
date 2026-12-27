@@ -1,11 +1,11 @@
-"""Phone-width check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Renders the
+"""Phone-width check (CONTRIBUTING.md; not in the suite loop, it needs a browser: CI runs it in the light-checks job of browser.yml). Renders the
 board, a project page and an item page from fixture data (long project, session and machine names, many projects, four
 machines, five receivers, long paths, code and links; no live store, no network) and loads each in Chromium:
 
   - at 360, 390, 412 and 430 px, light and dark, with every details.fold open, the page is exactly the screen's width
     (document scrollWidth == viewport width): nothing scrolls sideways;
-  - the Runners column (a machine with six runners): at 360, 412, 1280 and 1440 px, light and dark, one runner per line, top to bottom,
-    every list a single column inside the screen, and no sideways scroll;
+  - the Runners column (a machine with six runners): at 360, 412, 1280 and 1440 px, light and dark, one runner per line, top to bottom:
+    a single column at phone widths, two side by side at 1280 and 1440 px, inside the screen, and no sideways scroll;
   - the item page: the state line, then Your step or the ask, then Next, Background, History and Comments in that order, with a long History entry inside the screen;
   - the comment box: on an open item he does not move (doing, waiting on a date, verifying) it takes the answer box's slot, open, under the state line and ahead of Next, at 360, 390 and 430 px and at 1280 px,
     light and dark: whole on the first screen (the text box and Send), inside it, the Comments fold closed with no form; an item he moves has the one answer form and no second comment form;
@@ -39,8 +39,9 @@ machines, five receivers, long paths, code and links; no live store, no network)
   - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft; no For you block of Watch / Mute / Default), Closed, Projects, a project, Search and
     Runners (with its Disable / Enable buttons), at 390 px with touch emulation and at 1280 px, light and dark, the summary panel open and closed: every `.b` computes to the secondary look (1 px solid --ibd outline, no fill,
     --fg text, 13 px, 8 px corners, 32 px tall, 44 px on a coarse pointer; a disabled one at 45% opacity, a flat grey one in the dark theme) and the composer's Send, the one `.b.main`, to the main look (a solid --acc fill, --on-acc text, 600 weight, a disabled
-    one at 50%); none keeps the old Primary, Standard or Quiet class or fill, none runs past the screen or its card; on hover the outline firms up to --fg and a light fill appears (the main one darkens or lightens its fill;
-    pressed .on and .warn buttons keep their own edge colour).
+    one at 50%), and the Done chip `.b.done` to the same fill, text and weight (a disabled one at 45%); none keeps the old Primary, Standard or Quiet class or fill, none runs past the screen or its card; on hover the outline firms up to --fg and a light fill appears (the main one darkens or lightens its fill;
+    pressed .on and .warn buttons keep their own edge colour). Two are drawn their own way: the paperclip `.attach-btn` is a bare muted glyph with no outline or fill (--fg on hover), and the composer's Send arrow is 30 px square
+    with a 44 px press area.
     tests/run-suite phone_width_check     → exit 0 / 1
     (once per machine, the browser itself: uvx playwright@1.63.0 install chromium)"""
 import json, os, re, sys, time, pathlib, tempfile, datetime
@@ -82,15 +83,16 @@ LONG = "ops-falcon-engineer-background-builder-with-a-long-name"
 sess = {"11111111-1111-4111-8111-111111111111": {"name": "ops-falcon", "machine": "a", "url": "https://claude.ai/code/session_s", "seen": "x"},
         A: {"name": "ops-falcon-main", "machine": "a", "url": "https://claude.ai/code/session_a", "seen": "x"},
         X: {"name": "ops-falcon-engineer", "machine": "a", "url": "", "seen": "x"}}
-for L, nm, cv in (("a", "box-a", "2.1.140"), ("b", "machine-with-a-very-long-example-hostname-b", "2.1.139"), ("d", "machine-with-a-very-long-example-hostname-d", "2.1.140"), ("x", "machine-with-a-very-long-example-hostname-x", "2.1.120")):
+for L, nm, cv in (("a", "box-a", "2.1.140"), ("b", "machine-with-a-very-long-example-hostname-b", "2.1.139"), ("d", "machine-with-a-very-long-example-hostname-d", "2.1.139"), ("x", "machine-with-a-very-long-example-hostname-x", "2.1.120")):
     alert = {"b": {"setup": {"at": "2031-03-01T00:00:00Z", "ok": False, "step": "Install-Module PSWindowsUpdate -Scope AllUsers -Force -AllowClobber", "reason": "x" * 300}},
              "x": {"updates": [{"what": "stackshot-puller-helper-with-a-long-name", "from": "5", "to": "6.0.0-rc.1+build.20310301", "ok": False, "at": 1930089600, "reason": "y" * 300}]}}.get(L, {})   # a failed setup step and update: their cards at the foot of the column
     (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": nm, "claude": cv, **alert}))
     (T / f"fleet/{L}/sessions.json").write_text("{}")
 (T / "state/site/versions.json").write_text(json.dumps({"checked": "x", "packages": [
     {"name": "claude code", "installed": "2.1.140", "latest": "2.1.140", "state": "latest",
-     "machines": {"a": "2.1.140", "b": "2.1.139", "d": "2.1.140", "x": "2.1.120"}, "machine_state": {"a": "live", "b": "live", "d": "live", "x": "offline 3 d"}},
-    {"name": "gbrain", "installed": "1.4.1-home.20310301.longbuildtag", "latest": "1.9.12-build.3", "state": "latest", "hosts": ["a"]}]}))
+     "machines": {"a": "2.1.140", "b": "2.1.139", "d": "2.1.139", "x": "2.1.120"}, "machine_state": {"a": "live", "b": "live", "d": "live", "x": "offline 3 d"}},
+    {"name": "gbrain", "installed": "1.4.1-home.20310301.longbuildtag", "latest": "1.9.12-build.3", "state": "latest", "hosts": ["a"],      # two machines: with claude code, five rows to line up and two behind (b and d)
+     "machines": {"a": "1.4.1-home.20310301.longbuildtag", "d": "1.4.0-home.20310301.longbuildtag"}}]}))
 _ck = now.strftime("%Y-%m-%d %H:%M:%S")
 (T / "state/anchor-hub/status.json").write_text(json.dumps({"started": _ck, "anchors": {}, "receivers": {
     "slack": {"ok": True, "checked": _ck}, "gworkspace-gmail-and-drive-and-docs": {"ok": True, "checked": _ck},
@@ -101,7 +103,7 @@ LONGP = [("project-with-a-very-long-example-name-01", "session-with-a-long-examp
          ("infrastructureandtoolingwithoutanyhyphensatallverylongname", "ops-session-with-a-long-example-name-03", "home"),
          ("project-with-a-very-long-example-name-03", "session-with-a-long-example-name-04", "home"), ("project-with-a-very-long-example-name-04", "session-with-a-long-example-name-05", "home"),
          ("project-with-a-very-long-example-name-05", "session-with-a-long-example-name-06", "home"), ("short-project", "session-with-a-long-example-name-07", "home"), ("project-with-a-very-long-example-name-06", "session-with-a-long-example-name-08", "home")]
-page = lambda name, s: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}"}
+page = lambda name, s: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": s, "name_line": s, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": {**page("Alpha", "ops-falcon"), "agents": {"ops-falcon-main": "Oliver's point of contact", "ops-falcon-engineer": "builds"}, "back_agents": {"ops-falcon-engineer": "builds"}},
     **{f"projects/{n}": {**page(n, s), "org": org} for n, s, org in LONGP}}}))
@@ -576,8 +578,10 @@ with sync_playwright() as p:
             check(f"{tag}: a numbered step row draws one numbered list with a copy block under each of its two commands, inside the screen, in the code font", sl == [], sl)
             if HSHOTS and (w, scheme) == (360, "light"):
                 pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = 'none')"); pg.locator("#task-a-68").screenshot(path=os.path.join(HSHOTS, "step-home-yourmove-360-light.png"))
+                pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = '')")      # the checks below need them back
             if HSHOTS and (w, scheme) == (360, "light"):
                 pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = 'none')"); pg.locator("#task-a-67").screenshot(path=os.path.join(HSHOTS, "draft-home-yourmove-360-light.png"))
+                pg.evaluate("document.querySelectorAll('header, .conn, #reload, #totop').forEach(e => e.style.display = '')")      # the checks below need them back
             sw, vw, wide = pg.evaluate(WIDE)
             check(f"{tag}: the page is the screen's width with every fold open and every ask form shown", sw == vw == w, (sw, vw, wide))
             rf = pg.evaluate(ROWFIT)
@@ -761,28 +765,40 @@ with sync_playwright() as p:
             f.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true})); return {v: f.querySelector('input[name=back]').value, id: li ? li.id : null, p: location.pathname} })()""")
         check(f"home answer {w}: the form's back is the page's own path alone, with no row fragment (the page stays where it is)", bk["id"] and bk["v"] == bk["p"], bk)
         ctx.close()
-    # ---- Ctrl+Enter sends: in a home row's answer box it presses the form's main button (Send on a decision, Done on a step); Enter alone does not; an IME composition does not; a disabled button is left alone ----
-    ctx = br.new_context(viewport={"width": 390, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(300)
-    pg.evaluate("""() => { window.__sub = []; document.querySelectorAll('form.hanswer').forEach(f => { f.hidden = false; f.querySelector('input[name=token]').value = 'T'; f.querySelectorAll('button').forEach(b => b.disabled = false);
-        f.addEventListener('submit', e => { e.preventDefault(); window.__sub.push((f.classList.contains('hstep') ? 'step:' : 'ask:') + (e.submitter ? e.submitter.value : '?')) }) }) }""")
+    # ---- Enter sends (9b9ad3b34): in a home row's answer box a desktop Enter, or Ctrl/Cmd+Enter, presses the form's first button[name=act] (Confirm on a decision, the note's arrow on a step) and Shift+Enter is a new line; on a touch screen Enter is a new line; an IME composition sends nothing; a disabled button is left alone ----
+    ARM = """() => { window.__sub = []; document.querySelectorAll('form.hanswer').forEach(f => { f.hidden = false; f.querySelector('input[name=token]').value = 'T'; f.querySelectorAll('button').forEach(b => b.disabled = false);
+        f.addEventListener('submit', e => { e.preventDefault(); window.__sub.push((f.classList.contains('hstep') ? 'step:' : 'ask:') + (e.submitter ? e.submitter.value : '?')) }) }) }"""
     SUBS = "() => window.__sub.slice()"
     DEC, STEP = "form.hanswer:not(.hstep) textarea", "form.hanswer.hstep textarea"
+    ctx = br.new_context(viewport={"width": 390, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(300)
+    pg.evaluate(ARM)
     check("ctrl+enter home: the board page has a decision box and a step box, and the decision's button reads Confirm, not Send as my answer", pg.locator(DEC).count() > 0 and pg.locator(STEP).count() > 0 and "Send as my answer" not in PAGES["board"].read_text(encoding="utf-8") and pg.locator("form.hanswer:not(.hstep) button.done[value=answer]").first.text_content() == "Confirm")
-    pg.locator(DEC).first.click(); pg.keyboard.type("one"); pg.keyboard.press("Enter"); pg.keyboard.type("two")
-    check("ctrl+enter home: Enter alone makes a new line and sends nothing", pg.locator(DEC).first.input_value() == "one\ntwo" and pg.evaluate(SUBS) == [], (pg.locator(DEC).first.input_value(), pg.evaluate(SUBS)))
-    pg.evaluate("""() => { const t = document.querySelector('form.hanswer:not(.hstep) textarea'); window.__ime = [t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true})),
-        t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', ctrlKey: true, keyCode: 229, bubbles: true, cancelable: true}))] }""")
-    check("ctrl+enter home: Ctrl+Enter during an IME composition (isComposing, or keyCode 229) sends nothing and is not cancelled", pg.evaluate(SUBS) == [] and pg.evaluate("window.__ime") == [True, True], (pg.evaluate(SUBS), pg.evaluate("window.__ime")))
+    pg.locator(DEC).first.click(); pg.keyboard.type("one"); pg.keyboard.press("Shift+Enter"); pg.keyboard.type("two")
+    check("ctrl+enter home: Shift+Enter makes a new line and sends nothing", pg.locator(DEC).first.input_value() == "one\ntwo" and pg.evaluate(SUBS) == [], (pg.locator(DEC).first.input_value(), pg.evaluate(SUBS)))
+    pg.evaluate("""() => { const t = document.querySelector('form.hanswer:not(.hstep) textarea'); window.__ime = [{ctrlKey: true, isComposing: true}, {ctrlKey: true, keyCode: 229}, {isComposing: true}, {keyCode: 229}]
+        .map(o => t.dispatchEvent(new KeyboardEvent('keydown', Object.assign({key: 'Enter', bubbles: true, cancelable: true}, o)))) }""")
+    check("ctrl+enter home: Enter and Ctrl+Enter during an IME composition (isComposing, or keyCode 229) send nothing and are not cancelled", pg.evaluate(SUBS) == [] and pg.evaluate("window.__ime") == [True] * 4, (pg.evaluate(SUBS), pg.evaluate("window.__ime")))
     pg.keyboard.press("Control+Enter")
     check("ctrl+enter home: Ctrl+Enter in a decision box presses Send (act=answer)", pg.evaluate(SUBS) == ["ask:answer"], pg.evaluate(SUBS))
     pg.keyboard.press("Meta+Enter")
-    check("ctrl+enter home: Cmd+Enter does the same", pg.evaluate(SUBS) == ["ask:answer", "ask:answer"], pg.evaluate(SUBS))
+    check("ctrl+enter home: Cmd+Enter does the same", pg.evaluate(SUBS) == ["ask:answer"] * 2, pg.evaluate(SUBS))
+    pg.keyboard.press("Enter")
+    check("ctrl+enter home: Enter alone does the same on a desktop, and leaves the text as it was", pg.evaluate(SUBS) == ["ask:answer"] * 3 and pg.locator(DEC).first.input_value() == "one\ntwo", (pg.evaluate(SUBS), pg.locator(DEC).first.input_value()))
     pg.locator(STEP).first.click(); pg.keyboard.press("Control+Enter")
-    check("ctrl+enter home: Ctrl+Enter in a step's box presses its Done (the main button)", pg.evaluate(SUBS)[-1] == "step:done" and len(pg.evaluate(SUBS)) == 3, pg.evaluate(SUBS))
-    pg.evaluate("document.querySelector('form.hanswer.hstep button[value=done]').disabled = true"); pg.keyboard.press("Control+Enter")
-    check("ctrl+enter home: a disabled main button is left alone: nothing is sent", len(pg.evaluate(SUBS)) == 3, pg.evaluate(SUBS))
-    tt = pg.evaluate("[document.querySelector('form.hanswer:not(.hstep) button[value=answer]').title, document.querySelector('form.hanswer.hstep button[value=done]').title]")
-    check("ctrl+enter home: the main buttons carry the key as their hover title", all(x in ("Ctrl+Enter", "\u2318+Enter") for x in tt), tt)
+    check("ctrl+enter home: Ctrl+Enter in a step's box presses its arrow (the note), not the Done chip above it", pg.evaluate(SUBS)[3:] == ["step:note"], pg.evaluate(SUBS))
+    pg.keyboard.press("Enter")
+    check("ctrl+enter home: Enter alone in a step's box does the same", pg.evaluate(SUBS)[3:] == ["step:note"] * 2, pg.evaluate(SUBS))
+    pg.evaluate("document.querySelector('form.hanswer.hstep button[value=note]').disabled = true"); pg.keyboard.press("Control+Enter"); pg.keyboard.press("Enter")
+    check("ctrl+enter home: a disabled arrow is left alone: nothing is sent", len(pg.evaluate(SUBS)) == 5, pg.evaluate(SUBS))
+    tt = pg.evaluate("['form.hanswer:not(.hstep) textarea', 'form.hanswer:not(.hstep) button[value=answer]', 'form.hanswer.hstep textarea', 'form.hanswer.hstep button[value=note]', 'form.hanswer.hstep button[value=done]'].map(s => document.querySelector(s).title)")
+    check("ctrl+enter home: no box or button says its key in a hover title", tt == [""] * 5, tt)
+    ctx.close()
+    ctx = br.new_context(viewport={"width": 390, "height": 900}, has_touch=True, is_mobile=True); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(300)
+    pg.evaluate(ARM)
+    pg.locator(DEC).first.click(); pg.keyboard.type("one"); pg.keyboard.press("Enter"); pg.keyboard.type("two")
+    check("ctrl+enter home, touch screen: Enter alone makes a new line and sends nothing", pg.locator(DEC).first.input_value() == "one\ntwo" and pg.evaluate(SUBS) == [], (pg.locator(DEC).first.input_value(), pg.evaluate(SUBS)))
+    pg.keyboard.press("Control+Enter")
+    check("ctrl+enter home, touch screen: Ctrl+Enter still sends", pg.evaluate(SUBS) == ["ask:answer"], pg.evaluate(SUBS))
     ctx.close()
 
     ctx = br.new_context(viewport={"width": 390, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(100)
@@ -796,7 +812,7 @@ with sync_playwright() as p:
     pg.goto(PAGES["board"].as_uri() + "?sent=decision&item=" + "%3Cimg%20src%3Dx%3E"); pg.wait_for_timeout(100)
     check("home answer: an item that is not an id's shape is not shown at all", pg.evaluate("document.querySelector('p.isent').textContent").startswith("Sent: your answer") and pg.evaluate("document.querySelector('p.isent img')") is None)
     pg.goto(PAGES["board"].as_uri() + "?sent=nonsense&item=a1")
-    check("home answer: an unknown ?sent= code shows no notice", pg.evaluate("document.querySelector('p.isent')") is None)
+    check("home answer: an unknown ?sent= code shows no notice", pg.evaluate("document.querySelector('p.isent:not([role=alert])')") is None)
     ctx.close()
     # ---- the project page's rows are the home page's: the same fit at 360 and 412 px, light and dark, every fold open ----
     for scheme in ("light", "dark"):
@@ -845,7 +861,7 @@ with sync_playwright() as p:
         check(f"project page answer {w}: a row's answer form sends back the project page's own path alone, with no row fragment", bk and bk["id"] and bk["v"] == bk["p"], bk)
         ctx.close()
     ctx = br.new_context(viewport={"width": 390, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["project page"].as_uri() + "?sent=nonsense&item=a1"); pg.wait_for_timeout(100)
-    check("project page answer: an unknown ?sent= code shows no notice", pg.evaluate("document.querySelector('p.isent')") is None)
+    check("project page answer: an unknown ?sent= code shows no notice", pg.evaluate("document.querySelector('p.isent:not([role=alert])')") is None)
     ctx.close()
     # ---- the reload button (on every page): the same round 44 px button as Back to
     # top, 10 px above it, on the same right edge, at every width, scrolled or not, with the title bar clear of it; a click reloads the page (a marker set on
@@ -942,7 +958,7 @@ with sync_playwright() as p:
         check(f"{tag}: every panel card's text starts at the same left edge: Machines, Runners, Anchor hub and Audit labels, the Audit card's name and the GitHub calls card (the Audit now link sits at the right end of the name row)",
               ref is not None and near(a["machines"]) and near(a["runners"]) and near(a["anchorhub"]) and near(a["audit"]) and near(a["name"]) and len({x for c in a["cards"] for x in c}) == 1, a)
         check(f"{tag}: the Audit card is named 'Audits' (a link to the Audits page) with the Audit now link on the name's row, to its right, vertically centred and at the card's right padding; the eight group names start at Anchor hub's left x, one under the other, under the name row, each with its number of audits and its findings in 24 hours (a dash for the two groups that keep no log)",
-              a["auditLabels"] == ["Silence", "Filing", "Wording", "Dates", "Proof and patterns", "Pages and agents", "Fleet and services", "Text and rules"] and a["auditValues"][::2] == ["7", "12", "12", "3", "2", "5", "5", "5"]
+              a["auditLabels"] == ["Silence", "Filing", "Wording", "Dates", "Proof and patterns", "Pages and agents", "Fleet and services", "Text and rules"] and a["auditValues"][::2] == ["12", "17", "10", "3", "2", "5", "5", "5"]
               and a["auditValues"][1::2] == ["1", "2", "1", "0", "0", "0", "\u2013", "\u2013"] and a["auditName"] == ["Audits \u2197", "/audits"] and ref is not None and near(a["audit"]) and near(a["name"]) and a["auditOrder"] == [True, True, True, True, True, True], a)
         b = a["btn"]
         check(f"{tag}: Audit now reads as a text link, not a button: a <button type=button> with no class, the accent (--acc) as text, no border, no fill, no padding, the card's 12px text at weight 400, no underline at rest, no taller than the name row",
@@ -1085,7 +1101,11 @@ with sync_playwright() as p:
         pg.hover("#panel-open"); pg.click("#panel-open"); pg.wait_for_timeout(200)
         pg.reload(); pg.wait_for_timeout(200); check(f"{tag}: pinned by hand, then a reload: it is pinned (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel"), pg.evaluate(CLS))
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(300); check(f"{tag}: unpinned by hand, then a reload", closed(pg))
-        pg.reload(); pg.wait_for_timeout(200); check(f"{tag}: ... it is pinned again (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and pg.evaluate("localStorage.length") == 0, pg.evaluate(CLS))
+        pg.reload(); pg.wait_for_timeout(200)
+        # two things are stored: the folds opened above, and the reports of rows that could read no send token (the file has no server: send_js.py keeps what it cannot deliver). Nothing holds the panel
+        kept = pg.evaluate("Object.keys(localStorage).filter(k => !k.startsWith('stackshot.fold.') && k !== 'ss-send-reports')")
+        why = pg.evaluate("JSON.parse(localStorage.getItem('ss-send-reports') || '[]').map(q => q.d.reason)")
+        check(f"{tag}: ... it is pinned again (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and kept == [] and set(why) <= {"no-token"}, (pg.evaluate(CLS), kept, why))
         pg2 = ctx.new_page(); pg2.goto(BOARD + "#anchorhub"); pg2.wait_for_timeout(300)
         check(f"{tag}: a link to #anchorhub pins the panel and shows it", pg2.evaluate(CLS) == ["panel-pin"] and pg2.evaluate(VIS, "#anchorhub"), pg2.evaluate(CLS))
         ctx.close()
@@ -1184,8 +1204,9 @@ with sync_playwright() as p:
     # ---- the answer forms do not flicker on load: drawn visible from the first paint with their buttons disabled and the link hidden; enabled when /answer-tokens answers;
     # a row that gets no token (an empty answer, an error, a redirect) hides its form (the row's title still links its item page); a step form's buttons are enabled with its token, an answer form's Send waits for a pick or a note. The token request is held by the test and answered after the first paint is measured ----
     gids = sorted(set(re.findall(r'data-gid="([^"]+)"', h1)))
-    FM = """() => [...document.querySelectorAll('form.hanswer')].map(f => ({v: f.getBoundingClientRect().height > 0 && getComputedStyle(f).display !== 'none', d: [...f.querySelectorAll('button')].every(b => b.disabled),
-        e: [...f.querySelectorAll('button')].every(b => b.hasAttribute('data-needs-text') ? b.disabled : !b.disabled), step: f.classList.contains('hstep'), t: f.querySelector('input[name=token]').value, k: !!f.nextElementSibling && getComputedStyle(f.nextElementSibling).display !== 'none'}))"""
+    FM = """() => [...document.querySelectorAll('form.hanswer')].map(f => ({v: f.getBoundingClientRect().height > 0 && getComputedStyle(f).display !== 'none', d: [...f.querySelectorAll('button')].filter(b => b.type === 'submit').every(b => b.disabled) && !!f.querySelector('button[type=submit]'),
+        o: [...f.querySelectorAll('button')].filter(b => b.type !== 'submit').every(b => b.matches('.xp-b, .attach-btn')),
+        e: [...f.querySelectorAll('button')].filter(b => b.type === 'submit').every(b => b.hasAttribute('data-needs-text') ? b.disabled : !b.disabled), step: f.classList.contains('hstep'), t: f.querySelector('input[name=token]').value, k: !!f.nextElementSibling && getComputedStyle(f.nextElementSibling).display !== 'none'}))"""
     for w in (360, 1440):
         for mode in ("tokens", "empty", "error", "redirect"):
             tag = f"answer forms {w} {mode}"
@@ -1200,7 +1221,7 @@ with sync_playwright() as p:
             pg.goto("http://board.test/", wait_until="domcontentloaded"); pg.wait_for_timeout(300)
             first = pg.evaluate(FM)
             check(f"{tag}: at the first paint every answer form is visible, its buttons disabled, its link hidden, no token (no other list shows for a frame)",
-                  len(first) >= 5 and all(x["v"] and x["d"] and not x["k"] and x["t"] == "" for x in first) and len(held) == 1, (first[:2], len(held)))
+                  len(first) >= 5 and all(x["v"] and x["d"] and x["o"] and not x["k"] and x["t"] == "" for x in first) and len(held) == 1, (first[:2], len(held)))
             check(f"{tag}: the step rows are drawn at the first paint too", pg.evaluate("[65, 66, 67].every(n => document.querySelector('#task-a-' + n + ' form.hstep'))"))
             for rt in held:
                 if mode == "tokens": rt.fulfill(status=200, content_type="application/json", body=json.dumps({g: "TOK-" + g for g in gids}))
@@ -1237,7 +1258,7 @@ with sync_playwright() as p:
             note = pg.evaluate("document.querySelector('p.isent') && document.querySelector('p.isent').textContent")
             if then_q is None: check(f"{tag}: the notice names who takes it", note and note.endswith(f"Done: {nm} takes it from here."), (nm, note))
             else: check(f"{tag}: the generic line is shown, the unknown name never", note and "Mallory" not in note and note.endswith("Done: the item goes on to its next mover."), note)
-            st = pg.evaluate("(() => { const li = document.getElementById('task-a-65'); const d = [...li.querySelectorAll('form.hstep button')].every(b => b.disabled); return {d: d, o: document.querySelector('#task-a-66 form.hstep button[value=done]').disabled === false} })()")
+            st = pg.evaluate("(() => { const li = document.getElementById('task-a-65'); const bs = [...li.querySelectorAll('form.hstep button')].filter(b => b.type === 'submit'), d = bs.length >= 2 && bs.every(b => b.disabled); return {d: d, o: document.querySelector('#task-a-66 form.hstep button[value=done]').disabled === false} })()")
             check(f"{tag}: the stale row's Send stays disabled after the token arrives, nothing else on the page is held back", st["d"] and st["o"], st)
             ctx.close()
     ctx = br.new_context(viewport={"width": 360, "height": 900}, java_script_enabled=False); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri())
@@ -1327,7 +1348,8 @@ with sync_playwright() as p:
       return {n: document.querySelectorAll('ul.inext > li').length, ul: rc(ul), boxes: [...document.querySelectorAll('ul.inext .cb')].map(rc), texts: [...document.querySelectorAll('ul.inext .cl-b')].map(rc),
               doneColor: cs(done.querySelector('.cl-t')).color, dropColor: cs(drop.querySelector('.cl-t')).color, doneBox: [cs(done.querySelector('.cb')).backgroundColor, cs(done.querySelector('.cb')).borderTopColor, cs(done.querySelector('.cb')).color], dropBox: [cs(drop.querySelector('.cb')).backgroundColor, cs(drop.querySelector('.cb')).borderTopColor, cs(drop.querySelector('.cb')).color], dropOpacity: cs(drop).opacity, okWord: cs(done.querySelector('.cl-by b')).color, dropWord: cs(drop.querySelector('.cl-by b')).fontWeight, doneWord: cs(done.querySelector('.cl-by b')).fontWeight, openColor: cs(open.querySelector('.cl-t')).color, dropDeco: cs(drop.querySelector('.cl-t')).textDecorationLine, doneDeco: cs(done.querySelector('.cl-t')).textDecorationLine,
               openDeco: cs(open.querySelector('.cl-t')).textDecorationLine, by: [...document.querySelectorAll('ul.inext .cl-by')].map(e => [e.textContent, cs(e).color, cs(e).fontSize, rc(e)]), page: cs(document.body).backgroundColor,
-              inputs: document.querySelectorAll('ul.inext input').length, sr: [...document.querySelectorAll('ul.inext .sr')].map(e => [e.textContent, e.getBoundingClientRect().width, cs(e).position]),
+              folded: [...document.querySelectorAll('details.iearlier ul.inext > li')].map(li => li.className), shown: [...document.querySelectorAll('ul.inext')].filter(u => !u.closest('details.iearlier')).flatMap(u => [...u.children].map(li => li.className)),
+          inputs: document.querySelectorAll('ul.inext input').length, sr: [...document.querySelectorAll('ul.inext .sr')].map(e => [e.textContent, e.getBoundingClientRect().width, cs(e).position]),
               glyphs: [...document.querySelectorAll('ul.inext .cb')].map(e => [e.textContent, cs(e).borderTopWidth, cs(e).width])}; }"""
     CLSHOTS = os.environ.get("PHONE_WIDTH_SHOTS", "")
     for scheme, w in (("light", 360), ("light", 412), ("dark", 360), ("dark", 412)):
@@ -1337,16 +1359,18 @@ with sync_playwright() as p:
         tag = f"checklist {w} {scheme}"
         check(f"{tag}: five steps, a list inside the screen, each box and each text block inside it, the box left of its text", cl["n"] == 5 and cl["ul"][0] >= 0 and cl["ul"][2] <= w + 0.5
               and all(b[0] >= 0 and b[2] <= w + 0.5 for b in cl["boxes"] + cl["texts"]) and all(b[2] <= t[0] + 0.5 for b, t in zip(cl["boxes"], cl["texts"])), cl)
+        check(f"{tag}: the newest done step stands above the two open ones, the earlier done and dropped ones are folded behind one line",
+              cl["folded"] == ["cl-done", "cl-dropped"] and cl["shown"] == ["cl-done", "cl-open", "cl-open"], (cl["folded"], cl["shown"]))
         check(f"{tag}: the boxes are drawn by CSS (a bordered square, a check or a cross in it), the checklist holds no input, and a screen reader hears To do / Done / Dropped",
-              cl["inputs"] == 0 and [g[0] for g in cl["glyphs"]] == ["", "", "✓", "✓", "×"] and all(g[1] != "0px" and g[2] in ("17px", "17.0px") for g in cl["glyphs"])
-              and [x[0] for x in cl["sr"]] == ["To do: ", "To do: ", "Done: ", "Done: ", "Dropped: "] and all(x[1] <= 2 and x[2] == "absolute" for x in cl["sr"]), cl["glyphs"] + cl["sr"])
+              cl["inputs"] == 0 and [g[0] for g in cl["glyphs"]] == ["✓", "×", "✓", "", ""] and all(g[1] != "0px" and g[2] in ("17px", "17.0px") for g in cl["glyphs"])
+              and [x[0] for x in cl["sr"]] == ["Done: ", "Dropped: ", "Done: ", "To do: ", "To do: "] and all(x[1] <= 2 and x[2] == "absolute" for x in cl["sr"]), cl["glyphs"] + cl["sr"])
         check(f"{tag}: a done step's text is at full strength (the open text's colour), a dropped one is muted and struck through, an open one is neither", cl["doneColor"] == cl["openColor"] and cl["dropColor"] != cl["openColor"] and cl["dropDeco"] == "line-through"
               and cl["doneDeco"] == "none" and cl["openDeco"] == "none", (cl["doneColor"], cl["openColor"], cl["dropDeco"], cl["doneDeco"]))
         check(f"{tag}: the done step's text and its byline stay readable (4.5:1 at least)", contrast(cl["doneColor"], cl["page"], cl["page"]) >= 4.5 and all(contrast(x[1], cl["page"], cl["page"]) >= 4.5 for x in cl["by"][:2]), (cl["doneColor"], cl["by"], cl["page"]))
         check(f"{tag}: a done box is filled with the green token and its tick is the page colour, a dropped box is empty with a grey border and cross, dropped sits at .75, 'done' is green and both verbs bold",
               cl["doneBox"][0] == cl["doneBox"][1] != cl["page"] and cl["doneBox"][2] == cl["page"] and cl["dropBox"][0] in ("rgba(0, 0, 0, 0)", "transparent") and cl["dropBox"][1] == cl["dropBox"][2] and cl["dropOpacity"] == "0.75"
               and cl["okWord"] == cl["doneBox"][1] and cl["dropWord"] == "600" and cl["doneWord"] == "600", cl)
-        check(f"{tag}: done and dropped steps each say 'done by' / 'dropped by', who and when, under the text, inside the screen", [x[0].split(" · ")[0] for x in cl["by"]] == ["done by ops-falcon-engineer", "done by Oliver", "dropped by ops-falcon-engineer"] and all(x[3][2] <= w + 0.5 for x in cl["by"]) and all(x[0].count(" · ") == 1 for x in cl["by"]), cl["by"])
+        check(f"{tag}: done and dropped steps each say 'done' / 'dropped', who (a person by name, a session not named) and when, under the text, inside the screen", [x[0].split(" · ")[0] for x in cl["by"]] == ["done", "dropped", "done by Oliver"] and all(x[3][2] <= w + 0.5 for x in cl["by"]) and all(x[0].count(" · ") == 1 for x in cl["by"]), cl["by"])
         if CLSHOTS and (scheme, w) in (("light", 412), ("dark", 360)):
             os.makedirs(CLSHOTS, exist_ok=True)
             pg.evaluate("document.querySelectorAll('#reload, #totop').forEach(e => e.style.display = 'none')"); pg.locator("details#next").scroll_into_view_if_needed()
@@ -1493,17 +1517,22 @@ with sync_playwright() as p:
     ctx = br.new_context(viewport={"width": 1300, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(100)
     check("board 1300: the h1 (logo and title) is wrapped in one link whose href is exactly '/'", pg.evaluate("[...document.querySelectorAll('header.top .site a')].map(a => a.getAttribute('href'))") == ["/"] and pg.evaluate("getComputedStyle(document.querySelector('header.top .site')).fontSize") == "17px")
     ctx.close()
-    # the Runners column: each machine's runners one per line, top to bottom (a single column), at a desktop width and at phone widths, light and dark
+    # the Runners column: each machine's runners one per line, top to bottom: a single column at phone widths, two side by side at a desktop width (8575ca90d, 57a88d3e4), light and dark
     RL = """() => [...document.querySelectorAll('ul.rl')].map(ul => [...ul.children].map(li => { const r = li.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.bottom), Math.round(r.right)]; }))"""
+    down = lambda c: len({x[0] for x in c}) == 1 and all(c[i][1] >= c[i - 1][2] - 1 for i in range(1, len(c)))      # one left edge, each below the one before
     for nm, f in RUNNER_LISTS.items():
         for scheme in ("light", "dark"):
             for w in (360, 412, 1280, 1440):
                 ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme); pg = ctx.new_page(); pg.goto(f.as_uri()); pg.wait_for_timeout(50)
                 lists, (sw, vw, wide) = pg.evaluate(RL), pg.evaluate(WIDE)
                 six = next((l for l in lists if len(l) == 6), None)
-                check(f"{nm} {w} {scheme}: the six runners of one machine stand one per line, top to bottom (one left edge, each below the one before)",
-                      six is not None and len({x[0] for x in six}) == 1 and all(six[i][1] >= six[i - 1][2] - 1 for i in range(1, 6)), lists)
-                check(f"{nm} {w} {scheme}: every runner list is a single column, inside the screen", all(len({x[0] for x in l}) == 1 and max(x[3] for x in l) <= w for l in lists if l), lists)
+                if w < 800:
+                    check(f"{nm} {w} {scheme}: the six runners of one machine stand one per line, top to bottom (one left edge, each below the one before)", six is not None and down(six), lists)
+                    check(f"{nm} {w} {scheme}: every runner list is a single column, inside the screen", all(len({x[0] for x in l}) == 1 and max(x[3] for x in l) <= w for l in lists if l), lists)
+                else:
+                    check(f"{nm} {w} {scheme}: the six runners of one machine stand in two columns side by side, three each, one per line, top to bottom",
+                          six is not None and down(six[:3]) and down(six[3:]) and six[3][0] >= max(x[3] for x in six[:3]) and abs(six[3][1] - six[0][1]) <= 1, lists)
+                    check(f"{nm} {w} {scheme}: no runner list has more than two columns, all inside the screen", all(len({x[0] for x in l}) <= 2 and max(x[3] for x in l) <= w for l in lists if l), lists)
                 check(f"{nm} {w} {scheme}: the page is the screen's width (no sideways scroll)", sw == vw == w, (sw, vw, wide))
                 ctx.close()
     # ---- the pages' header: every page starts with home's header, the title, the five count cards and the search box, inside the screen at phone widths and wide,
@@ -1558,7 +1587,8 @@ with sync_playwright() as p:
     BTN_FILES = {}
     for _nm, _html in BTN_PAGES.items():
         BTN_FILES[_nm] = OUT / ("btn-page-" + re.sub(r"\W+", "-", _nm).strip("-") + ".html"); BTN_FILES[_nm].write_text(_html, encoding="utf-8")
-    check("the buttons: every page's hover rule is inside @media(hover:hover) and the .warn edge is kept on hover", all(re.search(r"@media\(hover:hover\)\{\.b:hover:not\(:disabled\)\{[^}]*\}\.b\.warn:hover:not\(:disabled\)\{border-color:var\(--warn\)\}\}", h) and not re.search(r"(?<!\{)\.b:hover:not\(:disabled\)", h) for h in BTN_PAGES.values()))
+    bare = lambda h: re.sub(r"@media\(hover:hover\)\{(?:[^{}]*\{[^{}]*\})*\}", "", h)      # the page without its hover blocks
+    check("the buttons: every page's hover rule is inside @media(hover:hover) and the .warn edge is kept on hover", all(re.search(r"@media\(hover:hover\)\{\.b:hover:not\(:disabled\)\{[^}]*\}\.b\.warn:hover:not\(:disabled\)\{border-color:var\(--warn\)\}\}", h) and ".b:hover:not(:disabled)" not in bare(h) for h in BTN_PAGES.values()))
     check("the buttons: no page carries the Primary, Standard or Quiet button class or rule", all(not re.search(r"\.b\.(?:pri|std|qt|sm|xs)\b|class=\"b (?:pri|std|qt|sm|xs)\b", h) for h in BTN_PAGES.values()))
     BTNS = """() => {
       const cs = getComputedStyle, col = v => { const e = document.createElement('span'); e.style.color = v; document.body.appendChild(e); const c = cs(e).color; e.remove(); return c; };
@@ -1571,12 +1601,19 @@ with sync_playwright() as p:
         out.push({tag: el.tagName.toLowerCase(), id: el.id, cls: el.className, text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 20), vis: s.visibility === 'visible', inPanel: !!el.closest('#panel'),
           w: r.width, h: r.height, left: r.left, right: r.right, bw: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth], bs: [s.borderTopStyle, s.borderRightStyle, s.borderBottomStyle, s.borderLeftStyle],
           bc: s.borderTopColor, bg: s.backgroundColor, bgAlpha: alpha(s.backgroundColor), color: s.color, fs: s.fontSize, fw: s.fontWeight, radius: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius],
-          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
+          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), send: el.classList.contains('sendbtn'), attach: el.classList.contains('attach-btn'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
           sw: el.scrollWidth, cw: el.clientWidth, cardL: br ? br.left : null, cardR: br ? br.right : null, old: el.matches('.pri, .std, .qt, .sm, .xs')});
       }
       return {pOpen, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, coarse: matchMedia('(pointer: coarse)').matches, line: col('var(--line)'), mut: col('var(--mut)'), fg: col('var(--fg)'), ibd: col('var(--ibd)'), accent: col('var(--acc)'), onAcc: col('var(--on-acc)'), btns: out};
     }"""
-    seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set()}
+    solid = lambda b: b["main"] or b["done"]      # the two accent-filled looks: the composer's Send (.b.main) and the Done chip (.b.done: a step's Done, a decision's Confirm)
+    seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0, "send": 0, "clip_hover": 0}
+    # the composer's Send arrow is drawn 30 px square; its press area is 44 px, so a tap 21.5 px from its middle, on all four sides, still lands on it
+    # (a greyed arrow takes no pointer events, and send_js.py reads the press for it: they are turned on while the area is measured)
+    PRESS = """() => { const out = [...document.querySelectorAll('.b.sendbtn')].filter(el => el.getClientRects().length && el.checkVisibility({checkVisibilityCSS: true})).map(el => { el.scrollIntoView({block: 'center'}); const was = el.style.pointerEvents; el.style.pointerEvents = 'auto'; const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const miss = [[0, 0], [-21.5, 0], [21.5, 0], [0, -21.5], [0, 21.5]].filter(([dx, dy]) => { const t = document.elementFromPoint(x + dx, y + dy); return !(t && el.contains(t)); });
+      el.style.pointerEvents = was; return {w: r.width, h: r.height, miss}; });
+      window.scrollTo(0, 0); return out; }"""
     for nm, f in BTN_FILES.items():
         for scheme in ("light", "dark"):
             for w, touch in ((390, True), (1280, False)):
@@ -1590,24 +1627,29 @@ with sync_playwright() as p:
                     bt = d["btns"]; seen_btn["n"] += len(bt)
                     check(f"{tag}: the page has buttons and the pointer is {'coarse' if touch else 'fine'}", len(bt) >= 1 and d["coarse"] == touch, (len(bt), d["coarse"]))
                     bad = lambda pred: [(b["id"] or b["text"], b["cls"]) for b in bt if not pred(b)]
-                    flat = lambda b: scheme == "dark" and b["dis"] and "on" not in b["cls"].split() and "busy" not in b["cls"].split()      # the dark theme draws a disabled button flat: --dis-bg fill, --dis-fg text, full opacity (the pressed and the busy ones keep their own look)
-                    check(f"{tag}: every button has a 1 px solid outline on all four sides", not bad(lambda b: b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4), bad(lambda b: b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4))
-                    check(f"{tag}: the outline is --ibd, 3:1 on the page (a main, pressed, warn or open-panel button keeps its own edge; a disabled one in the dark theme has the flat fill's edge)", not bad(lambda b: b["on"] or b["main"] or flat(b) or b["bc"] == d["ibd"]), bad(lambda b: b["on"] or b["main"] or flat(b) or b["bc"] == d["ibd"]))
-                    check(f"{tag}: no fill at rest but the main button's (a pressed button has a light tint, a disabled one in the dark theme the flat grey)", not bad(lambda b: b["on"] or b["main"] or flat(b) or b["bgAlpha"] == 0), [(b["id"] or b["text"], b["bg"]) for b in bt if not (b["on"] or b["main"] or flat(b) or b["bgAlpha"] == 0)])
-                    check(f"{tag}: the text is --fg at full strength, the main button's --on-acc on a solid --acc fill (a disabled button in the dark theme is the flat grey text)", not bad(lambda b: b["on"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if b["main"] else b["color"] == d["fg"])), [(b["id"] or b["text"], b["color"], b["bg"], d["fg"]) for b in bt if not (b["on"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if b["main"] else b["color"] == d["fg"]))])
-                    check(f"{tag}: 13 px (the title bar's icon buttons draw a glyph, not text), weight 400 (600 on the main one), 8 px corners", not bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if b["main"] or b["strip"] else "400") and b["radius"] == ["8px"] * 4), bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if b["main"] or b["strip"] else "400") and b["radius"] == ["8px"] * 4))
+                    flat = lambda b: scheme == "dark" and b["dis"] and not b["attach"] and "on" not in b["cls"].split() and "busy" not in b["cls"].split()      # the dark theme draws a disabled button flat: --dis-bg fill, --dis-fg text, full opacity (the pressed and the busy ones keep their own look)
+                    check(f"{tag}: every button has a 1 px solid outline on all four sides", not bad(lambda b: b["attach"] or b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4), bad(lambda b: b["attach"] or b["bw"] == ["1px"] * 4 and b["bs"] == ["solid"] * 4))
+                    clips = [b for b in bt if b["attach"]]
+                    check(f"{tag}: the paperclip is a bare glyph: no outline, no fill, muted text", all(b["bw"] == ["0px"] * 4 and b["bgAlpha"] == 0 and b["color"] == d["mut"] for b in clips), [(b["bw"], b["bg"], b["color"], d["mut"]) for b in clips])
+                    check(f"{tag}: the outline is --ibd, 3:1 on the page (a main, Done, pressed, warn or open-panel button keeps its own edge; a disabled one in the dark theme has the flat fill's edge)", not bad(lambda b: b["on"] or b["attach"] or solid(b) or flat(b) or b["bc"] == d["ibd"]), bad(lambda b: b["on"] or b["attach"] or solid(b) or flat(b) or b["bc"] == d["ibd"]))
+                    check(f"{tag}: no fill at rest but the main button's and the Done chip's (a pressed button has a light tint, a disabled one in the dark theme the flat grey)", not bad(lambda b: b["on"] or solid(b) or flat(b) or b["bgAlpha"] == 0), [(b["id"] or b["text"], b["bg"]) for b in bt if not (b["on"] or solid(b) or flat(b) or b["bgAlpha"] == 0)])
+                    check(f"{tag}: the text is --fg at full strength, the main button's and the Done chip's --on-acc on a solid --acc fill (a disabled button in the dark theme is the flat grey text)", not bad(lambda b: b["on"] or b["attach"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"])), [(b["id"] or b["text"], b["color"], b["bg"], d["fg"]) for b in bt if not (b["on"] or b["attach"] or flat(b) or (b["color"] == d["onAcc"] and b["bg"] == d["accent"] if solid(b) else b["color"] == d["fg"]))])
+                    check(f"{tag}: 13 px (the title bar's icon buttons draw a glyph, not text), weight 400 (600 on the main one and the Done chip), 8 px corners", not bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if solid(b) else "400") and b["radius"] == ["8px"] * 4), bad(lambda b: (b["ico"] or b["fs"] == "13px") and b["fw"] == ("600" if solid(b) else "400") and b["radius"] == ["8px"] * 4))
                     floor = 44 if touch else 32
-                    check(f"{tag}: at least {floor} px tall{'' if not touch else ' (the tap target)'}, an icon button {floor} px square", not bad(lambda b: b["h"] >= floor - 0.01 and (not b["ico"] or abs(b["w"] - floor) < 0.01 and abs(b["h"] - floor) < 0.01)), [(b["id"] or b["text"], round(b["h"], 1), round(b["w"], 1)) for b in bt if not (b["h"] >= floor - 0.01)])
+                    check(f"{tag}: at least {floor} px tall{'' if not touch else ' (the tap target)'}, an icon button {floor} px square", not bad(lambda b: b["send"] or b["h"] >= floor - 0.01 and (not b["ico"] or abs(b["w"] - floor) < 0.01 and abs(b["h"] - floor) < 0.01)), [(b["id"] or b["text"], round(b["h"], 1), round(b["w"], 1)) for b in bt if not (b["send"] or b["h"] >= floor - 0.01)])
+                    if step == 0:
+                        press = pg.evaluate(PRESS); seen_btn["send"] += len(press)
+                        check(f"{tag}: a Send arrow is drawn 30 px square and takes a press over 44 px square", all(abs(p["w"] - 30) < 0.6 and abs(p["h"] - 30) < 0.6 and not p["miss"] for p in press), press)
                     check(f"{tag}: a disabled button is at 45% opacity, the main one at 50% (the pressed one, which is disabled to say \"this is the current choice\", stays whole); in the dark theme it is flat instead: grey fill rgb(42, 42, 44), grey text rgb(163, 162, 157), full opacity",
                           not bad(lambda b: not b["dis"] or (b["op"] == "1" and b["bg"] == "rgb(42, 42, 44)" and b["color"] == "rgb(163, 162, 157)" if flat(b) else b["op"] == ("0.5" if b["main"] else "0.45") or "on" in b["cls"].split())),
                           [(b["id"] or b["text"], b["op"], b["bg"], b["color"]) for b in bt if b["dis"] and not (b["op"] == "1" and b["bg"] == "rgb(42, 42, 44)" and b["color"] == "rgb(163, 162, 157)" if flat(b) else b["op"] == ("0.5" if b["main"] else "0.45") or "on" in b["cls"].split())])
                     check(f"{tag}: no button keeps the old Primary, Standard, Quiet or size class", not bad(lambda b: not b["old"]))
-                    fits = lambda b: (not b["vis"]) or (b["inPanel"] and not d["pOpen"]) or (b["right"] <= d["vw"] + 0.5 and b["left"] >= -0.5 and b["sw"] <= b["cw"] + 1 and (b["ico"] or b["cardL"] is None or (b["left"] >= b["cardL"] - 0.5 and b["right"] <= b["cardR"] + 0.5)))
+                    fits = lambda b: (not b["vis"]) or (b["inPanel"] and not d["pOpen"]) or (b["right"] <= d["vw"] + 0.5 and b["left"] >= -0.5 and (b["send"] or b["sw"] <= b["cw"] + 1) and (b["ico"] or b["cardL"] is None or (b["left"] >= b["cardL"] - 0.5 and b["right"] <= b["cardR"] + 0.5)))
                     check(f"{tag}: no button runs past the screen, its card or its own box", not bad(fits), [(b["id"] or b["text"], round(b["left"]), round(b["right"]), b["cardL"] and round(b["cardL"]), b["cardR"] and round(b["cardR"])) for b in bt if not fits(b)])
                     check(f"{tag}: the page does not scroll sideways", d["sw"] <= d["vw"], (d["sw"], d["vw"]))
                     if step == 0 and not touch:         # hover: the outline firms up to --fg, a light fill appears (the main button: its fill moves toward --fg)
                         picks = pg.evaluate("""() => { const o = []; for (const el of document.querySelectorAll('.b')) { const s = getComputedStyle(el), r = el.getBoundingClientRect(), p = document.getElementById('panel'), inP = !!el.closest('#panel');
-                          if (el.disabled || !r.width || s.visibility !== 'visible' || el.classList.contains('main') || el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open' || (inP && getComputedStyle(p).visibility !== 'visible')) continue;
+                          if (el.disabled || !r.width || s.visibility !== 'visible' || el.classList.contains('main') || el.classList.contains('done') || el.classList.contains('attach-btn') || el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open' || (inP && getComputedStyle(p).visibility !== 'visible')) continue;
                           el.setAttribute('data-hv', String(o.length)); o.push(el.id || el.textContent.trim().slice(0, 16)); if (o.length >= 4) break; } return o; }""")
                         for k, lab in enumerate(picks):
                             pg.hover(f'[data-hv="{k}"]'); pg.wait_for_timeout(260)
@@ -1620,6 +1662,19 @@ with sync_playwright() as p:
                             mn.hover(); pg.wait_for_timeout(260)
                             after = pg.evaluate("() => { const s = getComputedStyle(document.querySelector('.b.main:not(:disabled)')); return [s.backgroundColor, s.color]; }")
                             check(f"{tag}: hover on the main Send moves its solid fill off --acc and keeps the --on-acc label", before == d["accent"] and after[0] != d["accent"] and after[1] == d["onAcc"], (before, after, d["accent"]))
+                            pg.mouse.move(1, 1); pg.wait_for_timeout(40)
+                    if step == 0 and not touch:
+                        clip = next((x for x in pg.query_selector_all(".b.attach-btn:not(:disabled)") if x.is_visible()), None)
+                        if clip:
+                            clip.hover(); pg.wait_for_timeout(260); seen_btn["clip_hover"] += 1
+                            h = clip.evaluate("e => { const s = getComputedStyle(e), m = s.backgroundColor.match(/[\\d.]+/g).map(Number); return [s.color, s.borderTopWidth, m.length > 3 ? m[3] : 1]; }")
+                            check(f"{tag}: hover on the paperclip turns its glyph --fg, still with no outline or fill", h == [d["fg"], "0px", 0], (h, d["fg"]))
+                            pg.mouse.move(1, 1); pg.wait_for_timeout(40)
+                        dn_ = next((x for x in pg.query_selector_all(".b.done:not(:disabled)") if x.is_visible()), None)
+                        if dn_:
+                            look = "e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]"
+                            before = dn_.evaluate(look); dn_.hover(); pg.wait_for_timeout(260); after = dn_.evaluate(look); seen_btn["done_hover"] += 1
+                            check(f"{tag}: hover on the Done chip moves its solid fill off --acc and keeps the --on-acc label", before == [d["accent"], d["onAcc"]] and after[0] != d["accent"] and after[1] == d["onAcc"], (before, after, d["accent"]))
                             pg.mouse.move(1, 1); pg.wait_for_timeout(40)
                     if step == 0 and not touch and nm == "home":         # the newer-board notice is the floating #reload turned into an accent pill (class "fab new"): --acc fill, --on-acc label, a darker fill under the pointer; the strip row stays out of sight
                         pg.evaluate("() => { const c = document.getElementById('conn'); c.hidden = false; c.className = 'conn new'; document.getElementById('reload').className = 'fab new'; }"); pg.wait_for_timeout(300)      # the fill eases in over .12 s: read it after
@@ -1640,9 +1695,9 @@ with sync_playwright() as p:
                     if HSHOTS and step == 0 and scheme == "light" and nm in ("item (decision)", "runners"):
                         pg.screenshot(path=os.path.join(HSHOTS, f"buttons-{re.sub(chr(32), '-', nm)}-{w}.png"), full_page=True)
                 ctx.close()
-    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
-          {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
-          and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES), (sorted(seen_btn["labels"]), sorted(seen_btn["states"])))
+    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's panel button and Search, the paperclip, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
+          {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Summary panel", "Attach files", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
+          and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES) and seen_btn["done_hover"] > 0 and seen_btn["send"] > 0 and seen_btn["clip_hover"] > 0, (sorted(seen_btn["labels"]), sorted(seen_btn["states"]), seen_btn["done_hover"], seen_btn["send"], seen_btn["clip_hover"]))
     # ---- the color tool (shared/colortool.js, stackshot's settings in ui/colortool.py): on every page a Colors button (a bare two-color circle split by a diagonal line, no text, no frame) at the very bottom of the side panel, on the dark theme only. At 360, 390 and 412 px (touch)
     # and 800, 1100 and 1440 px it overlaps no other fixed control (the reload and Back to top buttons, the title bar's theme and panel buttons); the panel it opens is fixed in the page body, opens upward from the button, lies above the reload and Back to top
     # buttons, is not clipped by the side panel, stays inside the screen with its own scroll (at 360 px too) and holds the 14 fields (a color input and a hex box each) in boxes whose headings are the side panel's section style in the link color with the fields indented,

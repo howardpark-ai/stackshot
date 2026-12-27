@@ -108,7 +108,7 @@ from stackshot.web.routes import client_api as _rt_client
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc, recycle as recycle_svc
-from stackshot.service import released as released_svc
+from stackshot.service import released as released_svc, released_live as rlive_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import page_debt as _page_debt_svc
@@ -867,7 +867,7 @@ check("top sections: the heading is the summary, the old plain h2 is gone, no fo
 _mn = qh[qh.find('<main id="top">'):qh.find("</main>")]; _pn = qh[qh.find('<aside id="panel"'):qh.find("</aside>")]
 check("panel: one aside after the main column holds Machines, and none of it is in the main column",
       qh.count('<aside id="panel"') == 1 and qh.find("</main>") < qh.find('<aside id="panel"') and '<section id="machines">' in _pn and all(x not in _mn for x in ('id="machines"', 'id="runners"', 'id="anchorhub"')), _pn[:300])
-check("panel: the main column starts at the counts, then the four lists (For you is hidden), right after the title bar, with no For you section or jump link left",
+check("panel: the main column starts at the counts, then the four lists (no For you), right after the title bar, with no For you section or jump link left",
       re.findall(r'<(?:section|nav)\b[^>]*?\bid="([a-z-]+)"', _mn)[:6] == ["counts", "your-move", "agents-at-work", "queued-release", "waiting-list"] and "for-you" not in _mn and "For you" not in _mn and "#for-you" not in qh[qh.find("<body"):],
       re.findall(r'<(?:section|nav)\b[^>]*?\bid="([a-z-]+)"', _mn)[:8])
 check("panel: pinned on load: the body is rendered with panel-pin, the title bar's button expanded with 'Hide summary panel', the panel, edge and scrim in the markup",
@@ -3375,8 +3375,8 @@ _stored_roles.backfill((T / "store/projects.json").parent)
 # logged with no recipient and marked log_only, ruled merged by `stackshot (auto)`, a comment on the open items anchored to the
 # PR, no page owed; the item waiting on the PR still closes on its pr_merged check and releases the item after it; the keeper
 # stays on the routing page (the keeper's daily digest of automatic rulings is gone); a red result is held for the router like any message
-check("release: this checkout's own repository is read from its origin remote", released_svc._own_repo() != "", released_svc._own_repo())
-released_svc._OWN_REPO[:] = ["example-owner/stackshot"]      # the fixture's repo, whatever remote the checkout running the test has
+check("release: this checkout's own repository is read from its origin remote", rlive_svc._own_repo() != "", rlive_svc._own_repo())
+rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]      # the fixture's repo, whatever remote the checkout running the test has
 PRU = "https://github.com/example-owner/stackshot/pull/113"
 def item47(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.",
@@ -3444,9 +3444,9 @@ for why, extra in (("another sender", {"sender": "size-watch"}), ("a sender that
     nx = held47(body, k0)
     check(f"green with {why}: not log-only, held for the router, waiting for a ruling",
           st == 200 and nx and not next(n for n in routing.read("projects/alpha") if n["id"] == nx).get("ruling") and not next(n for n in routing.read("projects/alpha") if n["id"] == nx).get("log_only"), body)
-k0 = len(wait_push(0)); _or = released_svc._OWN_REPO[:]; released_svc._OWN_REPO[:] = [""]
+k0 = len(wait_push(0)); _or = rlive_svc._OWN_REPO[:]; rlive_svc._OWN_REPO[:] = [""]
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
-released_svc._OWN_REPO[:] = _or
+rlive_svc._OWN_REPO[:] = _or
 check("a checkout whose own repository cannot be read sends nothing log-only: held for the router", held47(body, k0) != "", body)
 # release.sh --repo reports another repository's release too: log-only when [released.repos] lists that repository, and for no other
 _rel47 = _cfg.CFG.get("released"); _cfg.CFG["released"] = {"repos": {"Example-Owner/Second": {"checkout": "/srv/demo/second"}}}
@@ -3482,6 +3482,7 @@ check("the digest machinery is gone: no _digest_tick, no _digest_rows, no digest
 # releases the held item scoped to its anchor, as the keeper's own `merged` would
 import types as _types
 from stackshot.anchors.anchorhub import github as ghr
+ghr.PULL_MAX_AGE = 0      # the fixtures here change a pull request's payload without moving its issue's `updated_at` (a push on GitHub moves it): every look reads the pull request
 _cfg.CFG["pilot"]["own_repos"] = ["example-owner/stackshot", "example-org/*"]
 PR48, HUB48, FOR48, BETA48 = ("https://github.com/example-owner/stackshot/pull/116", "https://github.com/example-org/board-repo",
                               "https://github.com/example-upstream/tool/pull/77", "https://github.com/example-owner/stackshot/pull/117")
@@ -3823,22 +3824,22 @@ try:
     check("pr_merged, no table: the ref is kept exactly as written", checks_svc.check_ref(f"{OLD49}#8") == f"{OLD49}#8" and checks_svc.check_dead(f"pr_merged {OLD49}#8", {f"{NEW49}#8": {"dead": "x"}}) == "")
 
     # release-green, log-only: origin old and PR new, and the reverse
-    moved49(TBL49); released_svc._OWN_REPO[:] = [OLD49]
+    moved49(TBL49); rlive_svc._OWN_REPO[:] = [OLD49]
     check("release green ok: origin old, PR new", released_svc._release_green_ok("release", newpr49(113)) and released_svc._release_green_ok("release", oldpr49(113)))
-    released_svc._OWN_REPO[:] = [NEW49]
+    rlive_svc._OWN_REPO[:] = [NEW49]
     check("release green ok: origin new, PR old (and new)", released_svc._release_green_ok("release", oldpr49(113)) and released_svc._release_green_ok("release", newpr49(113)))
     check("release green ok: still only release's own report of a PR of this repo", not released_svc._release_green_ok("size-watch", newpr49(113)) and not released_svc._release_green_ok("release", "https://github.com/someone/else/pull/113")
           and not released_svc._release_green_ok("release", "") and not released_svc._release_green_ok("release", f"https://github.com/{NEW49}/issues/113"))
     GREEN49 = "[release] PR #113 merged and deployed — a change — main at 0606060, restarted: stackshot.service, healthz ok · log /x/pr-113.log"
     for origin49, pr49, what49 in ((OLD49, newpr49(113), "origin old, PR new"), (NEW49, oldpr49(113), "origin new, PR old")):
-        released_svc._OWN_REPO[:] = [origin49]; n0 = len(wait_push(0))
+        rlive_svc._OWN_REPO[:] = [origin49]; n0 = len(wait_push(0))
         st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN49, "sender": "release", "release": "green", "pr": pr49})
         check(f"green release, {what49}: logged, not delivered, ruled merged by stackshot (auto)", st == 200 and str(body.get("result")).startswith("logged, not delivered") and "ruled merged by stackshot (auto)" in body["result"]
               and len(wait_push(0)) == n0, (st, body))
-    moved49(None); released_svc._OWN_REPO[:] = [OLD49]; n0 = len(wait_push(0))
+    moved49(None); rlive_svc._OWN_REPO[:] = [OLD49]; n0 = len(wait_push(0))
     st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN49, "sender": "release", "release": "green", "pr": newpr49(113)})
     check("green release, no table: origin old, PR new is not this repo's PR, held for the router as before", not str(body.get("result")).startswith("logged, not delivered"), body)
-    released_svc._OWN_REPO[:] = ["example-owner/stackshot"]
+    rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]
     for n in routing.read("projects/alpha"):
         if n.get("pilot") and not n.get("ruling"): routing.rule(n["id"], "dropped", reason="done with the [github.moved] checks", by="work-osprey")
     wait_push(0)
@@ -3923,7 +3924,7 @@ try:
               [(e.anchor, e.etype) for e in evs49])
 finally:
     ghr.subprocess, ghr.threading, ghr.time = _gsub, _gthr, _gtime
-    moved49(None); released_svc._OWN_REPO[:] = ["example-owner/stackshot"]; _cfg.CFG["pilot"]["own_repos"] = []; _cfg.CFG.get("anchor_hub", {}).pop("direct", None)
+    moved49(None); rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]; _cfg.CFG["pilot"]["own_repos"] = []; _cfg.CFG.get("anchor_hub", {}).pop("direct", None)
     (T / "store/anchors.json").write_text(_anc49)
 
 # ---- the owner hears what another session changed ([board] tell_owner; a builder's `next` on another

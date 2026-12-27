@@ -40,6 +40,7 @@ from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import line_forms as _forms
 from stackshot.model import ask_leaves as _askl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
@@ -55,7 +56,6 @@ from stackshot.model import item_project as _iproj
 from stackshot.model import similar as _similar
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
-from stackshot.model import owner_steps as _hs
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import migration as _mig
@@ -1223,7 +1223,7 @@ def his_step_text(item: dict[str, Any]) -> str:
     """His step of an item whatever its mover or wait: metadata.step, else his first line of next, else the Decide part of the ask."""
     m = item.get("metadata") or {}
     name = _model.item_name(m)
-    return str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _hs.decide_of(m.get("ask"))
+    return str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _forms.decide_of(m.get("ask"))
 
 
 def dated_step_plan(item: dict[str, Any]) -> "dict[str, Any] | None":

@@ -101,7 +101,7 @@ check("clean (main's tests first): once it is live the server is asked to settle
       len(s["released"]) == 1 and s["released"][0] == RELEASED_ARGS + MERGE
       and "items of PR #23: closed a1" in s["log"] and s["log"].index("done: ") < s["log"].index("items of PR #23"), (s["released"], s["log"]))
 check("clean: the items call goes through the server extra (uv run with the checkout as project, locked, the server extra), the python that has the registry database's driver, not the bare system python3",
-      len(s["uv"]) == 1 and s["uv"][0] == f"run --project {s['dir']}/box --locked --extra server python stackshot/fleet/client.py released --pr https://github.com/example-owner/stackshot/pull/23 --sha {MERGE}", s["uv"])
+      len(s["uv"]) == 1 and s["uv"][0] == f"run --project {s['dir']}/box --locked --extra server python {s['dir']}/box/stackshot/fleet/client.py released --pr https://github.com/example-owner/stackshot/pull/23 --sha {MERGE}", s["uv"])
 check("clean: no branch call besides the one lookup (the branch is already gone)", len(refchecks(s)) == 1 and not deletes(s), s["gh"])
 s = scenario("clean-uv-fails", merge="ok", uv_fail="1")
 check("uv itself fails: no item is settled, a log line says so, the release still exits 0 with its green report", s["rc"] == 0 and s["released"] == [] and "the items of PR #23 were not settled: error: uv failed" in s["log"]
@@ -1756,6 +1756,7 @@ RESULT = f"-o BatchMode=yes -o ConnectTimeout=15 {SSHH} cd ~/stackshot && python
 s = fast("unit-fwd", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md")
 check("deploy_request: one request (the merge, the last good commit to go back to), the unit started and its result read; no deploy.sh and no record copy over ssh",
       s["rc"] == 0 and unit_log(s) == [f"write {MERGE} {GOOD}", "result " + "ab" * 20] and [l for l in ssh_all(s) if "release_running" not in l] == [START, RESULT] and s["deploys"] == [] and s["lastgood"] == MERGE, (s["rc"], unit_log(s), ssh_all(s), s["log"][-600:]))
+check("deploy_request: the request is written from the released checkout, not from where the script is", (s["dir"] / "unit.checkout").read_text().splitlines() == [str(s["dir"] / "box")], (s["dir"] / "unit.checkout").read_text())
 s = fast("unit-off", merge="ok", deploy_ssh=SSHH, localdiff="docs/x.md")
 check("deploy_request off (the default): deploy.sh over ssh as before, no request", s["rc"] == 0 and unit_log(s) == [] and ssh_calls(s) == [SSH_FWD], (s["rc"], ssh_calls(s)))
 s = fast("unit-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"})

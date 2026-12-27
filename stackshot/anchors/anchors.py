@@ -500,22 +500,18 @@ def items_read() -> tuple[list[dict[str, Any]], list[str]]:
     item was left out (the anchor sweep, which would otherwise take an unreadable item's wait for no wait) asks for both."""
     out: list[dict[str, Any]] = []
     failed: list[str] = []
-    for f in glob.glob(str(STORE / "?" / "*.json")):
-        name = os.path.basename(f)
-        if name in ("machine.json", "sessions.json"):
-            continue
-        try:
-            with open(f, encoding="utf-8") as fh:
-                t = json.load(fh)
-        except Exception:
-            failed.append(f"{os.path.basename(os.path.dirname(f))}/{name}")
-            continue
-        if not isinstance(t, dict) or "id" not in t:
-            continue
-        if _cstore.is_test(t):
-            continue          # a test item is on no list of the router, the sessions page or a project's rename check
-        t["gid"] = f"{os.path.basename(os.path.dirname(f))}{t['id']}"
-        out.append(t)
+    skip = ("machine.json", "sessions.json")
+    for folder in glob.glob(str(STORE / "?")):
+        letter = os.path.basename(folder)
+        bad: list[str] = []
+        for f, t in _fc.read_json_dir(folder, failed=bad):      # a file not written since the last read is not opened again; each call gets its own dicts
+            if os.path.basename(f) in skip or not isinstance(t, dict) or "id" not in t:
+                continue
+            if _cstore.is_test(t):
+                continue          # a test item is on no list of the router, the sessions page or a project's rename check
+            t["gid"] = f"{letter}{t['id']}"
+            out.append(t)
+        failed += [f"{letter}/{os.path.basename(f)}" for f in bad if os.path.basename(f) not in skip]
     return out, sorted(failed)
 
 

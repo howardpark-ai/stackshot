@@ -8,11 +8,11 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import builtins
 import functools
 import io
-import json, os, sys, glob, datetime, re, hashlib, html as H
+import json, os, sys, datetime, re, hashlib, html as H
 from pathlib import Path
 from urllib.parse import quote
 from stackshot import paths as _paths
-from stackshot.core import store as _cstore   # is_test: a test item is read by no list
+from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
@@ -94,18 +94,6 @@ def receiver_type(st, k):
 
 
 # ---------------- text helpers (pure: no board state) ----------------
-def load_dir(d, test=False):
-    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it."""
-    out = {}
-    for p in sorted(glob.glob(os.path.join(d, "*.json"))):
-        if os.path.basename(p).startswith("."): continue
-        try: t = json.load(open(p, encoding="utf-8"))
-        except Exception: continue
-        if not isinstance(t, dict) or "id" not in t: continue      # not a task file
-        if not test and _cstore.is_test(t): continue
-        t["_path"] = p; out[str(t.get("id"))] = t
-    return out
-
 def split_outside(text, pattern):
     """Split on `pattern` matches that sit outside ( ) [ ] { } 「 」 — sessions write run-on prose; see next_steps/sentences."""
     text = str(text); out, cur, depth, i = [], "", 0, 0

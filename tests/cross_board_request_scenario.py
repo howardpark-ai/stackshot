@@ -19,7 +19,7 @@ import datetime, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="crossboardrequest-"); T = pathlib.Path(tmp)      # locked while the run lasts, removed when it ends, pass or fail
 for k in ("STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -90,12 +90,12 @@ from stackshot.waits import held
 from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
 from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
-from stackshot.web import publish as _web_publish, page_debts as _page_debts
+from stackshot.web import page_debts as _page_debts
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import checks as _checks, request_item as _request_item
 from fastmcp.exceptions import ToolError
 
-_web_publish._publish = lambda: None
+_env.no_publish()
 _page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _cfg.CFG.setdefault("board_create", {})["boards_dir"] = str(T / "boards")
@@ -253,7 +253,10 @@ fresh()
 _request_item.REFUSED_FROM = NOW - datetime.timedelta(days=1)
 fresh(); board(back="")
 refused = msg("desk-front", ASK, auth="visitor@example.com")
-check("10 a sender the caller may not use is refused and nothing is filed", "you send under your own name" in refused and not requests() and nobody(), refused)
+check("10 a member's send is refused and nothing is filed", "a member's message reaches no session" in refused and not requests() and nobody(), refused)
+fresh(); board(back="")
+refused = msg("desk-front", ASK, sender="")
+check("10 a send refused for its sender files nothing", "sender is required" in refused and not requests() and nobody(), refused)
 fresh(); board(back="")
 first = msg("desk-front", ASK)
 again = msg("desk-front", ASK)

@@ -84,6 +84,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+    from stackshot.core import lines as _jl
     from stackshot.service import gates
     from stackshot.web import server
     from stackshot.web import wiring
@@ -126,7 +127,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         return out
     def one(anchor, who, text, **kw): return list(post(anchor, who, text, **kw).values())[0]
     def rec(i, key="projects/alpha"): return next(n for n in routing.read(key) if n["id"] == i)
-    def lines(): return router._read(live.live_path())
+    def lines(): return _jl.records(live.live_path())
     class _NoLine(dict):
         """What lv() gives for a notice with no ruling line: every field reads None, so a check on it fails by name instead of the run stopping on an IndexError."""
         def __missing__(self, k): return None

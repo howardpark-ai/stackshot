@@ -30,8 +30,9 @@ from typing import Any, Callable
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
-from stackshot.model import model_guards as _mg
+from stackshot.model.line_forms import opener
 from stackshot.model import nextlines as _nl
 from stackshot.core.text import one_line as clean
 
@@ -508,13 +509,6 @@ def changes(before: dict[str, Any] | None, after: dict[str, Any] | None, closed:
 
 
 # ---------------------------------------------------------------------------------------------------------------- whose step it is
-def opener(text: Any) -> str:
-    """The name before the colon that opens a step's first line (`the owner`, `my-x`), "" when it opens with none."""
-    first = next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
-    m = _mg._NAME_RX.match(_mg._MARK_RX.sub("", first.strip().replace("**", "")))
-    return m.group("name") if m else ""
-
-
 _OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _cfg.actor_name() + r"(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
 
 
@@ -574,7 +568,7 @@ def is_his(text: Any, unnamed_is_his: bool = True) -> bool:
 def strip_opener(line: Any) -> str:
     """A step's first line without its list marker and its `<name>: ` opener (a line whose opener is wrapped in bold keeps its bold marks off): the action alone."""
     t = _MARKER.sub("", str(line or "").strip(), count=1)          # a bullet needs a space after it: "**<owner>:**" opens with bold, not a bullet
-    if not _mg._NAME_RX.match(t.replace("**", "")):
+    if not _forms.NAME_RX.match(t.replace("**", "")):
         return t
     return re.sub(rf"^\*{{0,2}}(?:{_cfg.address_alt()}[^:*]{{1,40}}):\*{{0,2}}[ \t]*", "", t, count=1).strip()
 

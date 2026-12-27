@@ -369,6 +369,7 @@ class SignedIn:
     agent: str      # the agent's name as the store writes it
     board: str      # this board's name, lower case
     sid: str        # the store's stamp of the key (agent_key_store.stamp)
+    member: str = ""      # the member whose own agent the key is marked as; "" for an unmarked key
 
 
 _KEY_IN = re.compile(rf"(?<![A-Za-z0-9._~+/-]){re.escape(_store.PREFIX)}")      # the prefix where a token could start: at the front, or after a character no bearer token holds (RFC 6750), such as a space, a tab or a quote
@@ -383,6 +384,19 @@ def is_key(token: Any) -> bool:
 def _refused(reason: str, agent: str = "?", board: str = "") -> None:
     """One `agent_key_refused` line, never held back (a refusal is a line each time): the key is never in it."""
     _access.event(REFUSED_EVENT, "refused", actor=agent, board=board, reason=reason)
+
+
+def _mark(member: Any, agent: str) -> str:
+    """The member a sign-in carries for the front door: the one the key records, only while `agent` is still that member's on this board (`member_scope.owns_agent`), asked at each sign-in. "" otherwise,
+    when that cannot be judged, and for a name an identity cannot hold: the agent then signs in as an unmarked one and reaches no personal brain."""
+    if not (isinstance(member, str) and _ident.member_shaped(member)):
+        return ""
+    try:
+        from stackshot.service import member_scope      # at the call: it imports this module
+        return member if member_scope.owns_agent(member, agent) else ""
+    except Exception as e:  # noqa: BLE001 — a mark that cannot be judged is no mark
+        print(f"agent keys: the key's member not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return ""
 
 
 def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
@@ -414,7 +428,7 @@ def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
             _refused(BOARD_NAME, _name(agent))
             return None
         _access.event(SIGNIN_EVENT, "ok", actor=_name(agent), board=board)
-        return SignedIn(agent, board, sid)
+        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent))
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked signs nobody in
         print(f"agent keys: key not checked for a sign-in: {e.__class__.__name__}", file=sys.stderr, flush=True)
         _refused(CHECK_FAILED)

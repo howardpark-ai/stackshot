@@ -2459,9 +2459,9 @@ exit 0
 os.chmod(STUB / "gh", 0o755)
 GHLOG = T / "gh.log"
 SHA40 = "ab" * 20
-def gh_sh(step, calls=False, **env):
+def gh_sh(step, calls=False, cwd=None, **env):
     GHLOG.write_text("")
-    out = step_sh(step, REPO="o/r", GITHUB_SHA=SHA40, GITHUB_STEP_SUMMARY=str(T / "summary.md"), STUB_GH_LOG=str(GHLOG), **env)
+    out = step_sh(step, cwd=cwd, REPO="o/r", GITHUB_SHA=SHA40, GITHUB_STEP_SUMMARY=str(T / "summary.md"), STUB_GH_LOG=str(GHLOG), **env)
     return (*out, GHLOG.read_text()) if calls else out
 find_st = next(st for st in prj["steps"] if st.get("id") == "find")
 ran_st = next(st for st in prj["steps"] if st.get("id") == "ran")
@@ -2524,8 +2524,8 @@ check("suitemap-refresh.yml: it runs on a schedule twice a day and by hand, on n
       sorted(rf_on) == ["schedule", "workflow_dispatch"] and len(rf_on["schedule"]) == 1 and re.fullmatch(r"\d+ 3,15 \* \* \*", rf_on["schedule"][0]["cron"]) and isinstance(sm.TRACE_MAX_AGE, int) and sm.TRACE_MAX_AGE > 12, (rf_on, sm.TRACE_MAX_AGE))
 check("suitemap-refresh.yml: its own concurrency group (not tests.yml's, so it never queues a gate run and a gate run never cancels it), and a run in progress is never cancelled by the next (the map is saved by the one that finishes)",
       rf["concurrency"] == {"group": "suitemap-refresh", "cancel-in-progress": False} and "suitemap-refresh" not in y["concurrency"]["group"], rf.get("concurrency"))
-check("suitemap-refresh.yml: the jobs are the plan, the shards, the merge and the report; the token reads the checkout alone, and only the report job may write (issues), nothing else does",
-      sorted(rj) == ["measure", "refresh", "report", "shards"] and rf["permissions"] == {"contents": "read"} and rj["report"]["permissions"] == {"issues": "write"}
+check("suitemap-refresh.yml: the jobs are the plan, the shards, the merge and the report; the token reads the checkout alone, and only the report job may write (issues), and it reads the checkout too, nothing else does",
+      sorted(rj) == ["measure", "refresh", "report", "shards"] and rf["permissions"] == {"contents": "read"} and rj["report"]["permissions"] == {"contents": "read", "issues": "write"}
       and not any("permissions" in rj[n] for n in ("shards", "measure", "refresh")), (rf.get("permissions"), sorted(rj)))
 check(f"suitemap-refresh.yml: the plan makes {sm.SHARDS} lists from the newest map and the shards are a matrix of 0..{sm.SHARDS - 1} (fail-fast off) that run their own list MEASURED, with the earlier map as --prev, and write a map of their own",
       f"suitemap.py plan --of {sm.SHARDS} --traced --map .suitemap/map.json" in next(st for st in rj["shards"]["steps"] if st.get("id") == "plan")["run"]
@@ -2557,12 +2557,12 @@ check("suitemap-refresh.yml: the map is kept and saved only when the plan, every
 merge_rf = next(st for st in rj["refresh"]["steps"] if st.get("id") == "merge")
 check("suitemap-refresh.yml: the merge step is continue-on-error (its verdict is read by the step after it) and merges every shard's map the artifacts brought", merge_rf["continue-on-error"] is True and "suitemap.py merge --map .suitemap/new.json" in merge_rf["run"] and ".suitemap/shards/shard-*.json" in merge_rf["run"], merge_rf["run"])
 # the alert: an open issue titled "the suite map refresh failed" is made or commented on when the run did not finish green, and closed by the next green run
-rep_job = rj["report"]; rep_st = rep_job["steps"][0]
+rep_job = rj["report"]; rep_st = next(st for st in rep_job["steps"] if st.get("name") == "open, update or close the issue")
 check("suitemap-refresh.yml: the report job waits for the plan, the shards and the merge, runs whatever they did, and reads their three results",
       sorted(rep_job["needs"]) == ["measure", "refresh", "shards"] and rep_job["if"] == "${{ !cancelled() && needs.shards.outputs.fresh != 'true' }}"
       and rep_job["env"]["RESULTS"] == "${{ needs.shards.result }} ${{ needs.measure.result }} ${{ needs.refresh.result }}" and rep_job["env"]["TITLE"] == "the suite map refresh failed", rep_job.get("env"))
 def alert(results, issue=""):
-    rc, out, _, log = gh_sh(rep_st, calls=True, RESULTS=results, TITLE=rep_job["env"]["TITLE"], RUN_ID="12345", STUB_GH_ISSUE=issue)
+    rc, out, _, log = gh_sh(rep_st, calls=True, cwd=CHECKOUT, RESULTS=results, TITLE=rep_job["env"]["TITLE"], RUN_ID="12345", STUB_GH_ISSUE=issue)
     return rc, [l for l in log.splitlines() if l.startswith("gh issue") and l.split()[2] != "list"]
 al = {"green, no issue": alert("success success success"), "green, issue open": alert("success success success", "7"),
       "failed, no issue": alert("success failure skipped"), "failed, issue open": alert("success failure skipped", "7"), "a shard cancelled": alert("success cancelled success"), "merge skipped": alert("success success skipped")}
@@ -2715,6 +2715,7 @@ def doc_forms(src):
     return out
 # (file, form): (number of uses, why the rule covers them). A module's own docstring (`client.__doc__`, `prj.__doc__`) is read by name and is not part of the rule.
 DOCUSE_ALLOW = {
+    ("tests/member_reach_scenario.py", "@.tool"): (1, "the suite registers a made-up tool of its own to check that an unlisted tool is refused; it reads no product docstring"),
     ("stackshot/web/tools/brief.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/get.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/files.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
@@ -2734,6 +2735,7 @@ DOCUSE_ALLOW = {
     ("tests/requestlog_scenario.py", "@.tool"): (2, "the two tools of a throwaway FastMCP instance, registered to see how a call is named in the request log; no docstring is read"),
     ("tests/board_no_agent_scenario.py", "@.tool"): (2, "the two tools of the suite's throwaway FastMCP stand-in brain (put_page and get_page); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/_frontdoor_brains.py", "@.tool"): (5, "the four tools of the throwaway FastMCP stand-in brain the several-brains front door scenario and probe run against (one has an argument named board) and the one tool of the stand-in board; no docstring is read, a client lists their descriptions from the stand-in"),
+    ("tests/agent_key_signin_scenario.py", ".add_tool("): (1, "the registration of the generated stand-in tools, beyond reading and editing pages, on one throwaway FastMCP stand-in brain of the agent-key sign-in scenario; no docstring is read, a client lists the tools from the stand-in"),
     ("tests/frontdoor_caller_only_scenario.py", ".add_tool("): (1, "the registration of one generated stand-in tool for each name of the classified catalog in the throwaway FastMCP stand-in brain the caller-only front door scenario runs against; no docstring is read, the description is given in the call"),
     ("tests/frontdoor_caller_only_scenario.py", ".from_function("): (1, "the same registration: the stand-in tool made from a function by name, with its description given in the call"),
     ("tests/frontdoor_pages_scenario.py", "@.tool"): (7, "the seven tools of the throwaway FastMCP stand-in brain the page-written front door scenario runs against; no docstring is read, a client lists their descriptions from the stand-in"),

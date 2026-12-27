@@ -97,7 +97,7 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
     from stackshot.core import config as _cfg
     _env.no_publish()
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     clock = [T0]
     _signin._ui_now = lambda: clock[0]
     if phase == "issue":

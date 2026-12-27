@@ -510,6 +510,8 @@ def part_on():
         tools_d, text_d = asyncio.run(through_door(door_settings(paths["secret"]), ALICE))
         check("front door: what the front door's transport sends (its signed identity, its bearer) is accepted by the board and the call is the member's", "get" in tools_d and "door fixture item" in text_d, (tools_d, text_d[:120]))
         from stackshot.service import member_scope as scope_
+        from stackshot.web import member_reach as reach_
+        closed_list, reach_.TOOLS = reach_.TOOLS, reach_.TOOLS | {"probe_held"}      # a member is refused a tool not listed: the probe is allowed for this check alone
         @server.mcp.tool
         def probe_held(sender: str = "") -> str:      # `sender`: the board writes a signed-in member's own into every call
             return json.dumps([oauth._who(), scope_.OWN_ONLY.get()])
@@ -522,6 +524,7 @@ def part_on():
             check("front door: ... and any other is not marked", asyncio.run(probed(None)) == [ALICE, False])
         finally:
             server.mcp.local_provider.remove_tool("probe_held")
+            reach_.TOOLS = closed_list
         e = raises(lambda: asyncio.run(through_door(door_settings(secret("wrong.key", OTHER)), ALICE)))
         check("front door: a front door that signs with another secret is refused by the board", e is not None, e)
         async def call_through_door(settings_, caller):

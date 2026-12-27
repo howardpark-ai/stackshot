@@ -80,7 +80,7 @@ jobs:
           [ -n "$SELECTED" ] || { echo "shard $SHARD has no suite"; exit 0; }
           echo "shard $SHARD: $SELECTED"
           exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" $SELECTED   # exec: a cancel's signal reaches suitemap.py
-  # A failed night is raised as an issue, and closed again by the next green run. It needs `issues: write` and nothing else; every value goes in through env.
+  # A failed night is raised as an issue, and closed again by the next green run. It reads the checkout and writes issues, nothing else; every value goes in through env.
   report:
     needs: [shards, run]
     if: ${{ !cancelled() }}
@@ -88,6 +88,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     permissions:
+      contents: read   # the checkout
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -96,17 +97,12 @@ jobs:
       RESULTS: ${{ needs.shards.result }} ${{ needs.run.result }}
       TITLE: the nightly real-registry run failed
     steps:
+      - uses: actions/checkout@v4   # the script alone
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - name: open, update or close the issue
         run: |
-          n=$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == \"$TITLE\")] | first | .number // empty") || n=
-          case $n in *[!0-9]*) n= ;; esac
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*|*" skipped "*)
-              body="The nightly run of every suite on the real registry did not finish green (shard plan, shards: $RESULTS). Run id: $RUN_ID."
-              if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"; else gh issue create --repo "$REPO" --title "$TITLE" --body "$body"; fi
-              exit 1   # the run itself ends red too, so it shows in the Actions list
-              ;;
-            *)
-              if [ -n "$n" ]; then gh issue close "$n" --repo "$REPO" --comment "A night finished green (run id $RUN_ID)."; fi
-              ;;
-          esac
+          BODY="The nightly run of every suite on the real registry did not finish green (shard plan, shards: $RESULTS). Run id: $RUN_ID." \
+          GREEN="A night finished green (run id $RUN_ID)." \
+          bash .github/scripts/run_issue.sh
