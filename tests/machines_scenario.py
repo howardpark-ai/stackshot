@@ -29,18 +29,14 @@ PARTS = ("machines", "retired_box", "new_board")
 # ================================================================ part machines: the Machines panel's machine cards
 def part_machines():
     import json, os, re, sys, pathlib, tempfile, logging, subprocess, datetime, shutil
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="machinestest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("fleet_names", f"{tmp}/names.tsv")):   # names.tsv: absent until the publisher section below writes it
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1   # names.tsv: absent until the publisher section below writes it
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1                  # never npm or GitHub
     toml += '\n[[machines_panel.packages]]\nname = "gbrain"\nowner = ""\ninstalled = "cmd:~/.bun/bin/gbrain --version"\nmachines = ["a"]\nlatest = "github-release:x/y"\n'
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, rulebook=False, rules=False)   # never the host's sala store
     for d in ("store/a", "fleet/a", "fleet/b", "fleet/d", "fleet/x", "state/site", "state/anchor-hub", "secrets", "touch"): (T / d).mkdir(parents=True)
     for L, nm, cv in (("a", "box-a", "1.7.40"), ("b", "box-c", "1.7.30"), ("d", "box-b", "1.7.40"), ("x", "box-e", "1.7.40")):
         m = {"letter": L, "fleet": nm, "claude": cv}
@@ -207,19 +203,16 @@ def part_machines():
 # ================================================================ part retired_box: a retired box has no card
 def part_retired_box():
     import json, os, re, sys, pathlib, logging, shutil
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="retiredboxtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("fleet_names", f"{tmp}/names.tsv")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1                  # never npm or GitHub
     toml += '\n[[machines_panel.packages]]\nname = "claude code"\nowner = ""\ninstalled = "fleet"\nlatest = "github-release:x/y"\n'
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False, rules=False)   # never the host's sala store
     FLEET = T / "state/clients/fleet"                                    # the one folder the server writes and the readers read
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(FLEET))
+    os.environ.update(STACKSHOT_FLEET_DIR=str(FLEET))
     for d in ("store/a", "state/site", "secrets", "touch"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     (T / "state/site/versions.latest.json").write_text(json.dumps({"claude code": "1.7.40"}))
@@ -325,19 +318,15 @@ def part_retired_box():
 
 # ================================================================ part new_board: a machine with no name and nothing to show is not listed
 def part_new_board():
-    import json, os, re, sys, pathlib, logging
-    import _scratch, _instance
+    import json, re, sys, pathlib, logging
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="newboardtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("fleet_names", f"{tmp}/names.tsv")):   # no names table
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1   # no names table
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1                  # never npm or GitHub
     toml = re.sub(r'(?ms)^\[\[machines_panel\.packages\]\].*?(?=^\[|\Z)', '', toml); assert '[[machines_panel.packages]]' not in re.sub(r'(?m)^#.*$', '', toml)      # a hosted new member's config has no package row
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, rulebook=False, rules=False)   # never the host's sala store
     for d in ("store/a", "fleet", "state/site", "secrets", "touch"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     sys.path.insert(0, STACK); logging.disable(logging.INFO)

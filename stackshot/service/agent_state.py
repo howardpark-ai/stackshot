@@ -25,7 +25,6 @@ A service module: it imports core and the standard library only. The route that 
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import threading
@@ -35,6 +34,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import nums as _nums
 
 VERB = "agent-state"        # the /client/<verb> the sender calls
 FILE = "agent-state.json"   # in <paths.state>
@@ -64,17 +64,6 @@ def too_large(length: Any) -> str:
     return f"the body is {n} bytes, over the {MAX_BYTES}-byte limit" if n > MAX_BYTES else ""
 
 
-def _num(v: Any) -> float | None:
-    """A finite number that is no bool and no larger than `NUMBER_MAX` in size, else None. A huge integer (10**400) cannot be converted to a float: that is an OverflowError, which would be a 500; here it is None, a 400."""
-    if not isinstance(v, (int, float)) or isinstance(v, bool):
-        return None
-    try:
-        f = float(v)
-    except OverflowError:
-        return None
-    return f if math.isfinite(f) and abs(f) <= NUMBER_MAX else None
-
-
 def _encodable(v: str) -> bool:
     """Can the string be written as UTF-8? A lone surrogate ("\\ud800" in JSON) parses but cannot be written: the body holding one is refused, never stored."""
     try:
@@ -101,7 +90,7 @@ def _subagent(name: str, i: int, s: Any) -> tuple[dict[str, Any] | None, str]:
         if t is None:
             return None, f"{where}: {key} is no text (a string with no lone surrogate)"
         out[key] = t
-    at = _num(s.get("at", 0))
+    at = _nums.finite_or_none(s.get("at", 0), NUMBER_MAX)
     if at is None:
         return None, f"{where}: at is a finite number of seconds"
     out["at"] = at
@@ -123,7 +112,7 @@ def _agent(name: str, a: Any) -> tuple[dict[str, Any] | None, str]:
         return None, f"{where}: state = " + " | ".join(STATES)
     if not isinstance(a.get("read"), bool):
         return None, f"{where}: read = true or false"
-    since = _num(a.get("since", 0))
+    since = _nums.finite_or_none(a.get("since", 0), NUMBER_MAX)
     why, pane = _text(a.get("why", ""), WHY_MAX), _text(a.get("pane", ""), PANE_MAX)
     if since is None or why is None or pane is None:
         return None, f"{where}: since is a number, why and pane are text"
@@ -145,7 +134,7 @@ def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
         return None, "the body is a JSON object"
     if body.get("schema") != SCHEMA or isinstance(body.get("schema"), bool):
         return None, f"schema = {SCHEMA}"
-    written = _num(body.get("written"))
+    written = _nums.finite_or_none(body.get("written"), NUMBER_MAX)
     if written is None or written <= 0:
         return None, "written = the epoch second the snapshot was made, a finite number"
     agents = body.get("agents")
@@ -198,7 +187,7 @@ def _write(snap: dict[str, Any]) -> None:
 def _newer_stored(written: float) -> bool:
     """Does the stored snapshot carry a `written` later than `written` (and not further ahead of the server's clock than `AHEAD_S`)? Then a push of `written` is older than what is kept."""
     cur = load()
-    w = _num(cur.get("written")) if cur else None
+    w = _nums.finite_or_none(cur.get("written"), NUMBER_MAX) if cur else None
     return w is not None and w > written and w <= time.time() + AHEAD_S
 
 

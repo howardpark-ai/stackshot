@@ -442,14 +442,16 @@ item(39, check="pr_merged o/r#9", su=now0 - 9 * DAY)                            
 item(40, wait_failed={"what": "check pr_merged o/r#2", "why": "its pull request was closed without being merged", "at": now0 - 3600}, su=now0 - DAY)
 item(41, su=now0 - DAY, undelivered=[{"to": "home-stew", "tag": "wait", "at": now0 - 60, "why": "no pane"}])
 item(42, needs=["team-back"], state="doing", expected_by=hrs(-5), su=now0 - DAY)                           # a doing item stored with a time that has long passed: the time is ignored
-item(43, needs=["team-back"], state="verifying", proof="the link opens", end=day(-5), su=now0 - 9 * DAY)  # a verifying item past its end
+item(43, needs=["team-back"], state="verifying", proof="the link opens", end=day(-5), su=now0 - 9 * DAY)  # a verifying item whose only day is an old stored end: nothing reads it
 item(44, status="completed", outcome="done")
 item(45, hold=True, wake=wk(-3600), su=now0 - 5 * DAY, waiting={"since": now0 - 5 * DAY, "eb": now0 - 3600, "step": 3, "at": {"1": now0 - 9e4, "2": now0 - 5e4, "3": now0 - 4e3}})   # a record the ladder wrote, at its last step
 item(46, owner=U["home-front"], needs=["external"], su=now0 - 9 * DAY)                                      # a front agent's outside wait
+item(47, needs=["team-back"], state="verifying", until=day(-5), su=now0 - 9 * DAY)                             # a verifying item past the date it waits on
 bd9 = ui_render.Board(f"{tmp}/store"); md9 = bd9.markdown(); br9 = bd9.brief()
 check("the board builds with an item of every state and none of them reads stale only because it is parked: a held item is held",
       all(bd9.item(f"a{i}")["_fresh"] == "held" for i in (34, 35, 36)), [(i, bd9.item(f"a{i}")["_fresh"]) for i in (34, 35, 36)])
-check("…a verifying item waiting on its end day, past it or not, is held too, and a doing item stored with a long-passed time reads as any doing item", bd9.item("a43")["_fresh"] == "held" and bd9.item("a42")["_fresh"] != "held", (bd9.item("a43")["_fresh"], bd9.item("a42")["_fresh"]))
+check("…a verifying item waiting on a date is held too, past it or not; an old stored end holds nothing, and a doing item stored with a long-passed time reads as any doing item",
+      bd9.item("a47")["_fresh"] == "held" and bd9.item("a43")["_fresh"] != "held" and bd9.item("a42")["_fresh"] != "held", [bd9.item(f"a{i}")["_fresh"] for i in (47, 43, 42)])
 check("board.md has no stuck word at all: no Stuck section, no ladder line, whatever the item's state", not re.search("stuck", md9, re.I), [m for m in md9.split("\n") if re.search("stuck", m, re.I)][:5])
 check("the brief has no stuck count and no stuck line", not re.search("stuck", br9, re.I), [m for m in br9.split("\n") if re.search("stuck", m, re.I)][:5])
 g_a = _wt_get.stackshot_get("a45")

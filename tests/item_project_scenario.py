@@ -32,20 +32,12 @@ tmp = _scratch.mkdtemp(prefix="itemprj-"); T = pathlib.Path(tmp)
 def mk_toml(root):
     """A config whose every path is inside `root`, with no GitHub mirror and no commit."""
     t = _instance.apply(_instance.base_toml(), owner=True)
-    t = t.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in t
-    for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
-                     ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-    t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
     t, n = re.subn(r'(?m)^git = true', 'git = false', t, count=1); assert n == 1
-    t, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{root}/no-such-root", "{root}/transcripts"]', t); assert n == 1
-    t, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", t); assert n == 1
     return t
 
 
-(T / "stackshot.toml").write_text(mk_toml(tmp), encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, mk_toml(tmp), prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "brain/ops", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-sparrow", "home-sparrow-main", "home-sparrow-engineer", "home-beta", "home-beta-main", "home-gamma", "home-gamma-main")

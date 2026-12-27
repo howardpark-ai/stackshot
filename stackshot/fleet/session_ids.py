@@ -282,21 +282,22 @@ def summary(rep: dict, apply: bool = False) -> str:
     return "\n".join(out)
 
 
-def main(a: list[str]) -> int:
-    if len(a) == 2 and a[0] == "migrate" and a[1] == "--dry-run":
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 2 and argv[0] == "migrate" and argv[1] == "--dry-run":
         _refuse_unconfigured()
         r = scan()
         print(summary(r))
         return 1 if r["errors"] else 0
-    if len(a) == 2 and a[0] == "migrate" and a[1] == "--request":
+    if len(argv) == 2 and argv[0] == "migrate" and argv[1] == "--request":
         _refuse_unconfigured()
         _prj.write_atomic(request_path(), "apply\n")
         print(f"requested: the server applies the migration at its next start and writes {_cfg.state(UNDO.format(ts='<UTC time>'))}; "
               f"undo with: stackshot session-ids rollback <that file>")
         return 0
-    if len(a) == 2 and a[0] == "rollback":
+    if len(argv) == 2 and argv[0] == "rollback":
         _refuse_unconfigured()
-        undo = Path(a[1]).expanduser().resolve()
+        undo = Path(argv[1]).expanduser().resolve()
         try:
             d = json.loads(undo.read_text(encoding="utf-8"))
             assert d.get("schema") == 1 and isinstance(d.get("changes"), list)
@@ -309,4 +310,4 @@ def main(a: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
