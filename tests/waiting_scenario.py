@@ -133,7 +133,8 @@ gone = [n for n in ("compute", "_compute", "fallback", "default_days", "agent_ho
 check("waiting.py computes no date: compute, the rollout floor and jitter, the wait's clocks, its record file and its words are gone", not gone, gone)
 gone_s = [n for n in ("_waiting_of", "_capped_note", "_due_cap_words", "_retire_afters", "RETIRE_EB_SLOP") if hasattr(server, n)]
 check("…nor does the server keep a wait reader, the capped note or the retire pass's wait reading", not gone_s, gone_s)
-check("the [waiting] defaults hold only what is still read: the cap, the basis weekday and the dated-wait minimum", set(W.DEFAULTS) == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(W.DEFAULTS))
+WAIT_KEYS = {s.key for s in W._cfg.SETTINGS if s.table == "waiting"}
+check("the [waiting] defaults hold only what is still read: the cap, the basis weekday and the dated-wait minimum", WAIT_KEYS == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(WAIT_KEYS))
 g2 = _wt_get.stackshot_get("a2"); b0 = _wt_brief.stackshot_brief()
 check("get and the brief print no `waiting:` line and no expected-by time, however old the item", "waiting:" not in g2 and "expected" not in g2.lower() and "waiting:" not in b0 and "past due" not in g2, g2)
 for i in range(1, 20): (T / f"store/a/{i}.json").unlink(missing_ok=True)
@@ -150,7 +151,7 @@ check("no waiting tick is left: it is not on the runner's table, and the server 
       [n for n in dir(server) if "wait" in n.lower()][:30])
 check("waiting.py has no ladder: no steps, no landings, no grace, no record check", not any(hasattr(W, n) for n in ("STEPS", "LANDINGS", "grace_hours", "agent_grace_hours", "stuck_to", "grace_for", "start_of", "step_due", "record_of", "record_valid", "stuck_step")),
       [n for n in dir(W) if not n.startswith("_")])
-check("the ladder's config keys are gone from the [waiting] defaults", not {"grace_hours", "agent_grace_hours", "stuck_to"} & set(W.DEFAULTS) and "grace_hours" not in toml and "agent_grace_hours" not in toml, sorted(W.DEFAULTS))
+check("the ladder's config keys are gone from the [waiting] defaults", not {"grace_hours", "agent_grace_hours", "stuck_to"} & WAIT_KEYS and "grace_hours" not in toml and "agent_grace_hours" not in toml, sorted(WAIT_KEYS))
 told.clear()
 _update_svc._update(f"a{LATE}", next="home-owner: moved on", sender="home-owner")
 check("a state change on a late item sends the server's ordinary notices only: none of tag 'wait', and it writes no record under `waiting`", not [t for t in told if t[0] == "wait"] and "waiting" not in rd(LATE)["metadata"], (told, rd(LATE)["metadata"]))

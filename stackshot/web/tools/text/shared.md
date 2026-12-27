@@ -81,8 +81,9 @@ remembers the session whose write put it there, and a later update changes only 
 step (step=…: a one-line summary, see step below); his item page shows it in Your step as its own block with a copy
 button. The command goes inside the line of the step that runs it, with words that say what to do and what a good result
 looks like (restart the sync, `the command`; good: it prints ok); a line
-that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
-`https://…``); a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
+that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes, types or sends (a URL, a URI, an id, a name or message with spaces, or a command) stands alone in
+backticks and shows as a copy box (`paste `https://…``); one with spaces follows the word that hands it over (enter the
+name `…`, send `…`), so that it is not read as a command (a line that names a shell reads it as one), which alone names the machine it runs on; a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
 `{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
 value alone in backticks so it shows as a copy box. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
 as run, type, execute, enter, or a place phrase such as {{P_EX}}; a line where someone else runs it, "say go and I
