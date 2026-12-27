@@ -2,7 +2,7 @@
 """tools/deploy_unit.py: the fixed deploy step, run by units/stackshot-deploy.service from the server's own checkout (docs/deploy-unit.md).
 
     python3 tools/deploy_unit.py                                  the unit: no arguments. Reads the deploy request from GitHub, deploys it, writes the records.
-    python3 tools/deploy_unit.py write <target> <rollback|->  release.sh: write the request ref. Prints the request id.
+    python3 tools/deploy_unit.py write <target> <rollback|-> [<checkout>]  release.sh: write the request ref from <checkout> (default: the one this file is in). Prints the request id.
     python3 tools/deploy_unit.py result <id>                      release.sh: what the unit did with that request. Prints its output, exits with its status.
 
 The request is a commit (empty tree, no parent) at the ref REF on origin. Its message is exactly
@@ -53,8 +53,8 @@ class Refused(Exception):
     pass
 
 
-def git(*args: str, check: bool = True, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    r = subprocess.run(["git", *args], cwd=HERE, input=stdin, capture_output=True, text=True, errors="replace")
+def git(*args: str, check: bool = True, stdin: str | None = None, cwd: str | Path | None = None) -> subprocess.CompletedProcess[str]:
+    r = subprocess.run(["git", *args], cwd=cwd or HERE, input=stdin, capture_output=True, text=True, errors="replace")
     if check and r.returncode:
         raise OSError(f"git {args[0]} failed: {r.stderr.strip() or r.returncode}")
     return r
@@ -70,18 +70,18 @@ def head() -> str:
 
 # ---------------------------------------------------------------- the release's side
 
-def write(target: str, rollback: str) -> str:
+def write(target: str, rollback: str, checkout: str | None = None) -> str:   # checkout: release.sh runs this file from a private copy, which is no git repository
     message = f"stackshot deploy request 1\n\ntarget {target}\nrollback {rollback}\nnonce {secrets.token_hex(16)}\n"
     if not MESSAGE.fullmatch(message):
         raise OSError("not a full commit id or rollback")
-    tree = git("mktree", stdin="").stdout.strip()
-    commit = git("commit-tree", tree, "-F", "-", stdin=message).stdout.strip()
+    tree = git("mktree", stdin="", cwd=checkout).stdout.strip()
+    commit = git("commit-tree", tree, "-F", "-", stdin=message, cwd=checkout).stdout.strip()
     held = f"refs/stackshot/request-push/{commit}"
-    git("update-ref", held, commit)      # a pre-push check may read a `git bundle --all` copy, which holds only what a ref reaches
+    git("update-ref", held, commit, cwd=checkout)      # a pre-push check may read a `git bundle --all` copy, which holds only what a ref reaches
     try:
-        git("push", "--quiet", "origin", f"+{commit}:{REF}")
+        git("push", "--quiet", "origin", f"+{commit}:{REF}", cwd=checkout)
     finally:
-        git("update-ref", "-d", held, check=False)
+        git("update-ref", "-d", held, check=False, cwd=checkout)
     return commit
 
 
@@ -355,7 +355,7 @@ def main(argv: list[str]) -> int:
     try:
         if not argv:
             return run()
-        if argv[0] == "write" and len(argv) == 3:
+        if argv[0] == "write" and len(argv) in (3, 4):
             print(write(*argv[1:]))
             return 0
         if argv[0] == "result" and len(argv) == 2:
@@ -363,7 +363,7 @@ def main(argv: list[str]) -> int:
     except (OSError, subprocess.CalledProcessError) as e:
         print(f"deploy unit: {e}", file=sys.stderr)
         return 1
-    print("usage: deploy_unit.py [write <target> <rollback|-> | result <id>]", file=sys.stderr)
+    print("usage: deploy_unit.py [write <target> <rollback|-> [<checkout>] | result <id>]", file=sys.stderr)
     return 2
 
 
