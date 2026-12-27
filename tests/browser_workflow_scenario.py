@@ -97,7 +97,7 @@ home_want = ["home_look_check", "dark_default_check", "hcard_height_check", "hom
 check("home-look runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"]))) == sorted(home_want), re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"])))
 LIGHT = {   # each check of light-checks -> the plan output that asks for it
     "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
-    "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
+    "brief_perf_check": "brief", "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
     "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "runners_graph_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach", "member_pages_check": "member_pages",
     "panel_order_check": "item_flows", "rendered_line_check": "item_flows", "panel_history_check": "item_flows", "home_sent_notice_link_check": "item_flows", "answer_back_check": "item_flows", "home_send_folds_check": "item_flows",
     "phone_width_check": "phone_width"}
