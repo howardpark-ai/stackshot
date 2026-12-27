@@ -167,13 +167,8 @@ Covers, from the findings log and the run records the audits already write (audi
     import _page_files, _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="audpage-test-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, rulebook=False)
     for d in ("store/a", "fleet/a", "brain/projects", "state/audit"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
@@ -201,7 +196,6 @@ Covers, from the findings log and the run records the audits already write (audi
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.audit import audit as _audit_mod
-    from stackshot.web.auth import signin as _signin
     _env.no_publish()
     from starlette.testclient import TestClient
     posts = []
@@ -421,14 +415,14 @@ Covers, from the findings log and the run records the audits already write (audi
         config.CFG["audit"]["enabled"] = True
 
         # ---- 8. signed out
-        real_mode = _signin._auth_mode; _signin._auth_mode = (lambda: "google"); config.CFG["auth"]["ui_open"] = False
+        restore_mode = _env.sign_in("google"); config.CFG["auth"]["ui_open"] = False
         try:
             r = c.get("/audits", follow_redirects=False)
             check("signed out: GET /audits asks for the board's sign-in first, as every page does, and shows no audit", r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Faudits" and "Audits" not in r.text, (r.status_code, r.headers.get("location")))
             r = c.post("/audits", follow_redirects=False)
             check("the page takes GET only", r.status_code == 405, r.status_code)
         finally:
-            _signin._auth_mode = real_mode; config.CFG["auth"]["ui_open"] = True
+            restore_mode(); config.CFG["auth"]["ui_open"] = True
 
     _scratch.cleanup()
     if fails: print(f"FAILED: audits page scenario, {len(ran)} checks, {len(fails)} failed"); sys.exit(1)

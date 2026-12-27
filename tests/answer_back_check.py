@@ -1,4 +1,4 @@
-"""Answer-and-Back check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Starts the
+"""Answer-and-Back check (not in the suite loop, which installs no browser: CI runs it in the light-checks job of .github/workflows/browser.yml). Starts the
 server in-process on 127.0.0.1 with a temporary config and fixture data (no live store, no network, the mirror off, nobody
 told), signs a browser in with the board's cookie, and drives the real flow in Chromium:
 
@@ -109,13 +109,15 @@ try:
         ctx.close()
 
         # 2. the buttons are disabled while the request runs
+        # the form's buttons, sorted: the box's "?", Send (act=answer), the paperclip and the three rows of its menu
+        BUTTONS = ["?", "answer", "attach", "attach-files", "attach-paste", "attach-photos"]
         real = answer_svc._answer
         answer_svc._answer = lambda *a: (time.sleep(1.0), real(*a))[1]
         ctx, pg = tab()
         pg.goto(BASE + "/"); pg.goto(BASE + "/items/a2")
         pg.click('label.acard:has(input[value="Wait"])'); pg.click('button[name="act"][value="answer"]', no_wait_after=True); pg.wait_for_timeout(250)
-        st = pg.evaluate("[[...document.querySelectorAll('form.ianswer button')].map(b => b.disabled), document.querySelector('form.ianswer').hasAttribute('aria-busy')]")
-        check("script: while the request runs every button is disabled and the form is aria-busy", all(st[0]) and len(st[0]) == 1 and st[1], st)
+        st = pg.evaluate("[[...document.querySelectorAll('form.ianswer button')].map(b => [b.classList.contains('xp-b') ? '?' : b.value || b.id, b.disabled]), document.querySelector('form.ianswer').hasAttribute('aria-busy')]")
+        check("script: while the request runs every button is disabled and the form is aria-busy", sorted(st[0]) == [[n, True] for n in BUTTONS] and st[1], st)
         pg.wait_for_url(BASE + "/items/a2?sent=decision"); answer_svc._answer = real
         pg.go_back(); pg.wait_for_load_state()
         check("script: …and Back from there lands on the board too", pg.url == BASE + "/", pg.url)

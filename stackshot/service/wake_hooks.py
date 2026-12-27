@@ -28,7 +28,7 @@ class Hooks:
     merge_tied: Callable[..., Any]  # service/merge_progress._merge_tied
     model_of: Callable[..., Any]  # item_read._model_of
     old_wait_off: Callable[..., Any]  # item_read._old_wait_off
-    own_repo: Callable[..., Any]  # service.released._own_repo
+    own_repo: Callable[..., Any]  # service.released_live._own_repo
     publish: Callable[..., Any]  # web.publish._publish
     rmod_confirmed_at: Callable[..., Any]  # server._rmod.confirmed_at
     rmod_needs_kind: Callable[..., Any]  # server._rmod.needs_kind

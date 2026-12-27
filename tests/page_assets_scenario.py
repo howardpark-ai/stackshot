@@ -92,7 +92,7 @@ from stackshot.service import store as _svcstore, writes as _writes  # noqa: E40
 
 _env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 with _writes.ITEM_LOCK:
     for n in (1, 2, 3):
         _writes.save(f"a{n}", _svcstore._load(f"a{n}"))

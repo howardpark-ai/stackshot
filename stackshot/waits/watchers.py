@@ -36,6 +36,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import runner_files as _files
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import line_forms as _forms
 from stackshot.model import ask_leaves as _ask_leaves
 from stackshot.model import bullet_text as _bt
 from stackshot.model import consent as _consent
@@ -495,7 +496,7 @@ def apply_refresh(meta: dict[str, Any], today: dt.date | None = None) -> bool:
         rec = meta.get(_ask_leaves.REC)
         if isinstance(rec, dict) and one_line(rec.get("text")) == " ".join(old_ask.split()):
             meta[_ask_leaves.REC] = {**rec, "text": " ".join(new[0].split())}      # the same question since the same moment
-        _owner_steps.reword(meta, _owner_steps.decide_of(new[0]), str(meta.get("owner") or ""))
+        _owner_steps.reword(meta, _forms.decide_of(new[0]), str(meta.get("owner") or ""))
         woke = meta.get("woke")
         m = re.fullmatch(r".* is due: (its ask-by day \S+ came)", str(woke.get("what") or ""), re.S) if isinstance(woke, dict) else None
         if m:

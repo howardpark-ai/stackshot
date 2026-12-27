@@ -140,17 +140,10 @@ the translator with a fake model that puts two Hangul syllables before every lin
     BOARD, EMAIL = "https://board.example.org", "oliver@example.org"
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True)
     for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "locale"): (T / d).mkdir(parents=True)
 
     OWNER = "00000000-0000-4000-8000-000000000001"
@@ -260,8 +253,7 @@ the translator with a fake model that puts two Hangul syllables before every lin
 
     (T / "locale/ko.json").write_text(json.dumps({"item.show_original": SHOW_ORIGINAL, "item.show_translation": SHOW_TRANSLATION}), encoding="utf-8")
     cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
-    REAL_MODE, OAUTH = signin._auth_mode, (lambda: "oauth")
-    signin._auth_mode = OAUTH
+    _env.sign_in("oauth")
     COOKIE = signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 
 
@@ -1120,8 +1112,7 @@ def part_page_korean():
     # ---------------------------------------------------------------- 3  the raw address
     from starlette.testclient import TestClient  # noqa: E402
     from stackshot.web import app as _app  # noqa: E402
-    from stackshot.web.auth import signin as _signin  # noqa: E402
-    _signin._auth_mode = lambda: "off"
+    _env.sign_in("off")
     LANG = {"v": "ko"}
     _real_lang = _app._request_lang
     _app._request_lang = lambda request: LANG["v"]

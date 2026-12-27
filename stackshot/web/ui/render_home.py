@@ -13,6 +13,7 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members, passmemo as _passmemo
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
+from stackshot.model import line_forms as _forms
 from stackshot.model import (actor_names as _actors, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
@@ -223,10 +224,10 @@ class HomeMixin:
         out, seen = [], set()
         for i, (x, ls) in enumerate(cand):
             if i == skip: continue
-            if _sc.FENCE_RX.match(ls[0]): first, rest = "", ls
+            if _forms.FENCE_RX.match(ls[0]): first, rest = "", ls
             else:
                 first, rest = _steps.strip_owner(ls[0]), ls[1:]
-                while not first and rest and not _sc.FENCE_RX.match(rest[0]): first, rest = rest[0].strip(), rest[1:]       # "Name:" alone: the line under it is the step
+                while not first and rest and not _forms.FENCE_RX.match(rest[0]): first, rest = rest[0].strip(), rest[1:]       # "Name:" alone: the line under it is the step
             if not first and not rest: continue
             k = lk(x["text"])
             if k in seen: continue
@@ -239,7 +240,7 @@ class HomeMixin:
         raw = str((r["metadata"] or {}).get("step") or "").strip()
         if not _steps.clean(raw): return []
         fence = lambda b: ["```", *str(b).split("\n"), "```"]
-        if not _sc.structured(raw):
+        if not _forms.structured(raw):
             if not _sc.commands_of(raw): return []
             return [("", fence(raw))] if raw.startswith("!") else [(_steps.strip_owner(_steps.key(raw)), [])]
         out = []
@@ -284,7 +285,7 @@ class HomeMixin:
         first, rest = entries[0] if entries else ("", [])
         words, cmds = _sc.split_spans(first) if first else ("", [])
         raw = str((r["metadata"] or {}).get("step") or "").strip()
-        if not entries or words or _sc.structured(raw) or _sc.commands_of(raw): return entries
+        if not entries or words or _forms.structured(raw) or _sc.commands_of(raw): return entries
         say = re.sub(r"\s*\(\+\d+ more\)\s*$", "", _steps.strip_owner(" ".join(raw.split())))
         if not say: return entries
         under = [ln for c in cmds for ln in ("```", c, "```")] + list(rest)
@@ -311,7 +312,7 @@ class HomeMixin:
             if not got or any(x["status"] == _steps.OPEN for x in got): return []
             ls = [ln for ln in str(got[0]["text"]).split("\n") if ln.strip()]
             first = _steps.strip_owner(ls[0]) if ls else ""
-            if not first or _sc.FENCE_RX.match(ls[0]): return []
+            if not first or _forms.FENCE_RX.match(ls[0]): return []
             out.append((first, ls[1:]))
         return out
     def step_nexts_html(self, r, draft=None, member=""):

@@ -220,9 +220,7 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
     by = f"{sender} via a script on {machine}"
     try:
         with _TERMINAL_LOCK:         # the look for an open item and the write that follows are one step, so two calls for one session file one item
-            _writes.QUESTION.on = True      # a pane's own words are not judged for alarming ones (see _question)
-            _writes.TERMINAL_ROW.on = True  # the row owes no page and tells no session (create_item, _update, the tell_* notices)
-            try:
+            with _writes.script_write():      # a pane's own words are not judged for alarming ones (see _question); the row owes no page and tells no session (create_item, _update, the tell_* notices)
                 found = _terminal_open_items(name)
                 mine = _filed_here(found, machine)
                 if action == "clear":
@@ -230,8 +228,6 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
                 if found and not mine:
                     return 409, {"error": "session = a session with no open prompt that another machine filed (this one has one, and only that machine changes it)"}
                 return _terminal_open(mine, session, name, question, sender, machine, by)
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
 

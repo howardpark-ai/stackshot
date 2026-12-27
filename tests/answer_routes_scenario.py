@@ -42,17 +42,11 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     PARENT = "https://chat.example.com"
     ADA, BEA = "member-a@example.org", "member-b@example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     BUILD_S = "00000000-0000-4000-8000-000000000001"
     FRONT_S = "00000000-0000-4000-8000-000000000002"
@@ -117,6 +111,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     from stackshot.core import config as _cfg
     from stackshot.model import ask_leaves as _askl
     from stackshot.model import member_gates as _mgates
+    from stackshot.model import line_forms as _forms
     from stackshot.model import steps as _steps
     from stackshot.service import answer as answer_svc
     from stackshot.service import answer_handover as handover_svc
@@ -582,7 +577,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
             check(f"{what}, no stored options: the member asked has it in Your move with the answer form", where == "your-move" and 'name="choice"' in mark and 'name="text"' in mark and "hanswer" in mark, (where, line, mark))
             where, line, mark = home_row(i, ADA)
             check(f"{what}, no stored options: the mover has no answer form for it", 'name="choice"' not in mark and "hanswer" not in mark, (where, line, mark))
-        check("one rule names the member a Decide part asks", [getattr(_mgates.named_in(d), "name", None) for d in ("member-b to own it?", "MB: pick", "you: pick", "whether member-b owns it", "Member-B: pick")] == ["member-b", "member-b", None, None, "member-b"])
+        check("one rule names the member a Decide part asks", [getattr(_forms.named_in(d), "name", None) for d in ("member-b to own it?", "MB: pick", "you: pick", "whether member-b owns it", "Member-B: pick")] == ["member-b", "member-b", None, None, "member-b"])
         table("two members", 100, BEA, "member-b")
 
         # ---- 7e3. an answer already waiting at deploy time, stored with no `by`, is no sender's: another member's Done on a shared step leaves its words
@@ -1498,9 +1493,9 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         # ---- 2. nobody has set an origin: the page does not exist, whatever the config still holds
         before = others()
         check("with no person's setting every response of the board says only its own origin may frame it", all(f == OURS for _, _, f in before), before)
-        real_mode = _signin._auth_mode
+        restore_mode = _env.sign_in("off")
         for mode in ("off", "oauth"):
-            _signin._auth_mode = lambda: mode
+            _env.sign_in(mode)
             for who, ck, hd in (("signed in", ME, NAV), ("not signed in, a page load", None, NAV), ("not signed in, a script's request", None, {"Sec-Fetch-Mode": "cors"})):
                 for key in ("a1", "a999", "zz!"):
                     a, b = get(f"/items/{key}/answer-frame?lang=en", cookie=ck, headers=hd), get(f"/items/{key}/answer-framz?lang=en", cookie=ck, headers=hd)
@@ -1510,7 +1505,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
                           (a.status_code, b.status_code, strip(a), strip(b), a.text[:200]))
             a, b = post("/items/a1/answer-frame", {}), post("/items/a1/answer-framz", {})
             check(f"no setting, auth {mode}: a POST to the address is refused as to any address that only a GET may reach", (a.status_code, a.content, framing(a)) == (b.status_code, b.content, framing(b)) and a.status_code == 405, (a.status_code, b.status_code))
-        _signin._auth_mode = real_mode
+        restore_mode()
         _cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT, PARENT2]      # a leftover key of an older config: ignored
         for who, ck in (("signed in", ME), ("not signed in", None)):
             a, b = get("/items/a1/answer-frame", cookie=ck, headers=NAV), get("/items/a1/answer-framz", cookie=ck, headers=NAV)
@@ -1593,8 +1588,9 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
             norm = lambda r, key: re.sub(r'data-drawn="[0-9.]+"', 'data-drawn="T"', r.text).replace(f'"/items/{key}"', '"/items/K"').replace(f'data-item="{key}"', 'data-item="K"')
             callers = [("no cookie", None, None), ("a forged cookie", "forged.cookie", None), ("an expired one", cookie_for(EMAIL, -5), None), ("an address not on the board", cookie_for("eve@example.org"), None),
                        ("a bearer token", None, {"Authorization": "Bearer some-session-token"}), ("a page load", None, NAV), ("a script's request", None, {"Sec-Fetch-Mode": "cors"})]
+            restore_mode = _env.sign_in("off")
             for mode, ui_open in (("off", False), ("off", True), ("oauth", False), ("oauth", True)):
-                _signin._auth_mode = lambda: mode; _cfg.CFG["auth"]["ui_open"] = ui_open
+                _env.sign_in(mode); _cfg.CFG["auth"]["ui_open"] = ui_open
                 for who, ck, hd in callers:
                     a, gone = get("/items/a1/answer-frame?was=x&since=0", cookie=ck, headers=hd), get("/items/a999/answer-frame?was=x&since=0", cookie=ck, headers=hd)
                     ref = get("/items/a1/answer-framz?was=x&since=0", cookie=ck, headers=hd)
@@ -1604,7 +1600,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
                           (a.status_code, gone.status_code, ref.status_code, framing(a)))
             check("a request with no board session reads nothing of the store", _bad_reads == [], _bad_reads)
         finally:
-            ui_render.Board = real_board; rt_frame._item_gid = real_route_gid; _signin._auth_mode = real_mode; _cfg.CFG["auth"]["ui_open"] = False
+            ui_render.Board = real_board; rt_frame._item_gid = real_route_gid; restore_mode(); _cfg.CFG["auth"]["ui_open"] = False
 
         # ---- 7. the states, first load
         for key, want, why in (("a3", "closed", "on an agent"), ("a4", "closed", "closed without a question"), ("a18", "closed", "closed with its question still stored"), ("a9", "closed", "a step: nothing to pick"), ("a10", "closed", "on hold"),

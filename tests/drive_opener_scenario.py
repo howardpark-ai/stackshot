@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="driveopener-"); T = pathlib.Path(tmp)
 EMAIL = "oliver@example.org"
@@ -68,7 +68,7 @@ ui["drive_scheme"] = "drive-open"
 check("the name `drive` is no board's", board_names.valid("drive") is not None)
 NAV = {"sec-fetch-mode": "navigate", "accept": "text/html"}
 ASK = "/atlas/drive?id=abc123&u=reader%40example.com"
-_signin._auth_mode = lambda: "oauth"
+_env.sign_in("oauth")
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 with TestClient(server.mcp.http_app(), base_url=BOARD, follow_redirects=False) as c:
     r = c.get(ASK, headers=NAV)

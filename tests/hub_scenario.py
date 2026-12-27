@@ -176,7 +176,7 @@ check("keeper: a folded page with no keeper of its own is kept by the hub's keep
 check("keeper: a page with only a name line has no keeper", telling.project_keeper("projects/other/x", U["harbor-ops"]) == U["harbor-ops"])   # no keeper: the mover itself
 
 # ---- 2b. roles.json, the `roles` read, the sessions tool's role
-import time as _t, inspect
+import time as _t
 t0 = _t.time(); RJ = T / "state/roles.json"
 _rep = []; _orig_replace = os.replace
 os.replace = lambda a, b: (_rep.append((str(a), str(b))), _orig_replace(a, b))[1]
@@ -197,7 +197,14 @@ check("roles.json: refreshed with a new stamp at 30 min though nothing changed (
 _stale = json.loads(RJ.read_text()); _stale["generated"] = "2026-01-01T00:00:00Z"; RJ.write_text(json.dumps(_stale))
 _projects_registry._roles_sync_safe()
 check("roles.json: a stale file is refreshed by the pass the runner runs every minute (with the board held too)", json.loads(RJ.read_text())["generated"] > "2026-01-02"
-      and [(t.group, t.board) for t in runner_svc.ticks() if t.name == "roles_sync_safe"] == [("fleet", False)] and "_roles_sync_safe()" in inspect.getsource(_web_publish._publish_now), json.loads(RJ.read_text())["generated"])
+      and [(t.group, t.board) for t in runner_svc.ticks() if t.name == "roles_sync_safe"] == [("fleet", False)], json.loads(RJ.read_text())["generated"])
+_stale = json.loads(RJ.read_text()); _stale["generated"] = "2026-01-01T00:00:00Z"; RJ.write_text(json.dumps(_stale))
+def _boom(**kw): raise RuntimeError("publish broke")
+_real_pub = (_web_publish.publish, _web_publish._check_host)
+_web_publish.publish, _web_publish._check_host = _boom, lambda argv: None      # the site build is not under test here, and it fails: the registry's files follow all the same
+try: _said = _web_publish._publish_now()
+finally: _web_publish.publish, _web_publish._check_host = _real_pub
+check("roles.json: a publish refreshes it too, a failed one included", "publish broke" in _said and json.loads(RJ.read_text())["generated"] > "2026-01-02", (_said, json.loads(RJ.read_text())["generated"]))
 st, ct, body = client_reads_svc._client_get("roles", {})
 check("client read `roles`: the file as written", (st, ct) == (200, "application/json") and body == RJ.read_text() and json.loads(body)["sessions"]["home-side-main"]["role"] == "front", (st, ct, body[:200]))
 from stackshot.fleet import client as _client

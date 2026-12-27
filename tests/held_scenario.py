@@ -175,11 +175,8 @@ check("1l0: the limit is the message tool's own constant, not a copy of its numb
       held.MSG_MAX == _core_lines.MSG_MAX == _wt_text.MSG_MAX and held.WHOLE_MAX == _core_lines.MSG_MAX + held.FRAME_ROOM and held.WHOLE_MAX > held.MSG_MAX > held.LINE_MAX, (held.MSG_MAX, held.WHOLE_MAX))
 from stackshot.audit import audit_run as _audit_run
 from stackshot.tools import rulebook_scan as _rb_scan
-import ast as _ast, inspect as _inspect
-check("1l0b: …and it is ONE constant, never a second copy of the number: the object read by the held store, the tool text, the audit and the rulebook scan is core/lines.MSG_MAX itself (a re-export), and no module but core/lines.py assigns MSG_MAX",
-      held.MSG_MAX is _core_lines.MSG_MAX and _wt_text.MSG_MAX is _core_lines.MSG_MAX and _audit_run.MSG_MAX is _core_lines.MSG_MAX and _rb_scan.MSG_MAX is _core_lines.MSG_MAX
-      and not [m.__name__ for m in (held, _wt_text, _audit_run, _rb_scan)
-               if any(isinstance(nd, _ast.Assign) and any(isinstance(t_, _ast.Name) and t_.id == "MSG_MAX" for t_ in nd.targets) for nd in _ast.walk(_ast.parse(_inspect.getsource(m))))],
+check("1l0b: …and it is ONE constant, never a second copy of the number: the object read by the held store, the tool text, the audit and the rulebook scan is core/lines.MSG_MAX itself (a second assignment of the same number makes a second object)",
+      held.MSG_MAX is _core_lines.MSG_MAX and _wt_text.MSG_MAX is _core_lines.MSG_MAX and _audit_run.MSG_MAX is _core_lines.MSG_MAX and _rb_scan.MSG_MAX is _core_lines.MSG_MAX and _core_lines.MSG_MAX > 256,
       [(m.__name__, m.MSG_MAX) for m in (held, _wt_text, _audit_run, _rb_scan)])
 held.add(k, "fyi", M2000, sender="s", whole=True, now=t0)
 check("1l: a 2000-character message of several lines is stored whole, with its line breaks", rows_of()[-1]["text"] == M2000, (len(rows_of()[-1]["text"]), rows_of()[-1]["text"][-80:]))
@@ -772,12 +769,10 @@ check("6x2: …the same in the reply of an fyi that was not passed on", out.star
 held.mark_client(A, "work-osprey-main")
 fresh(); n0 = len(pushes()); long_p = "Release 4.2 is live. " + "details " * 60 + "END-MARKER"
 out = _messaging._message(KEY, long_p, "home-beta", fyi=True); out_short = _messaging._message(KEY, "the release is live", "home-beta", fyi=True)
-def _no_id(t): return re.sub(r"\b(?:[0-9a-f]{12}|[0-9a-f]{6})\b", "", t)  # the reply holds a random 12-hex notice id, which can hold the digits of LINE_MAX
-check("6y: an fyi to a project longer than a status line is recorded for the router with no word of a cut (the router holds it whole)", out.startswith("held for the router") and "cut" not in out and str(held.LINE_MAX) not in _no_id(out), out)
-_unlucky = f"held for the router \u2014 the router rules notice 3b{held.LINE_MAX}5 within about 60 s, and nothing is said of a cut"
-_fixed_trips, _old_trips = str(held.LINE_MAX) in _no_id(_unlucky), str(held.LINE_MAX) in _unlucky
-print("6y5 mutant: fixed expression trips =", _fixed_trips, "; unfixed expression trips =", _old_trips)
-check("6y5: a notice id that holds the digits of LINE_MAX (3b2605) does not trip the 6y check, and the unfixed expression does trip on it", not _fixed_trips and _old_trips, (_unlucky, _fixed_trips, _old_trips))
+def _names_limit(t): return bool(re.search(rf"\b{held.LINE_MAX}\b", t))  # as a number of its own: the reply's random hex ids (notice id, "m-260f28ae" message id) can hold the digits inside them
+check("6y: an fyi to a project longer than a status line is recorded for the router with no word of a cut (the router holds it whole)", out.startswith("held for the router") and "cut" not in out and not _names_limit(out), out)
+_unlucky = f"notice 3b{held.LINE_MAX}5cd0e1f2, message id m-{held.LINE_MAX}f28ae (reply_to='m-d73d{held.LINE_MAX}c')"
+check("6y1: ids that hold the digits of LINE_MAX do not count as naming the limit, and the limit named as a number does", not _names_limit(_unlucky) and _names_limit(f"over {held.LINE_MAX} characters"), _unlucky)
 check("6y2: …and a short one says the same", out_short.startswith("held for the router") and "cut" not in out_short, out_short)
 out = _messaging._message(KEY, long_p, "home-beta")
 check("6y3: …a message to a project without fyi is never held, so it says nothing about a cut", out.startswith("held for the router") and "cut" not in out, out)
@@ -873,7 +868,6 @@ client.post = lambda what, body, timeout=20.0: (0, "unreachable")
 try: down = client.held_for(X, "work-osprey-x"); down_ack = client.held_ack(X, ["abc"])
 finally: client.post = _real_post
 check("7h: …and empty when the server cannot be reached (a hook never fails a session)", down == ("", []) and down_ack is False)
-with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
 # 7i: the hook's own path (client.held_all, which pages.py nag calls), a real call with only the network fake: the notice is printed BEFORE it is acknowledged, and a print that fails leaves the ack unsent
 events: list[str] = []
 def _fake_post(what, body, timeout=20.0):
@@ -889,8 +883,19 @@ try:
 finally: client.post = _real_post
 check("7i: the UserPromptSubmit hook's call (client.held_all) prints the held notice, then acknowledges its ids", order == ["print", "ack"], order)
 check("7i1: …and a print that fails leaves the ack unsent (the server offers the line again after its lease)", failed_print == ["print"], failed_print)
-with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
-check("7i2: the nag hook calls held_all, and tells it the own board was found unreachable in this run (UNREACHABLE) so only that board is skipped", "held_all(sid, name" in nag and "skip_own=bool(UNREACHABLE)" in nag and "if not UNREACHABLE" not in nag)
+# 7i2: the nag hook itself (pages.py cmd_nag): it asks for the held notices in every run, and says the own board is to be skipped when it did not answer a moment ago
+from stackshot.projects import pages as _pg
+import contextlib as _ctx, io as _io
+_real_all, _stdin = client.held_all, sys.stdin
+asked: list = []
+client.held_all = lambda uuid, name, show, budget=8.0, skip_own=False: asked.append((uuid, skip_own))
+try:
+    for unreached in ([], ["item"]):
+        _pg.UNREACHABLE[:] = unreached; sys.stdin = _io.StringIO(json.dumps({"session_id": X}))
+        with _ctx.redirect_stdout(_io.StringIO()): _pg.cmd_nag()
+finally:
+    client.held_all, sys.stdin = _real_all, _stdin; _pg.UNREACHABLE.clear()
+check("7i2: the nag hook calls held_all, and tells it the own board was found unreachable in this run (UNREACHABLE) so only that board is skipped", asked == [(X, False), (X, True)], asked)
 
 # at least once: a line the hook never acknowledged is offered again after its lease
 fresh(); t1 = time.time() - 1000

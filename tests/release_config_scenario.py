@@ -169,7 +169,7 @@ FN = re.search(r"^snapshot_mend_enabled\(\) \{.*?^\}$", RELEASE_SH, re.M | re.S)
 check("release.sh: snapshot_mend_enabled() exists and reads the key `snapshot_mend.enabled` of the loader's output", FN is not None and "s/^snapshot_mend\\.enabled=//p" in FN.group(0), None if FN is None else FN.group(0)[:300])
 def mend_reads(name, toml):
     d = folder(name, toml); (d / "tools").mkdir(); shutil.copy(LOADER, d / "tools" / "release_config.py")
-    script = 'say() { echo "say: $*"; }\nHERE="$1"\n' + FN.group(0) + '\nif snapshot_mend_enabled; then echo on; else echo off; fi\n'
+    script = 'say() { echo "say: $*"; }\nENGINE="$1"\n' + FN.group(0) + '\nif snapshot_mend_enabled; then echo on; else echo off; fi\n'
     r = subprocess.run(["bash", "-c", script, "bash", str(d)], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "HOME": str(TMP)})
     return r.stdout.splitlines(), parse(load(d)[1]).get("snapshot_mend.enabled"), r.stderr
 STACK_TOML = pathlib.Path(STACK, "release.toml").read_text()
@@ -186,7 +186,7 @@ FN = re.search(r"^warm_enabled\(\) \{.*?^\}$", RELEASE_SH, re.M | re.S)
 check("release.sh: warm_enabled() exists and reads the key `warm.cmd` of the loader's output", FN is not None and "^warm\\.cmd=" in FN.group(0), None if FN is None else FN.group(0)[:300])
 def warm_reads(name, toml):
     d = folder(name, toml); (d / "tools").mkdir(); shutil.copy(LOADER, d / "tools" / "release_config.py")
-    script = 'set -uo pipefail\nsay() { echo "say: $*"; }\nHERE="$1"\n' + (FN.group(0) if FN else "") + '\nif warm_enabled; then echo on; else echo off; fi\n'
+    script = 'set -uo pipefail\nsay() { echo "say: $*"; }\nENGINE="$1"\n' + (FN.group(0) if FN else "") + '\nif warm_enabled; then echo on; else echo off; fi\n'
     r = subprocess.run(["bash", "-c", script, "bash", str(d)], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "HOME": str(TMP)})
     return r.stdout.splitlines(), parse(load(d)[1]).get("warm.cmd"), r.stderr
 WARM_LINE = re.search(r"(?m)^\[warm\]\ncmd = .*$", STACK_TOML).group(0)
@@ -203,7 +203,7 @@ FN = re.search(r"^deploy_switches\(\) \{.*?^\}$", RELEASE_SH, re.M | re.S)
 check("release.sh: deploy_switches() exists", FN is not None)
 def box_reads(name, toml):
     d = folder(name, toml); (d / "tools").mkdir(); shutil.copy(LOADER, d / "tools" / "release_config.py")
-    script = 'set -uo pipefail\nHERE="$1"\n' + (FN.group(0) if FN else "") + '\ndeploy_switches; echo "$SSH_ON $RECORD_ON $RUNNING_ON"\n'
+    script = 'set -uo pipefail\nENGINE="$1"\n' + (FN.group(0) if FN else "") + '\ndeploy_switches; echo "$SSH_ON $RECORD_ON $RUNNING_ON"\n'
     r = subprocess.run(["bash", "-c", script, "bash", str(d)], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "HOME": str(TMP)})
     return r.stdout.strip(), parse(load(d)[1]), r.stderr
 def with_line(key, line): return re.sub(rf"(?m)^(?:{key}) = .*\n", line, STACK_TOML)
