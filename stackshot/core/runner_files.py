@@ -33,7 +33,6 @@ from typing import Any, NamedTuple
 from stackshot.core import config as _cfg
 from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
-from stackshot.core import atomic as _atomic
 
 DIR = "minute"
 WAKE, HOLD, STATUS, START, LOCK = "wake", "hold.json", "status.json", "server-start.json", "runner.lock"
@@ -63,7 +62,8 @@ def _write(name: str, text: str) -> bool:
         p = _path(name)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        _atomic.write_text(p, text, tmp=tmp)
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
         return True
     except Exception as e:  # noqa: BLE001  — a signal file never breaks the caller
         _say(name, e)
