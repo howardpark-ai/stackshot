@@ -28,7 +28,7 @@ ENTRY = re.compile(r"/([0-9]+)/([0-7]{6})/[0-9]+/[0-9]+/([^/]*)/[0-9]*/\n")     
 
 
 def matches(parts, want):
-    return len(parts) == len(want) and all(fnmatch.fnmatchcase(part, w) for part, w in zip(parts, want))
+    return len(parts) == len(want) and all(fnmatch.fnmatchcase(part, w) for part, w in zip(parts, want, strict=True))
 
 
 def credential(path):
@@ -115,7 +115,7 @@ def credential_files(raw, script):
     while level:
         script.write_text("".join(f"ls -p <{inode}>\n" for inode in level))
         parts = re.split(r"^debugfs: ls -p <([0-9]+)>\n", tool("debugfs", "-f", script, raw), flags=re.M)
-        listings = dict(zip(map(int, parts[1::2]), parts[2::2]))
+        listings = dict(zip(map(int, parts[1::2]), parts[2::2], strict=True))
         deeper = {}
         for inode, path in level.items():
             entries = ENTRY.findall(listings.get(inode, ""))
