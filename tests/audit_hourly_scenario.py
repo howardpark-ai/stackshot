@@ -123,7 +123,7 @@ _cfg.CFG["audit"]["pattern_review"] = "off"
 _cfg.CFG["audit"]["mode"] = "script"
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+_env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
 fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", a))
 panes = {}                                                         # mover -> the pane's status as the hourly line reads it ("busy" for a pane in a turn); "boom" = unreadable
 def fake_status(who, idx=None):
@@ -1153,14 +1153,13 @@ for i in (1, 2): put(i, mover="home-peer2", act=50)
 with _Err(): tick(subagents=boom_subs)
 check("28 an item idle only 50 minutes is not told (the line is owed, the hour is not past)", mover_tells() == [] and all(lines(i) and lines(i)[-1]["kind"] == "audit_unknown" for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
 # a send that raises leaves the items unmarked, so the next tick tells the mover again
-_tell_ok = telling.tell_woken
 def _tell_boom(*a, **k): raise RuntimeError("push down")
-telling.tell_woken = _tell_boom
+restore_tell = _env.notices(_tell_boom)
 sent.clear()
 try:
     with _Err(): tick(subagents=boom_subs)
 finally:
-    telling.tell_woken = _tell_ok
+    restore_tell()
 check("28 a send that raises marks no item as told to the mover", all(HR.unread_run(mt(i), now0, "mover_told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
 sent.clear()
 with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
