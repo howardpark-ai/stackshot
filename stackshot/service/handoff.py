@@ -51,7 +51,7 @@ from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.handoff_hooks import hooks as _hooks
 from stackshot.service.items import item_rows
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load
+from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import builderless as _bl
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
@@ -394,7 +394,7 @@ def handoff_follow(gid: str, before: dict[str, Any] | None, item: dict[str, Any]
             return ""
         if before:      # `before` is the file as stored, `item` was loaded through the legacy readers: read both the same way
             before = json.loads(json.dumps(before))
-            _legacy_hold(before); _legacy_needs(before)
+            _legacy_needs(before)
         m0 = _ho.mover_of(before, derive, strict=True) if before else ""
         # own: the server's own save (the owner's answer and a hand-back from his state, m0 the owner, hand nothing to anyone: they end a stale record and make none); an unreadable `before`
         # is no known mover, so nothing is made new from it (a stale record still ends)
@@ -442,7 +442,7 @@ def handoff_repair_one(gid: str, p: Any, apply: bool, now: float) -> dict[str, A
             with open(p, encoding="utf-8") as f:
                 it = json.load(f)
         calc = json.loads(json.dumps(it))      # the legacy forms (a retired hold status, an old needs) are read as the model reads them, and never written back by this
-        _legacy_hold(calc); _legacy_needs(calc)
+        _legacy_needs(calc)
         mover = _ho.mover_of(calc, lambda i_: ho_derive({**i_, "gid": gid}), strict=True)
         if mover is None:      # a failed reading is not "no mover": the record is kept
             print(f"handoff: {gid} record kept: its mover could not be read", file=sys.stderr, flush=True)
@@ -601,7 +601,7 @@ def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" =
         except Exception:  # noqa: BLE001
             continue
         if isinstance(it, dict) and is_open(it) and (only is None or gid in only):
-            _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+            _legacy_needs(it); _ip.read_through(it)
             it["gid"] = gid
             items[gid] = it
     env = handoff_env(now)            # one env for the plan and for the steps' re-check: the anchors and the role map are read once a tick
@@ -642,7 +642,7 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
         except Exception:  # noqa: BLE001
             continue
         if isinstance(it, dict) and is_open(it):
-            _legacy_hold(it); _legacy_needs(it)
+            _legacy_needs(it)
             it["gid"] = gid
             items[gid] = it
     reg = _prj.with_pending(_anc.registry(), made=True)       # an agent made through the New session form counts as its project's agent, as session_roles has it

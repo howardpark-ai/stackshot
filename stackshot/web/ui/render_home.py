@@ -3,7 +3,7 @@ import datetime
 import json
 import re
 import textwrap
-from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, is_verifying, item_href,
+from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, item_href,
     mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
@@ -483,16 +483,15 @@ class HomeMixin:
         with _ww.in_language(self.words_language(gid)):
             return "<br>".join(self.md_line(x, gid) for x in (_ww.question(q) or (q,)) if x)
     def home_wait(self, r, mod):
-        """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis, or
-        the proof of a verifying item), "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner
+        """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis),
+        "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner
         relays; then the chases when there are any. Who takes it after and who watches it are the who line's (wait_who); the next step follows it on its own line, labeled "after the wait:" (home_row)."""
         w, m, e = mod.wait, r["metadata"], esc
         if w is None: return f'<span class="dim">{esc(_ui.word(_ui.WAITING))}</span>'
         if w.kind == "list" and mod.waits: return self.wait_list_html(r, mod, page=False)      # a wait on a list: the lines, ticked when they have arrived, and the backstop day (never chased)
         if w.kind == "time":
             quote = (_wt.words_of(m) or {}).get("quote") or ""
-            proof = _model.clean(m.get("proof")) if is_verifying(r) else ""      # a verifying item waits on its end date with the proof named
-            why = w.basis or w.reason or (f"“{quote}”" if quote else "") or (_t("home.wait.proof", proof=proof) if proof else "")
+            why = w.basis or w.reason or (f"“{quote}”" if quote else "")
             text = (_t("home.wait.until", day=e(self.day_words(w.until))) if w.until else esc(_t("home.wait.no_date"))) + (f": {e(why)}" if why else "")
         elif w.kind == "item":
             text = _t("home.wait.queued" if w.queued else "home.wait.after", ids=", ".join(f'<a href="{e(id_href(g))}" target="_blank" rel="noopener">{e(shown(g))}</a>' for g in w.after)) if w.after else esc(_t("home.wait.item_none"))

@@ -208,12 +208,8 @@ def is_parked(r):
     """Out of the queue: on hold, or waiting on an open item (after). Drawn under on agent, after the active ones."""
     return is_held(r) or bool(after_open(r))
 def is_verifying(r):
-    """In the verifying state (stored: states.py never derives it). The item model reads it as a wait on its end date."""
+    """In the verifying state (stored: states.py never derives it). The item model reads it as waiting."""
     return _states.of(r, after_open)[0] == "verifying"
-def waits_on_end(r):
-    """A verifying item whose wait is its end date (no wake of its own): held until then, like a parked item."""
-    m = r.get("metadata") or {}
-    return is_verifying(r) and not _wt.wake_value(m) and bool(m.get("end"))
 def anchor(r): return f"task-{r['L']}-{r['id']}"
 def is_held(r):
     """On hold: parked, out of the queue; drawn as a kind of on agent, never your call or on others. A
@@ -366,13 +362,13 @@ _FRESH_KEY = {"call": "call_days", "": "agent_days", "relay": "external_days"}
 def freshness(r, now):
     """("fresh" | "stale" | "held", age in seconds) of an item; computed only, never sent. age = now − confirmed_at(r)
     (the wake pass moves state_updated but never `confirmed`, so a woken item reads stale until its owner refreshes it). An
-    item on hold, or after an open item, and a verifying item that waits on its end date, is "held", never stale: it is held
-    until its own wake, its blocker's close or its end date (waiting.py); a completed one is never stale. Otherwise stale once
+    item on hold, or after an open item, is "held", never stale: it is held
+    until its own wake or its blocker's close (waiting.py); a completed one is never stale. Otherwise stale once
     the age reaches its lane's limit ([freshness] call_days for your call, agent_days for on agent, external_days for on others;
     config.freshness_days). now = an aware datetime or epoch seconds."""
     t = now.timestamp() if isinstance(now, datetime.datetime) else float(now)
     age = max(0.0, t - confirmed_at(r))
-    if is_parked(r) or waits_on_end(r):     # held until its own wake, its blocker's close or its end date: no stale mark
+    if is_parked(r):     # held until its own wake or its blocker's close: no stale mark
         return "held", age
     if r.get("status") == "completed": return "fresh", age
     days = _cfg.freshness_days()[_FRESH_KEY[needs_kind({"metadata": r.get("metadata") or {}})]]
@@ -794,7 +790,7 @@ class Board:
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
+                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
                 t["L"] = L; t["gid"] = f"{L}{t['id']}"
                 t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
                 t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
