@@ -67,7 +67,7 @@ form.hanswer .abox textarea,form.ianswer .abox textarea{flex:1;min-width:0;width
 form.hanswer .abox .abtns,form.hanswer .abox .abtns-send,form.ianswer .abox .abtns,form.ianswer .abox .abtns-send{display:contents}
 .abox .attach-btn{order:-1}.abox .attach-send{display:contents}
 .abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px;min-height:0;padding:0;border-radius:8px}
-.abox .sendbtn::after{content:"";position:absolute;inset:-7px}
+.abox .sendbtn::after{content:"";position:absolute;inset:-8px}
 .abox .sendbtn svg{display:block;flex:none}.abox .sendbtn[aria-busy=true] svg{display:none}
 /* the brief's footer (ui/brief_assets.py) pads itself, so its box takes no margin of its own; on the item page the label before the box is not drawn, and the box keeps the gap above it */
 .bitem form.ianswer label+.abox{margin-top:0}
