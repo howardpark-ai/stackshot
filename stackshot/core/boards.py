@@ -592,6 +592,16 @@ def other_board_of(name: str, skip_stores: tuple[Path, ...] = ()) -> tuple[str, 
     return None
 
 
+def stored_fronts() -> set[str]:
+    """The front each other board's record writes (board_fields.stored_front), case-folded. Never raises: a board that cannot be read names none."""
+    try:
+        others = [b for b in listing()[0] if not b.main]
+    except OSError:
+        return set()
+    home = home_beside()
+    return {_bf.stored_front(b.store / RECORD_FILE).casefold() for b in (*others, *([home] if home else [])) if b.store is not None} - {""}
+
+
 def unread_others(now: float | None = None) -> list[tuple[str, str]]:
     """[(what, why)] of each file of another board that is there and cannot be read: a board's folder or config, the home instance's, a project record, a `roles-own.json`. The
     readers above pass over such a file, which a caller that hands out a name may not. A missing file is none, and so is the `roles-own.json` a retired board left (over
