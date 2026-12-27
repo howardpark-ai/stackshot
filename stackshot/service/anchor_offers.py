@@ -34,8 +34,7 @@ _WORDS = {"slack": "Slack", "gmail": "Gmail", "drive": "Drive", "notion": "Notio
 
 def enabled() -> bool:
     """`[anchors] offers` (true by default): false turns every offer off. Read at each call, so a reload applies. A value that is not true or false reads as true (`config.notes` says so)."""
-    v = _cfg.get("anchors", "offers", default=True)
-    return v if isinstance(v, bool) else True
+    return _cfg.ANCHORS_OFFERS.value()
 
 
 def _id(url: str) -> str:

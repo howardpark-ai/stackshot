@@ -65,7 +65,7 @@ from stackshot.core import local_socket, readonly as _ro, readonly_backstop as _
 
 # ----------------------------------------------------------------------------- the start takes its port before the store
 # A server started from a checkout with no STACKSHOT_CONFIG must not read the instance's config or run its start-time passes
-# (the hold and needs migrations, the refile and wake passes, roles.json) against the live store before its port is checked. So a run of this file,
+# (the refile and wake passes, roles.json) against the live store before its port is checked. So a run of this file,
 # before the rest of the module writes anything (the store dirs below):
 # (1) a checkout other than the production one refuses to start without $STACKSHOT_CONFIG, and (2) the listening socket is
 # bound first and handed to uvicorn later (_serve), so a port another server holds ends the run here, the store untouched.
@@ -277,7 +277,7 @@ def _start_background() -> list[str]:
         print("stackshot: read-only standby copy (STACKSHOT_READ_ONLY): no start-time passes, no background threads; writes go to the live board", file=sys.stderr, flush=True)
         return []
     try:
-        print(_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot.json"), file=sys.stderr, flush=True)     # a start is a release; a change in the tools' text since the last one becomes the brief's what-changed line
+        print(_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot"), file=sys.stderr, flush=True)     # a start is a release; a change in the tools' text since the last one becomes the brief's what-changed line
     except Exception as e:
         print(f"what changed: not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     _lap("tools text record")
@@ -304,16 +304,6 @@ def _start_background() -> list[str]:
         print(f"config: {_n}", file=sys.stderr, flush=True)
     _wait_fixes._wait_alias_check()                     # one warning when [model] wait_alias_until is missing: the code's default end of the alias window stands
     _lap("config notes")
-    try:
-        if _migrations.migrate_holds():                # status on_hold → open + metadata.hold, before the first publish and the runner
-            _pubmod._publish()
-    except Exception as e:
-        print(f"hold migration failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations.migrate_needs():                # needs a list, the linked agent (metadata.agent) in it; idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"needs migration failed: {e}", file=sys.stderr, flush=True)
     try:
         if _migrations._session_ids_pass():             # step B: a requested move to permanent session ids (or its rollback), under the item lock, before the first publish
             _pubmod._publish()

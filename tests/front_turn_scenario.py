@@ -49,22 +49,13 @@ PARTS = ("front_turn", "front_digest")
 
 # ================================================================ part front_turn: an inbound notice or message and the turn of a front agent
 def part_front_turn():
-    import json, os, re, sys, threading, time, pathlib, logging, types
+    import json, os, sys, threading, time, pathlib, logging, types
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontturn-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
     toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, rulebook=False, rules=False)
     F, B, P, N = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444")
     SO = "55555555-5555-4555-8555-555555555555"
     UID = {"home-front": F, "team-back": B, "home-peer": P, "home-name": N, "solo-front": SO}
@@ -619,22 +610,13 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
 
 # ================================================================ part front_digest: the digest a pane is handed when it comes back
 def part_front_digest():
-    import json, os, re, sys, time, pathlib, logging
+    import json, os, sys, time, pathlib, logging
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontdigest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
     toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=str(T / "home")); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, rulebook=False, home=True, rules=False)
     F, B, L = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333")
     UID = {"home-front": F, "team-back": B, "home-lone": L}
     for d in ("store/a", "fleet/a", "state/s1", "state/site", "secrets", "touch", "repo", "sala", "brain/projects", "cli", "home"): (T / d).mkdir(parents=True)
@@ -780,7 +762,7 @@ def part_front_digest():
     app = Starlette(routes=[Route("/client/{what}", client_api.client_write, methods=["POST"])])
     acked: list = []
     real_caller, real_acked = client_api._client_caller, client_api._handoff.handoff_acked
-    client_api._client_caller = lambda request, verb_ok=True: ("testbox", "")      # the machine token is the client suites' subject; here the machine is proved
+    client_api._client_caller = lambda request, verb_ok=True, sign_in=False: ("testbox", "")      # the machine token is the client suites' subject; here the machine is proved
     client_api._handoff.handoff_acked = lambda lines: acked.append(sorted(x["id"] for x in lines))
     try:
         with TestClient(app) as http:

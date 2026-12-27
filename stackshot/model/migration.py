@@ -13,11 +13,11 @@ board-wide pause while it applies, and the due waits fire in one batch when it l
 What each open item gets, by the table of section 2 (the mover and the post-wake mover are what model.derive reads today, so an item reads the same before and after):
   your-call, your-step    alive, <owner>: mover the owner, `then` the asker
   doing                   alive, the agent: mover the first session in needs, else the owner
-  outside                 waiting on an anchor (the one scoped to the item) or on the owner's relay: wait_kind, the anchor or the party as the event, ask_by the day to chase
+  outside                 waiting on an anchor (the one scoped to the item) or on the owner's relay: wait_kind and the anchor; wait_event and ask_by as stored
   blocked                 waiting on an item: wait_kind item (after stays)
-  parked, verifying       waiting on a time: wait_kind time (wake, or a verifying item's end)
+  parked, verifying       waiting on a time: wait_kind time (wake)
 and the residue of the guards:
-  wait input, wait with no end   the input and the end from the item's own fields (party, chase, wake, the anchor scoped to it), else from a confident read of its text; else listed
+  wait input, wait with no end   the input and the end from the item's own fields (wait_event, ask_by, wake, the anchor scoped to it), else from a confident read of its text; else listed
   snooze                         the hold stays when a quote of his that parks is found in the item's answers (copied, never typed); otherwise the hold goes and the item is alive with its last mover
   next line with no name         the line gets the item's mover as its name
   mover gone                     the project's background agent takes the item
@@ -303,7 +303,7 @@ def next_lines(text: Any) -> list[tuple[int, str, str]]:
     return out
 
 
-def _owner_lead() -> "re.Match[str] | None":
+def _owner_lead() -> "re.Pattern[str] | None":
     """The pattern of a nameless line that opens with the owner's name or an alias and no colon ("<owner> reviews the draft"); None when no name is known."""
     names = _cfg.owner_names()
     if not names:
@@ -357,7 +357,7 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
             continue
         ok, _how = _wt.entry_pairs(item, a.get("ts"), now, None)
         if not ok:        # no git history here: the hold's own stamp is the move that set the wake; his words at most a day before it (or just after: the stamp is the session's, a moment later)
-            hs = m.get("hold_set") if isinstance(m.get("hold_set"), dict) else {}
+            hs = h if isinstance(h := m.get("hold_set"), dict) else {}
             try:
                 lead = float(hs.get("at")) - float(a.get("ts"))
             except (TypeError, ValueError):
@@ -478,7 +478,7 @@ def _take(env: Env, plan: Plan, gid: str, who: str, project: str, what: str) -> 
 
 def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.Model") -> tuple[dict[str, Any], list[str]]:
     """The wait fields a waiting item should store, from what the item itself holds: its kind, the post-wake mover (the project's background agent when it is gone), an anchor scoped to it
-    (the one, or the one its text names), the party as the event, the chase day or the wake day as the end. → (the fields, notes on what could not be chosen)."""
+    (the one, or the one its text names), the stored event, and for a relay with no ask_by the wake day as one. → (the fields, notes on what could not be chosen)."""
     m = meta_of(it)
     w = mod.wait
     assert w is not None
@@ -503,8 +503,7 @@ def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.
     if want:
         post, _swapped = _take(env, plan, gid, want, project, "post-wake mover")
         out["mover"] = post
-    end_day = day_of(m.get("ask_by")) or day_of(m.get("chase"))
-    event = clean(m.get("wait_event")) or clean(m.get("party"))
+    event = clean(m.get("wait_event"))
     if w.kind == "anchor":
         url = clean(m.get("wait_anchor"))
         if not url:
@@ -522,17 +521,11 @@ def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.
             out["wait_anchor"] = url
         if event:
             out["wait_event"] = event
-        if end_day and not w.backstop and not m.get("ask_by"):
-            out["ask_by"] = end_day
     elif w.kind == "relay":
         if event:
             out["wait_event"] = event
-        end = end_day or day_of(m.get("wake"))
-        if end and not m.get("ask_by"):
+        if not m.get("ask_by") and (end := day_of(m.get("wake"))):
             out["ask_by"] = end
-    elif w.kind == "item":
-        if end_day and not w.backstop and not m.get("ask_by"):
-            out["ask_by"] = end_day
     return out, extra
 
 

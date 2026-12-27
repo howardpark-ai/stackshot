@@ -49,6 +49,7 @@ HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
 from stackshot.core import call_log as _cl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import datewords as _datewords  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
 
 SENDER = "stackshot refusal report"
@@ -94,13 +95,9 @@ def week_bounds(monday: dt.date) -> tuple[float, float]:
     return a.timestamp(), b.timestamp()
 
 
-def _ord(n: int) -> str:
-    return f"{n}th" if 10 <= n % 100 <= 20 else f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
-
-
 def shown(d: dt.date) -> str:
     """A date as a person reads it: Mon Nov 2nd."""
-    return f"{d:%a %b} {_ord(d.day)}"
+    return f"{d:%a %b} {d.day}{_datewords.ordinal(d.day)}"
 
 
 NO_WHY = "unknown"                       # a refused line of the first format has no text: it is counted and shown under this, not as an empty kind

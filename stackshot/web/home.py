@@ -34,6 +34,7 @@ from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
 from stackshot.core.nums import float_or_zero as _num
+from stackshot.model.item import is_completed, meta_of
 
 YOUR_MOVE, AGENTS, WAITING = "your-move", "agents", "waiting"
 LISTS = (YOUR_MOVE, AGENTS, WAITING)
@@ -135,7 +136,7 @@ def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], 
         except AttributeError:
             ts = _num(item.get("_updated"))
     if mod.state == _model.ALIVE and mod.mover:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         ho = _ho.record_of(item)
         if ho and same(ho.get("to"), mod.mover):
             ts = max(ts, _num(ho.get("at")))
@@ -146,7 +147,7 @@ def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], 
 
 
 def end_of(mod: "_model.Model") -> str | None:
-    """The stored date (YYYY-MM-DD, or with THH:MM) a wait ends on: a time wait's wake (or a verifying item's end date), a relay's ask-by day, an item or anchor wait's backstop; None when it has none
+    """The stored date (YYYY-MM-DD, or with THH:MM) a wait ends on: a time wait's `until` or wake, a relay's ask-by day, an item or anchor wait's backstop; None when it has none
     or the stored text is no date. The one reader of a wait's end: the Waiting sort (end_epoch) and the end date a Waiting row shows (ui/render_home.py home_row) both read it, so they cannot disagree."""
     w = mod.wait
     if not w:
@@ -181,11 +182,11 @@ def classify(rows: list[dict[str, Any]], derive: Callable[[dict[str, Any]], "_mo
     an item that cannot be read is still one)."""
     out: dict[str, list[tuple[dict[str, Any], _model.Model]]] = {k: [] for k in LISTS}
     for r in rows:
-        if r.get("status") == "completed":
+        if is_completed(r):
             continue
         try:
             mod = derive(r)
-            which = list_of(mod, viewer, r.get("metadata") or {})
+            which = list_of(mod, viewer, meta_of(r))
         except Exception:  # noqa: BLE001
             mod, which = _model.Model(_model.ALIVE), ""
         if not which:

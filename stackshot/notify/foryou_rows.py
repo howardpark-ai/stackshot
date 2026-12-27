@@ -23,6 +23,7 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model.needs import _waits_decision
 from stackshot.model.said import _owner_words
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open, meta_of
 
 EVERY = 300.0        # seconds between passes of the due-date look; the dates pass opens the gate itself, every ten minutes
 DUE_S = 24 * 3600.0  # "within 24 h": a due date whose end is at most this far ahead, or past by less than this
@@ -33,8 +34,8 @@ def watched(item: dict[str, Any]) -> tuple[bool, str]:
     """Is this item one he watches, and why. → (watched, the reason in words)."""
     if _cstore.is_test(item):
         return False, "a test item"      # first: a proof's item never reaches his list
-    meta = item.get("metadata") or {}
-    if item.get("status") == "open" and _waits_decision(meta):
+    meta = meta_of(item)
+    if is_open(item) and _waits_decision(meta):
         return True, "it needs his decision"
     if _owner_words(item):
         return True, "his words are on it"
@@ -64,7 +65,7 @@ def key_of(gid: str, kind: str, disc: Any) -> str:
 def row_fields(gid: str, item: dict[str, Any], kind: str, what: str, disc: Any, shown: str, url: str, urgent: bool = False, member: str = "") -> dict[str, Any]:
     """The fields of one row for an event on an item, for foryou.add: the item as a session reads it (`shown`), the item's page (`url`), the line cut to WHAT characters, and the member the row is
     for (`member`: "" for the first member, whose rows carry none, so a board of one member writes the rows it always wrote)."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return {"key": key_of(gid, kind, disc), "kind": kind, "gid": gid, "item": shown, "project": str(meta.get("project") or ""),
             "what": _clip_line(what, WHAT), "url": url, "urgent": urgent, **({"member": member} if member else {})}
 
@@ -72,7 +73,7 @@ def row_fields(gid: str, item: dict[str, Any], kind: str, what: str, disc: Any, 
 def decision_left(before: dict[str, Any] | None, item: dict[str, Any]) -> bool:
     """Did the item stop waiting on his decision with this change (it was answered, or it closed)? Its decision row then leaves the list."""
     b = before or {}
-    return b.get("status") == "open" and _waits_decision(b.get("metadata") or {}) and not (item.get("status") == "open" and _waits_decision(item.get("metadata") or {}))
+    return is_open(b) and _waits_decision(meta_of(b)) and not (is_open(item) and _waits_decision(meta_of(item)))
 
 
 def changes(before: dict[str, Any] | None, item: dict[str, Any], who: str, shown: Callable[[str], str], parse_ask: Callable[[str], Any],
@@ -82,7 +83,7 @@ def changes(before: dict[str, Any] | None, item: dict[str, Any], who: str, shown
     (anchors.group_title; a caller with no project reading falls back to the stored subject with its tag taken off), and `grp_prefix` is the group alone, "<group> · " or ""
     (anchors.item_group), for the decision row's own decide text, which is not the title but still wants the group beside it."""
     b = before or {}
-    bm, am = b.get("metadata") or {}, item.get("metadata") or {}
+    bm, am = meta_of(b), meta_of(item)
     bs, as_ = b.get("status"), item.get("status")
     was_dec = bs == "open" and _waits_decision(bm)
     is_dec = as_ == "open" and _waits_decision(am)
@@ -120,15 +121,15 @@ def landing(before: dict[str, Any] | None, item: dict[str, Any]) -> str:
 
 def close_record(item: dict[str, Any], now: float) -> tuple[float, str, str]:
     """The Landed record of a close: (the close's clock, the outcome, the item's project); the clock is the item's state clock, else `now`."""
-    am = item.get("metadata") or {}
+    am = meta_of(item)
     return stamp(item) or now, str(am.get("outcome") or "done"), str(am.get("project") or "")
 
 
 def due_state(item: dict[str, Any], now: float) -> tuple[str, str] | None:
     """The due-date look at one item: an open item whose due date ends within 24 h, or ended less than 24 h ago → ("due" or "overdue since", the due date as stored); else None. A due date longer past is
     not looked at: the first pass after a deploy must not raise every old overdue item. The due date is a day: its end is when it is due."""
-    due = str((item.get("metadata") or {}).get("due") or "")
-    if item.get("status") != "open" or not due:
+    due = str(meta_of(item).get("due") or "")
+    if not is_open(item) or not due:
         return None
     end = _wt.due_epoch(due)
     if end is None or not -DUE_S < end - now <= DUE_S:

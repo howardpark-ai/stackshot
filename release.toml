@@ -50,7 +50,7 @@ notice_cmd = "sala notice add --from release"             # [fleet] notice_cmd
 
 [snapshot_mend]
 enabled = true                                  # regen_snapshot: false = a conflict on the snapshot fails the release like any other conflict, no mend is tried (read by release.sh; a missing key means true)
-path = "tests/tool_text.snapshot.json"
+path = "tests/tool_text.snapshot/"
 
 [warm]
 cmd = "dio-run --git history --timeout 900 -- python3 tests/suitemap.py warm"   # "" = no suitemap warm run after a deploy; a missing key keeps it on. The command that runs is the host file's [release] suitemap_warm_cmd (read by release.sh)

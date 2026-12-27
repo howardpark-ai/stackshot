@@ -123,7 +123,7 @@ def _busy_live(gid: str, mover: str) -> str:
     from stackshot.web.ui import releasing as _relu
     what = _bh.live_work(gid, mover, subagents=lambda who: _audit_ticks._mover_subagents(who), items=lambda: _nr.load_all(None, cached=False), anchored=_rlive.released_anchors, same=_handoff.ho_same, shown=_nr.shown)
     return what or _bh.live_release(gid, units=_relu.release_units, anchored=_rlive.released_anchors, item=lambda g: _svcstore._load(g), own_repo=_relu.own_repo, canon=_cfg.canon_repo,
-                                    step_prs=_relu.step_prs, log=_bh.release_log, now=time.time)
+                                    step_prs=_relu.step_prs, log=_bh.release_log, events=_bh.release_events, now=time.time)
 
 
 def _busy_read_at() -> "float | None":
