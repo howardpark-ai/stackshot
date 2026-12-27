@@ -166,13 +166,10 @@ legacy(46)
 r = _wt_update.stackshot_update("a46", description="- A script's rewrite\n- Second", sender="a script on box-1")
 check("an update from a script's sender is not judged", stored("a46")["description"].startswith("- A script's rewrite"), r)
 before = n_items()
-try:
-    writes.REFORMAT.on = True
+with writes.reformat_write():
     legacy(47)
     with writes.session_write():
         out = _update_svc._update("a47", description="- Re-bulleted, same words\n- Second", sender="rebullet")
-finally:
-    writes.REFORMAT.on = False
 check("the re-bullet route's filing edit is not judged, inside a session write too", stored("a47")["description"].startswith("- Re-bulleted"), out)
 
 # ---- 6. the switch
@@ -279,12 +276,9 @@ legacy(64, BASE)
 out = _update_svc._update("a64", description=MOVED, sender=MAIN)
 check("no note: a server-side _update (no session's write)", NOTE not in out and stored("a64")["description"] == MOVED, out[-300:])
 legacy(65, BASE)
-try:
-    writes.REFORMAT.on = True
+with writes.reformat_write():
     with writes.session_write():
         out = _update_svc._update("a65", description=MOVED, sender="rebullet")
-finally:
-    writes.REFORMAT.on = False
 check("no note: the re-bullet route's filing edit", NOTE not in out and stored("a65")["description"] == MOVED, out[-300:])
 legacy(66, BASE)
 r = _wt_complete.stackshot_complete("a66", sender=MAIN, outcome="done", outcome_text="- The run ends by 05:00", reason="it ran")
@@ -482,12 +476,9 @@ with writes.session_write():
     out = _update_svc._update("a89", subject=asked, sender="a script on testbox")
 check("no title line: a script's update", stored("a89")["subject"] == asked and TITLE not in out, out[-300:])
 titled(90, asked)
-try:
-    writes.REFORMAT.on = True
+with writes.reformat_write():
     with writes.session_write():
         out = _update_svc._update("a90", description=MOVED, sender="rebullet")
-finally:
-    writes.REFORMAT.on = False
 check("no title line: the re-bullet route's filing edit", stored("a90")["description"] == MOVED and TITLE not in out, out[-300:])
 # a first Goal on an item that had none, and a stored title sent back with a space after it
 titled(92, asked, "")

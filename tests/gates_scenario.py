@@ -121,18 +121,14 @@ def part_gates():
         with contextlib.ExitStack() as st:
             for k, v in kv.items(): st.enter_context(patched(_SRV_MOVED[k], **{k: v}))
             yield
-    FLAGMOD = server if MAIN else writes           # where the per-write flags live: the server on main (`_QUESTION`), service/writes.py here (`QUESTION`)
-    def flagname(n): return ("_" + n) if MAIN else n
     def tel(**kv): return patched(server if MAIN else telling, **{("_" + k) if MAIN else k: v for k, v in kv.items()})      # the telling's functions: `_tell_woken` on the server on main, `tell_woken` on service/telling.py here
     @contextlib.contextmanager
     def flags(**on):
-        """The per-write thread-local flags (`question`, `reformat`, `terminal_row`, `session_next`: service/writes.py), on for a case."""
-        objs = {k: getattr(FLAGMOD, flagname(k.upper())) for k in ("question", "reformat", "terminal_row", "session_next")}
-        old = {k: getattr(o, "on", False) for k, o in objs.items()}
-        for k, o in objs.items(): o.on = bool(on.get(k, False))
+        """The per-write marks (`question`, `reformat`, `terminal_row`, `session_next`: service/writes.py), on for a case."""
+        old = writes.marks()
+        writes.MARKS.now = writes.Marks(**on)
         try: yield
-        finally:
-            for k, o in objs.items(): o.on = old[k]
+        finally: writes.MARKS.now = old
 
     NOW = time.time()
     DAYS = lambda n: (dt.datetime.fromtimestamp(NOW, dt.timezone(dt.timedelta(hours=4))) + dt.timedelta(days=n)).strftime("%Y-%m-%d")
@@ -474,23 +470,13 @@ def part_gates():
     check("2 a failing check lets the write through; with strict (the migration) it is refused", got == [("ok", ""), ("refused", "Refused: the guards could not judge this write (ZeroDivisionError); the migration makes none that they have not judged")], got)
     check("2 a closed item, and a write with the guards off, are never judged", [outcome(lambda: G.gate_model(item(status="completed"), None, "a1")), _guards_off(lambda: G.gate_model(item(), None, "a1"))] == [("ok", ""), ("ok", "")])
     check("2 gate_step_gap reads the session's-own-write flag when it runs: off, no judgement; on, the gap is refused", [_gap(session=False)[0], _gap(session=True)[0]] == ["ok", "refused"], [_gap(session=False), _gap(session=True)])
-    class Spy:
-        """A flag object that counts its reads."""
-        def __init__(self): self.reads = 0; self._on = False
-        @property
-        def on(self): self.reads += 1; return self._on
-        @on.setter
-        def on(self, v): self._on = v
-    spy = Spy()
-    with patched(FLAGMOD, **{flagname("SESSION_NEXT"): spy}):
+    reads = []
+    with patched(writes, session_next=lambda: reads.append(1) or False):
         _gap()
-    check("2 …and reads the flag on its module when the gate runs, not when the module was imported", spy.reads >= 1, spy.reads)
-    real_q = getattr(FLAGMOD, flagname("QUESTION"))
-    with patched(_mg, check=lambda *a, **k: PROBS("alarm", "mover")):
-        setattr(FLAGMOD, flagname("QUESTION"), type("F", (), {"on": True})())
-        try: got = outcome(lambda: G.gate_model(item(), None, "a1"))
-        finally: setattr(FLAGMOD, flagname("QUESTION"), real_q)
-    check("2 a flag object swapped out on its module is the one the gate reads (the name is looked up when it runs)", got == ("refused", "Refused: the mover guard says no"), got)
+    check("2 …and reads the mark on its module when the gate runs, not when the module was imported", len(reads) >= 1, reads)
+    with patched(_mg, check=lambda *a, **k: PROBS("alarm", "mover")), patched(writes, question=lambda: True):
+        got = outcome(lambda: G.gate_model(item(), None, "a1"))
+    check("2 a reader swapped out on its module is the one the gate calls (the name is looked up when it runs)", got == ("refused", "Refused: the mover guard says no"), got)
 
     # ---------------------------------------------------------------- 3. order
     # a gate that calls another gate calls it on its own module (the order inside a gate)

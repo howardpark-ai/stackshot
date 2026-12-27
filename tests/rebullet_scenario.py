@@ -145,11 +145,8 @@ check("2 reopen: …(nothing written)", raw(71) == was71, None)
 upd(71, status="open", next="home-front: pick it up again", description=DESC)
 check("2 reopen: …and one that sets bullets reopens", rd(71)["status"] == "open" and rd(71)["description"] == DESC, rd(71)["status"])
 refused("2 question route: without the exemption the thick create is refused in refuse mode", lambda: _wt_create._create(subject="[home] a question", description=THICK, project="projects/alpha", owner="home-front", next="home-front: go"), "description has a paragraph of")
-writes.QUESTION.on = True
-try:
+with writes.question_write():
     out_q = _wt_create._create(subject="[home] a script's question", description=THICK, project="projects/alpha", owner="home-front", next="home-front: go")
-finally:
-    writes.QUESTION.on = False
 check("2 question route: …a create under the question route's flag is exempt (a script's text is never stranded on a wording refusal)", out_q.startswith("created") and "description has" not in out_q, out_q[:200])
 set_cfg()
 

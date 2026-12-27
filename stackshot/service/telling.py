@@ -14,8 +14,8 @@ They moved out of server.py as they were: the same texts, the same sessions told
 its leading underscore (`_tell_woken` is `tell_woken`); the helpers beside it keep theirs.
 
 The per-write state the telling keeps on a thread (`CLOSE_WAS`, the item as it stood before the close being saved; `FRONT_HINT`, the kind the sender gives the gate; `MENTIONED`, what the last close told;
-`HO_STATE`, the hand-offs the write has just recorded) lives here, and a suite that sets one sets it on this module. The thread-locals that belong to the gates (`QUESTION`, `REFORMAT`, `TERMINAL_ROW`,
-`SESSION_NEXT`) live in service/writes.py.
+`HO_STATE`, the hand-offs the write has just recorded) lives here, and a suite that sets one sets it on this module. What the gates read about a write (the `Marks` record: whose
+call it is) lives in service/writes.py.
 
 What stays in server.py is what needs the web layer or the live pane list: the hand-off record's own functions (the pane a hand-off went to, what it said), the page keeper lookups of a project's agents, the
 page debt's marks, and the time zone. They are reached through `Hooks`, which web/wiring.py fills once with `install` (web/server.py calls it at its import) (this module cannot import server.py: the surface sits above it);
@@ -939,7 +939,7 @@ def tell_owner(gid: str, item: dict[str, Any], what: str, writer: str, decision:
     reply line); its keeper is told as before. This function still tells a front agent mover nothing itself;
     the mover's own line for a close by another session (with his words or not) is tell_owner_close's."""
     h = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     meta = item.get("metadata") or {}
     owner, project = to or holder(item), str(meta.get("project") or "")
@@ -977,7 +977,7 @@ def tell_observers(gid: str, item: dict[str, Any], what: str, writer: str) -> st
     """an item's observers hear a close or a reopen, one line each, unmarked; a front agent observer hears it through its
     project's keeper. Neither the writer nor the item's mover (told by tell_owner) is told here. → the writer's reply line, or ""."""
     h = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     meta = item.get("metadata") or {}
     owner, project = holder(item), str(meta.get("project") or "")
@@ -1066,7 +1066,7 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
     per item per mover per _OWNER_HEARD_WINDOW: a later change inside it is dropped (the item holds the newest state); a close and a
     reopen are always sent. → the writer's reply line, or "" (nobody told)."""
     h = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     if handled or not tell_owner_on():
         return ""
@@ -1465,7 +1465,7 @@ def tell_owner_close(gid: str, item: dict[str, Any], writer: str, closing: bool,
     and, for a state-changing write, the page debt it leaves (_owed_mark). The mover is added to `heard` and to OWNER_HEARD so the write's other notices leave it out.
     → the writer's reply line, or "" (nobody told)."""
     hk = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     if not closing:
         return ""
