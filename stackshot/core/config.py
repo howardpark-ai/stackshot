@@ -93,7 +93,7 @@ def _stat(p: Path) -> tuple | None:
 
 INSTANCE_CONFIG = "~/.config/stackshot/stackshot.toml"      # the instance config: the main board's own file
 INSTANCE_TABLES = (                                        # read from the instance config on every board of the instance, never from another board's file
-    "sessions_proxy", "sala_app",
+    "sessions_proxy", "sala_app", "user_vms",
     "agents_box",            # the box this server's agents run on
     "hosts",                 # how a `host:<role>` word is looked up, which the values here may be written as
     "registry_database",     # the one database that holds the members and the board addresses
@@ -1952,6 +1952,12 @@ def sessions_proxy_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """The lines for the `[sessions_proxy]` table (core/sessions_proxy_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
     from stackshot.core import sessions_proxy_config
     return sessions_proxy_config.notes(cfg)
+
+
+def user_vm_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """The lines for the `[user_vms]` table (core/user_vm_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
+    from stackshot.core import user_vm_config
+    return user_vm_config.notes(cfg)
 
 
 def sala_app_notes(cfg: dict[str, Any] | None = None) -> list[str]:
