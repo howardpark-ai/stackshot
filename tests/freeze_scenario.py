@@ -68,13 +68,13 @@ def files(): return sorted(str(p.relative_to(T / "store")) for p in (T / "store"
 logging.disable(logging.INFO)
 from stackshot.web import server                                         # noqa: F401  (installs the hooks)
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import wakes as _wakes_svc, watching as _watching_svc, telling, update as _update_svc
+from stackshot.service import wakes as _wakes_svc, watching as _watching_svc, update as _update_svc
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import create as _wt_create
 from stackshot.model import model as MODEL
 import freeze as F
 _env.no_publish()
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 _wakes_svc.wake_notify = lambda *a, **k: []
 _watching_svc.watch_tell = lambda *a, **k: None
 BOARD = str(T / "stackshot.toml")

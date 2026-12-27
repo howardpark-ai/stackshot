@@ -538,11 +538,8 @@ def part_decision_stance():
             passes(f"5 watcher: {what} without its options is still the watcher's own and passes", lambda m2=m2: _dg._gate_recommend_stance(m2))
         ask, opts = watching_svc.watch_ask("a1", {}, "its wait ended")
         passes("5 post-wake: the question the server builds (two options) passes", lambda: _dg._gate_recommend_stance({"needs": ["decision"], "ask": ask, "options": opts}))
-        writes.QUESTION.on = True
-        try:
+        with writes.question_write():
             out = passes("5 question route: a script's question with a Recommend that is no yes or no still files an item", lambda: mk(ask=ASK(GUEST, "none, your call")))
-        finally:
-            writes.QUESTION.on = False
         check("5 question route: …it is stored", stored(out), out)
         refused_nc("5 question route: …while the same ask through the create tool is refused", lambda: mk(ask=ASK(GUEST, "none, your call")), *STANCE[:4])
 
@@ -720,11 +717,8 @@ def part_open_question_ask():
     check("4 cold call: the answer's own validation is unchanged: an ask and two to six options", ok is not None and not why, (ok, why))
 
     # a script's question (client.py post question) is never lost on its wording: the marker the question route sets skips the open-question gate
-    writes.QUESTION.on = True
-    try:
+    with writes.question_write():
         out = passes("4 question route: an open question with no options still files an item", lambda: mk(ask=OPEN("which layout to ship", "none, your call")))
-    finally:
-        writes.QUESTION.on = False
     check("4 question route: …it is stored", bool(re.match(r"created \w\d+", out or "")), out)
     refused_nc("4 question route: …while the same ask through the create tool is refused", lambda: mk(ask=OPEN("which layout to ship", "none, your call")), *OQ)
 

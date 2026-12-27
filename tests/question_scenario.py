@@ -137,7 +137,7 @@ e = refused("a bad ask is refused with the tool's own text", 400, "Refused: ask 
 ALARM_ASK = "Decide: whether to kill the stuck run and rotate the credentials · Recommend: yes · Stakes: the quota is nearly spent · By: Fri Mar 13th"
 st, out = q(subject="[home] Kill the run? The credentials leaked", ask=ALARM_ASK)
 check("a script's question with alarming words (kill, credentials, quota, leaked) is filed: guard 11 does not judge that route", st == 200 and item(out["item"])["metadata"]["ask"] == ALARM_ASK, (st, out))
-check("…while the create tool refuses the same words (the exemption is that route's only)", "uses \"" in tool_says(subject="[home] Kill the run?", ask=ALARM_ASK) and not getattr(writes.QUESTION, "on", False), tool_says(subject="[home] Kill the run?", ask=ALARM_ASK))
+check("…while the create tool refuses the same words (the exemption is that route's only)", "uses \"" in tool_says(subject="[home] Kill the run?", ask=ALARM_ASK) and not writes.question(), tool_says(subject="[home] Kill the run?", ask=ALARM_ASK))
 check("…word for word what the create tool says", e == tool_says(ask="please decide"), (e, tool_says(ask="please decide")))
 e = refused("options with no recommended one: refused", 400, "exactly one option is recommended", options=[{"label": "Plan", "line": "do a", "recommended": False}, {"label": "Fix", "line": "do b", "recommended": False}])
 check("…as the tool says", e == tool_says(options=[{"label": "Plan", "line": "do a", "recommended": False}, {"label": "Fix", "line": "do b", "recommended": False}]), e)

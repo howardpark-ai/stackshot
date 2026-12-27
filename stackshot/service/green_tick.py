@@ -71,7 +71,6 @@ from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
 
-DEFAULT_MINUTES = 30.0
 REALARM_S = 3600.0          # one notice per pull request per hour
 MARKER_HOURS = 6.0          # a queued marker not touched for this long is not read
 LIST_MAX = 100              # open pull requests read per repository (one page)
@@ -85,8 +84,7 @@ WAITS_FOR_PR = re.compile(r"^(?!.*\bnobody\b.*\bwaits?\b)(?!.*\bany\s*more\b).*?
 def green_repos() -> list[str]:
     """The repositories whose open pull requests are read: `[green_pr] repos` (a list of "owner/repo"), and the repository of every pull request anchored to an open item (the anchor is how a builder ties its pull
     request to the item, so a repository nobody anchored to is not read)."""
-    v = _cfg.get("green_pr", "repos")
-    src: list[str] = [str(x) for x in v] if isinstance(v, (list, tuple)) else []
+    src: list[str] = list(_cfg.GREEN_PR_REPOS.value())
     for gid, keys in _rlive.released_anchors().items():
         try:
             if _load_open(gid) is not None:
@@ -98,11 +96,7 @@ def green_repos() -> list[str]:
 
 def green_minutes() -> float:
     """`[green_pr] minutes` (30): how long a pull request may be green and mergeable, unqueued and with no wait, before its item's mover is told."""
-    try:
-        v = float(_cfg.get("green_pr", "minutes", default=DEFAULT_MINUTES))
-        return v if v > 0 else DEFAULT_MINUTES
-    except (TypeError, ValueError):
-        return DEFAULT_MINUTES
+    return _cfg.GREEN_PR_MINUTES.value()
 
 
 def _state_path() -> Path:

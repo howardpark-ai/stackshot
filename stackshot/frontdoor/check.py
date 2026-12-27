@@ -5,27 +5,13 @@
     python -m stackshot.frontdoor.check --signin URL [--board NAME]
     python -m stackshot.frontdoor.check --splitter URL [--board NAME]
 
-Run it with the project's `server` extra, from the checkout, with the instance's config (STACKSHOT_CONFIG):
-    uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.check ...
+Run it with the project's `server` extra, from the checkout, with the instance's config (STACKSHOT_CONFIG). What each part is asked to do, and which board
+--board stands for when left out: docs/front-door.md, *Releases*. By address, --signin and --splitter are refused when no board can be told to be this
+machine's (name it with --board); --installed takes no --board.
 
-A health route or an MCP initialize is not enough: the front door answers both with its board down. So each part is made to do its own work:
-
-  door       a tool call on each board asked for, with the identity header naming a member of that board, as the splitter would send it
-  sign-in    /healthz; every board it asks must take a header signed with its verify secret (signin.probe_secret; a board that does not answer is not judged; with --installed a refusal fails only for a board in DEPLOY_SIGNIN_ACCEPTED_BEFORE, else it is a WARNING); then its token check: a request with no token is 401, and one with the board's machine token is what the settings say (200, or 403
-             when accept_portal_token is off)
-  splitter   /healthz (the board behind it); a request that carries the identity header and no token is 401 (a header the client sends is not believed); the
-             board's token check path is 404; and a tool call with the board's machine token. With accept_portal_token off that token is refused with 403 by
-             design, so no tool call can be made through the splitter: --installed says so and passes the rest, --splitter fails
-
-The tool is `sessions`: a board's tool that only reads and needs no argument, and the board checks who is calling before it answers. The board's machine token
-is read from the file the front door holds it in ([[frontdoor.backends]] token_file) and goes only into a request's Authorization header: it is never printed,
-never an argument of a program, never part of a message, and it is not sent over plain http to another machine. Addresses are reached directly, never through a
-proxy of the environment.
-
---board names one [[frontdoor.backends]] board. Left out: this machine's own board (a loopback url on [server] port), else the only one listed, and for --door every
-board when none can be told to be it. The sign-in service and the splitter need one board for its machine token. By address, the check is refused without one (name it
-with --board). --installed, which takes no --board, checks what needs no board's token, and the part's line says that the rest was not tried. With no board listed,
---installed asks the front door's /healthz alone and says so.
+A health route or an MCP initialize is not enough: the front door answers both with its board down. The board's machine token is read from the front door's
+token file and goes only into a request's Authorization header: never printed, never an argument of a program, never part of a message, and not sent over
+plain http to another machine. Addresses are reached directly, never through a proxy of the environment.
 
 Exit 0: everything asked for passed. 1: something did not, and the last line says what. 2: the arguments or the config allow no check.
 """
@@ -48,6 +34,7 @@ from stackshot.core import frontdoor_splitter_config as _sp
 from stackshot.core import local_socket as _local
 from stackshot.frontdoor import backend as _backend
 from stackshot.frontdoor import config as _config
+from stackshot.core import proc as _proc
 
 TOOL = "sessions"
 STEP_TIMEOUT = 20.0          # one request, and the connection's handshake
@@ -273,7 +260,7 @@ def check_splitter(s: Setup, base: str, board: _fc.Backend | None, installed: bo
 
 def _systemctl(*args: str) -> str:
     try:
-        r = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=30)
+        r = _proc.run(["systemctl", "--user", *args], text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise Failed(f"systemctl --user could not be run ({e.__class__.__name__}), so which parts run here is unknown") from None
     return (r.stdout or "").strip()
@@ -283,7 +270,7 @@ def installed_parts() -> list[str]:
     """The parts whose unit this user has turned on: enabled, or running now. A unit that is only installed is not checked: installing one turns nothing on. Nor is a
     failed unit that is not enabled: `disable --now` leaves the failed state behind, and its owner turned it off."""
     try:
-        r = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, timeout=30)
+        r = _proc.run(["systemctl", "--user", "show-environment"], timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise Failed(f"systemctl --user could not be run ({e.__class__.__name__}), so which parts run here is unknown") from None
     if r.returncode != 0:

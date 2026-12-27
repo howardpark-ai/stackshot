@@ -32,33 +32,31 @@ t, a, b = bbi.fix(f"[{OLD(12)}]({BOARD}/?item={OTHER}/13)", OWN)
 check("fix: a link to another number names nothing, the own name stands", t.startswith(f"[{OWN}#12]") and (a, b) == (0, 1), t)
 
 # 2. create and update, a session's write
-_writes.SESSION_NEXT.on = True
-out, e = attempt(lambda: mk(subject=f"[home] decide {OLD(5)} first", description="- Goal: the work is decided\n- Done when decided"))
-check("create: a session's subject with the form is refused, naming the right form", not created(out) and FAULT in e and f"{OWN}#5" in e, e)
-out, e = attempt(lambda: mk(description=f"- Goal: follows {OLD(5)}\n- Done when decided"))
-check("create: a description with the form is refused", not created(out) and FAULT in e, e)
-out, e = attempt(lambda: mk(description="- Goal: the work is decided\n- Done when decided", wait_reason=f"waiting on the outcome of {OLD(5)}"))
-check("create: a wait_reason with the form is refused", not created(out) and FAULT in e, e or out)
-out, e = attempt(lambda: mk(description=f"- Goal: follows {OWN}#5\n- Done when decided"))
-check("create: the named id is created", created(out), e or out)
-out, e = attempt(lambda: mk(description=f"- Goal: follows `{OLD(5)}`\n- Done when decided"))
-check("create: the form in a code span is created", created(out), e or out)
-_writes.SESSION_NEXT.on = False
+with _writes.session_write():
+    out, e = attempt(lambda: mk(subject=f"[home] decide {OLD(5)} first", description="- Goal: the work is decided\n- Done when decided"))
+    check("create: a session's subject with the form is refused, naming the right form", not created(out) and FAULT in e and f"{OWN}#5" in e, e)
+    out, e = attempt(lambda: mk(description=f"- Goal: follows {OLD(5)}\n- Done when decided"))
+    check("create: a description with the form is refused", not created(out) and FAULT in e, e)
+    out, e = attempt(lambda: mk(description="- Goal: the work is decided\n- Done when decided", wait_reason=f"waiting on the outcome of {OLD(5)}"))
+    check("create: a wait_reason with the form is refused", not created(out) and FAULT in e, e or out)
+    out, e = attempt(lambda: mk(description=f"- Goal: follows {OWN}#5\n- Done when decided"))
+    check("create: the named id is created", created(out), e or out)
+    out, e = attempt(lambda: mk(description=f"- Goal: follows `{OLD(5)}`\n- Done when decided"))
+    check("create: the form in a code span is created", created(out), e or out)
 out, e = attempt(lambda: mk(description=f"- Goal: follows {OLD(5)}\n- Done when decided"))
 check("create: a write that is no session's own call is not judged", created(out), e or out)
 
 item(1, next=f"Oliver: read {OLD(5)}", ask=f"Decide: {OLD(2)} · Recommend: yes · Stakes: none · By: no date")
-_writes.SESSION_NEXT.on = True
-out, e = attempt(lambda: upd(1, description=f"- Goal: follows {OLD(8)}\n- Done when decided"))
-check("update: a description with the form is refused, naming the item's shown id", FAULT in e and f"{OWN}#8" in e and "problems" not in out, e or out)
-check("update: nothing was written", rd(1)["description"] == DESC, rd(1)["description"])
-out, e = attempt(lambda: upd(1, description="- A decision on the home-brain work\n- Done when decided, and then reported"))
-check("update: a field the call leaves alone is not judged (an old id in next stays)", FAULT not in e and OLD(5) in rd(1)["metadata"]["next"], e or out)
-out, e = attempt(lambda: upd(1, next=f"Oliver: read {OLD(5)} and answer"))
-check("update: an id the stored field already holds does not refuse the call", FAULT not in e, e)
-out, e = attempt(lambda: upd(1, next=f"Oliver: read {OLD(6)}"))
-check("update: a new one in next is refused", FAULT in e, e or out)
-_writes.SESSION_NEXT.on = False
+with _writes.session_write():
+    out, e = attempt(lambda: upd(1, description=f"- Goal: follows {OLD(8)}\n- Done when decided"))
+    check("update: a description with the form is refused, naming the item's shown id", FAULT in e and f"{OWN}#8" in e and "problems" not in out, e or out)
+    check("update: nothing was written", rd(1)["description"] == DESC, rd(1)["description"])
+    out, e = attempt(lambda: upd(1, description="- A decision on the home-brain work\n- Done when decided, and then reported"))
+    check("update: a field the call leaves alone is not judged (an old id in next stays)", FAULT not in e and OLD(5) in rd(1)["metadata"]["next"], e or out)
+    out, e = attempt(lambda: upd(1, next=f"Oliver: read {OLD(5)} and answer"))
+    check("update: an id the stored field already holds does not refuse the call", FAULT not in e, e)
+    out, e = attempt(lambda: upd(1, next=f"Oliver: read {OLD(6)}"))
+    check("update: a new one in next is refused", FAULT in e, e or out)
 
 # 3. canvas
 def page(n, body=""):

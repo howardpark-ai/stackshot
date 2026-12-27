@@ -1,25 +1,8 @@
-"""provider.py: the one tool set of the front door, and the routing of a call to a board or the brain.
+"""provider.py: the one tool set of the front door, and the routing of a call to a board or the brain (a FastMCP `Provider`).
 
-A FastMCP `Provider` lists the tools of the caller's own backends and hands out tools that carry each call to the backend it belongs to:
-
-  * The tool list holds every tool any of the caller's boards offers (a tool several have is listed once, as the first of them in config order gives it), plus the brain's tools when the caller is a member
-    of the brain. A call that lands on a board whose listing lacked the tool is refused (`not_on_board`) and goes to no other board. Every board
-    tool has its schema as the board gives it with one more property, `board` (optional: left out, the call goes to the caller's only board). The list
-    shows only the caller's own backends, each listed and health-checked at the time; a backend that does not answer is named in a warning to the client
-    and left out, and the list fails (`none of your boards answered ...`) only when none answers.
-  * A call names its board (`board`) or defaults to the caller's only one. The refusals are `ToolError` text a client shows as it is (REFUSALS below).
-  * A brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the config, else its name), whether
-    one brain is configured or several. Left out, the call goes to the caller's only brain; a caller on several must name one. It is not passed on to the brain.
-    A brain tool with a `board` property of its own is passed through as it is when one brain is configured, and is not offered when several are.
-  * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member, and by an agent of the brain's board whose key is marked as that member's own
-    (`core/frontdoor_identity.py`), and by nobody else, whatever the file says of others: with two members listed,
-    nobody reaches it (and the front door does not start with the file so at its start). Every route to a brain is `Door.brain_for(caller, requested)`; a brain that is not the caller's gets
-    the answer a name that does not exist gets, and a board of the caller's own with no brain for the caller is answered as that (`no_brain_here`), from the caller's boards and brains alone. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
-  * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
-    the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
-  * A marked agent is offered less than its member: only the brain tools in AGENT_BRAIN_TOOLS (a list of what is allowed, so a tool a brain gains later is refused), and no call with a switch in
-    AGENT_REFUSED_ARGS set. Its member has to be on the board, joined and not removed (`core/invites.py` `agent_member_in`). On top of that it is held to its member's `[frontdoor.members]`
-    rule (`withheld_tools`, and `only_backends` with no app that lifts it).
+The behavior is in docs/front-door.md: *The one tool set*, *The refusals*, *Personal brains*, *Agent keys at the front door*. A change here keeps to it:
+the refusals are `ToolError` text a client shows as it is (REFUSALS below), every route to a brain is `Door.brain_for(caller, requested)`, and what a marked
+agent may call is an allowlist (AGENT_BRAIN_TOOLS), so a tool a brain gains later is refused.
 
 The backend of a call travels in a `ContextVar` that `DoorTool.run` sets for the length of the call; the client factory the proxy tool is built with reads it,
 so two concurrent calls of one session, or of two, never share a backend or a caller.

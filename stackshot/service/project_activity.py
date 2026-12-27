@@ -32,10 +32,10 @@ from typing import Any
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import item_project as _ip
 from stackshot.router import routing as _routing
+from stackshot.service.items import readable_rows
 
 SKEW_S = 300.0                  # a time further ahead of the clock than this did not happen (a torn clock, a hand-edited record)
 HUB_SENDER = "anchor-hub"       # the sender the hub names on its own warning line (anchors/anchorhub/core.py warn_unreadable)
@@ -82,17 +82,10 @@ def anchor_times(now: float) -> dict[str, float]:
 
 
 def answer_times(now: float) -> dict[str, float]:
-    """{project key: the time of his newest board action}, from the `answers` of every item, closed ones too. An item file that does not mention `answers` is not parsed."""
+    """{project key: the time of his newest board action}, from the `answers` of every item, closed ones too. An item file that cannot be read is left out."""
     out: dict[str, float] = {}
-    for gid, p in _item_files():
-        try:
-            text = p.read_text(encoding="utf-8")
-            if '"answers"' not in text:
-                continue
-            it = json.loads(text)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(it, dict) or not isinstance(it.get("metadata"), dict):
+    for _gid, _p, it in readable_rows():
+        if not isinstance(it.get("metadata"), dict):
             continue
         ans = it["metadata"].get("answers")
         t = max((_time(a.get("ts"), now) for a in ans if isinstance(a, dict) and a.get("via") != "mail"), default=0.0) if isinstance(ans, list) else 0.0

@@ -25,7 +25,7 @@ no live store, no network).
      since (identical to the whole walk, checked against it at every step, a rename and a rewritten history included); the same HEAD asks git nothing.
   3  the page times of a brain (pages.git_times): the walk of every commit is made once per HEAD; a new commit is read on the next call.
 
-Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all, service/items, the brief tool, anchors.items_read and render.load_dir) - made-up data in a temp store.
+Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all, service/items, the brief tool, anchors.items_read and render.load_dir, and the reports that only read: the holds and guard reports, the consent list, the answer times and the hand-off brief) - made-up data in a temp store.
 
   1  the same results as each reader's own walk gave, over a board with test items, legacy items, files that cannot be read, stray names and links
   2  two reads with no write between open no item file; a write by any process is seen at the next read; each caller gets its own objects; cached=False reads every file
@@ -724,6 +724,79 @@ def part_item_reads():
         check("a second brief opens no item file", opens(READS["the brief"]) == [], opens(READS["the brief"]))
         put("a2", "completed", outcome="done")
         check("an item closed between two briefs leaves the open list", "a2" not in listed(READS["the brief"]()), listed(READS["the brief"]()))
+
+        # the other reports that only read: the holds report, the guard report, the consent list, the owner's answer times and the hand-off brief
+        from types import SimpleNamespace
+        from stackshot.service import consent_list as CL, handoff as HO, project_activity as PA
+        from stackshot.web.tools import notes as NT
+        def stored():      # the walk these readers made before: every file that reads, numeric order, as stored
+            out = []
+            for gid, p in CS._item_files():
+                try: it = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, ValueError): continue
+                if isinstance(it, dict): out.append((gid, it))
+            return out
+        def read_as_load():
+            out = {}
+            for gid, it in stored():
+                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it); out[gid] = it
+            return out
+        put("a1", answers=[{"ts": now - 50, "via": "board"}, {"ts": now - 5, "via": "mail"}], consent="x"); put("a2", "completed", answers=[{"ts": now - 20, "via": "github"}])
+        put("a3", "on_hold", consent="x"); put("a10", hold=True, consent="x", handoff={"to": "alpha-main", "from": "x", "at": now}); put("g3", "completed", hold=True)
+        (T / "store/a/13.json").write_text("{"); (T / "store/a/15.json").write_text("[1]")
+        def want_answers():
+            out = {}
+            for _gid, it in stored():
+                meta = it.get("metadata")
+                t = max((a["ts"] for a in meta.get("answers") or [] if a["via"] != "mail"), default=0)
+                if t: out[_ip.project_of(meta)] = max(out.get(_ip.project_of(meta), 0), t)
+            return out
+        swapped = []
+        def swap(mod, name, value):
+            swapped.append((mod, name, getattr(mod, name))); setattr(mod, name, value)
+        drawn, me = {}, SimpleNamespace(personal_board=True, name="m")
+        try:
+            swap(CL._members, "person_of", lambda name: me)
+            swap(CL._ask, "enforce_from", lambda: 1); swap(CL._cfg, "board_kind", lambda: "shared"); swap(CL, "_anchor", lambda it: "anchor-1")
+            consent_of = lambda m: {"state": "A", "item": m["_of"], "member": "m", "condition": "c", "source": "s"} if m and m.get("_of") else None
+            swap(CL._consent, "of", consent_of)
+            for ref in ("a1", "a3", "a10", "a2"):
+                f = T / "store/a" / f"{ref[1:]}.json"; d = json.loads(f.read_text()); d["metadata"]["_of"] = ref; f.write_text(json.dumps(d))
+            want = [CL._gh.shown(g) for g, it in stored() if it.get("status") == "open" and it["metadata"].get("_of")]
+            check("the consent list holds the open items in the store's order", [r["item"] for r in CL.rows("m")] == want == [CL._gh.shown(g) for g in ("a1", "a10")], (CL.rows("m"), want))
+            check("the owner's answer times are the old walk's, closed items included", PA.answer_times(now) == want_answers() != {}, (PA.answer_times(now), want_answers()))
+            while swapped:      # the holds and guard reports read the real members
+                mod, name, value = swapped.pop(); setattr(mod, name, value)
+            held = sorted(g for g, it in read_as_load().items() if NT._holders._is_held(it))
+            swap(NT._wait_fixes, "_hold_held_by", lambda gid, meta: "")
+            check("the holds report names the old walk's held items", sorted(r["gid"] for r in NT._holds_unexplained()) == held != [], (NT._holds_unexplained(), held))
+            swap(NT._mg, "report", lambda items, ctx, **_kw: items)
+            got = NT._model_report(0)
+            check("the guard report is given each item as `_load` reads it, in the store's order", got == read_as_load() and list(got) == list(read_as_load()), list(got))
+            swap(CL._members, "person_of", lambda name: me)
+            swap(CL._ask, "enforce_from", lambda: 1); swap(CL._cfg, "board_kind", lambda: "shared"); swap(CL, "_anchor", lambda it: "anchor-1")
+            swap(CL._consent, "of", consent_of)
+            swap(HO, "handoff_on", lambda: True); swap(HO, "handoff_env", lambda t: None); swap(HO, "handoff_paused", lambda: False)
+            swap(HO._ho, "brief_lines", lambda items, *a: drawn.update(records=list(items)) or [])
+            swap(HO._ho, "gone_unrecorded", lambda items, env: drawn.update(open=dict(items)) or [])
+            swap(HO, "_hooks", lambda: SimpleNamespace(switchover_on=lambda: False))
+            (T / "store/a/13.json").unlink(); (T / "store/a/15.json").unlink()
+            want = {}
+            for gid, it in stored():
+                if it.get("status") == "open":
+                    _ip.read_through(it); it["gid"] = gid; want[gid] = it
+            HO.handoff_brief()
+            check("the hand-off brief reads the old walk's open items, in its order", drawn.get("open") == want and list(drawn["open"]) == list(want) and drawn["records"] == ["a10"], drawn)
+            time.sleep(0.3); NR.load_all()
+            for name, fn in (("the consent list", lambda: CL.rows("m")), ("the answer times", lambda: PA.answer_times(now)), ("the holds report", NT._holds_unexplained),
+                             ("the guard report", lambda: NT._model_report(0)), ("the hand-off brief", HO.handoff_brief)):
+                check(f"{name} opens no item file that has not been written", opens(fn) == [], opens(fn))
+            (T / "store/a/13.json").write_text("{")
+            drawn.clear()
+            check("the hand-off brief says nothing over an item file it cannot read, not answering with part of the board", HO.handoff_brief() == "" and drawn == {}, drawn)
+            check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a10")] and "a13" not in NT._model_report(0))
+        finally:
+            for mod, name, value in reversed(swapped): setattr(mod, name, value)
     except Exception:
         import traceback; traceback.print_exc(); fails.append("scenario raised")
 

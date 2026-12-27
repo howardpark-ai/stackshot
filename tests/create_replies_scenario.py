@@ -53,9 +53,9 @@ a create means. This suite installs hooks that record each call and return what 
 
     LOG = []                                                     # every hook and the save, in the order they were called: (name, args)
     class _Flags(dict):
-        """The per-write flags the create reads, which are service/writes.py's thread-locals now: `FLAGS.update(session_next=True)` turns one on there."""
+        """The per-write marks the create reads (service/writes.py's `Marks`): `FLAGS.update(session_next=True)` turns one on there."""
         def update(self, **kw):
-            for k, v in kw.items(): getattr(writes, k.upper()).on = bool(v)
+            writes.MARKS.now = dataclasses.replace(writes.marks(), **kw)
             super().update(**kw)
     FLAGS = _Flags(session_next=False, question=False, terminal_row=False)
     RET = {}                                                     # a hook's return value by name, where the default below is not what a case needs
@@ -161,7 +161,7 @@ a create means. This suite installs hooks that record each call and return what 
     # ---------------------------------------------------------------- 2. flags
     FLAGS.update(session_next=True)
     mk()
-    check("2 a session's write is judged by the goal check once the flag (service/writes.py's) is on", "gate_goal" in names() and writes.SESSION_NEXT.on is True, names())
+    check("2 a session's write is judged by the goal check once the flag (service/writes.py's) is on", "gate_goal" in names() and writes.session_next() is True, names())
     try: mk(next=""); RAISE_NO_STEP = None
     except ToolError as e: RAISE_NO_STEP = str(e)
     check("2 a session's create with no step in next is refused with the open-step text (N6)", RAISE_NO_STEP is not None and RAISE_NO_STEP.startswith("Refused: the new item has no open step in next"), RAISE_NO_STEP)

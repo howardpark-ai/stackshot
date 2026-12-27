@@ -251,10 +251,10 @@ def copyables(step: str) -> tuple[str, list[str]]:
     """(the step's text, the blocks to copy) for a step only the owner takes: each backticked box (a span _sc.span_kind reads as a command, a flag, an assignment, a path separator, a cmdlet or a known command name, or as a value to paste, a URL,
     an address, a path, an id he is told to paste; a label, a name to click or a lone word stays inline) leaves the line for a block of its own, the text saying "the command below" or "the value below".
     With no box the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
-    boxes = [(m, k) for m in re.finditer(r"`([^`\n]+)`", step) if (k := _sc.span_kind(m.group(1), step[:m.start()])) in ("command", "value")]
+    boxes = [(m, k) for m in re.finditer(r"`([^`\n]+)`", step) if (k := _sc.span_kind(m.group(1), step[:m.start()], step[m.end():])) in ("command", "value")]
     if not boxes:
         return step, []
     marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
     word = box_words_for(step)
     text = re.sub(r"`([^`\n]+)`", lambda m: word(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), step)
-    return text, [m.group(1).strip() for m, _k in boxes]
+    return text, [_sc.boxed(m.group(1), k) for m, k in boxes]
