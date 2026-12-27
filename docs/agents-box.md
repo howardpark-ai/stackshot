@@ -1,6 +1,6 @@
 # The agents' box over ssh
 
-What this page covers: running the server on another box than the agents' sessions: the one optional `[agents_box]` setting, what the server then runs and reads on the agents' box over ssh, how a box that does not answer is handled, how the audit learns an agent is busy or idle without reading that box, and what is not routed.
+What this page covers: running the server on another box than the agents' sessions: the one optional `[agents_box]` setting (one machine for the instance, and one of its own for a board that is given one), what the server then runs and reads on the agents' box over ssh, how a box that does not answer is handled, how the audit learns an agent is busy or idle without reading that box, and what is not routed.
 
 By default the server and the agents (the Claude Code panes and the fleet tool that runs them) share one box, and everything the server asks of the agents' side is a local command or a local file. With `[agents_box] ssh = "<host>"` the server may run on a different box: the commands it runs on the agents' side and the files it reads there go through one small module, `stackshot/core/agentbox.py`, over ssh. With the setting unset (the default) the module does nothing: every command and file is local and nothing changes on a single box. The agents' own box ignores the setting when it names that machine (a configuration file read by both boxes: its own name or short name, `localhost`, or a name or address that resolves to a loopback one such as `127.0.0.1`), and the puller never uses it.
 
@@ -16,6 +16,8 @@ The agents' box is the machine of the instance's owner (the first member of the 
 
 The members are compared by sign-in address, in any letter case, as they are when the box is asked, so a members change applies with no restart. A members file that cannot be read, or an owner listed with no sign-in address, leaves every board but the main one without the box.
 
+A board with [a machine of its own](#a-boards-own-machine) does not use the owner's, whichever row it would be in.
+
 For a board that does not use it, `agentbox.withheld()` is true and nothing is sent to the box and nothing is read on the server in its place:
 
 | What | On such a board |
@@ -30,6 +32,30 @@ For a board that does not use it, `agentbox.withheld()` is true and nothing is s
 This does not close every way to another machine. A `[runners]` table in the board's own config file (or its `include` base) still has the runners page run `ssh` to the boxes it names, and its button run `switch_script`. A `[released.repos]` entry with a local path, the instance config's included, is still read on the server. And with no `[agents_box] ssh` (or one that names the server itself) no board is withheld, so `ssh` entries are used on every board.
 
 The owner's web app and sessions manager (`[sessions_proxy]`, `[sala_app]`) are on his machine too, although they are not reached through `[agents_box]`: a withheld board passes nothing to them (the sessions page and the app's sign-in and update routes answer 404, its socket is refused, and the sign-in check says no without asking) and finds no transcript in the server's own `~/.claude/projects`.
+
+## A board's own machine
+
+A board of the instance can have an agents' machine of its own, so that one server holds several. The entry goes in the instance config (the main board's file), keyed by the board's `[behind_frontdoor] board_name`:
+
+```toml
+[agents_box]
+ssh = "owner-box"                       # the owner's machine: the main board, and a shared board with no entry
+
+[agents_box.boards.example-board]
+ssh = "example-board-box"
+ssh_options = ["-i", "~/.ssh/example-board"]
+
+[agents_box.boards.second-board]
+ssh = "second-board-box"
+```
+
+- The entry is the whole `[agents_box]` on that board. No key of the table above it is inherited, so write any limit or path the board's machine needs in the entry. An entry in a board's own file is not read.
+- The board's commands, file copies and transcript reads go to its machine and no other. Each such board has its own copy folder and its own shared ssh connection, and ssh is told not to forward the server's key agent.
+- The board uses nothing of the owner's, whoever its members are: `agentbox.withheld()` is true, so the server's own panes, `claude --cloud`, cloud titles, the server's transcripts, `ssh` entries of `[released.repos]`, `[sessions_proxy]` and `[sala_app]` are closed to it, as to a member's board in the table below. A message to one of its sessions waits in that board's inbox for the board's machine to fetch.
+- An entry that names no usable machine closes the board: no ssh call, and nothing read or run on the server in its place. That is an entry with no `ssh`, one that names the server itself (a loopback name or address included), or one whose host and destination options another entry or the table above also names (the destination options are those of `ssh_options` that change where ssh goes: `-p`, `-J`, `-F`, and `-o Port`, `HostName`, `ProxyJump`, `ProxyCommand`; a different key alone does not make another machine). Names are compared as written (a host word as resolved): two aliases of one machine are not told apart.
+- An entry under a name no board has changes nothing, and that includes the main board's name. A board with no entry is as in the table above, so check the spelling: a shared board with a mistyped entry stays on the owner's machine.
+- The server's log says which machine a board was routed to (`board <name> is routed to its own machine <host>`), or that its entry was refused and why, once per process.
+- `board-check` and the other commands read the entry as that board's `[agents_box]`.
 
 ## The settings
 

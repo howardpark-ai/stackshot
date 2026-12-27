@@ -13,6 +13,8 @@ The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings 
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
 The tables of BOARD_FILE_ONLY hand out access, so they count in the board's own file alone: one in an included base is dropped, and notes() says so.
 The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
+One exception: the instance config may give a board a machine of its own, `[agents_box.boards.<board_name>]`; on that board the entry is the whole [agents_box] (nothing of the
+instance's table is inherited) and `own_box` names the board (core/agentbox.py).
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
 
@@ -113,7 +115,9 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
     its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read.
-    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read."""
+    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read.
+    `own_box` is the board's name when the instance config has an [agents_box.boards.<name>] entry for it, else ""."""
+    own_box: str = ""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
     base_ignored: tuple[str, ...] = ()
@@ -208,6 +212,14 @@ def read(p: Path = PATH) -> Loaded:
         out.pop(t, None)
         if t in main:
             out[t] = main[t]
+    box = main.get("agents_box")
+    if isinstance(box, dict) and "boards" in box:      # a board's own machine stands for the whole table; no other board's entry is kept in this board's config
+        entries, name = box["boards"], str((out.get("behind_frontdoor") or {}).get("board_name") or "").strip()
+        if isinstance(entries, dict) and name in entries:
+            out["agents_box"] = dict(entries[name]) if isinstance(entries[name], dict) else {}
+            out.own_box = name
+        else:
+            out["agents_box"] = {k: v for k, v in box.items() if k != "boards"}
     for t, k in INSTANCE_KEYS:
         mine, theirs = out.get(t, {}), main.get(t, {})
         if not isinstance(mine, dict) or not isinstance(theirs, dict):

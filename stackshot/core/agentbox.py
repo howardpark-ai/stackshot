@@ -44,6 +44,7 @@ MAX_FILE_BYTES = 8 << 20    # [agents_box] max_file_bytes: a file larger than th
 MAX_LINE_BYTES = 64 << 20   # the most a transcript read brings back
 CONTROL_PERSIST = 60        # [agents_box] control_persist: seconds the one shared ssh connection stays open after its last use; 0 = every call opens its own login
 MAX_PARALLEL = 6            # [agents_box] max_parallel: the most ssh clients one process runs at once (the box's sshd allows 10 sessions per connection)
+NO_MACHINE = "no-machine.invalid"      # what host() answers for a board whose own entry names no usable machine: not "" (that would read this machine's files); nothing is ever sent to it
 _SOCKET_MAX = 104           # a unix socket path must stay under 108 bytes, and ssh adds a 17-character suffix while it makes the socket
 DEFAULT_PATH = "~/.local/bin"            # [agents_box] path_prepend: added in front of PATH for a command run over ssh (a non-login shell has no ~/.local/bin)
 DEFAULT_PROMPTS = "~/.local/state/stackshot/prompts"     # [agents_box] prompts_dir: where the prompt hook on the agents' box writes its stamps
@@ -95,13 +96,57 @@ def _num(key: str, default: float) -> float:
 
 def host() -> str:
     """[agents_box] ssh, read at use (a reload is live): the host the agents run on, as ssh takes it (a name, an alias of ~/.ssh/config, user@host). "" = no such box: everything is local.
-    "" too in a process that sets LOCAL_ONLY, and when the host is this machine (a configuration both boxes read): its own name or short name, or a name or address that is a loopback one."""
+    "" too in a process that sets LOCAL_ONLY, and when the host is this machine (a configuration both boxes read): its own name or short name, or a name or address that is a loopback one.
+    On a board with a machine of its own, never "": NO_MACHINE where the entry names no usable one."""
     if LOCAL_ONLY:
         return ""
     h = str(_cfg.get("agents_box", "ssh") or "").strip()
-    if not h or h.startswith("-") or any(c.isspace() for c in h):
-        return ""
-    return "" if is_this_box(h) else h
+    usable = bool(h) and not h.startswith("-") and not any(c.isspace() for c in h) and not is_this_box(h)
+    name = own_board()
+    if not name:
+        return h if usable else ""
+    why = "names no usable machine" if not usable else "names a machine that another entry or [agents_box] names too" if _claimed_twice() else ""
+    _routed(name, h, why)
+    return NO_MACHINE if why else h
+
+
+_ROUTED: set[tuple[str, str, str]] = set()      # what `_routed` has logged in this process
+
+
+def _routed(name: str, h: str, refused: str) -> None:
+    """The log line of the choice of a board's own machine, or of its refusal: once per process for each board, host and answer."""
+    key = (name, h, refused)
+    if key in _ROUTED or len(_ROUTED) >= 64:
+        return
+    _ROUTED.add(key)
+    if refused:
+        log.error("agents box: board %s: refused, [agents_box.boards.%s] %s: nothing of this board is sent to an agents machine", name, name, refused)
+    else:
+        log.warning("agents box: board %s is routed to its own machine %s", name, h)
+
+
+def own_board() -> str:
+    """This board's name when the instance config gives it a machine of its own ([agents_box.boards.<name>]), else "" (and in a process that sets LOCAL_ONLY)."""
+    return "" if LOCAL_ONLY else str(getattr(_cfg.CFG, "own_box", "") or "")
+
+
+def _machine(box: Any) -> tuple[str, list]:
+    """The machine a table names: its host without the user, and those of its `ssh_options` that can change where the connection goes (a key or a time limit does not make it another machine)."""
+    box = box if isinstance(box, dict) else {}
+    h = str(_cfg.host(box.get("ssh")) or "").strip().rsplit("@", 1)[-1].strip("[]").lower()
+    opts = [str(x) for x in box.get("ssh_options") or []]
+    return h, sorted(m.group(0) for m in _DESTINATION.finditer("\0".join(opts)))
+
+
+_DESTINATION = re.compile(r"(?i)(?<![^\0])(?:-[pJF]\0?[^\0]+|-o\0?(?:port|hostname|proxyjump|proxycommand)[= \0][^\0]+)")      # ssh_options joined by NUL
+
+
+def _claimed_twice() -> bool:
+    """Does another board's entry, or the instance's top-level table (the owner's machine), name the machine of this board's entry? Two boards' agents never share one, so neither is used."""
+    name, main = own_board(), (getattr(_cfg.CFG, "instance", None) or {}).get("agents_box") or {}
+    entries = main.get("boards") or {}
+    mine = _machine(entries.get(name))
+    return any(_machine(o) == mine for o in [main, *(e for n, e in entries.items() if n != name)])
 
 
 def is_this_box(h: str) -> bool:
@@ -142,8 +187,11 @@ def enabled() -> bool:
 
 
 def withheld() -> bool:
-    """Is the agents' box closed to this board: one is set, the board is one of the instance that is not the main one, and the instance's first member is not among its members (by sign-in address; a
-    list that cannot be read, or a first member with no address, closes it)? False on the main board and on a board of its own. Read at use, so a members change at run time counts."""
+    """Are the owner's machine, sign-in and sessions manager closed to this board: it has a machine of its own; or an agents' box is set, the board is one of the instance that is not the main one, and the
+    instance's first member is not among its members (by sign-in address; a list that cannot be read, or a first member with no address, closes it)? False on the main board and on a board of its own
+    instance. Read at use, so a members change at run time counts. Whether a call to the board's agents' machine may be made is `closed`."""
+    if own_board():
+        return True
     main = getattr(_cfg.CFG, "instance", None)
     if main is None or not host():
         return False
@@ -151,7 +199,14 @@ def withheld() -> bool:
     return not _members.shares_member(_cfg.CFG, operator_cfg=main)
 
 
+def closed() -> bool:
+    """Is every call to an agents' machine shut for this board: it has a machine of its own and its entry names no usable one, or it has none and the owner's is `withheld` from it?"""
+    return host() == NO_MACHINE if own_board() else withheld()
+
+
 def _closed() -> BoxError:
+    if own_board():
+        return BoxError("this board's own agents machine is not set to a usable one: see [agents_box.boards] in the instance config")
     return BoxError("the agents box is not used for this board: the instance's first member is not one of its members")
 
 
@@ -176,9 +231,15 @@ def _control_candidates() -> list[str]:
     return out
 
 
+def _control_tag() -> str:
+    """The start of the shared connection's socket name. A board with a machine of its own gets one of its own: `%C` does not cover every way two entries can lead to two machines (a jump command)."""
+    name = own_board()
+    return hashlib.sha1(name.encode()).hexdigest()[:8] if name else ""
+
+
 def _control_dir_ready(d: str) -> str:
     """Make `d` (if need be) and check it: a real folder (a link is not followed), ours, mode 0700 (set when ours and wider). "" when it can be used, else the reason."""
-    if len(d) + 1 + 40 + 17 > _SOCKET_MAX:
+    if len(d) + 1 + len(_control_tag()) + 40 + 17 > _SOCKET_MAX:
         return "is too long for a socket path"
     if not _SAFE.match(d):
         return "holds a character ssh would misread"
@@ -212,7 +273,7 @@ def _control_opts() -> list[str]:
     for d in _control_candidates():
         bad = _control_dir_ready(d)
         if not bad:
-            return ["-o", "ControlMaster=auto", "-o", f"ControlPersist={persist}s", "-o", f"ControlPath={d}/%C"]
+            return ["-o", "ControlMaster=auto", "-o", f"ControlPersist={persist}s", "-o", f"ControlPath={d}/{_control_tag()}%C"]
         why.append(f"the folder {d} {bad}")
     _note("ssh connection reuse is off: " + "; ".join(why))
     return []
@@ -222,7 +283,7 @@ def _ssh_base() -> list[str]:
     extra = [str(x) for x in (_cfg.get("agents_box", "ssh_options") or []) if isinstance(x, str) and x.strip()]
     ct = int(_num("connect_timeout", CONNECT_TIMEOUT))
     # ours first: ssh keeps the first value it is given for an option, so no extra option can turn BatchMode off
-    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={ct}", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", *_control_opts(), *extra]
+    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={ct}", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", *(["-o", "ForwardAgent=no"] if own_board() else []), *_control_opts(), *extra]
 
 
 def _path_prefix() -> str:
@@ -261,7 +322,7 @@ def argv(cmd: Sequence[str], *, scratch: str = "", remote_timeout: float | None 
     h = host()
     if not h:
         return [str(c) for c in cmd]
-    if withheld():
+    if closed():
         raise _closed()
     return [*_ssh_base(), "--", h, _remote_command(cmd, scratch, remote_timeout)]
 
@@ -318,7 +379,7 @@ def _is_down() -> bool:
 def down() -> bool:
     """True for `retry_seconds` after a call to the agents' box failed to connect (never with no box set), and for a thread that holds the item lock (the box is not asked then, whatever its state): a caller that
     would only wait out another timeout for an answer it does not need now takes its fallback at once."""
-    return enabled() and (time.monotonic() < _DOWN[0] or _locked() or withheld())
+    return enabled() and (time.monotonic() < _DOWN[0] or _locked() or closed())
 
 
 def _unasked(what: str) -> BoxError:
@@ -420,7 +481,7 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     h = host()
     if not h:
         return _proc.run([str(c) for c in cmd], text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
-    if withheld():
+    if closed():
         raise _closed()
     if _locked():
         raise _unasked("a command")
@@ -564,7 +625,7 @@ def _spec(root: str, patterns: tuple[str, ...], pid_key: str) -> _Spec:
             s = _SPECS.get(key)
             if s is None:
                 rel = root.replace("~", "_home", 1) if root.startswith("~") else root
-                hk = re.sub(r"[^A-Za-z0-9._-]", "_", h)
+                hk = re.sub(r"[^A-Za-z0-9._-]", "_", f"{h}+{own_board()}" if own_board() else h)
                 local = _mirror_root() / hk / rel.lstrip("/")
                 s = _SPECS[key] = _Spec(root, patterns, pid_key, local)       # a copy left by another run is not removed here: the folder is shared with every process of this box (a short-lived one starts at every push), and what one of them removed the others read as absent. See _unproven
     return s
@@ -579,7 +640,7 @@ def mirror_dir(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",),
     `require_copy`. `pid_key`: the files are JSON rows with a process id under that key, and a row whose process is gone on the box is left out."""
     if not host():
         return Path(path)
-    if withheld():
+    if closed():
         return _nothing()
     s = _spec(remote_of(path), tuple(patterns), pid_key)
     s.keep = s.keep or keep
@@ -615,7 +676,7 @@ def mirror_file(path: "str | os.PathLike[str]", *beside: str, keep: bool = False
     """`mirror_dir` for one file and, in the same call, the files named `beside` in its directory (a lane record and its default): the path of the file's copy; those beside it are in its directory."""
     if not host():
         return Path(path)
-    if withheld():
+    if closed():
         return _nothing() / Path(path).name
     p = Path(remote_of(path))
     return mirror_dir(p.parent, (p.name, *beside), keep=keep) / p.name
@@ -628,7 +689,7 @@ def require_copy(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",
     answering now (the check is of a name the copy may not hold yet, so a copy that stands in for a silent box is no ground): `BoxError` when the box is known down or the copy just failed, or when a copy
     is being made at this moment and has not ended (outside the item lock it is waited for, at most one call's limit, and its outcome counts; under the item lock nothing is waited for, and the box counts as
     answering only when this write's lookaside holds an answer the box gave it just before). A copy that left a file out as larger than `max_file_bytes` is no whole copy of the registry: `BoxError`."""
-    if not host() or withheld():
+    if not host() or closed():
         return
     s = _spec(remote_of(path), tuple(patterns), "")
     s.keep = True
@@ -859,7 +920,7 @@ def glob(pattern: str) -> list[tuple[str, float]]:
     """[(path, modified)] of the files on the agents' box that match `pattern` (a shell glob, `~/` the box's home), sorted; BoxError when the box does not answer. A found list is kept for `cache_seconds`.
     A box known to be down is not asked: BoxError at once. Not for use with the setting off (it has no local meaning): the caller tests `enabled()`."""
     key = ("glob", pattern)
-    if withheld():
+    if closed():
         return []
     if _locked():
         got = _look(key)
@@ -886,7 +947,7 @@ def grep_lines(f: RemoteFile, *, all_of: Sequence[str] = (), any_of: Sequence[st
     """The lines of a file on the box that hold every string of `all_of` and, when `any_of` is not empty, one of those (`ci`: compared lowercase; give the strings in lowercase). A superset of what the
     caller needs is fine: it checks each line itself. BoxError when the box does not answer or the file cannot be read there."""
     key = ("lines", f.path, tuple(all_of), tuple(any_of), bool(ci))
-    if withheld():
+    if closed():
         raise _closed()
     if _locked():
         got = _look(key)
