@@ -1,29 +1,10 @@
 """watchers.py — the waits' watchers of the item model (the design: docs/design, section 4 and the pause line of section 5).
 
-A waiting item names what it waits on (model.py: wait_kind time | item | anchor | relay | event), and this module says when that wait is over and what the item turns into. The pure
-half lives here: the readings (which items the watchers own, which are due, on what cause), the text of each arrival, the relay's fixed ask and its options, the chases, the
-reading of the owner's answer to those asks, the date he gives. The server (server.py, the `_watch_*` functions) reads and writes the items, sends the messages and calls these.
+How it works: docs/wait-modules.md, "waits/watchers.py".
 
-  The watchers act ONLY on an item with a stored wait_kind. Every other item keeps today's wake pass and `after` release
-  until the step 4 migration, so no item is moved by two mechanisms (`watches` is the gate those read). That pass reads an ask_by only beside a relay or event kind, so a waiting item whose one date is an
-  ask_by with no wait_kind is woken by nothing (`nothing_wakes`): the audit reports it (wait_end.py) and the brief lists it.
-
-  time    the wake passes → alive, the post-wake mover
-  item    the last `after` item closes → alive, the post-wake mover; the backstop (ask_by, else the wake) passes first → alive, the post-wake mover, with the note that the item
-          it waited on is still open
-  anchor  the anchor module delivers a notice for the anchor → alive, the post-wake mover, the notice's gist on the item (the mover judges a false hit); the backstop passes
-          first → alive, the post-wake mover, "the anchor stayed silent"
-  event   the server is told of the fleet event the wait names (event_waits.py: a PR merged or released, a recycle, a fleet op's result, a job's run) → alive, the post-wake mover, with what
-          happened; the backstop passes first → alive, the post-wake mover, "the event did not come". The stall pass does not run for it (a waiting item has no mover to nag)
-  relay   the ask-by day comes → alive with the owner as mover, a ready question: Q_RELAY, with what is waited for after it on its own, and three choices: it happened / wait 1 more week / stop waiting (any other wait is a note in the box). Not when the item's own steps show its work done (one done, none open) or the wait's event names a session the registry knows (and needs holds no decision or external): then the item goes to its mover, to close it or to ask that session, like a wait whose needs names a session
-  list    several waits of any of the kinds above at once (waits/wait_list.py): each line is marked when it arrives, and the item comes back when every line has (`all`) or the first has (`any`) → alive,
-          the post-wake mover, with what arrived and what did not; the backstop day passing first → the same (an open relay line then asks the owner, as a relay's ask-by day does). No chases on a list
-
-  Chases (a relay or anchor wait): a follow-up an older item logged is only read (no call logs one now). With two on the item, the wait's next end (the ask-by day or the
-  backstop) brings the item to the owner as the "stop waiting?" question (Q_DROP, the same three choices) instead of the usual arrival. Reading taken: "after two chases with no reply"
-  is judged when the wait comes due, since only then has the last chase had its time to be answered.
-
-[model] pause = true holds every transition here (and the wake pass beside them); when it turns false the due ones fire in one pass, one message per recipient."""
+The watchers act only on an item with a stored wait_kind. [model] pause = true holds every transition.
+The pure half lives here; the server reads and writes the items.
+"""
 from __future__ import annotations
 
 import datetime as dt
