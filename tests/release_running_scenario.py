@@ -72,6 +72,11 @@ check("1 the command on the other box runs in the checkout there, under a time l
       rr.command(12, 20.0) == CMD and rr.command(12, 40.0).split(" -k 2 ")[1].startswith("28 ") and rr.command(12, 1.0).split(" -k 2 ")[1].startswith("1 ") and rr.CONNECT_S == 10, (rr.command(12, 20.0), rr.command(12, 1.0)))
 check("1 an entry counts for 300 s, more than three of release.sh's sends each given its whole limit", rr.EXPIRE_S == 300 and rr.EXPIRE_S >= 3 * (60 + 20), rr.EXPIRE_S)
 
+(TMP / "ev.log").write_text("a line\n"); (TMP / "ev.events.jsonl").write_text("{}\n" * 5000 + '{"last": 1}\n')
+e = json.loads(rr.entry(str(TMP / "ev.log")))
+check("1 an entry carries the end of the events file beside the log, at most 8192 bytes of it; none without one, and both tails fit in what `put` reads",
+      e["events"].endswith('{"last": 1}\n') and len(e["events"]) == rr.TAIL_BYTES and m["events"] == "" and a1["events"] == "" and len(json.dumps(e)) < rr.ENTRY_MAX, (len(e["events"]), m, a1))
+
 # ---- 2. store
 wipe()
 check("2 no folder (one box): nothing is listed, and reading makes nothing", rr.running() == {} and not (STATE / "releases").exists(), (rr.running(), STATE.exists()))
@@ -261,7 +266,15 @@ check("5 …an expired entry holds nobody", live() == "", live())
 rr.put(12, ent(stamp=6, age=60.0, tail=QUEUED))
 SCOPED = {"a1": [f"https://github.com/{OWN}/pull/12"], "a2": [f"https://github.com/{OWN}/pull/13"]}
 check("5 the Queued for release label: the item of a pull request whose release runs on another box", releasing.queued_items(SCOPED, []) == {"a1"}, releasing.queued_items(SCOPED, []))
+wipe(); LOCAL.parent.mkdir(parents=True, exist_ok=True); LOCAL.with_suffix(".events.jsonl").write_text("here\n")
+check("5 nothing told: the events are this box's file", rr.events(12) is None and busy_hold.release_events(12) == "here\n", (rr.events(12), busy_hold.release_events(12)))
+rr.put(12, json.dumps({**json.loads(ent(stamp=1, tail=QUEUED)), "events": "told\n"}))
+check("5 what the release box told comes before the events file here", rr.events(12) == "told\n" and busy_hold.release_events(12) == "told\n", (rr.events(12), busy_hold.release_events(12)))
+rr.put(12, ent(stamp=2, tail=QUEUED))
+check("5 an entry with no events (an older release box): an old events file here is not read as this release's", rr.events(12) == "" and busy_hold.release_events(12) == "", (rr.events(12), busy_hold.release_events(12)))
+LOCAL.with_suffix(".events.jsonl").unlink(); wipe(); rr.put(12, ent(stamp=6, age=60.0, tail=QUEUED))
 rr.put(12, ent(stamp=7, ended=True))
+check("5 …and an ended entry's events are not told", rr.events(12) is None, rr.events(12))
 check("5 …gone once that release said it ended", releasing.queued_items(SCOPED, []) == set() and live() == "", (releasing.queued_items(SCOPED, []), live()))
 
 # ---- 6. release.sh

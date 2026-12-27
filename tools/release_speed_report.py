@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tools/release_speed_report.py - the weekly release-speed report: how long each stage of a pull request's way to live takes. Makes no model call.
 
-It reads the release logs `release.sh` keeps (`<state>/releases/pr-<N>.log`, lines that start with an ISO UTC time) and, from GitHub, the
-merged pull requests and the pull-request check runs of the window. Run it weekly from the machine that has the release logs:
+It reads what `release.sh` keeps of each release, its events (`<state>/releases/pr-<N>.events.jsonl`) and its log (`pr-<N>.log`, lines that start with an ISO UTC time), and, from GitHub, the
+merged pull requests and the pull-request check runs of the window. A milestone is read from the events; where a release wrote none of that kind (one released before there were events), from the log's words. Run it weekly from the machine that has the release logs:
 
     python3 tools/release_speed_report.py [--github OWNER/REPO] [--repo NAME] [--logs DIR] [--days N]
                                           [--config FILE] [--state-dir DIR] [--dry-run] [--json] [--no-open] [--client PROGRAM]
@@ -107,6 +107,7 @@ FAILED = re.compile(r"(PR #\d+ )?FAILED at ")
 QUEUE_FAIL = re.compile(r"FAILED at merge queue: removed from the merge queue: the merge group failed")
 ENQ_HEAD = re.compile(r"enqueued: the merge queue accepted the head ([0-9a-f]+)")
 MAIN_FLAKY = re.compile(r"main's run: .*failed only when measured, then passed plainly")
+SAME_START_S = 5       # the start line of the log and the start event are written one after the other
 RUNS_PAGE = 100
 RUNS_CAP = 1000            # GitHub returns at most this many results of one query
 PRS_PAGE = 40              # pull requests per `gh pr list` call: with the 100 commits and 100 authors nested in each it stays under GitHub's 500,000-node limit
@@ -119,10 +120,33 @@ def parse_stamp(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
 
 
-def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
-    """the releases in one pr-<N>.log: [{"pr", "start", "events": [(time, text)]}], one per `release of PR #N starts` line, of the repository `slug`"""
-    segs: list[dict] = []
-    cur = None
+def log_kinds(msg: str) -> list[tuple[str, str]]:
+    """what one line of the log says, as the events name it: (kind, argument)"""
+    out = []
+    head = ENQ_HEAD.match(msg)
+    for kind, hit in (("checks_pass", CHECKS_PASS.match(msg)), ("enqueued", ENQUEUED.match(msg)), ("merged", MERGED.match(msg)), ("queue_merged", msg.startswith("merged by the merge queue as ")),
+                      ("done", DONE.match(msg)), ("main_pass", MAIN_PASS.match(msg)), ("failed", FAILED.match(msg)), ("queue_failed", QUEUE_FAIL.match(msg)), ("main_flaky", MAIN_FLAKY.match(msg))):
+        if hit:
+            out.append((kind, head.group(1) if kind == "enqueued" and head else ""))
+    return out
+
+
+def event_kinds(event: str, sha: str, detail: str) -> list[tuple[str, str]]:
+    if event in ("checks_pass", "merged", "done", "main_pass"):
+        return [(event, "")]
+    if event == "enqueued":
+        return [(event, sha[:7])]
+    if event == "queue_merged":
+        return [("merged", ""), (event, "")]
+    if event == "failed":
+        return [(event, "")] + ([("queue_failed", "")] if detail.startswith("merge queue: removed from the merge queue: the merge group failed") else [])
+    if event == "main_note" and "failed only when measured, then passed plainly" in detail:
+        return [("main_flaky", "")]
+    return []
+
+
+def log_lines(path: str, notes: list[str]):
+    """(time, start slug or False, [(kind, argument)]) of each stamped line"""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -134,48 +158,84 @@ def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
                 except ValueError:
                     continue
                 s = START.match(m.group(2))
-                if s:
-                    cur = {"pr": int(s.group(1).split()[0][1:]), "start": ts, "events": [], "slug": s.group(2)}
-                    segs.append(cur)
-                if cur is not None:
-                    cur["events"].append((ts, m.group(2)))
+                yield ts, (s.group(2) or None) if s else False, log_kinds(m.group(2))
     except OSError as e:
         notes.append(f"the log {path} cannot be read: {e.strerror or e}")
-        return []
+
+
+def event_lines(path: str, notes: list[str]):
+    """as log_lines, of the events file; none when there is no file, and a line that does not read is passed over"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    ts, event, sha, detail = parse_stamp(e["ts"]), str(e["event"]), str(e["sha"]), str(e["detail"])
+                except (ValueError, TypeError, KeyError):
+                    continue
+                yield ts, (detail or None) if event == "start" else False, event_kinds(event, sha, detail)
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        notes.append(f"the events {path} cannot be read: {e.strerror or e}")
+
+
+def segments(lines) -> list[dict]:
+    segs: list[dict] = []
+    for ts, slug, kinds in lines:
+        if slug is not False:
+            segs.append({"start": ts, "events": [], "slug": slug})
+        if segs:
+            segs[-1]["events"] += [(ts, k, a) for k, a in kinds]
+    return segs
+
+
+def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
+    """the releases of one PR, of the repository `slug`: [{"start", "slug", "events": [(time, kind, argument)]}], one per start. `path` is its pr-<N>.log; the events file beside it is read with it, and
+    what it says of a kind stands in place of what the log's words say of it"""
+    segs = segments(log_lines(path, notes))
+    for said in segments(event_lines(path.removesuffix(".log") + ".events.jsonl", notes)):
+        same = next((s for s in segs if abs((s["start"] - said["start"]).total_seconds()) <= SAME_START_S), None)
+        if same is None:
+            segs.append(said)
+            continue
+        have = {k for _, k, _ in said["events"]}
+        same["events"] = sorted(said["events"] + [x for x in same["events"] if x[1] not in have], key=lambda x: x[0])
+        same["slug"] = said["slug"] or same["slug"]
+    segs.sort(key=lambda s: s["start"])
     return [s for s in segs if slug is None or s["slug"] is None or s["slug"] == slug]
 
 
-def first(events: list, pat: re.Pattern, after: dt.datetime | None = None):
-    for ts, msg in events:
-        if (after is None or ts >= after) and pat.match(msg):
+def first(events: list, kind: str, after: dt.datetime | None = None):
+    for ts, k, _ in events:
+        if (after is None or ts >= after) and k == kind:
             return ts
     return None
 
 
 def analyse(seg: dict) -> dict:
-    """the milestones of one release, None for the one its log does not have"""
+    """the milestones of one release, None for the one it does not have"""
     ev = seg["events"]
-    enq = first(ev, ENQUEUED)
-    merged = first(ev, MERGED)
-    done = first(ev, DONE)
+    enq = first(ev, "enqueued")
+    merged = first(ev, "merged")
+    done = first(ev, "done")
     stop = enq or merged or done
-    checks = [ts for ts, msg in ev if CHECKS_PASS.match(msg) and (stop is None or ts <= stop)]
+    checks = [ts for ts, k, _ in ev if k == "checks_pass" and (stop is None or ts <= stop)]
     return {"start": seg["start"], "checks_pass": checks[-1] if checks else None, "enqueued": enq, "merged": merged, "done": done,
-            "main_pass": first(ev, MAIN_PASS, done) if done else None}
+            "main_pass": first(ev, "main_pass", done) if done else None}
 
 
 def queue_flakes(events: list) -> int:
     """entries the merge queue removed because the group failed, whose head was merged by the queue later unchanged, over all releases of one PR"""
     cur = None
     heads: list[tuple[str, str]] = []
-    for _ts, msg in events:
-        m = ENQ_HEAD.match(msg)
-        if m:
-            cur = m.group(1)
-        elif cur and QUEUE_FAIL.match(msg):
+    for _ts, kind, arg in events:
+        if kind == "enqueued" and arg:
+            cur = arg
+        elif cur and kind == "queue_failed":
             heads.append((cur, "fail"))
             cur = None
-        elif cur and msg.startswith("merged by the merge queue as "):
+        elif cur and kind == "queue_merged":
             heads.append((cur, "ok"))
             cur = None
     return len({h for i, (h, o) in enumerate(heads) if o == "fail" and any(h2 == h and o2 == "ok" for h2, o2 in heads[i + 1:])})
@@ -191,7 +251,7 @@ def collect(logdir: str, slug: str | None, lo: dt.datetime, hi: dt.datetime, not
     for name in names:
         segs = read_segments(os.path.join(logdir, name), slug, notes)
         pr = int(name[3:-4])
-        mine = [s for s in segs if any(lo <= ts <= hi for ts, _ in s["events"][:1]) or any(lo <= ts <= hi and DONE.match(m) for ts, m in s["events"])]
+        mine = [s for s in segs if lo <= s["start"] <= hi or any(lo <= ts <= hi and k == "done" for ts, k, _ in s["events"])]
         if not mine:
             continue
         live = None
@@ -199,9 +259,9 @@ def collect(logdir: str, slug: str | None, lo: dt.datetime, hi: dt.datetime, not
             m = analyse(s)
             if m["done"] is not None and lo <= m["done"] <= hi:
                 live = m
-            if any(FAILED.match(msg) for _ts, msg in s["events"]) and lo <= s["start"] <= hi:
+            if first(s["events"], "failed") and lo <= s["start"] <= hi:
                 out["failed_attempts"] += 1
-            if lo <= s["start"] <= hi and any(MAIN_FLAKY.match(msg) for _ts, msg in s["events"]):
+            if lo <= s["start"] <= hi and first(s["events"], "main_flaky"):
                 out["main_flakes"] += 1
         out["queue_flakes"] += queue_flakes([e for s in mine for e in s["events"] if lo <= e[0] <= hi])
         if live is not None:

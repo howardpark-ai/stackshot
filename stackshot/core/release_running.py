@@ -6,7 +6,7 @@ one, its user unit and its log, are on the box release.sh runs on. With [release
     release.sh --run    `beat`, in the background: one entry now and one every --every s, `ssh <host> '... release_running.py put <n>'` with the entry on standard input
     release.sh's exit   `end`: the same call once, the entry marked ended
 
-An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log}. On the server box it is the file
+An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log, "events": the end of the events file beside it (pr-<n>.events.jsonl, "" with none)}. On the server box it is the file
 <state>/releases/running/pr-<n>, with one more key the server box adds as it stores it, "first": when this box first saw the release (epoch seconds, its clock; started() lists them):
   - one file a release, so no release writes over another's;
   - it counts for EXPIRE_S after it was written there, by that box's clock, so a release that died without a word holds nothing for long;
@@ -61,7 +61,17 @@ def entry(log: str, ended: bool = False) -> str:
             age = max(0.0, time.time() - os.fstat(f.fileno()).st_mtime)
     except OSError:
         pass       # a log that cannot be read: the release still runs, the server learns nothing of its log
-    return json.dumps({"stamp": time.time_ns(), "ended": ended, "age": age, "tail": tail})
+    return json.dumps({"stamp": time.time_ns(), "ended": ended, "age": age, "tail": tail, "events": _tail(log.removesuffix(".log") + ".events.jsonl")})
+
+
+def _tail(path: str) -> str:
+    """The last TAIL_BYTES of a file, "" when there is none or it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - TAIL_BYTES))
+            return f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def command(n: int, limit: float) -> str:
@@ -193,6 +203,18 @@ def running() -> "dict[int, tuple[float, str] | None]":
         written, e = got
         out[int(m.group(1))] = None if e["age"] is None else (written - e["age"], e["tail"])
     return out
+
+
+def events(n: int) -> "str | None":
+    """The end of the events of the release of PR `n` another box says is running: None when no such release is told, "" when its entry carries none (a release engine without events)."""
+    try:
+        got = _counting(read_folder() / f"pr-{int(n)}", time.time())
+    except Exception:  # noqa: BLE001  — as running(): no folder, nothing is told
+        return None
+    if got is None or got[1]["ended"] or got[1]["age"] is None:
+        return None
+    said = got[1].get("events")
+    return said if isinstance(said, str) else ""
 
 
 def started() -> "dict[int, float]":
