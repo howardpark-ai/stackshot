@@ -1,0 +1,41 @@
+"""model/josa.py — the Korean particle that follows a phrase or name the server or the model put there: eul/reul, i/ga, eun/neun, gwa/wa, euro/ro."""
+from __future__ import annotations
+import re
+
+# (after a final consonant, after a vowel). The first is also the form a final rieul does not take for "euro / ro".
+_PAIRS = (("\uC744", "\uB97C"), ("\uC774", "\uAC00"), ("\uC740", "\uB294"), ("\uACFC", "\uC640"), ("\uC73C\uB85C", "\uB85C"))
+_RIEUL = 8
+_DIGIT_FINAL = (21, _RIEUL, 0, 16, 0, 0, 1, _RIEUL, _RIEUL, 0)      # 0..9 by the Korean sound: yeong, il, i, sam, sa, o, yuk, chil, pal, gu
+# The particle right after the phrase: closing marks may stand between, and only another particle may follow, so a copula or a longer word stays as written.
+_AFTER = re.compile("(?P<close>[*_)\\]\"']*)(?P<p>\uC73C\uB85C|[\uC744\uB97C\uC774\uAC00\uC740\uB294\uACFC\uC640\uB85C])"
+                    "(?=$|[^\uAC00-\uD7A3]|[\uB3C4\uB294\uB9CC\uC758]|\uBD80\uD130|\uC11C|\uC368)")
+
+
+def final_of(word: str) -> int | None:
+    """The final consonant of the last sound of `word` (0: none), for a Hangul syllable or a digit. None: not known."""
+    c = word.rstrip("*_)]\"'")[-1:]
+    if "\uAC00" <= c <= "\uD7A3":
+        return (ord(c) - 0xAC00) % 28
+    return _DIGIT_FINAL[int(c)] if c and c in "0123456789" else None
+
+
+def fit(word: str, rest: str, final: int | None = None) -> str:
+    """`rest`, the text that follows `word`, with the particle it opens with in the form `word` takes. Unchanged when it opens with none or the sound of `word` is not known."""
+    final = final_of(word) if final is None else final
+    m = _AFTER.match(rest)
+    if final is None or not m:
+        return rest
+    for closed, open_ in _PAIRS:
+        if m["p"] in (closed, open_):
+            vowel = not final or (open_ == "\uB85C" and final == _RIEUL)
+            return m["close"] + (open_ if vowel else closed) + rest[m.end():]
+    return rest
+
+
+def replace(text: str, spans: list[tuple[int, int, str]]) -> str:
+    """`text` with each (start, end, phrase) of `spans`, in order, replaced by its phrase, and the particle after each made to fit it."""
+    out, pos, placed = [], 0, ""
+    for start, end, phrase in spans:
+        out += [fit(placed, text[pos:start]), phrase]
+        pos, placed = end, phrase
+    return "".join(out) + fit(placed, text[pos:])

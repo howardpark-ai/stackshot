@@ -48,6 +48,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 FIELDS = ("board", "item", "anchor", "source", "condition", "member", "state", "project", "sender")
 MARK = "consent_twin"
@@ -89,7 +90,7 @@ def _open_twin(pointer: str) -> str:
             it = json.loads(text)
         except Exception:  # noqa: BLE001
             continue
-        if isinstance(it, dict) and it.get("status") == "open" and str((it.get("metadata") or {}).get(MARK) or "") == pointer:
+        if isinstance(it, dict) and is_open(it) and str((meta_of(it)).get(MARK) or "") == pointer:
             return gid
     return ""
 
@@ -106,8 +107,8 @@ def _added_by_a_twin(anchor: str, project: str) -> bool:
             it = json.loads(text)
         except Exception:  # noqa: BLE001
             continue
-        m = (it.get("metadata") or {}) if isinstance(it, dict) else {}
-        if it.get("status") == "open" and m.get(ANCHOR_MARK) == "added" and str(m.get("project") or "") == project and _watching.anchor_key(str(m.get("wait_anchor") or "")) == want:
+        m = (meta_of(it)) if isinstance(it, dict) else {}
+        if is_open(it) and m.get(ANCHOR_MARK) == "added" and str(m.get("project") or "") == project and _watching.anchor_key(str(m.get("wait_anchor") or "")) == want:
             return True
     return False
 
@@ -158,7 +159,7 @@ def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words
     with _LOCK:      # the look for the twin and the two writes are one step, so two calls for one shared item make one twin
         found = _open_twin(pointer)
         if found:
-            meta = _svcstore._load(found).get("metadata") or {}
+            meta = meta_of(_svcstore._load(found))
             return 200, {"twin": _gh.shown(found), "pointer": pointer, "project": str(meta.get("project") or key), "made": False}
         front = _item_read._front_keepers(key, "consent_twin")
         if not front:

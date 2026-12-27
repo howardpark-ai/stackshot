@@ -20,6 +20,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service import agents as _agents
+from stackshot.model.item import is_open
 
 
 def _contact_fronts(project: str) -> dict[str, str]:
@@ -70,7 +71,7 @@ def _contact_of(meta: dict[str, Any], lead: bool = False) -> str:
 def _contact_label(item: dict[str, Any]) -> str:
     """The contact as people read it (the session's current name): an open item's live contact, a closed item's stored one; "" when none."""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    c = _contact_of(m, lead=True) if item.get("status") == "open" else str(m.get("contact") or "").strip()
+    c = _contact_of(m, lead=True) if is_open(item) else str(m.get("contact") or "").strip()
     return _sr._session_label(c) if c else ""
 
 
@@ -95,7 +96,7 @@ def _contact_set(gid: str, new: str, was: str, why: str) -> bool:
     with _writes.ITEM_LOCK:
         it = _svcstore._load(gid)
         meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
-        if it.get("status") != "open" or str(meta.get("contact") or "") != was:
+        if not is_open(it) or str(meta.get("contact") or "") != was:
             return False                                        # the item moved on since it was read
         if new:
             meta["contact"] = new
@@ -131,7 +132,7 @@ def _contact_fall(name: str, why: str) -> list[str]:
                 continue
             meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
             c = str(meta.get("contact") or "").strip()
-            if it.get("status") != "open" or not c or not _contact_same(c, name):
+            if not is_open(it) or not c or not _contact_same(c, name):
                 continue
             main = _main_agent_without(str(meta.get("project") or ""), name)
             new = _store_ref(main) if main and not _contact_same(main, name) else ""
@@ -153,7 +154,7 @@ def _contact_follow_rename(old: str, new: str) -> list[str]:
             except Exception:  # noqa: BLE001
                 continue
             c = str((it.get("metadata") if isinstance(it.get("metadata"), dict) else {}).get("contact") or "").strip()
-            if it.get("status") == "open" and c and c.casefold() == old.casefold() and _contact_set(gid, _store_ref(new), c, f"contact {old} is now {new}"):
+            if is_open(it) and c and c.casefold() == old.casefold() and _contact_set(gid, _store_ref(new), c, f"contact {old} is now {new}"):
                 moved.append(_gh.shown(gid))
     except Exception as e:  # noqa: BLE001
         print(f"contact: rename pass for {old} stopped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

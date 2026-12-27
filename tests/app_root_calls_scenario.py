@@ -379,13 +379,13 @@ n = len(seen)
 bad = [(p, call("POST", p, CK_OWNER, body=b)[0]) for p, b in CALLS]
 check("with no [sala_app] table both root calls are a 404 and nothing is sent", all(s_ == 404 for _, s_ in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = {"max_body_bytes": CAP}
-_orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     n = len(seen)
     r = [call("POST", p, CK_OWNER, body=b)[0] for p, b in CALLS] + [call("POST", "/sessions/api/upload", CK_OWNER, headers=(ORIGIN,), body=b"x")[0]]
     check("a POST on a standby copy is 503 and not sent (the two calls and the upload)", r == [503, 503, 503] and len(seen) == n, (r, len(seen) - n))
 finally:
-    _ro.is_read_only = _orig_ro
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- the page's upload
 _cfg.CFG["sala_app"] = {"max_body_bytes": 4_000_000}

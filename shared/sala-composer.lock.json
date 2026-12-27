@@ -41,7 +41,7 @@
   ],
   "stackshot_own": [
     {
-      "where": "stackshot/web/ui/render.py _ABOX_CSS",
+      "where": "stackshot/web/ui/static/answer-box.css",
       "what": "the box's layout (border, fill, focus ring, the one row of paperclip, text and Send, the Send arrow): stackshot's own rules for its own markup, written to look like sala's composer, not a copy of sala's style.css"
     },
     {

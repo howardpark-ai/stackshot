@@ -15,11 +15,12 @@ from stackshot.model.ids import link_gid
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _page
 from stackshot.service import store as _svcstore
+from stackshot.model.item import meta_of
 
 
 def _letters(item: dict[str, Any]) -> list[str]:
     """The letters the board gives the item's options: A, B, C ... by place."""
-    opts = [o for o in (item.get("metadata") or {}).get("options") or [] if isinstance(o, dict)]
+    opts = [o for o in (meta_of(item)).get("options") or [] if isinstance(o, dict)]
     return [chr(65 + i) for i in range(min(len(opts), 26))]
 
 
@@ -70,7 +71,7 @@ def for_item(gid: str, item: "dict[str, Any] | None" = None) -> str:
     try:
         if not _canvas.root().is_dir():
             return ""
-        _meta = (item if item is not None else _svcstore._load(gid)).get("metadata") or {}
+        _meta = meta_of(item if item is not None else _svcstore._load(gid))
         recs = _canvas.standing_for_item(gid, _meta, str(_meta.get("ask") or ""))
         if not recs:
             return ""

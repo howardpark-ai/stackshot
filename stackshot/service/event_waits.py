@@ -40,6 +40,7 @@ from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- waits on a fleet event (wait_kind=event; event_waits.py has the phrases)
@@ -107,7 +108,7 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
             it = _load_open(gid)                 # a wait is a watcher's only while its item is open (`watches`): a closed item has none to turn
             if it is None:
                 continue
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             if _watch.stored_kind(m) == _wl.LIST and _watch.watches(it):          # a wait on a list: every open event line this event answers is marked
                 hits = lambda meta: _wl.lines_for_event(meta, lambda ph: ends(it, _watching.event_spec(ph)))
                 if hits(m) and not (ev.get("kind") in _ew.FLOORED and now <= _watching.watch_floor(it)) and _watching.watch_mark(gid, "event", now, out, hits, _ew.arrival(ev), ev=ev):
@@ -146,7 +147,7 @@ def _evwait_pr_event(kind: str, repo: str, n: int, what: str = "") -> dict[str, 
 def event_specs(it: dict[str, Any]) -> "list[_ew.Spec]":
     """The event specs a watched wait of this open item stands on: an event wait's one, or those of the event lines of a wait on a list that have not arrived (a line whose phrase is no event is left out).
     [] for any other wait. The pollers (a machine coming online, a pull request's merge or release) look for these."""
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     if not _watch.watches(it):
         return []
     k = _watch.stored_kind(m)
@@ -172,7 +173,7 @@ def evwait_box_poll(now: float, told: dict[str, str], turned: set[tuple[str, str
             it = _load_open(gid)                 # event_specs of a closed item is []
             if it is None:
                 continue
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             for sp in event_specs(it):
                 if sp.kind == _ew.BOX_ONLINE:
                     waits.append((gid, sp))
@@ -218,7 +219,7 @@ def _evwait_poll_prs(now: float, told: dict[str, str]) -> list[str]:
             it = _load_open(gid)                 # event_specs of a closed item is []
             if it is None:
                 continue
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             for sp in event_specs(it):
                 if sp.kind in _ew.PR_KINDS:
                     waits.append((gid, sp))
@@ -317,7 +318,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
             store = _ma.load()
             if not store:
                 return []
-            if _ma.prune(store, lambda g: (_hooks().load_or_none(g) or {}).get("status") == "open"):
+            if _ma.prune(store, lambda g: is_open(_hooks().load_or_none(g) or {})):
                 _ma.save(store)
         boxes = evw_boxes()
         news: dict[str, tuple[str, float]] = {}
@@ -341,7 +342,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                 it = _load_open(gid)
                 if it is None:
                     continue
-                meta = it.get("metadata") or {}
+                meta = meta_of(it)
                 hits = [(k, scoped) for k, (_n, scoped) in _ma.counts(store, gid, str(meta.get("project") or "")).items() if k in news and (gid, k) not in skip]
                 if not hits:
                     continue

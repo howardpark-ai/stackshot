@@ -5,6 +5,7 @@ from. Escapes everything it draws."""
 from __future__ import annotations
 
 import html as _html
+import re
 import urllib.parse
 from typing import Any
 
@@ -12,7 +13,27 @@ from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import _now, since as _since, with_since as _with_since
 from stackshot.web.ui import explain as _xp
-from stackshot.web.ui.runners import _ref_name
+
+
+_QUEUE_REF = re.compile(r"gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]{40}")      # a merge queue's temporary branch
+_PULL_REF = re.compile(r"refs/pull/(\d+)/(?:head|merge)")
+_VERSION_TAG = re.compile(r"v\d+(?:\.\d+)+(?:[-+][\w.-]+)?")                    # a tag push names the bare tag, so a version number is how it is told from a branch
+
+
+def _ref_name(j: dict[str, Any]) -> str:
+    """What a run's ref is, in a few words; a shape not known here is the ref as it is."""
+    ref, event = str(j.get("branch") or ""), j.get("event")
+    queued = _QUEUE_REF.fullmatch(ref)
+    if queued:
+        return _i18n.t("runners.ref.merge_queue", n=queued[1])
+    pull = _PULL_REF.fullmatch(ref)
+    if j.get("pr") or pull:
+        return _i18n.t("runners.ref.pr", n=j.get("pr") or pull[1])
+    if event == "schedule":
+        return _i18n.t("runners.ref.scheduled")
+    if ref.startswith("refs/tags/") or (ref and (event == "release" or (event == "push" and _VERSION_TAG.fullmatch(ref)))):
+        return _i18n.t("runners.ref.tag", tag=ref.removeprefix("refs/tags/"))
+    return ref.removeprefix("refs/heads/")
 
 
 def _e(s: Any) -> str:
