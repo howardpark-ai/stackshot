@@ -46,6 +46,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
 from stackshot.core import atomic as _atomic
+from stackshot.service import released_live as _rlive
 
 
 def _on_machine(machine: str):
@@ -132,7 +133,7 @@ def _recycle_wait_pr(project: str, gid: str, anchors: dict[str, Any] | None = No
     (itself, or one in its SALA_RECYCLE_REF_REPOS) and counts any other as live."""
     best, best_at = "", -1.0
     for e in _item_read._scoped_anchors(project, gid, anchors):
-        key = _relsvc._pr_key(str(e.get("url") or ""))
+        key = _rlive._pr_key(str(e.get("url") or ""))
         if not key:
             continue
         try:
@@ -269,7 +270,7 @@ def _recycle_due(machine: str, item: str = "", pr: str = "") -> dict[str, Any]:
         raise ToolError(f"Refused: name the item that waits for the recycle (--item <id>) or the pull request whose anchored items do (--pr <url>), "
                         f"one of them. recycle-due never files an item; when no item covers the change, {_when_idle()}")
     if pr:
-        if not _relsvc._pr_key(pr):
+        if not _rlive._pr_key(pr):
             raise ToolError(f"Refused: --pr takes a GitHub pull request URL (https://github.com/<owner>/<repo>/pull/<n>) — got {pr!r}")
         gids = [g for gs in _relsvc._pr_items([pr]).values() for g in gs]
         if not gids:

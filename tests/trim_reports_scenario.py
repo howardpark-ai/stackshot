@@ -30,7 +30,7 @@ with HOME and the XDG folders pointed into the scratch folder, a fake `gh` on PA
   9  growth equal to its limit does not trigger; the shipped limit never triggers with a previous run
   10 a write that fails after the probe passed: status 1 and no temporary file
   11 the suite map: negative, infinite and mistyped times are ignored with a note; a map matching no suite prints no slowest line
-  12 --fetch is taken before --map (and the docstring says so); no temporary folder gives one line; SIGTERM removes the download folder,
+  12 --fetch is taken before --map (and its docs page says so); no temporary folder gives one line; SIGTERM removes the download folder,
      and the handler is restored
   13 a root named g[1]; the file is executable
   14 read-only: the fake repository is byte for byte as it was, and nothing outside the state folder is written
@@ -492,8 +492,8 @@ esac
     CONF.write_text("")
     r = run(*base, "--fetch", "--github", "acme/widgets", "--map", str(T / "no-such-map.json"), env={"PATH": PATH2})
     check("--fetch wins over --map", r.returncode == 0 and "serial minutes: 22.5 (9 of 11 suites timed, 2 untimed)" in r.stdout, r.stdout + r.stderr)
-    doc = pathlib.Path(TOOL).read_text(encoding="utf-8")       # the file's text, not the module's docstring attribute (the suitemap tripwire pins those uses)
-    check("the docstring lists --fetch before --map, as the code takes them", 0 < doc.index("--fetch         the `suitemap`") < doc.index("--map FILE      this file"))
+    doc = (pathlib.Path(TOOL).parent.parent / "docs" / "report-tools.md").read_text(encoding="utf-8")
+    check("the docs page lists --fetch before --map, as the code takes them", 0 < doc.index("- --fetch: the `suitemap`") < doc.index("- --map FILE: this file"))
     EMPTY_CONF = T / "empty.toml"; EMPTY_CONF.write_text("")
 
 

@@ -20,6 +20,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import cold_call as _cold
@@ -100,7 +101,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
         msg = _cold.build_message(_gh.shown(gid), item, handoff_page_state(project), agents, _cfg.tz(), time.time(), _members.first_name())
         status, ans, note, res = _cold.run(msg, COLD_RUNNER, stall=stall)
         try:
-            _router._append(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
+            append_record(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
                                                    "duration_s": res.get("duration_s"), "usage": res.get("usage") or {}, "cost_usd": res.get("cost_usd"), "note": _clip_line(note, 200)})
         except Exception:  # noqa: BLE001  — the log is an extra
             pass

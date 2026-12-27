@@ -52,6 +52,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router as _router; from stackshot.router import router_live as live
+from stackshot.core import lines as _jl
 from stackshot.web.tools import get as _wt_get
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY, BKEY = "projects/alpha", "projects/beta"
@@ -63,7 +64,7 @@ def rec(key, text, kind="message", who="home-beta", **kw):
 def notice(key, nid): return next(n for n in routing.read(key) if n["id"] == nid)
 def disk(key): return [json.loads(l) for l in routing._file(key).read_text(encoding="utf-8").splitlines()]
 def rulings_on_disk(key, nid): return [d for d in disk(key) if d.get("id") == nid and "ruling" in d and "kind" not in d]
-def live_lines(): return live._router._read(live.live_path())
+def live_lines(): return _jl.records(live.live_path())
 def put_live(d): live.live_path().parent.mkdir(parents=True, exist_ok=True); open(live.live_path(), "a", encoding="utf-8").write(json.dumps(d) + "\n")
 def old_ruling(key, nid, ruling, reason, **kw): routing._append(key, {"id": nid, "ruling": ruling, "to": "", "reason": reason, "by": live.BY, "ts": time.time(), **kw})
 

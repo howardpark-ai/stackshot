@@ -171,7 +171,7 @@ def raw(i): return (T / f"store/a/{i}.json").read_text()
 def snap(): return {i: raw(i) for i in ALL}
 def same(s): return [i for i in s if raw(i) != s[i]]
 _env.no_publish()
-released_svc._OWN_REPO[:] = [REPO]
+rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 GH = {key(39): ("merged", ""), key(40): ("dead", ""), key(41): ("err", "GitHub refused the read (404)"), key(7, OTHER): ("merged", "")}
 GH_CALLS = []; GH_TAGS = []

@@ -30,20 +30,20 @@ def _machine_states() -> dict[str, str]:
 
 def stackshot_sessions(name: str = "") -> str:
     who = _oauth._who()
-    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if _scope.restricted(who) else None)
+    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if _scope.restricted(who) else None, links=not _scope.held_member(who))
 
 
 _ROLE_LABEL = {"front": "front agent", "back": "background agent"}
 
 
-def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None) -> str:
+def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None, links: bool = True) -> str:
     """The sessions tool's answer. A session the view holds as gone is listed while it is still expected back (gone for less
     than the grace, "not running now") or while an open board item names it as mover ("not running", kept for its items); a
     session the fleet tool marks asleep (no process, its pane stays, a message wakes it) is listed as "sleeping" for as long as it is;
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
     personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
-    listed, on any board: no operator, no cloud mover (no roster says whose it is). `now` is for tests."""
+    listed, on any board: no operator, no cloud mover (no roster says whose it is). `links` False (a member who is no admin): each name with no link. `now` is for tests."""
     states = _machine_states()
     names = _fleet_names()
     shared = only is not None or _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
@@ -108,7 +108,8 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
             tag = f" · not running (last seen {dt.datetime.fromtimestamp(_clients._ts(v.get('seen')), ZONE):%m-%d %H:%M %Z}; kept as the mover of open items)"
         else:
             continue
-        rows.append((v["name"].lower(), f"- {v['name']} — {v.get('url') or '(no link now)'} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
+        link = f" — {v.get('url') or '(no link now)'}" if links else ""      # a member opens no session: the name alone
+        rows.append((v["name"].lower(), f"- {v['name']}{link} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
     out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")

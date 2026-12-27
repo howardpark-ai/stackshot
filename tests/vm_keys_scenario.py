@@ -123,7 +123,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
         return http("shop", "POST", "/client/message", bearer(token, **{"content-type": "application/json"}), json.dumps(body))
 
     r = post({"to": FRONT, "text": "hello", "sender": "main-build"})
-    check("token: refused sending as an owner agent's name", r.status_code == 400 and "your own name" in r.text, (r.status_code, r.text[:300]))
+    check("token: refused sending as an owner agent's name", r.status_code == 400 and "reaches no session" in r.text, (r.status_code, r.text[:300]))
     r = post({"to": THEIRS, "text": "hello", "sender": "zed"})
     check("token: refused writing to an owner session", r.status_code != 200 and "queued" not in r.text, (r.status_code, r.text[:300]))
 
@@ -170,9 +170,9 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- an agent key reaches its member's own agents alone
     r = post({"to": MATE, "text": "hello", "sender": "zed"})
-    check("control: the other session is this board's, which the member's token may write to", r.status_code == 200, (r.status_code, r.text[:300]))
+    check("token: a member's message reaches no session, this board's own included", r.status_code == 400 and "reaches no session" in r.text, (r.status_code, r.text[:300]))
     error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
-    check("key: writes to the member's other agent", not error, text[:400])
+    check("key: a member's key writes to no session, the member's other agent included", error and "reaches no session" in text, text[:400])
     for other in (THEIRS, MATE, "00000000-0000-4000-8000-0000000000f0", "projects/mainsecret"):
         error, text = call(FRONT, "message", {"to": other, "text": "hello from the VM", "sender": FRONT})
         check(f"key: refused writing to {other}", error and "queued" not in text, text[:400])

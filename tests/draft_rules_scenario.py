@@ -326,7 +326,7 @@ get says it is retired, and the update that retired it says so in its reply.
   2  several steps of his open: it stays until the last closes, and any of them open again shows it
   3  the same write: a reword, a replace, a new draft (the same text too) keep it; a tick with a new step retires it; a reopened step wins over what else that write ticks
   4  a draft stored before any step of his; a your-step withdrawn and replaced; a close and a clear
-  5  a decision (Send / Change it / Don't send): shown while asked, kept for sending in get after his answer, a re-ask, a withdrawn ask
+  5  a decision (Send / Change it / Leave it unsent): shown while asked, kept for sending in get after his answer, a re-ask, a withdrawn ask
   6  his Done and his note on a step
   7  items stored before the record: read as they stand, no write, no notice; the first write stores what was read
   8  the write guard, the ask's reference and the sent-mail watch
@@ -358,7 +358,7 @@ get says it is retired, and the update that retired it says so in its reply.
     ASK = "Decide: whether to send the note now · Recommend: send · Stakes: a day either way · By: no date"
     ASK2 = "Decide: whether to send the shorter note · Recommend: send · Stakes: a week either way · By: no date"
     OPTS = [{"label": "Send", "line": "Send the note as written", "recommended": True}, {"label": "Change it", "line": "Change the wording first", "recommended": False},
-            {"label": "Don't send", "line": "Drop the note", "recommended": False}]
+            {"label": "Leave it unsent", "line": "Drop the note", "recommended": False}]
 
 
     def item(i, status="open", **meta):
@@ -575,6 +575,17 @@ get says it is retired, and the update that retired it says so in its reply.
     upd(24, needs="decision", ask=ASK, options=OPTS, draft=TEXT)
     answer_svc._answer("a24", "Send", "", "")
     offered("5 an answer that leaves a step of his open keeps it offered", 24)
+    # a card stored before the third option was renamed still carries "Don't send": its pick reads and acts as the new label's
+    for i, label in ((25, "Don't send"), (26, "Leave it unsent")):
+        item(i)
+        upd(i, needs="decision", ask=ASK, options=[*OPTS[:2], {**OPTS[2], "label": label}], draft=TEXT)
+        r = answer_svc._answer(f"a{i}", label, "", "")
+        check(f"5 {label}: the pick is taken and recorded as the answer, the question is off his queue",
+              r == "decision" and mt(i)["answers"][-1].get("choice") == label and "decision" not in (mt(i).get("needs") or []), (r, mt(i)))
+        check(f"5 {label}: the draft is kept for the session, which drops it, and no page offers it",
+              D.to_send(rd(i)) and D.of(rd(i)) == "" and 'class="draft' not in page(i), mt(i))
+        upd(i, clear_draft=True)
+        check(f"5 {label}: the session's clear_draft deletes the draft", "draft" not in mt(i), mt(i))
 
     # ================================================================ 6. his Done and Send note on a step
     item(30)
