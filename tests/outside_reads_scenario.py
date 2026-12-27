@@ -56,7 +56,7 @@ from stackshot.core import access_log as _access
 from stackshot.core import autonomy as _autonomy
 from stackshot.core import config as _cfg
 from stackshot.router import routing as _routing
-from stackshot.service import released as _released
+from stackshot.service import released_live as _rlive
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.fleet import caller_keys as _keys
@@ -73,7 +73,7 @@ ADMIN = _members.first().name
 T1, T3 = 1796083200.0, 1796256000.0      # 2026-12-01 and 2026-12-03, 00:00 UTC
 _routing.record("projects/x", kind="comment", to="a-main", text="SECRETBODY three", ts=T1)
 _routing.record("projects/x", kind="board", to="b-main", text="SECRETBODY four", ts=T3)
-_released._OWN_REPO[:] = ["acme/own"]      # this checkout's repository, whatever the copy the suite runs in has as origin
+_rlive._OWN_REPO[:] = ["acme/own"]      # this checkout's repository, whatever the copy the suite runs in has as origin
 token = lambda *a, **kw: pathlib.Path(client.mint(*a, **kw)).read_text().strip()
 PLAIN, OPS = token("box-far"), token("box-ops", member=ADMIN, operations=True)
 MARKED = token("box-marked", member=ADMIN)

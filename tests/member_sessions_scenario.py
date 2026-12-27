@@ -1253,7 +1253,7 @@ git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "-m", "Merge pull r
 MERGE = git("rev-parse", "HEAD")
 (T / "state/releases").mkdir(parents=True, exist_ok=True)
 (T / "state/releases/last-good").write_text(MERGE + "\n")
-_relsvc._OWN_REPO[:], _rlive.HERE = ["example-org/example-repo"], T / "released"
+_rlive._OWN_REPO[:], _rlive.HERE = ["example-org/example-repo"], T / "released"
 item(1207, mover=BUILDER, next=f"{BUILDER}: release PR #41")
 (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": PR, "items": ["a1207"], "added": 1, "by": "t"}]}))
 before = whole()

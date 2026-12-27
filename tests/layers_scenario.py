@@ -177,7 +177,7 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks")
 def hook_tables(src, mods):
     """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
     tree = ast.parse(src)

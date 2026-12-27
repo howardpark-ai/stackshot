@@ -100,7 +100,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from fastmcp.exceptions import ToolError
 _env.no_publish()
-released_svc._OWN_REPO[:] = [REPO]
+rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 PUSHLOG = T / "push.log"
 (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
