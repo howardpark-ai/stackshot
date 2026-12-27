@@ -321,7 +321,8 @@ def cue(reason: str, now: float | None = None, inline: bool = False) -> tuple[in
     return code, text
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if len(argv) == 2 and argv[0] == "cue":
         code, text = cue(argv[1], inline=True)
         print(text)
@@ -399,4 +400,4 @@ def orphans(apply: bool) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -426,7 +426,8 @@ def roster_drift(ents: dict | None = None, reg: dict | None = None, others: dict
             for d in sorted(_pr.roster_build(ents=ents, pages=reg, others=others, board=board).drift, key=lambda d: (d.agent, d.kind, d.detail))]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="audit.py registry", description="List what is wrong with the project record and the pages it points at, each with its fix (read only: nothing is sent or written).")
     ap.add_argument("--line", action="store_true", help="print the one line the audit carries")
     ap.add_argument("--json", action="store_true", help="print the whole report as JSON")
@@ -460,4 +461,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

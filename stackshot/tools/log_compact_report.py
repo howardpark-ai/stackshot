@@ -113,7 +113,7 @@ def _line(name: str, r: dict[str, Any]) -> str:
             f"{r['unreadable']} unreadable, {r['no_time']} with no time")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Count what a monthly split and a compaction of the router's logs would touch. Read only.")
     ap.add_argument("--json", action="store_true", help="the counts as JSON")
     ap.add_argument("--config", help="a stackshot.toml of another board or of a copy, instead of the instance's own")
@@ -141,4 +141,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
