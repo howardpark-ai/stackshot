@@ -8,15 +8,18 @@ the commands is in [front-door.md](front-door.md#the-live-switch-scripts). Back 
 tools/frontdoor_switch.py: what the four scripts of a live switch to the front door share. Standard library only (Python 3.11+). Not a command.
 
 The commands, all described in docs/front-door.md, "The live switch scripts":
+```text
   tools/frontdoor_preflight.py   the list that has to hold before the first step; read-only
   tools/frontdoor_snapshot.py    the snapshot (the way back) and the front door's secrets and members file
   tools/frontdoor_cutover.py     the cut-over as one run: it stops at the first failed check, and from the board's restart on it brings the board back by itself
   tools/frontdoor_undo.py        the way back to the single-user board on its old port
+```
 
 Every script that writes is a dry run unless it is given --apply, and none asks a question: what a person has to look at is printed as MANUAL lines, and
 the exit code says so. No script commits or pushes anything. A secret value is never printed, never an argument of a program and never part of a message.
 
 Environment:
+```text
   STACKSHOT_CONFIG              the instance's stackshot.toml (required)
   FRONTDOOR_PUBLIC_URL          the public address of the board (https://...); required by --apply of the cut-over and the undo
   FRONTDOOR_BACKUP_DIR          a folder of the board's daily backups (pre-flight, when --backup-dir is not given)
@@ -30,6 +33,7 @@ Environment:
   FRONTDOOR_SWITCH_CHECK        seconds one check of the cut-over is asked again before it counts as failed (default 30)
   FRONTDOOR_SWITCH_UNDO_WINDOW  seconds a person's run of the undo waits for the board's answers (default 120)
   FRONTDOOR_SWITCH_POLL         seconds between two asks (default 1)
+```
 A number of seconds above 300 is read as 300; one that is not above 0, or no number, is refused.
 
 ## tools/frontdoor_preflight.py
@@ -41,11 +45,13 @@ checkout's Python environment up to date when it is behind (FRONTDOOR_SWITCH_PYT
     python3 tools/frontdoor_preflight.py (--backup-dir DIR | --backup-log FILE) [--baseline FILE] [--confirm NAME ...]
 
 One line per check. PASS or FAIL for what the script reads itself; MANUAL for what only a person can see, until --confirm NAME says it holds:
+```text
     go            the owner's go for the switch is given
     token-choice  the owner's answer on accept_portal_token is written down
     ssh           a second ssh session to the board's machine is open
     signed-in     the owner is signed in on a second device
     no-long-call  no long tool call is running (the front door's replay window is 300 s)
+```
 
 Where today's backup of the board shows (one of the two at least; with both, either one passes the line), "today" being in [instance] timezone:
 --backup-dir (or FRONTDOOR_BACKUP_DIR) is a folder of the board's daily backups: the newest file there is not empty and dated today.
@@ -69,6 +75,7 @@ The member list is checked before anything is written: the members.json that wil
 --expect's number of members, aliases and addresses, and the front door has to read every entry of it. When it does not, nothing is written.
 
 The snapshot is a new folder (700, files 600) under FRONTDOOR_SNAPSHOT_ROOT, named by the time in [instance] timezone; an existing folder is never written into:
+```text
   board.tar.gz       tar of the data folders: [paths] repo and [paths] state, or each --data PATH. A data folder that is a link is followed to the real
                      folder. A link inside them that leads outside them is refused (the archive would hold the link alone): give each folder it leads to
                      with --data too. Two data folders that would get the same name in the archive (or one inside the other's) are refused: unpacking
@@ -77,6 +84,7 @@ The snapshot is a new folder (700, files 600) under FRONTDOOR_SNAPSHOT_ROOT, nam
   stackshot-head     the checkout's commit
   config-notes.txt   the config notes as they are now: the cut-over refuses a note that is not in this list
   snapshot-complete  written last, only when every check of the snapshot passed: the cut-over refuses a snapshot without it
+```
 The archive is read back with its listing thrown away (a listing would show the names of sign-in files), and every file that was in the data folders both
 before and after tar ran has to be in it.
 
@@ -102,6 +110,7 @@ The one config save of the cut-over is made and pushed first; run this within fi
 One run of the scripts that write goes at a time (a lock).
 
 BEFORE THE RESTART, stopping at the first failed check and restarting nothing:
+```text
   nothing answers on 8021 yet (a run after a switch that was made changes nothing)
   the release hold is on with 15 minutes or more left, the release queue is empty, no release runs
   the snapshot holds a single-user config that this code can load, its notes and its archive, passed its own checks and is from the last 24 hours; no
@@ -113,14 +122,17 @@ BEFORE THE RESTART, stopping at the first failed check and restarting nothing:
   the test splitter is disabled and stopped
   the failed state of the board and the minute runner is cleared (a unit that hit its start limit would refuse the restart)
   right before the restart: the release hold is still on, and no release runs
+```
 
 FROM THE BOARD'S RESTART, where the window of 300 s starts. The checks below have its first 210 s; the last 90 s are kept for the way back. The first
 check that fails, or a checks' time that runs out, or any error or signal in this part, brings the board back by itself (tools/frontdoor_undo.py, on the
 saved config; no person needed, no data touched), each of its calls held to what is left of the window:
+```text
   the board and the minute runner are restarted
   health on 8021, 8030 and 8031; a call to the board without the front door is refused (403)
   the splitter is enabled and started; the portal sync is restarted; `stackshot.frontdoor.check --installed` passes
   health on 8020 and the public address; a call without a sign-in is refused (401) on both
+```
 
 Checks only a person can make are printed as MANUAL lines with the time they are due and the command that undoes the switch.
 
@@ -144,6 +156,7 @@ half of a way back; each program it runs has a time limit. One run of the script
 config on disk (STACKSHOT_CONFIG):
 
 THE CONFIG IS REVERTED (the commits of the switch are reverted, pushed and pulled)
+```text
   The checkout's code has to load the config (`python -m stackshot.core.config check`). When it does not, nothing is changed: fix the config, or run this
   with --saved (and --snapshot DIR when there is no saved copy that such a run would take).
   1  the splitter is disabled; it runs on until step 4
@@ -154,8 +167,10 @@ THE CONFIG IS REVERTED (the commits of the switch are reverted, pushed and pulle
   6  the minute runner and the portal sync are restarted
   7  the board answers on the public address
   When the board does not come up on this config (step 5) and there is a saved copy to run on (below), it is put on the saved copy.
+```
 
 THE CONFIG STILL SHOWS THE SWITCH (the cut-over runs this by itself after a failed check), or --saved is given
+```text
   The board comes back on a SAVED copy of the single-user config: the one the cut-over put aside from the snapshot, or the one in --snapshot DIR. A saved
   copy that no unit reads and that is more than a day old may be left from an earlier switch: it is refused, and --snapshot DIR is asked for. A person's
   run also refuses a saved copy that the checkout's code cannot load.
@@ -167,6 +182,7 @@ THE CONFIG STILL SHOWS THE SWITCH (the cut-over runs this by itself after a fail
   6  the board answers on the public address
   A person still has to revert the commits of the switch (or fix the config on disk), push and pull, run this script again (it removes the override) and
   end the release hold. These steps are printed on every end of this way, a failed one included.
+```
 
 The cut-over's own run does not refuse: when the config on disk cannot be loaded, its units cannot be set up for it, or the board does not come up on it,
 it takes the saved copy.
