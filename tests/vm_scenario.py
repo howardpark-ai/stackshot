@@ -875,7 +875,7 @@ check("vm/create.py starts commands in one place, which knows a failed one from 
 TESTVM = os.path.join(STACK, "vm", "test", "testvm.sh")
 (tmp / "dfbin").mkdir()
 df = tmp / "dfbin" / "df"
-df.write_text(f"#!{sys.executable}\nimport os, sys\nfree = os.environ.get('FAKE_FREE_' + ('BACKING' if sys.argv[-1] == '/srv/drive' else 'TMP'), '')\n"
+df.write_text(f"#!{sys.executable}\nimport os, sys\nfree = os.environ.get('FAKE_FREE_' + ('BACKING' if sys.argv[-1] == os.environ.get('FAKE_DRIVE', '/srv/drive') else 'TMP'), '')\n"
               "if not free: sys.exit(1)\nprint('Filesystem 1024-blocks Used Available Capacity Mounted')\nprint('d 1 1', int(free) * 1048576, '1% /')\n")
 df.chmod(0o755)
 
@@ -910,6 +910,24 @@ rc, out = preflight("500", "")
 check("test VM: free space that cannot be read is refused", rc == 77 and "cannot read" in out, out)
 rc, out = preflight("100", "500", TESTVM_RESERVE_GIB="100")
 check("test VM: the reserve can be set", rc == 77 and "124 GiB is needed" in out, out)
+
+def wsl(name, mounts, drive, free):
+    """A preflight under a made-up WSL: the kernel release and the mount table come from a folder, and no drive is named."""
+    proc = tmp / f"proc-{name}"; (proc / "sys/kernel").mkdir(parents=True)
+    (proc / "sys/kernel/osrelease").write_text("6.6.0-microsoft-standard-WSL2\n")
+    (proc / "mounts").write_text("/dev/sdd / ext4 rw 0 0\n" + mounts)
+    return preflight("500", free, TESTVM_BACKING="", TESTVM_PROC=str(proc), FAKE_DRIVE=drive)
+
+
+rc, out = wsl("auto", "C:\\134 /mnt/c 9p rw,aname=drvfs 0 0\n", "/mnt/c", "1")
+check("test VM: under WSL a mounted /mnt/c is checked", rc == 77 and "/mnt/c has 1 GiB free" in out, out)
+rc, out = wsl("moved", "D:\\134 /win/d 9p rw 0 0\nC:\\134 /win/the\\040c drvfs rw 0 0\n", "/win/the c", "1")
+check("test VM: under WSL another mount of C: is checked", rc == 77 and "/win/the c has 1 GiB free" in out, out)
+rc, out = wsl("folder", "C:\\134Users\\134me /mnt/shared 9p ro,aname=drvfs 0 0\n", "/mnt/shared", "1")
+check("test VM: under WSL a mounted folder of C: is checked", rc == 77 and "/mnt/shared has 1 GiB free" in out, out)
+rc, out = wsl("none","D:\\134 /mnt/d 9p rw 0 0\n", "/mnt/c", "500")
+check("test VM: under WSL with C: not mounted the run is refused, not checked against the Linux disk",
+      rc == 77 and "set TESTVM_BACKING" in out, (rc, out))
 rc, out = preflight("500", "500", TESTVM_MEM="lots")
 check("test VM: a size that is not one is refused", rc == 77 and "memory size" in out, out)
 

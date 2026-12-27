@@ -258,8 +258,8 @@ job that plays the host: two guests, what they reach, a reboot and a power cut, 
 
 The test VM's disk is capped: a 20 GiB guest disk, at most 21 GiB a file, at most 24 GiB for the whole run, an 8 MiB console log. It
 refuses to start (exit 77) unless 64 GiB is free in `/var/tmp` (24 GiB more for each run already up) and, under WSL, on the Windows drive that holds the Linux disk
-(`/mnt/c`, or `TESTVM_BACKING`): that drive can be full while Linux shows plenty free. `vm/test/testvm.sh --check JOB.sh` runs only
-these checks.
+(`TESTVM_BACKING`, else a mounted `/mnt/c` or another mount of C:, and with none the run is refused): that drive can be full while
+Linux shows plenty free. `vm/test/testvm.sh --check JOB.sh` runs only these checks.
 
 ```
 vm/test/testvm.sh vm/test/host-job.sh

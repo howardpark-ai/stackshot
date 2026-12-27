@@ -10,7 +10,8 @@
 #   the run's folder may hold 24 GiB at most, watched every 5 seconds together with the free space, and the VM is killed past either;
 #   24 GiB for this run and for each one already running, plus a 40 GiB reserve, must be free where the folder is, where an export goes
 #   and on every drive behind them. Under WSL the Linux disk is a file on a Windows drive that can be full while df shows hundreds of
-#   GiB free inside Linux, so /mnt/c is checked too; set TESTVM_BACKING to the drive's mount point if the disk file lives elsewhere.
+#   GiB free inside Linux, so the mounted C: drive (/mnt/c, or another mount of C:) is checked too, and with none mounted the run
+#   refuses; set TESTVM_BACKING to the drive's mount point if the disk file lives elsewhere.
 #
 # No sudo and nothing installed on the machine that runs it: QEMU is unpacked from Debian packages into a temporary folder. The guest
 # gets 4 vCPU, 4 GB and a 20 GB disk, the files git tracks in this checkout in /var/tmp/repo and the cloud image in /var/tmp/image.img.
@@ -26,6 +27,7 @@
 #   TESTVM_MAX                  how many runs may be up at once (1); another account's run folders are mode 700 and not counted
 #   TESTVM_ROOT                 the folder the runs' own folders are made and counted in (/var/tmp)
 #   TESTVM_RESERVE_GIB          free space to keep on top of the runs' 24 GiB (40)
+#   TESTVM_PROC                 where the kernel release and the mount table are read from (/proc); the tests set it
 #   TESTVM_KEY                  an operator's private key file, its .pub beside it, instead of a key made for this run
 #   TESTVM_HOLD=FILE            after the job, stay up until FILE appears, then run `JOB.sh verify`
 #   TESTVM_EXPORT=DIR           after a passed job, power off and write disk.qcow2, seed.iso, vm.def and SHA256SUMS to DIR
@@ -91,7 +93,16 @@ done
 [ "$RUNNING" -lt "$MAX" ] || { echo "testvm: $RUNNING test VM run(s) up on this machine, TESTVM_MAX is $MAX" >&2; exit 75; }
 
 BACKING=${TESTVM_BACKING:-}
-if [ -z "$BACKING" ] && grep -qi microsoft /proc/sys/kernel/osrelease; then BACKING=/mnt/c; fi
+PROC=${TESTVM_PROC:-/proc}
+if [ -z "$BACKING" ] && grep -qi microsoft "$PROC/sys/kernel/osrelease"; then
+    # with automount off /mnt/c is a plain folder on the Linux disk, so only a mount counts: /mnt/c, else another mount of C:
+    # or of a folder on it, where df reports the drive's free space too
+    BACKING=$(awk '$2 == "/mnt/c" {own = $2}
+                   ($3 == "9p" || $3 == "drvfs") && $1 ~ /^[Cc]:(\\134|$)/ && other == "" {other = $2}
+                   END {print own != "" ? own : other}' "$PROC/mounts")
+    [ -n "$BACKING" ] || refuse "this is WSL and the Windows C: drive is not mounted; set TESTVM_BACKING to the mount point of the drive that holds the Linux disk"
+    BACKING=$(printf '%b' "$BACKING")   # the mount table writes a space in a path as an octal escape
+fi
 ROOMS=("$ROOT")
 [ -z "$BACKING" ] || ROOMS+=("$BACKING")
 [ -z "$EXPORT" ] || ROOMS+=("$(dirname "$EXPORT")")
