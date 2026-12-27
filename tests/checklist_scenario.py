@@ -100,7 +100,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 def refused(name, f, *want, i=None):
     was = rd(i) if i is not None else None
     try:

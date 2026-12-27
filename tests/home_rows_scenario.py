@@ -470,6 +470,17 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     a, b = overlapping(between=_rows.clear)
     check("4 a read begun after clear() does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
     check("4 and the newer draw is the copy kept", read("", "en") is b and len(drawn) == 2, drawn)
+    from stackshot.web.board_home import _board_home_drop
+    _board_home_drop()
+    c = read("", "en")
+    check("4 the drop of the kept home (a write) drops the kept rows too", c is not b and len(drawn) == 3, (drawn, b, c))
+    a, b = overlapping(between=_board_home_drop)
+    check("4 a read begun after the drop does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
+    import ast, inspect
+    from stackshot.web import board_home as _bh
+    back = [n for n in ast.walk(ast.parse(inspect.getsource(_bh))) if (isinstance(n, ast.ImportFrom) and (n.module or "").startswith("stackshot"))
+            or (isinstance(n, ast.Import) and any(a.name.startswith("stackshot") for a in n.names))]
+    check("4 board_home imports no module of the package: web/live imports it, so an import back is a cycle", not back, [ast.unparse(n) for n in back])
     fail_first.append(True)
     a, b = overlapping()
     check("4 a failed draw fails the read that waited for it too, without a second draw", a == b == "draw failed" and len(drawn) == 1, (drawn, a, b))
