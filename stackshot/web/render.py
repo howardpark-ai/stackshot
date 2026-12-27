@@ -40,7 +40,7 @@ from stackshot.model import queued as _queued   # a mover busy on another item: 
 from stackshot.web import i18n as _i18n   # the languages the pages' string table names (LANGS)
 from stackshot.web.ui import kit as _kit   # the state words: the heading the home page draws over each list (kit.title)
 from stackshot.web.ui.lookup_shared import SharedLookups   # the names and lookups both renderers share
-from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,
+from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
     _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
     _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (ui/text_shared.py)
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py); board.md and the brief count from them
