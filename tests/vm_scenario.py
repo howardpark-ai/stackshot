@@ -372,6 +372,19 @@ rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
 check("remove leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
 
+# the folders that hold several VMs' files, and the state folder, go only if this command made them
+theirs = host("theirs")
+for d in ("var/lib/stackshot-vm", "etc/libvirt/hooks/qemu.d", "etc/systemd/system/libvirtd.service.d", "etc/systemd/system/virtqemud.service.d"):
+    (theirs / d).mkdir(parents=True)
+had = tree(theirs)
+rc, out = run(theirs, *create("alice"), "--apply")
+rc2, out2 = run(theirs, "remove", "alice", "--apply")
+check("remove leaves the empty folders it did not make", (rc, rc2) == (0, 0) and tree(theirs) == had, (out, out2, tree(theirs)))
+shared = host("shared")
+had = tree(shared)
+done = [run(shared, *args, "--apply")[0] for args in (create("alice"), create("bob"), ["remove", "alice"], ["remove", "bob"])]
+check("a folder made for one VM and used by another goes with the last", done == [0] * 4 and tree(shared) == had, (done, tree(shared)))
+
 # a power cut leaves each file the command writes whole, or not there: an empty rules file loads without an error and filters nothing.
 # The command runs with its syncs, renames and started commands logged, in order; FAIL_SYNC names a file whose sync fails
 SYNC_PROBE = r'''

@@ -26,6 +26,7 @@ LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one 
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
 VIRSH = ["virsh", "-c", "qemu:///system"]
+MADE = "user.stackshot-vm.made"           # an attribute on each folder this command made: it deletes no other folder
 # never reachable from a guest, whatever the host routes: every range the standard library calls private (private-use, loopback,
 # link-local and the other special ones), so that this file names no network of anyone's, and the two it leaves out: shared address
 # space (overlay networks use it) and multicast
@@ -398,7 +399,7 @@ class Step:
         head = {"dir": f"mkdir  {self.what} ({self.mode:o})", "write": f"write  {self.what} ({self.mode:o})",
                 "keys": f"keys   {self.what}: tls.crt, tls.key, relay.key (new, mode 600; kept if present)",
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
-                "prune": f"delete {self.what}   [if empty]"}[self.kind]
+                "prune": f"delete {self.what}   [if empty and made by this command]"}[self.kind]
         return "\n".join([head, *("    | " + line for line in self.content.splitlines())])
 
 
@@ -463,6 +464,7 @@ def run_step(step, spec):
         if not path.is_dir():                  # a folder that was here keeps its mode
             path.mkdir(parents=True)
             path.chmod(step.mode)
+            os.setxattr(path, MADE, b"")      # the mark stays with the folder: one removed and made again has none
             sync_folder(path.parent)
     elif step.kind == "write":
         write(path, step.content, step.mode)
@@ -483,7 +485,7 @@ def run_step(step, spec):
             path.unlink(missing_ok=True)
             unfinished(path).unlink(missing_ok=True)
     elif step.kind == "prune":
-        if path.is_dir() and not any(path.iterdir()):
+        if path.is_dir() and MADE in os.listxattr(path) and not any(path.iterdir()):
             path.rmdir()
 
 
