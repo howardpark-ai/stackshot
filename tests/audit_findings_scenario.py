@@ -344,11 +344,11 @@ board's open items sat red, the band the activity line paints for an age over an
     out2 = AT._red_minutes_tick(now=NOW + 10 * MIN)
     check("10 the tick samples the board's store into its own state file", out2 is not None and json.loads(P.read_text())["days"].get("2026-03-10") == 40.0 and json.loads(P.read_text())["red"] == 2, P.read_text() if P.exists() else "no file")
     check("9 the store's files are byte for byte what they were and nothing was sent", tree(T / "store") == before and sent == [], (sent, tree(T / "store") == before))
-    _ro._RO = True
+    _ro._reload_for_test(True)
     try:
         P.unlink(missing_ok=True); r = AT._red_minutes_tick(now=NOW)
         check("10 a read-only copy samples nothing and writes no file", r is None and not P.exists(), r)
-    finally: _ro._RO = False
+    finally: _ro._reload_for_test(False)
     _cfg.CFG["audit"]["enabled"] = False
     try:
         AT._silence_tick()
