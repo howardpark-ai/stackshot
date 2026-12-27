@@ -27,9 +27,8 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
-from stackshot.projects import pages, project_registry as pr, project_verbs as pv
+from stackshot.projects import pages, project_verbs as pv
 from stackshot.anchors import anchors
-from stackshot.core import board_fields as BF
 from stackshot.service import admission, messaging
 from stackshot.waits import builderless
 from stackshot.web.ui import render

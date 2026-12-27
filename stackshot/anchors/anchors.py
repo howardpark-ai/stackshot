@@ -973,7 +973,7 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
 def _board_pair() -> "tuple[tuple[str, str], ...]":
     """((role, name), …) of the board's own front and back agents (core/board_fields.py `front` and `back`); an unset one has the name ""."""
     from stackshot.core import board_fields as _bf
-    return tuple(zip(("front", "back"), _bf.pair()))
+    return tuple(zip(("front", "back"), _bf.pair(), strict=True))
 
 
 def renamed_final(name: str, ren: dict[str, str], limit: int = 8) -> str:
