@@ -762,7 +762,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             _calls.fixed("wait-basis-dropped", f"wait_basis was dropped: the wake ({e_wake}) is {e_days:.0f} days out, within the {_wt.cap_days():g} days a wait may run, so the wake needs no basis; the wake is set as sent")
             wait_basis = ""
     wait_fixed = ""
-    if (wake or next_touch) and not (hold or clear_hold or clear_wake or filing_only or wait_basis or clear_wait_basis) and item.get("status") == "open":      # a wake alone that is the whole of the wait: parked by this write (_date_only_wait)
+    if (wake or (next_touch and not was_until)) and not (hold or clear_hold or clear_wake or filing_only or wait_basis or clear_wait_basis) and item.get("status") == "open":      # a wake alone that is the whole of the wait: parked by this write (_date_only_wait). A next written alone parks only a wake stored the old way: a stored until is a wait already
         try:
             park_wake = str(h.parse_wake(wake) if wake else meta.get("wake") or "")
         except ToolError:
@@ -1366,7 +1366,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             if pending_:
                 _timeline.add(meta, pending_, timeline_by, time.time())
             after_ = lambda i_: h.after_open(i_.get("metadata") or {})      # noqa: E731
-            w_was = _model.derive(item_was, time.time(), after_).wait
+            w_was = _model.derive(as_filed, time.time(), after_).wait      # the stored form, as w_now is: the unfolded item_was reads a bare until as no wait at all
             w_now = _model.derive({**item, "metadata": meta}, time.time(), after_).wait
             if w_now is not None and w_now.kind in ("time", "relay") and not pending_ and (w_was is None or (w_was.kind, w_was.until, w_was.event) != (w_now.kind, w_now.until, w_now.event)):
                 _timeline.add(meta, _park_step.line(timeline_by, w_now.kind, w_now.until, w_now.event, _model.clean(call.wait_reason) or _model.clean(wait_basis)), timeline_by, time.time())
