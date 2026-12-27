@@ -17,7 +17,7 @@ from stackshot.core import xlock  # noqa: E402
 from stackshot.service import answer_timeline as AT, ladder as LD, telling as TL  # noqa: E402
 from stackshot.service import background_want as BW, green_tick as GT  # noqa: E402
 from stackshot.waits import waiting as WT  # noqa: E402
-from stackshot.audit import stale_waits as SA  # noqa: E402
+from stackshot.audit import stale_waits as SA, stale_waits_judge as SJ  # noqa: E402
 from stackshot.core import registry_snapshot as RS  # noqa: E402
 from stackshot.service import anchor_offers as AO, pane_recovery as PR, stale_wait_close as SW  # noqa: E402
 from stackshot.service import autospawn as AU, canvas as CV, canvas_write as CW, checks as CK, terminal_prompt as TP  # noqa: E402
@@ -104,7 +104,7 @@ reads("stale_waits", "mode", SW.mode, [(UNSET, "report"), ("", "report"), (" CLO
 reads("stale_waits", "keeper", SW.keeper, [(UNSET, ""), (" my-keeper ", "my-keeper"), (0, "")])
 reads("stale_waits", "never_close", C.STALE_WAITS_NEVER_CLOSE.value, [(UNSET, []), (["a"], ["a"]), ("a", []), ({"a": 1}, [])])
 reads("stale_waits", "max_calls", SA.max_calls, [(UNSET, 10), (0, 0), (3, 3), (-1, 10), ("3", 10), (True, 10), (2.0, 10)])
-reads("stale_waits", "model", SA.model_name, [(UNSET, None), (" ", None), (" m ", "m")])
+reads("stale_waits", "model", SJ.model_name, [(UNSET, None), (" ", None), (" m ", "m")])
 reads("anchors", "offers", AO.enabled, [(UNSET, True), (False, False), (True, True), ("false", True), (0, True)])
 reads("caller_keys", "item_project", C.CALLER_KEYS_ITEM_PROJECT.value, [(UNSET, ""), (" ops/x ", "ops/x"), (0, "")])
 reads("glossary", "terms", C.GLOSSARY_TERMS.value, [(UNSET, ""), ("", ""), (" a ", " a "), (0, "")])

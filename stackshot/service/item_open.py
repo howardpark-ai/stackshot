@@ -143,7 +143,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     rec = recs[0]
     key = rec["key"]
     back = sorted(str(x) for x in ((_anc.registry().get(key) or {}).get("back_agents") or {}))
-    loose = not back and _anc.front_only(key)      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
+    loose = not back and (_anc.front_only(key) or _anc.stood_in(key))      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
     front, lead = _itemopen_keepers(key, "item_open")
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
     if not mover:      # the caller keeps no session name of its own that could go stale: the page's background agents, the builder first
