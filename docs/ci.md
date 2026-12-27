@@ -24,6 +24,8 @@ The merge queue's run is plain (no tracing) and runs the suites the entry's chan
     job summary's "Flaky suites", `flaky: true` in the shard's report); a second failure fails as before, and a timeout is not run again. A suite listed in tests/quarantine.toml (owner, expiry, reason) is run the same way but its failure does not
     fail the run while the entry holds; an expired entry counts as no quarantine. The workflow's steps are unchanged: `complete` reads the same reports (a flaky suite is ok; a quarantined failure is named, not counted), and quarantine-expiry.yml
     is the nightly check for expired entries. The workflow needs no change for it: the retry is inside `suitemap.py run`.
+  `run` hands its names to pytest, one item per suite (tests/_pytest_suites.py); each suite is still a script in its own process (tests/run-suite).
+  A bare `uv run --locked --only-group tests pytest -k <name>` runs suites the same way (tests/conftest.py).
 The map and the audit of the selection ("audit the selection") are made by suitemap-refresh.yml, not by this workflow: a run of `tests.yml` makes no map, saves no cache and publishes no artifact.
 
 ## A ready pull request selects its suites, even on its first run
