@@ -1,6 +1,6 @@
 """messaging.py: the message tool's relay between sessions.
 
-`_message` is the one function the message tool, the `message` route of the client API and the passes that send from inside the server (filing, dates) call: it checks the target (a session by name or id, a cloud
+`_message` is the one function the message tool, the `message` route of the client API and the passes that send from inside the server (filing, dates, through `_filing_deliver`) call: it checks the target (a session by name or id, a cloud
 session, a project page), refuses a message nobody can take (a retired or paneless session, a front agent's pane without the owner's mark), handles a message a front agent's pane is not woken for in the way that fits it and tells the sender (a background agent's
 plain status report is written onto the item it names instead of delivered, `_builder_report`; a message marked for the owner that names an open item of his in the agent's project, when he is not talking with the agent, is written onto that item, `_written_unwoken`, and held for the agent's next turn when no item can take it; a message not for the owner goes to the project's background agent, `_Pass`; a done or no-action note is held for the agent's next turn, `_Hold`), reads a page key written another way (case, `-` for `/`, `projects/` for the directory) as the one page it matches, `_resolve_page_key`, pushes the envelope (or holds it for the router when it is addressed to a project), logs it to `MSG_LOG` and names the working
 agent on the items a handover names (agent_names.py). The helpers are its refusals' and labels' own: `_gate_front`, `_dead_recipient`, `_project_of_name`, `_project_takes`, `_pane_dead`, `_reachable`, `_msg_label`,
@@ -1962,3 +1962,12 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if outcome.startswith("queued"):
         return f"{outcome} — the session is not live right now; anchor-hub delivers the queue when it comes back{(' (' + err + ')') if err else ''}" + named
     raise Refused("delivery-failed", f"Delivery failed: {outcome or 'no result'}{(' — ' + err) if err else ''}")
+
+
+def _filing_deliver(to: str, text: str, fyi: bool = False) -> "tuple[bool, str]":
+    """The ten-minute passes' message (filing and dates), sent from inside the server as a script's message to a session (the same function the `message` route calls); a refusal is a failed delivery, as the route's 400 is."""
+    _ar = _hooks().audit_mod("audit_run")
+    try:
+        return True, _message(to, text, _ar.SENDER, "server", os.uname().nodename, fyi)
+    except ToolError as e:
+        return False, str(e)
