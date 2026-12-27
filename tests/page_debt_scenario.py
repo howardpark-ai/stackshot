@@ -105,6 +105,7 @@ def check(name, cond, got=None):
 
 os.environ.update(ANTHROPIC_API_KEY="[masked secret]", ANTHROPIC_AUTH_TOKEN="tok-test", ANTHROPIC_BASE_URL="http://invalid.test", ANTHROPIC_FOO="x", CLAUDE_CODE_USE_BEDROCK="1", ANTHROPIC_CUSTOM_HEADERS="x-test: 1", CLAUDE_CODE_ENTRYPOINT="cli")
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import page_debt; from stackshot.projects import pages as _pg
+from stackshot.core import lines as _jl
 _ct_changed_since = _pg.ct_changed_since       # the real one: section 9 patches it
 from stackshot.web import server
 from stackshot.web.routes import client_api as _rt_client
@@ -202,7 +203,7 @@ check("shadow log, alpha: the proposal, that it applies, the items, the call", d
 check("shadow log, gamma: an old_text that is not on the page would fall back, with the reason", dl["projects/gamma"]["result"] == "would_fall_back" and dl["projects/gamma"]["applies"] is False and "occurs 0 times" in dl["projects/gamma"]["why"], dl["projects/gamma"])
 after = (brain("projects/alpha"), brain("projects/gamma"), json.dumps(_pdebts._owed_load(), sort_keys=True), routing_bytes(), len(wait_push(len(pushes()))))
 check("shadow changed nothing: the pages, the debts, the routing log and the messages are as they were", before[:2] == after[:2] and before[2] == after[2] and before[3] == after[3] and before[4] == after[4], (before[2], after[2]))
-cr = [c for c in router._read(router.calls_path()) if c.get("kind") == "page_debt"]
+cr = [c for c in _jl.records(router.calls_path()) if c.get("kind") == "page_debt"]
 check("each call is a line in calls.jsonl (kind page_debt, with usage and cost)", len(cr) == 2 and all(c["status"] == "ok" and c["usage"]["input_tokens"] == 1500 and c["cost_usd"] == 0.0123 for c in cr), cr)
 check("a second pass for the same run calls nothing", pdebt_svc.page_debt_pass(now=DAY(5, 30), run=RUN1) == {"pages": 0} and len(calls()) == 2)
 out = pdebt_svc.page_debt_pass(now=DAY(20, 0), run=RUN2)

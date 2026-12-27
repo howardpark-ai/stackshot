@@ -37,6 +37,7 @@ if not __package__:   # started as a script: the checkout must be importable
     sys.path[:] = [os.path.dirname(os.path.dirname(_here))] + [p for p in sys.path if os.path.abspath(p or ".") != _here]
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import passmemo as _passmemo  # noqa: E402
 
 LOG_NAME = "queue-msg-retired.jsonl"
@@ -299,9 +300,7 @@ def log(via: str, lid: str, name: str, res: "Result | str", sender: str = "", te
         entry = {"t": time.time(), "via": via, "id": lid, "name": name, "action": action, "reason": why or (res.why if not isinstance(res, str) else ""),
                  "project": "" if isinstance(res, str) else res.project, "notice": "" if isinstance(res, str) else res.nid, "from": sender, "text": _first(text, 200)}
         p = dest or (hub_dir() / LOG_NAME)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        append_record(p, entry)
     except Exception:  # noqa: BLE001
         pass
 

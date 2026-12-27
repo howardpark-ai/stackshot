@@ -40,6 +40,7 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import sent_mail as _sm
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record
 from stackshot.core import readonly as _ro
 from stackshot.core.store import _item_files
 from stackshot.model import activity as _activity
@@ -235,7 +236,7 @@ def _work_calls(gen: int, jobs: list[tuple[tuple[str, str, str], str, str]]) -> 
         try:      # the router's call log, as the cold call writes it: what a call cost, never a word of the mail
             from stackshot.router import router as _router
             r = res if isinstance(res, dict) else {}
-            _router._append(_router.calls_path(), {"call": "", "kind": "sent_mail", "ts": time.time(), "item": gid, "status": "ok" if v != "failed" else "failed", "model": MODEL,
+            append_record(_router.calls_path(), {"call": "", "kind": "sent_mail", "ts": time.time(), "item": gid, "status": "ok" if v != "failed" else "failed", "model": MODEL,
                                                    "duration_s": round(time.time() - t0, 1), "usage": r.get("usage") or {}, "cost_usd": r.get("cost_usd")})
         except Exception:  # noqa: BLE001  — the log is an extra
             pass
