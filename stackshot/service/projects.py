@@ -15,7 +15,6 @@ import datetime as dt
 import json
 import logging
 import os
-import subprocess
 import sys
 import threading
 from typing import Any
@@ -25,6 +24,7 @@ from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import interp as _interp
+from stackshot.core import proc as _proc
 from stackshot.fleet import clients as _clients
 from stackshot.projects import brains as _brains
 from stackshot.projects import project_archive as _archive
@@ -375,8 +375,8 @@ def _agent_name_elsewhere(key: str, names: list[str]) -> str:
         if len(held) != 1 or not held[0][0].config:
             return ""
         b = held[0][0]
-        r = subprocess.run(_interp.resilient([sys.executable, "-m", "stackshot.service.projects", "agent-name", held[0][1], ",".join(names)]), capture_output=True, text=True,
-                           timeout=AS_BOARD_TIMEOUT, cwd=str(_paths.ROOT), env={**os.environ, "STACKSHOT_CONFIG": b.config})
+        r = _proc.run(_interp.resilient([sys.executable, "-m", "stackshot.service.projects", "agent-name", held[0][1], ",".join(names)]), text=True,
+                      timeout=AS_BOARD_TIMEOUT, cwd=str(_paths.ROOT), env={**os.environ, "STACKSHOT_CONFIG": b.config})
         d = json.loads(r.stdout) if r.returncode == 0 else None
         if not isinstance(d, dict) or not isinstance(d.get("results"), list) or d.get("key") != held[0][1]:
             raise RuntimeError(((r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or [""])[-1] or f"exit {r.returncode}")[:160])

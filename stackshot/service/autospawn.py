@@ -28,6 +28,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _passmemo
+from stackshot.core import proc as _proc
 from stackshot.core import readonly as _ro
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
@@ -210,7 +211,7 @@ def ask_sala(gid: str, project: str, lead: str, board: str) -> tuple[int | None,
         return 2, {}        # an option-like word, or an item with no board number, never reaches the command line: read as sala's own wrong-shape code, never asked again
     cmd = [sala_exe(), "op", "spawn", "--auto", "--item", f"{board}#{number}", "--project", project, "--lead", lead, "--from", "stackshot-auto"]
     try:
-        r = subprocess.run(_ab.argv(cmd, remote_timeout=limit), capture_output=True, text=True, timeout=limit, stdin=subprocess.DEVNULL, start_new_session=True)
+        r = _proc.run(_ab.argv(cmd, remote_timeout=limit), text=True, timeout=limit, stdin=subprocess.DEVNULL, start_new_session=True)
     except subprocess.TimeoutExpired:
         return None, {}
     except OSError:

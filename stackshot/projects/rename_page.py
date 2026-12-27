@@ -30,9 +30,10 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, json, os, re, subprocess, sys
+import datetime, json, os, re, sys
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml: paths.brain, gbrain.mirror_url, paths.state)
+from stackshot.core import proc as _proc
 from stackshot.projects import brains as _brains  # noqa: E402  ([[brains]]: the brain that holds a slug, its copy and its gbrain home)
 HOME = os.path.expanduser("~"); G = _cfg.gbrain_bin()      # [gbrain] bin: "gbrain" on PATH by default
 BRAIN = str(_cfg.path("paths", "brain")); MIRROR = str(_cfg.get("gbrain", "mirror_url") or "").replace("{key}", "{slug}")
@@ -70,7 +71,7 @@ def gb(args, stdin=None, slug=None):
     if why: return 2, why                       # a second brain with no `home` (the CLI would run on the default brain's home: a read would return its page, a write land in it),
                                                 # the default brain with no `home` while a second brain is configured (the CLI would run on whichever brain its own home holds)
                                                 # or a second brain with an unusable secret_file: none of them runs
-    r = subprocess.run([G, *args], input=stdin, capture_output=True, text=True, cwd=HOME, env=env, timeout=120)   # never inside a repo
+    r = _proc.run([G, *args], input=stdin, text=True, cwd=HOME, env=env, timeout=120)   # never inside a repo
     return r.returncode, _brains.redact((r.stdout or "") + (r.stderr or ""), env)
 
 def _json(out):
