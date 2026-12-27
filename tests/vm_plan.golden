@@ -206,5 +206,7 @@ write  <root>/var/lib/stackshot-vm/alice/network.xml (644)
 run    virsh -c qemu:///system net-define <root>/var/lib/stackshot-vm/alice/network.xml
 run    virsh -c qemu:///system net-autostart ssvm-alice
 run    virsh -c qemu:///system net-start ssvm-alice
+need   the unit stackshot-vm-alice-firewall.service is active   [else refuse]
+need   the table ssvm_alice is loaded   [else refuse]
 run    virt-install --connect qemu:///system --name alice --memory 4096 --vcpus 2 --import --osinfo detect=on,require=off --disk path=<root>/var/lib/stackshot-vm/alice/os.qcow2,bus=virtio --disk path=<root>/var/lib/stackshot-vm/alice/data.qcow2,bus=virtio,serial=stackshot-data --disk path=<root>/var/lib/stackshot-vm/alice/seed.iso,device=cdrom --network network=ssvm-alice,model=virtio,mac=52:54:00:23:01:02 --graphics none --noautoconsole --autostart
 nothing was changed; --apply does it

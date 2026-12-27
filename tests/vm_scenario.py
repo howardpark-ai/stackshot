@@ -8,7 +8,7 @@ Covers: the printed plan against tests/vm_plan.golden (UPDATE_GOLDEN=1 rewrites 
 root as it was; a create that fails half way leaves nothing; only create formats the data disk, on the host, and the guest is told to format nothing; a rebuild replaces the system disk only; a folder copied to another host is adopted there; the seed files, which
 `cloud-init schema` reads too where cloud-init is installed; the disks' and keys' file modes; a rebuild shuts the guest down or refuses; one changing
 command at a time; a record that names another folder, and unreadable host networks, are refused; every command that is started fails, hangs or is
-missing, one at a time and from each point of a run on (section 8); a rebuild without the rules' unit active is refused; a command that gets
+missing, one at a time and from each point of a run on (section 8); no guest is started without the rules' unit active and their table loaded; a command that gets
 SIGTERM or SIGHUP, at each command it starts, undoes what a failed one would; the test-VM scripts refuse on a question that got no answer.
 
     tests/run-suite vm   → exit 0 / 1"""
@@ -79,6 +79,8 @@ def virsh(verb, *rest):
         f.write_text("shut off")
         if os.environ.get("FAKE_UNIT_STOPS"):
             for unit in state.glob("unit-*"): unit.write_text("stopped")
+        if os.environ.get("FAKE_FLUSHED"):
+            for table in state.glob("table-*"): table.unlink()
     elif verb in ("undefine", "net-undefine") and was != on: f.unlink()      # what is running stays, as libvirt keeps it
 
 
@@ -91,12 +93,23 @@ def systemctl(verb, *rest):
         print("ActiveState=" + ("active" if active else "inactive") + "\nUnitFileState=" + ("enabled" if on.exists() else ""))
     elif verb == "enable":
         if not (units / unit).is_file(): return 1
-        on.write_text("on")
+        on.write_text("stopped" if os.environ.get("FAKE_NOT_ACTIVE") else "on")
+        if not os.environ.get("FAKE_NO_RULES"): table_of(unit).write_text("")
     elif verb == "disable":
         if not (units / unit).is_file(): return 1
         # libvirt stops with a unit it requires, by what systemd read last
         if unit.removesuffix(".service") in (state / "required").read_text().split(): (state / "libvirt-stopped").write_text("")
         on.unlink(missing_ok=True)
+        table_of(unit).unlink(missing_ok=True)
+
+
+def table_of(unit):
+    return state / ("table-ssvm_" + unit.removeprefix("stackshot-vm-").removesuffix("-firewall.service").replace("-", "_"))
+
+
+def nft(*args):
+    if args == ("list", "tables"):
+        for f in sorted(state.glob("table-*")): print("table inet " + f.name.split("-", 1)[1])
 
 
 def work():
@@ -105,6 +118,7 @@ def work():
         return subprocess.run([REAL[name], *args]).returncode
     if name == "virsh": return virsh(*args[2:])
     if name == "systemctl": return systemctl(*args)
+    if name == "nft": return nft(*args)
     if name == "ip": print(os.environ.get("FAKE_ROUTES", "[]"))
     elif name == "mkfs.ext4": (state / "rawmode").write_text(oct(os.stat(args[-1]).st_mode & 0o777))
     elif name == "virt-install": (state / ("dom-" + args[args.index("--name") + 1])).write_text("running")
@@ -169,7 +183,7 @@ def tree(root):
 
 def known(root):
     """what libvirt and systemd hold: the VMs, the networks and the units that are on"""
-    return {f.name: f.read_text() for f in (tmp / f"{root.name}-fake").iterdir() if f.name.split("-")[0] in ("dom", "net", "unit")}
+    return {f.name: f.read_text() for f in (tmp / f"{root.name}-fake").iterdir() if f.name.split("-")[0] in ("dom", "net", "unit", "table")}
 
 
 def mode(path):
@@ -192,7 +206,7 @@ def create(name, *more):
 
 
 # the commands that only ask; every other one changes the host
-QUESTIONS = ("virsh list", "virsh net-list", "systemctl show", "ip")
+QUESTIONS = ("virsh list", "virsh net-list", "systemctl show", "ip", "nft")
 
 # 1. the plan
 h = host("plan")
@@ -435,7 +449,8 @@ for verb in (["remove", "bob"], ["rebuild", "bob", "--image", str(image)], ["ado
     check(f"{verb[0]} of a folder whose record names another VM is refused", rc == 1 and "records the VM alice" in out
           and (h / "var/lib/stackshot-vm/alice/data.qcow2").is_file() and (tmp / "renamed-fake/dom-alice").read_text() == "running", out)
 
-# 8. rebuild starts the guest only with the unit that holds its rules active: asked of systemd before anything changes, and again before the start
+# 8. a guest is started only with the unit that holds its rules active and their table loaded. rebuild asks before anything changes, and again
+# before the start; create and adopt ask before virt-install
 UNIT = "stackshot-vm-alice-firewall.service"
 VM = "var/lib/stackshot-vm/alice"
 h = host("ruled")
@@ -464,6 +479,32 @@ check("a rules' unit that stops while the guest shuts down leaves the guest off"
 marker.write_text("on")
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("... and the same rebuild starts it once the unit is active", rc == 0 and (tmp / "ruled-fake/dom-alice").read_text() == "running", out)
+
+# a ruleset flushed by hand leaves the unit active and the table gone
+table = tmp / "ruled-fake/table-ssvm_alice"
+(vm / "os.qcow2").write_text("used")
+table.unlink(missing_ok=True)
+not_rebuilt("the ruleset flushed and the unit still active")
+table.write_text("")
+not_rebuilt("a list of the tables that gets no answer", FAKE_FAULT="fail:nft")
+seen = len(calls(h))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply", FAKE_FLUSHED="1")
+check("a ruleset flushed while the guest shuts down leaves the guest off", rc == 1 and "not loaded" in out and "is off" in out
+      and " start alice" not in calls(h)[seen:] and (tmp / "ruled-fake/dom-alice").read_text() == "shut off", (rc, out))
+
+src = host("unruled-source")
+run(src, *create("alice"), "--apply")
+for what, extra, said in (("the table is not loaded", {"FAKE_NO_RULES": "1"}, "not loaded"), ("the unit is not active", {"FAKE_NOT_ACTIVE": "1"}, "not active")):
+    h = host(f"unruled-{said.split()[1]}")
+    before = tree(h)
+    rc, out = run(h, *create("alice"), "--apply", **extra)
+    check(f"create starts no guest when {what}", rc == 1 and said in out and "virt-install" not in calls(h) and tree(h) == before and not known(h), (rc, out))
+    h = host(f"unruled-adopt-{said.split()[1]}")
+    shutil.copytree(src / "var/lib/stackshot-vm", h / "var/lib/stackshot-vm")
+    (h / VM / "data.qcow2").write_text("the user's files")
+    rc, out = run(h, "adopt", "alice", "--apply", **extra)
+    check(f"adopt starts no guest when {what}", rc == 1 and said in out and "virt-install" not in calls(h) and not known(h)
+          and (h / VM / "data.qcow2").read_text() == "the user's files", (rc, out))
 
 # 9. a command that is killed, or whose session drops, is undone as a failed one is
 for sig, name in (("term", "SIGTERM"), ("hup", "SIGHUP")):
@@ -548,7 +589,7 @@ def unguarded(root):
     need = []
     if (fake / "net-ssvm-alice").exists(): need = [vm / "vm.json"]
     if (fake / "dom-alice").exists():
-        need = [fake / f"unit-{UNIT}", units / UNIT, *(units / f"{d}.service.d/{UNIT.removesuffix('.service')}.conf" for d in ("libvirtd", "virtqemud")),
+        need = [fake / f"unit-{UNIT}", fake / "table-ssvm_alice", units / UNIT, *(units / f"{d}.service.d/{UNIT.removesuffix('.service')}.conf" for d in ("libvirtd", "virtqemud")),
                 *(vm / f for f in ("firewall.nft", "vm.json", "os.qcow2", "data.qcow2"))]
     return [p.name for p in need if not p.exists()] + ["a running libvirt"] * (fake / "libvirt-stopped").exists()
 
