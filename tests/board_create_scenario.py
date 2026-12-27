@@ -1318,8 +1318,9 @@ def part_personal_rerun():
     """A repeat never changes a board's kind: a personal board (by its config, or recorded and not hosted) takes no second member from a request that says shared, and a refusal writes nothing."""
     shutil.rmtree(BOARDS, ignore_errors=True); shutil.rmtree(T / "store", ignore_errors=True); reset_members()
     owner = OWNER_CFG.read_text()
-    if "[board_create.brain_server]" not in owner:
-        OWNER_CFG.write_text(owner + '\n[board_create.brain_server]\nhost = "127.0.0.1"\nport = 5999\nadmin_user = "admin"\n')
+    served = '\n[board_create.brain_server]\nhost = "127.0.0.1"\nport = 5999\nadmin_user = "admin"\n'
+    if served not in owner:
+        OWNER_CFG.write_text(owner + served)
     fake = Fake()
     record = BOARDS / "solo/data/board-data/project-record.json"
 
