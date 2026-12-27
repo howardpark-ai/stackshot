@@ -16,6 +16,8 @@ What it covers, each as a scenario on the real code:
   5. Notion's and Google's receivers together: a notice pushed to either webhook reaches that receiver, whichever loop looks first.
   6. When each receiver's polls run, on a clock the scenario sets: the health re-read of Google, Notion and Slack, the once-per-slot fallback
      polls of Google and Notion, and the trigger queue emptied by one pass.
+  7. What each receiver's start leaves on the hub: its threads, resolvers, catch-ups, savers and hooks by name, and a saved state that comes
+     back the same after a second start.
 
     tests/run-suite receiver_reliability      → exit 0 / 1"""
 import sys, os, re, io, base64, hmac, hashlib, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
