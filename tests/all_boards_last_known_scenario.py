@@ -3,7 +3,7 @@ temporary folder, with a real members file; the other board's HTTP call is repla
 A restart is a reload of web/all_boards.py: the module starts with nothing in memory, as the server does after a release.
 
     tests/run-suite all_boards_last_known        -> exit 0 / 1"""
-import asyncio, importlib, json, logging, os, pathlib, re, stat, sys, time, types
+import asyncio, importlib, json, logging, os, pathlib, re, stat, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK)
