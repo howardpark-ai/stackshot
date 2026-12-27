@@ -3,6 +3,7 @@
 The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=value` lines; the shell never parses TOML. What this suite holds:
   - release.toml's values are what stackshot does today: the defaults release.sh gives its own settings (WAIT_CHECKS, QUEUE_WAIT, TESTS_CHECK ... and the RELEASE_* / DEPLOY_LOCK_WAIT variables that
     override them, found in release.sh's text, so a renamed variable or a changed default fails here), and what core/config.py returns for a host file that holds stackshot's live [release] and [fleet] values;
+  - how many queued releases run at once, and their unit names, on a whole `release.sh queue` run against the systemd-run stand-in;
   - the loader's own rules: defaults filled in from [repo] name, a list printed as words, a key outside the schema, a wrong type, a missing file and a bad mode refused with exit 2 and nothing on stdout;
   - RELEASE_TRACE: the same scenario twice gives the same trace, a line names each outside call the stand-ins saw (the merge-queue enqueue, the deploy, the report), and with the variable unset no file is written;
   - [session] enabled: with it true (stackshot's file) the release picks, tells and recycles as before; with it false the same release makes no pick, sends no notice, flags no recycle, and every other line of its trace is the one the enabled run has;
@@ -61,9 +62,14 @@ for key, pairs in SETTINGS.items():
         if line is None: continue
         check(f"loader {key} = release.sh's default of {var}", shell_value(line, var, {}) == live[key], (shell_value(line, var, {}), live[key]))
         check(f"release.sh: {env_name} still overrides {var}", shell_value(line, var, {env_name: "sentinel"}) == "sentinel")
-check("release.sh: START_MAX is the number the toml says (a number, not a setting)", re.search(r"^START_MAX=(\d+)", RELEASE_SH, re.M).group(1) == live["merge.start_max"])
-check("release.sh: the unit of a release is stackshot-release-<pr> (unit_prefix)", f'UNIT_PREFIX="{live["repo.unit_prefix"]}"' in RELEASE_SH and '--unit "$UNIT_PREFIX$pr"' in RELEASE_SH and '"$UNIT_PREFIX$1.service"' in RELEASE_SH)
-check("release.sh: the deploy command is ./deploy.sh and it has no pre-merge check (deploy.cmd, deploy.check_cmd)", "./deploy.sh" in RELEASE_SH and live["deploy.cmd"] == "./deploy.sh" and live["deploy.check_cmd"] == "" and "deploy.sh --check" not in RELEASE_SH)
+# the queue: how many releases run at once and what their units are called, seen on the systemd-run stand-in (two more PRs than the toml's number)
+most = int(live["merge.start_max"])
+prs = [str(41 + i) for i in range(most + 2)]
+q = scenario("cfg-queue", args=tuple(prs), front=True, pr="queue", units="")
+asked = (q["dir"] / "started-args").read_text().splitlines() if (q["dir"] / "started-args").exists() else []
+check("release.sh queue starts merge.start_max releases at once, the others wait (release.sh's own number, not a setting)", q["rc"] == 0 and q["started"] == prs[:most] and q["queue"] == prs, (q["rc"], q["started"], q["queue"], q["out"][-300:]))
+check("release.sh: the unit of a release is <repo.unit_prefix><pr>", len(asked) == most and all(f"--unit {live['repo.unit_prefix']}{n} " in line for n, line in zip(prs, asked)), asked[:2])
+check("loader: stackshot's deploy command is ./deploy.sh and it has no pre-merge check (deploy.cmd, deploy.check_cmd)", live["deploy.cmd"] == "./deploy.sh" and live["deploy.check_cmd"] == "", (live["deploy.cmd"], live["deploy.check_cmd"]))
 check("release.sh: the snapshot mend is tests/tool_text.snapshot.json alone (snapshot_mend.path)", live["snapshot_mend.path"] in RELEASE_SH and live["snapshot_mend.path"] in pathlib.Path(STACK, "tools/snapshot_regen.py").read_text())
 
 # --- what core/config.py returns now: a host file with stackshot's live values of [release] and [fleet], the example file's default for the state folder

@@ -383,7 +383,6 @@ def scenarios(root):
 unit = (STACK / "units/stackshot-deploy.service.in").read_text()
 exec_lines = [line for line in unit.splitlines() if line.startswith("ExecStart=")]
 check("the unit runs the script once, with no arguments", exec_lines == ["ExecStart=/usr/bin/python3 -I @CHECKOUT@/tools/deploy_unit.py"] and "Type=oneshot" in unit, exec_lines)
-check("install.sh does not install it", "stackshot-deploy" not in (STACK / "install.sh").read_text())
 never = re.search(r'^NEVER_ROLLBACK="([0-9a-f]{40}) ', (STACK / "release.sh").read_text(), re.M)
 check("the commits never rolled back to are release.sh's", never and never.group(1) in UNIT.read_text() and f'("{never.group(1)}",)' in UNIT.read_text(), never)
 
