@@ -48,6 +48,7 @@ from stackshot.core import frontdoor_splitter_config as _sp
 from stackshot.core import local_socket as _local
 from stackshot.frontdoor import backend as _backend
 from stackshot.frontdoor import config as _config
+from stackshot.core import proc as _proc
 
 TOOL = "sessions"
 STEP_TIMEOUT = 20.0          # one request, and the connection's handshake
@@ -273,7 +274,7 @@ def check_splitter(s: Setup, base: str, board: _fc.Backend | None, installed: bo
 
 def _systemctl(*args: str) -> str:
     try:
-        r = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=30)
+        r = _proc.run(["systemctl", "--user", *args], text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise Failed(f"systemctl --user could not be run ({e.__class__.__name__}), so which parts run here is unknown") from None
     return (r.stdout or "").strip()
@@ -283,7 +284,7 @@ def installed_parts() -> list[str]:
     """The parts whose unit this user has turned on: enabled, or running now. A unit that is only installed is not checked: installing one turns nothing on. Nor is a
     failed unit that is not enabled: `disable --now` leaves the failed state behind, and its owner turned it off."""
     try:
-        r = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, timeout=30)
+        r = _proc.run(["systemctl", "--user", "show-environment"], timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise Failed(f"systemctl --user could not be run ({e.__class__.__name__}), so which parts run here is unknown") from None
     if r.returncode != 0:
