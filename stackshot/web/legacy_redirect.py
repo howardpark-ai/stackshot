@@ -26,6 +26,7 @@ EXEMPT = {
     "auth": "the OAuth routes", "join": "the invitation page", "verify": "the front door's check", "login": "the sign-in", "ui": "the sign-in",
     "healthz": "the health check", "render-stamp": "the render stamp of the root board", "answer-tokens": "a script's data route", "colors": "a script's data route",
     "app-signin": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)", "app-update": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)",
+    "shell": "the way into a person's own shell (web/routes/user_shell.py), served at the root address alone; it never had another address",
     "api": "the sala app's root calls, 404 but for two POSTs (docs/front-door/297-the-sala-app-root-calls-and-uploads.md)",
     "chat": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)", "s": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)",
     **dict.fromkeys(("overview", "machines", "usage", "new", "side", "find", "harness", "board", "jobs", "lane"), "the sessions manager's page at the root with chat_at_root (web/routes/sessions_proxy.py), else what the catch-all answers"),

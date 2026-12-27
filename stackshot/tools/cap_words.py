@@ -48,6 +48,7 @@ from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
+from stackshot.model.answer_code import AnswerKind
 
 A_ITEMS: tuple[int, ...] = ()      # the items --a-item names (the owner's own park)
 B_ITEMS: tuple[int, ...] = ()      # the items --b-item names (an agent's park to a real-world date)
@@ -79,7 +80,7 @@ def attributed(a: Any) -> bool:
     """An entry the store attributes to the owner, by the same test the server applies when it records it (owner_words._record_cap_words): written by the
     board's answer form (via board) or by the reader of his hand-written GitHub comments (via github, with the comment's id and url), kind decision or
     comment, with text. No session's tool writes metadata.answers."""
-    if not isinstance(a, dict) or a.get("kind") not in ("decision", "comment") or a.get("via") not in ("board", "github") or not _mgates.owners(a):
+    if not isinstance(a, dict) or a.get("kind") not in (AnswerKind.DECISION, AnswerKind.COMMENT) or a.get("via") not in ("board", "github") or not _mgates.owners(a):
         return False
     if not str(a.get("text") or "").strip():
         return False

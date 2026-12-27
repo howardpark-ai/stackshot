@@ -109,8 +109,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 
 # the REAL telling path, with only the push script replaced by one that logs what it was asked to deliver (the front gate and the roles are the real ones)
 PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_pushed = _env.push_log(T)
 TH = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -120,7 +119,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while TH: TH.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return _pushed()
 def pushes_to(sid): return [p for p in pushes() if p[0] == sid]
 
 # the stub in place of the model call, and the setting
