@@ -1923,24 +1923,31 @@ with sync_playwright() as p:
             else: b = json.loads(request.post_data); d = _cc.payload(_cc.save(b.get("name"), b.get("values"), "board"))
         except _cc.Invalid as e: return ct_json(route, 400, {"error": str(e), "field": e.field})
         ct_json(route, 200, d)
+    def ct_until(pg, cond):
+        """An answer of the saved list is drawn when it arrives, not after a fixed time: wait until cond() reads it. After 10 s the check that follows fails with what the page shows."""
+        end = time.monotonic() + 10
+        while not cond() and time.monotonic() < end: pg.wait_for_timeout(25)
+    ct_note = lambda: pg.inner_text("#ct-n-saved")
+    ct_cnt = lambda: pg.text_content("#ct-cnt")
+    ct_names = lambda: pg.locator("#ct-list .ct-use").all_inner_texts()
     ctx = br.new_context(viewport={"width": 1100, "height": 800}, color_scheme="dark"); ctx.route(re.compile(r"^http://board\.test/"), ct_handler); pg = ctx.new_page()
-    pg.goto("http://board.test/"); pg.wait_for_timeout(150); ct_show(pg); pg.click("#ct-btn"); pg.wait_for_timeout(250)
+    pg.goto("http://board.test/"); pg.wait_for_timeout(150); ct_show(pg); pg.click("#ct-btn"); ct_until(pg, lambda: ct_cnt() == "0 of 50 saved"); pg.wait_for_timeout(100)
     check("colors: opening the panel reads the saved list once (a GET of the board's own address) and shows the count", ct_mode["calls"] == [("GET", "/colors/combos")] and pg.text_content("#ct-cnt") == "0 of 50 saved" and pg.locator("#ct-list li").count() == 0, (ct_mode["calls"], pg.text_content("#ct-cnt")))
-    pg.click(".ct-preset[data-p=rose]"); pg.fill("#ct-name", "Trial A"); pg.click("#ct-save"); pg.wait_for_timeout(250); got = _cc.listing()
+    pg.click(".ct-preset[data-p=rose]"); pg.fill("#ct-name", "Trial A"); pg.click("#ct-save"); ct_until(pg, lambda: ct_note() == "Saved Trial A."); got = _cc.listing()
     check("colors: Save under a name stores the 14 resolved values on the server (via board) and lists it; the note says Saved", len(got) == 1 and got[0]["name"] == "Trial A" and got[0]["via"] == "board" and len(got[0]["values"]) == 14
           and got[0]["values"]["solid"] == "#d6336c" and got[0]["values"]["bg"] == "#161617" and pg.inner_text("#ct-n-saved") == "Saved Trial A." and pg.locator("#ct-list .ct-use").all_inner_texts() == ["Trial A"] and pg.text_content("#ct-cnt") == "1 of 50 saved", (got, pg.inner_text("#ct-n-saved")))
     first_id = got[0]["id"]; look = pg.evaluate(CT_STATE)
     pg.click("#ct-reset"); pg.wait_for_timeout(60); pg.click("#ct-list .ct-use"); pg.wait_for_timeout(100); st = pg.evaluate(CT_STATE)
     check("colors: a saved combination applies at once (and is the Rose look again: 'Now' says so), the note says Applied; the stored look is the same map the preset made", st == look and pg.inner_text("#ct-n-saved") == "Applied Trial A." and pg.inner_text("#ct-cur") == "Now: Rose", (st, look))
-    pg.fill("#ct-name", "trial a"); pg.click("#ct-save"); pg.wait_for_timeout(250); got = _cc.listing()
+    pg.fill("#ct-name", "trial a"); pg.click("#ct-save"); ct_until(pg, lambda: ct_note() == "Replaced trial a."); got = _cc.listing()
     check("colors: a save under the same name (case ignored) replaces it in place: still one entry, the same id, the new spelling; the note says Replaced", len(got) == 1 and got[0]["id"] == first_id and got[0]["name"] == "trial a" and pg.inner_text("#ct-n-saved") == "Replaced trial a." and pg.text_content("#ct-cnt") == "1 of 50 saved", got)
-    pg.reload(); pg.wait_for_timeout(150); st = pg.evaluate(CT_STATE); ct_show(pg); pg.click("#ct-btn"); pg.wait_for_timeout(250)
+    pg.reload(); pg.wait_for_timeout(150); st = pg.evaluate(CT_STATE); ct_show(pg); pg.click("#ct-btn"); ct_until(pg, lambda: ct_names() == ["trial a"])
     check("colors: after a reload the applied look is kept (this browser) and the saved list is read again from the server", st == look and pg.locator("#ct-list .ct-use").all_inner_texts() == ["trial a"], st)
     n0 = len(ct_mode["calls"]); pg.fill("#ct-name", "   "); pg.click("#ct-save")
     check("colors: an empty name is not sent: the note asks for one", pg.inner_text("#ct-n-saved") == "Give it a name first." and len(ct_mode["calls"]) == n0, pg.inner_text("#ct-n-saved"))
     pg.click("#ct-list .ct-del"); pg.wait_for_timeout(60)
     check("colors: Delete asks once more (the button reads 'Delete?') and nothing is deleted by the first tap", pg.inner_text("#ct-list .ct-del") == "Delete?" and len(_cc.listing()) == 1 and len(ct_mode["calls"]) == n0)
-    pg.click("#ct-list .ct-del"); pg.wait_for_timeout(250)
+    pg.click("#ct-list .ct-del"); ct_until(pg, lambda: ct_note() == "Deleted.")
     check("colors: the second tap deletes it on the server and the list; the note says Deleted; the applied look is untouched", _cc.listing() == [] and pg.locator("#ct-list li").count() == 0 and pg.inner_text("#ct-n-saved") == "Deleted." and pg.text_content("#ct-cnt") == "0 of 50 saved" and pg.evaluate(CT_STATE) == look)
     # refusals: the route's own text is shown, and the applied look is never lost
     try: _cc.validate("x" * 41, {k: "#161617" for k in _cc.KEYS}); bad_text = None
@@ -1948,14 +1955,14 @@ with sync_playwright() as p:
     for label, mode, name, want in (("403 (not signed in)", "403", "Refused", "sign in to the board to use the saved colors"), ("409 (the list is full)", "full", "Refused", "the list is full, delete one"),
                                     ("400 (a name over 40 characters, the route's text)", "ok", "x" * 41, bad_text), ("503 (the file cannot be read)", "503", "Refused", "Saved combinations are not available right now."),
                                     ("a network that is down", "abort", "Refused", "offline")):
-        ct_mode["m"] = mode; keep = pg.evaluate(CT_STATE); pg.evaluate("([id, v]) => { document.getElementById(id).value = v; }", ["ct-name", name]); pg.click("#ct-save"); pg.wait_for_timeout(250); note = pg.inner_text("#ct-n-saved")
+        ct_mode["m"] = mode; keep = pg.evaluate(CT_STATE); pg.evaluate("([id, v]) => { document.getElementById(id).value = v; }", ["ct-name", name]); pg.click("#ct-save"); ct_until(pg, lambda w=want: w is not None and w in ct_note()); note = ct_note()
         check(f"colors: a save refused by {label} shows the message ({want!r}) and the applied look and stored key are as they were", want is not None and want in note and pg.evaluate(CT_STATE) == keep and _cc.listing() == [], (note, want))
-    ct_mode["m"] = "403"; pg.click("#ct-reset"); pg.click("#ct-btn"); pg.click("#ct-btn"); pg.wait_for_timeout(250)
+    ct_mode["m"] = "403"; pg.click("#ct-reset"); pg.click("#ct-btn"); pg.click("#ct-btn"); ct_until(pg, lambda: "sign in to the board" in ct_note() and ct_cnt() == "")
     check("colors: a list that cannot be read (403 on opening) says so in the panel; the rest of the panel works", "sign in to the board" in pg.inner_text("#ct-n-saved") and pg.text_content("#ct-cnt") == "" and pg.evaluate(CT_RECT, "#ct-reset") is not None, pg.inner_text("#ct-n-saved"))
     ct_mode["m"] = "ok"; ctx.close()
     # a touch screen: a saved row's two buttons are 44 px tall and inside the panel
     ctx = br.new_context(viewport={"width": 360, "height": 740}, color_scheme="dark", has_touch=True); ctx.route(re.compile(r"^http://board\.test/"), ct_handler); pg = ctx.new_page()
-    pg.goto("http://board.test/"); pg.wait_for_timeout(150); ct_show(pg); pg.tap("#ct-btn"); pg.wait_for_timeout(150); pg.fill("#ct-name", "A name that is long enough to run past the end of one line of the panel"); pg.tap("#ct-save"); pg.wait_for_timeout(300)
+    pg.goto("http://board.test/"); pg.wait_for_timeout(150); ct_show(pg); pg.tap("#ct-btn"); ct_until(pg, lambda: ct_cnt() == "0 of 50 saved"); pg.fill("#ct-name", "A name that is long enough to run past the end of one line of the panel"); pg.tap("#ct-save"); ct_until(pg, lambda: len(ct_names()) == 1)
     rows = pg.evaluate("() => { const p = document.getElementById('ct-pop').getBoundingClientRect(); return [...document.querySelectorAll('#ct-list .ct-use, #ct-list .ct-del')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.height), r.right <= p.right + 0.5 && r.left >= p.left - 0.5]; }); }")
     check("colors: on a 360 px touch screen a saved row's apply and Delete buttons are 44 px or taller and inside the panel, a long name cut on its button and not overflowing", len(rows) == 2 and all(a >= 43.5 and b for a, b in rows), rows)
     # a saved-list answer that arrives late: the panel is scrolled to its end again only if it was at its end when the answer came (held answers, so the timing is ours)
@@ -1965,16 +1972,16 @@ with sync_playwright() as p:
     pg.evaluate("() => { window.__fetch0 = window.fetch; window.__held = []; window.fetch = () => new Promise(res => window.__held.push(res)); }")
     pg.tap("#ct-btn"); pg.wait_for_timeout(60); pg.tap("#ct-btn"); pg.wait_for_timeout(100)
     pg.evaluate("() => { document.getElementById('ct-pop').scrollTop = 0; }"); before = pg.evaluate(CT_END)
-    pg.evaluate(ct_ans(["Held"])); pg.wait_for_timeout(100); after = pg.evaluate(CT_END)
+    pg.evaluate(ct_ans(["Held"])); ct_until(pg, lambda: ct_names() == ["Held"]); pg.wait_for_timeout(100); after = pg.evaluate(CT_END)
     check("colors: a saved list that answers after the person scrolled the panel up does not snap it back to the end (the panel is long here: fields open at 360 px)", before[2] and before[0] == 0 and after[0] == 0 and not after[1] and pg.locator("#ct-list .ct-use").all_inner_texts() == ["Held"], (before, after))
     pg.evaluate("() => { const p = document.getElementById('ct-pop'); p.scrollTop = p.scrollHeight; }"); pg.fill("#ct-name", "Held"); pg.tap("#ct-save"); pg.wait_for_timeout(60)
     pg.evaluate("() => { const p = document.getElementById('ct-pop'); p.scrollTop = p.scrollHeight; }")
-    pg.evaluate(ct_ans(["Held", "Second", "Third"])); pg.wait_for_timeout(100); after = pg.evaluate(CT_END)
+    pg.evaluate(ct_ans(["Held", "Second", "Third"])); ct_until(pg, lambda: ct_note() == "Replaced Held."); after = pg.evaluate(CT_END)
     check("colors: a save that answers while the panel is at its end, and adds rows, keeps the panel at its end (the last row and the note are in view)", after[1] and pg.locator("#ct-list .ct-use").count() == 3 and pg.inner_text("#ct-n-saved") == "Replaced Held.", (after, pg.inner_text("#ct-n-saved")))
     pg.evaluate("() => { window.fetch = window.__fetch0; }"); ct_fields(pg, False)
     # a saved combination whose background the gate refuses (a white page): tapped, the sentence appears in the saved note beside the list (not only in the presets note at the top), stays, and the look is unchanged
     ship = pg.evaluate("window.ColorTool.engine(window.stackshotColors).ship()"); _cc.save("White page", {**{k: v for k, v in ship.items() if k != "ifill"}, "bg": "#ffffff"}, "board")
-    pg.tap("#ct-btn"); pg.wait_for_timeout(100); pg.tap("#ct-btn"); pg.wait_for_timeout(300)
+    pg.tap("#ct-btn"); pg.wait_for_timeout(100); pg.tap("#ct-btn"); ct_until(pg, lambda: "White page" in ct_names())
     pg.evaluate("() => { const p = document.getElementById('ct-pop'); p.scrollTop = p.scrollHeight; }"); keep = pg.evaluate(CT_STATE)
     pg.locator("#ct-list .ct-use", has_text="White page").tap(); pg.wait_for_timeout(300); note = pg.inner_text("#ct-n-saved"); nr, pr_ = pg.evaluate(CT_RECT, "#ct-n-saved"), pg.evaluate(CT_RECT, "#ct-pop")
     check("colors: a saved combination the gate refuses (a white page) says 'Not applied' with the combination's name and the ratio in the saved note, in view inside the panel, and the applied look is unchanged",
