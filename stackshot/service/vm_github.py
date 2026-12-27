@@ -56,7 +56,7 @@ def _grants() -> dict[str, tuple[dict[str, str], list[str]]]:
                 raise Failed(f"[vm_github] {key} is a list of owner/name")
             have, names = out.setdefault(m[1].lower(), (perms, []))
             if have is not perms:
-                raise Failed(f"[vm_github] {m[1]} is in both write and read: one token has one permission set for all of an owner's repositories")
+                raise Failed(f"[vm_github] {m[1]} is in both write and read: one token has one permission set for all repositories of one account")
             names.append(m[2])
     return out
 
