@@ -40,7 +40,6 @@ CARRY = {"doing": (), "your-call": (), "your-step": ("step",), "outside": ("part
 CARRY_FIELDS = ("expected_by", "expected_reason", "step", "party", "chase", "supplies", "proof", "end")      # the fields states add to metadata; a state change drops the ones its state does not own (expected_by and expected_reason: no state owns them now, so a write that touches the state drops a stored one)
 RETIRED_FIELDS = ("expected_by", "expected_reason")      # a doing item no longer carries an expected time: a write that passes one is accepted, nothing is stored, and the reply says so
 RETIRED_INPUT_FIELDS = ("party", "chase", "end", "proof")      # the fields of inputs no call passes any more (retired_inputs.py): an item an older write left one on keeps it (no write drops one, a close does); the model, the watchers and the item page do not read it
-DATE_FIELDS = ("chase", "end")
 DAY_S = 86400.0
 VERIFYING_MAX_DAYS = 30
 AGENT_STATES = ("doing", "blocked", "verifying")      # the states whose move is an agent's

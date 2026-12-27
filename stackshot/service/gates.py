@@ -1341,8 +1341,8 @@ def gate_decision_again(item: dict[str, Any], meta: dict[str, Any], was_needs: l
 
 
 def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, Any], gid: str, said_l: list[dict[str, Any]]) -> None:
-    """Re-parking forever: count the re-parks of an item that is parked or verifying (a write that moves its wake, or a verifying end, to a new date with nothing
-    else changed but the wake, the end and the hold) in metadata.repark; a change to a structured field (_substance: needs, after, state, mover, the wait's fields) resets it, an edit of next
+    """Re-parking forever: count the re-parks of a parked item (a write that moves its wake to a new date with nothing
+    else changed but the wake and the hold) in metadata.repark; a change to a structured field (_substance: needs, after, state, mover, the wait's fields) resets it, an edit of next
     or the description does not (the test compares the structured fields only). The third in a row is refused, unless the owner's words stand behind it (a checked
     said entry, or his answer on the item since it last moved), which resets it too."""
     h = _hooks()

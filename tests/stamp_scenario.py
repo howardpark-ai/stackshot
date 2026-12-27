@@ -172,7 +172,7 @@ def part_stamp():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     ST = T / "state/waiting.json"
     ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -715,7 +715,7 @@ def part_phase():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -1044,7 +1044,7 @@ def part_phase_sweep():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
     _cfg.CFG.setdefault("model", {}).update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
@@ -1385,7 +1385,7 @@ def part_stored_pair():
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
     MODEL_CFG = dict(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)

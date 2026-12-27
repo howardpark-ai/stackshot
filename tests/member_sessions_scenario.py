@@ -1668,14 +1668,15 @@ def pass_call(label, machine, verb, **body):
     check(f"member's key: {label} is refused and writes nothing", status == 403 and (everything(), (T / "store/project-record.json").read_text()) == before, (status, str(out)[:300]))
 
 
-SAMFORM = key_of("sala-web", SAM)
+SAMFORM = key_of("sala", SAM)
+SAMWEB = key_of("sala-web", SAM)
 pass_call("a new agent on the board's project under the form's label", SAMFORM, "project-agent", project="projects/alpha", name="home-sparrow-passed", role="extra", front=False,
           mandate="does the extra fixture work", sender="sala-web")
 pass_call("renaming the board's agent", SAMFORM, "project-agent-rename", project="projects/alpha", old="home-sparrow-main", new="home-sparrow-chief", sender="sala-web")
 pass_call("retiring the board's agent", SAMFORM, "project-agent-retire", project="projects/alpha", name="home-sparrow-notes", sender="sala-web")
 pass_call("moving the board's agent", SAMFORM, "project-agent-move", project="projects/alpha", name="home-sparrow-builder", to_project=WREN, sender="sala-web")
-pass_call("asking who may sign in", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender="sala-web")
-pass_call("asking who may sign in under the member's name", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender=SAM)
+pass_call("asking who may sign in", SAMWEB, "may-sign-in", address=OWNER, door="relay", sender="sala-web")
+pass_call("asking who may sign in under the member's name", SAMWEB, "may-sign-in", address=OWNER, door="relay", sender=SAM)
 status, out = _client_api._client_foryou_seen(SAMFORM, {"id": "all", "sender": "sala-web"})
 check("member's key: marking the For you list seen is refused", status == 403, (status, out))
 SAMSALA = key_of("sala", SAM)
@@ -1692,7 +1693,7 @@ pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_
 _state, fp, _entry = _keys.enroll(pub, "a member's form", "sala-web")
 rc, said = keys_approve(fp[:16], "--member", SAM)
 check("keys approve --member approves a waiting key for the member", rc == 0 and (_keys.approved().get(fp) or {}).get("member") == SAM and fp not in _keys.pending(), (rc, said))
-_tok, PATFORM = _form_pass.issue("sala-web")
+_tok, PATFORM = _form_pass.issue("sala")
 keys_approve(PATFORM.removeprefix("pass:")[:16], "--member", "Pat Example")
 status, out = _client_api._client_foryou_seen(PATFORM, {"id": "all", "sender": "sala-web"})
 check("an admin's key is not held, as before", status == 200, (status, out))
@@ -1711,8 +1712,8 @@ def colors(label, member):
     return asyncio.run(_ui_api._colors_machine(Request(scope), "list")).status_code
 
 
-check("member's key: listing the saved colors is refused", colors("sala-web", SAM) == 403)
-check("an admin's key lists the saved colors, as before", colors("sala-web", "Pat Example") == 200)
+check("member's key: listing the saved colors is refused", colors("sala", SAM) == 403)
+check("an admin's key lists the saved colors, as before", colors("sala", "Pat Example") == 200)
 
 # ---------------------------------------------------------------- a sign-in address typed in capitals is that member's
 SHOUT = key_of("sam-helper", MEMBER.upper())

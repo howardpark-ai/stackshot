@@ -65,7 +65,7 @@ from stackshot.core import local_socket, readonly as _ro, readonly_backstop as _
 
 # ----------------------------------------------------------------------------- the start takes its port before the store
 # A server started from a checkout with no STACKSHOT_CONFIG must not read the instance's config or run its start-time passes
-# (the hold and needs migrations, the refile and wake passes, roles.json) against the live store before its port is checked. So a run of this file,
+# (the refile and wake passes, roles.json) against the live store before its port is checked. So a run of this file,
 # before the rest of the module writes anything (the store dirs below):
 # (1) a checkout other than the production one refuses to start without $STACKSHOT_CONFIG, and (2) the listening socket is
 # bound first and handed to uvicorn later (_serve), so a port another server holds ends the run here, the store untouched.

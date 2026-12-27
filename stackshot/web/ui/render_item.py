@@ -31,6 +31,7 @@ from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORD
 from stackshot.core import timing as _timing
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 class ItemMixin:
@@ -114,7 +115,7 @@ class ItemMixin:
         owner_name, else today's when it is the same owner) resolved as a session name; "" when the version names no owner. `v`: a stored version of the item
         (item_versions); None reads the item as it is now."""
         v = r if v is None else v
-        m = v.get("metadata") or {}; o = m.get("owner") or v.get("owner") or ""
+        m = meta_of(v); o = m.get("owner") or v.get("owner") or ""
         x = self.sess_of(o, m.get("owner_name") or (r["metadata"].get("owner_name", "") if o == r["owner"] else "")) or {}
         return x.get("name") or x.get("id") or ""
     @staticmethod
@@ -171,17 +172,17 @@ class ItemMixin:
         def mover_show(w): return _t("item.log.no_one") if (not w or w == 'no one') else (w if _members.is_member(w) else "")      # a session is no name a member reads: "" (the line that would name it is left out)
         def whose(v):
             if is_held(v): return _t("item.log.on_hold")
-            return _t("item.log.completed_word") if v.get("status") == "completed" else list_word((v.get("metadata") or {}).get("state"), needs_kind({"metadata": v.get("metadata") or {}}))
-        def due(v): return due_of({"metadata": v.get("metadata") or {}})
+            return _t("item.log.completed_word") if is_completed(v) else list_word(meta_of(v).get("state"), needs_kind({"metadata": meta_of(v)}))
+        def due(v): return due_of({"metadata": meta_of(v)})
         def step_word(w): return {"done": _t("item.log.step_word.done"), "dropped": _t("item.log.step_word.dropped")}.get(w, w)     # the mark a step took, as the History says it
         def proj(v):
-            k = proj_key({"metadata": v.get("metadata") or {}})
+            k = proj_key({"metadata": meta_of(v)})
             return self.proj_label(k) if k in self.proj else (k or _t("item.no_project"))
         out = []
         groups = {}          # a step's key -> the status updates written on it while it was open (folded under its one line); a closed group stays here only for the line it made
         vs = self.item_versions(r); prev = None
         for vi, (ts, v) in enumerate(vs):
-            m = v.get("metadata") or {}; ev = []
+            m = meta_of(v); ev = []
             if prev is None:
                 ev.append(("created", ((_t("item.log.created_mover_bare" if by_session(v) else "item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v)))) if mover_of(v) and mover_show(mover_of(v))
                                   else _t("item.log.created_bare" if by_session(v) else "item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
@@ -189,7 +190,7 @@ class ItemMixin:
                 rl = _gh.refile_line(None, m)          # "Refile itself": filed under another project, moved to the owner's
                 if rl: ev.append(("project", e(rl)))
             else:
-                pm = prev.get("metadata") or {}
+                pm = meta_of(prev)
                 ps, s_ = str(prev.get("status") or "open"), str(v.get("status") or "open")
                 ph, h_ = is_held(prev), is_held(v)          # a hold is a property of an open item (legacy versions: status on_hold), not a status
                 if ps != s_ or ph != h_:
@@ -366,7 +367,7 @@ class ItemMixin:
         POST that the page's script (_ANSWER_JS) sends as a fetch, so the answer replaces the page in history; the form itself
         holds no script and works without it (the cards are radio inputs; Send is then always on). A picked card also sends what the note holds, as a note to the choice.
         comment_only (an item he does not move, whose box takes the answer box's slot on the item model's page, and on a board of several members the box of a member the item does not ask): the same form with the comment button alone."""
-        if not answer or r.get("status") == "completed": return ""
+        if not answer or is_completed(r): return ""
         e = esc
         where = self.where_tip(r, answer, brief)
         if comment_only:
@@ -427,7 +428,7 @@ class ItemMixin:
         return f'<p class="isent {cls}" role="status">{esc(msg)}</p>'
     def contact_name(self, r, contact=None) -> str:
         """The item's contact as the side column's first row names it: `contact` as the server derived it (an open item's live contact, contacts._contact_label), else the stored metadata.contact as the session's name now; "" when none."""
-        stored = str((r.get("metadata") or {}).get("contact") or "").strip()
+        stored = str(meta_of(r).get("contact") or "").strip()
         return str(contact).strip() if contact is not None else (self.mover_name(stored) if stored else "")
     def owner_row(self, r, contact=None) -> tuple:
         """The side column's first row → (the "Owner" label with its hover text, the value), or ("", "") when the item has no contact (no row). The value is the contact's session
@@ -469,7 +470,7 @@ class ItemMixin:
         contact: the item's contact as the server derives it (contacts._contact_label), the sidebar's second row, "Owner" (after Mover); None reads the stored one; no contact, no row.
         parts: a dict the item brief passes (ui/brief.py): it is filled with this page's own state line, ask, step, answer box, draft, wait and notice, and "" comes back, so what the brief shows to whom is what this page shows."""
         r = self.item(gid); m = r["metadata"]; e = esc
-        done = r.get("status") == "completed"
+        done = is_completed(r)
         L = lambda x: self.linkify(x, r["gid"])       # session-written free text: links, and item and session mentions
         M = lambda t: self.mentions(e(t), r["gid"])   # a plain sentence: escaped, then the sessions and items it names linked
         tnow = self.now.timestamp()
@@ -702,7 +703,7 @@ class ItemMixin:
         except ValueError: return str(v or "")
     def matches_rows(self, r, w) -> list:
         """The row of an open anchor wait that says how the watch is going: the notices logged for its anchor since the wait's own stamp (service/watching.anchor_matches), "none since <day>" when there are none; [] for any other wait."""
-        if w.kind != "anchor" or r.get("status") != "open": return []
+        if w.kind != "anchor" or not is_open(r): return []
         try: got = _watching.anchor_matches(r, getattr(self, "anchors", None))
         except Exception: return []      # the page never fails over a count
         if got is None: return []

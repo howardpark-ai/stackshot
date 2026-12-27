@@ -945,7 +945,7 @@ for lab_, kw_ in (("an old-style hold", dict(clear_wake=True)), ("a server-dated
         seen_.append((sorted(ends_(mt(n_))), mt(n_).get("until_server")))
     check(f"H1: five repeated writes ({', '.join(kw_)}) on {lab_}: none stores the server's day or a new mark", all(EXP14 not in e_ and s_ in (None, day(3)) for e_, s_ in seen_), (seen_, mt(n_)))
 
-# an old date field an older write left (states.DATE_FIELDS: a verifying item's end, an outside item's chase) is an end the item holds too: no default beside it, judged as on main
+# a stored state an older write left, with the wake or ask_by it holds, on more writes: that end is held too: no default beside it, judged as on main
 n_ = 3000
 for lab_ in ("a verifying item with a wake", "an outside-state anchor wait with an ask_by", "an outside-state relay wait with an ask_by"):
     for kw_ in (dict(wait_kind="relay", wait_event="x reply"), dict(hold=True, wait_kind="relay", wait_event="x reply"), dict(needs=["external"]), dict(after=["a70"]), dict(hold=True)):

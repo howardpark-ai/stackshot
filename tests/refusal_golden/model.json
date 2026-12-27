@@ -1,0 +1,501 @@
+{
+ "activity-pass/dry-on-undo": [
+  "ToolError: Refused: dry goes with lastact only"
+ ],
+ "activity-pass/entry-empty": [
+  "an entry side is a non-empty object of the keys the pass changed"
+ ],
+ "activity-pass/entry-other-key": [
+  "colour is not a key the last-activity pass writes"
+ ],
+ "activity-pass/extra-key": [
+  "ToolError: Refused: lastact takes op, sender, items, pass_id and dry only (got extra): it writes metadata.last_activity and nothing else"
+ ],
+ "activity-pass/logs-unreadable": [
+  "ToolError: Refused: the hub's logs of pull request events could not be read (no log to read): without them an item is filled from its History alone and a newer event would be left out of its record. Nothing is written; run it again when they read"
+ ],
+ "activity-pass/no-entries": [
+  "ToolError: Refused: items is a list of 1 to 60 entries {item, before, after}"
+ ],
+ "activity-pass/no-items": [
+  "ToolError: Refused: items is a list of 1 to 60 item ids"
+ ],
+ "activity-pass/pass-id": [
+  "ToolError: Refused: pass_id is <YYYYMMDD-HHMMSS>-<6 hex>"
+ ],
+ "bare-board-id": [
+  "Refused: description writes the item as <board item 123>, the old single-board id form, which does not say which board it means. Write <demo-board item 123> for an item of this board (this item is <demo-board item 7>), or the other board's name and number for an item of another board, and send it again"
+ ],
+ "bare-command/one": [
+  "Refused: a next line is only a command: \"Oliver: `git pull`\". A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `Oliver: <what to do>, `<the command>`; good: <what Oliver sees when it worked>`"
+ ],
+ "bare-command/two": [
+  "Refused: a next line is only a command: \"Oliver: `git pull`\" (and 1 more). A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `Oliver: <what to do>, `<the command>`; good: <what Oliver sees when it worked>`"
+ ],
+ "bare-url": [
+  "Refused: description has a bare URL (https://example.com/page) and the page may not draw it as a link. Write it as `[words](url)`, the words saying what the link opens (a URL in a code span or a fenced block is fine)"
+ ],
+ "canvas/link": [
+  "Refused: the description links canvas 12 (https://stackshot.example.com/canvas/12). A canvas is not a link in the description: pass canvas=12 on create or update and the board draws it on its own line under the question, in the reader's language, with its title. Take the link out of the description."
+ ],
+ "check-fields/ask-by": [
+  "ask_by is YYYY-MM-DD, a real date (got '2026-1-1')"
+ ],
+ "check-fields/long": [
+  "goal is one line of at most 300 characters (got 400)"
+ ],
+ "check-fields/until": [
+  "until is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a real date (got 'soon')"
+ ],
+ "check-fields/wait-kind": [
+  "wait_kind is one of time | anchor | item | relay | event (got 'external'); a wait on someone outside is wait_kind=\"relay\" with wait_event=<who>, until=<the day to chase> and needs=[\"external\"]"
+ ],
+ "commands/bash-for-host": [
+  "step: `sudo systemctl restart demo` is bash for box-a, and Oliver's steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `ssh -t box-a '<command>'` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks"
+ ],
+ "commands/description-command": [
+  "description: it holds a shell command (`git pull`); a command Oliver runs goes inside the \"Oliver:\" line of next of the step that runs it, in backticks or a fenced block (his Your step block draws it there with a Copy button), never in the description; if it is not a command he runs, drop the backticks or the fence"
+ ],
+ "commands/description-numbered": [
+  "description: it holds numbered steps (\"open the page\"); the description is the item's Background and never holds steps: what Oliver does goes in \"Oliver:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; if these are not steps for him, write them as `- ` bullets without numbers"
+ ],
+ "commands/description-pane-line": [
+  "description: it holds a `! ` line (\"- ! git pull\"), a command typed into a session's pane, and the board takes none; a command for Oliver goes inside the \"Oliver:\" line of next of the step that runs it, written \"In PowerShell:\" `ssh -t box-a '<command>'`, never in the description"
+ ],
+ "commands/no-place": [
+  "step: it has a command but does not say where it runs; start with \"In PowerShell:\" (the owner's Windows machine, the default for every shell command of the owner's; for box-a write the command as `ssh -t box-a '<command>'`), a terminal on box-a is not a place; a button or menu label is not a command: use bold or quotes, not backticks"
+ ],
+ "commands/no-place-next-line": [
+  "next line: it has a command but does not say where it runs; write `Oliver: In PowerShell: …` (the owner's Windows machine, the default for every shell command of the owner's; for box-a write the command as `ssh -t box-a '<command>'`), a terminal on box-a is not a place; a button or menu label is not a command: use bold or quotes, not backticks"
+ ],
+ "commands/not-in-backticks": [
+  "step: the command `git pull --rebase` is not in backticks; put the command in backticks (or a fenced block) so the board shows a copy box"
+ ],
+ "commands/other-machine": [
+  "step: `ls -la /srv/demo` is typed in sala's Shell, which is bash on box-a, but the text names box-b; write it as `ssh -t box-b 'ls -la /srv/demo'` (the command in quotes is box-b's), or, if it is typed at box-b's own console, write `Type at box-b:` before the command; or leave box-b out of the text if it runs on box-a"
+ ],
+ "commands/pane-line-no-shell-rule": [
+  "step: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written in backticks (or a fenced block), never as a `! ` line"
+ ],
+ "commands/pane-line-powershell": [
+  "step: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "commands/pane-line-unix": [
+  "step: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written in backticks (or a fenced block) as typed in sala's Shell (`ssh <host> '<command>'` for another machine), never as a `! ` line"
+ ],
+ "commands/paste-unboxed": [
+  "next line: `demo@example.com` is a value Oliver is told to paste, enter or type, and it is not alone in backticks; put the value alone in backticks so it shows as a copy box (a name to click is not a value: write it in bold or plain, without backticks)"
+ ],
+ "commands/step-points-elsewhere": [
+  "step: it points elsewhere (\"described below\"); the step is a one-line summary of what Oliver does and may name his Next line, but never the description or \"below\": say what he does in the step, and put what he runs inside the \"Oliver:\" line of next of the step that runs it"
+ ],
+ "commands/windows-on-unix": [
+  "step: `Get-Process | Stop-Process` is PowerShell or Windows, and Oliver's steps run in sala's Shell, which is bash on box-a; write it as a bash command, or for another machine as `ssh <host> '<command>'` (the command in quotes is that machine's); a button or menu label is not a command: use bold or quotes, not backticks"
+ ],
+ "consent/not-object": [
+  "Refused: consent is an object of source, condition, item, member, state, may_cross: consent={\"source\": \"<the personal source>\", \"condition\": \"<what the wait is for>\", \"item\": \"<the shared item>\", \"member\": \"<whose source it is>\", \"state\": \"none | asked | A | B | declined | stopped\", \"may_cross\": \"none | summary\"}, one line of at most 200 characters in each text field and no content of the source in any"
+ ],
+ "consent/wrong-fields": [
+  "Refused: consent has no source",
+  "Refused: consent has no condition",
+  "Refused: consent has no item",
+  "Refused: consent has no member",
+  "Refused: consent has no state",
+  "Refused: consent has no may_cross",
+  "Refused: consent.extra is not one of the fields source, condition, item, member, state, may_cross"
+ ],
+ "decision/alternatives": [
+  "ToolError: Refused: this needs=decision item names alternatives (“choose between”) in its ask or description but lists no options. Put each alternative in as one option so Oliver reads them on the item and the page draws a card for each, not a bare Yes / No: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: “Decide: whether to …”). A yes/no decision lists two options, “Approve” and “Decline” (the one you recommend marked recommended), so Oliver gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create)."
+ ],
+ "decision/ask-links": [
+  "ToolError: Refused: the ask links a long page (https://example.com/notes/a), not a decision page. Oliver decides from the page the ask links, so link a short decision page made for this decision: an artifact, a document, or a mockup page from the web UI, with the decision, its choices and what is at stake on it. The long page stays on the project page, not in the ask or its options."
+ ],
+ "decision/canvas-in-words": [
+  "ToolError: Refused: this needs=decision item names canvas 12 in its description in words. Pass canvas=12 (the board draws \"Canvas 12 · <title>\" on its own line right under the question) and take the words out of the description."
+ ],
+ "decision/coded-choices": [
+  "ToolError: Refused: this ask refers to its choices by a code the item does not spell out (“option 2b”). Oliver must be able to decide from the item page alone: write each option out in words in the ask or the description (or list them with options=[…]), or define each code in the ask or description, e.g. ‘A: …’ or ‘2b = …’."
+ ],
+ "decision/design-without-link": [
+  "ToolError: Refused: this ask names a design to approve or pick but carries no link to it. Link the design in the ask: a page Oliver can open, not a path on a machine or a summary (a page in the project's brain or a doc; a link only in the description does not count). Put [design](<the page's link>) in the Decide part, with a short link text so the whole ask stays within 240 characters: ask=\"Decide: whether to approve the design [design](<the page's link>) · Recommend: … · Stakes: … · By: …\"."
+ ],
+ "decision/long-link": [
+  "Refused: the ask links a long page (https://example.com/notes/a), not a decision page. Oliver decides from the page the ask links, so link a short decision page made for this decision: an artifact, a document, or a mockup page from the web UI, with the decision, its choices and what is at stake on it. The long page stays on the project page, not in the ask or its options."
+ ],
+ "decision/long-link-option": [
+  "Refused: option A links a long page (https://example.com/notes/a), not a decision page. Oliver decides from the page the ask links, so take the link out of the option and put the link to a short decision page in the ask's Decide part: an artifact, a document, or a mockup page from the web UI, made for this decision, with the decision, its choices and what is at stake on it. The long page stays on the project page, not in the ask or its options. The option's line says in words what it is."
+ ],
+ "decision/many": [
+  "ToolError: Refused: this ask asks several decisions in one (“and options 2”). One decision per item, so that Oliver can decide from the item page alone: split it into one item per decision, and write each option out in words in the ask or the description (or list them with options=[…])."
+ ],
+ "decision/mockup-canvas-link": [
+  "ToolError: Refused: this needs=decision item links canvas 12 in its description. Pass canvas=12 (the board draws it on its own line right under the question) and keep the link out of the ask."
+ ],
+ "decision/mockup-in-words": [
+  "ToolError: Refused: this needs=decision item names mockup 12 in its ask in words, with no link in its ask. Oliver cannot open a number: put the link itself in the ask's Decide part (the page's own URL, the address of the mockup or artifact page, not its number), [mockup](<the mockup link>), so he opens the design from the question he answers: ask=\"Decide: <what to decide> [mockup](<the mockup link>) · Recommend: … · Stakes: … · By: …\" (≤ 240 chars; the link's address counts toward that limit, so keep the words short)."
+ ],
+ "decision/mockup-link": [
+  "ToolError: Refused: this needs=decision item links a mockup (https://claude.ai/artifact/abc123) in its description but not in its ask. Put [mockup](<the mockup link>) in the ask's Decide part, so Oliver opens the design from the question he answers: ask=\"Decide: <what to decide> [mockup](<the mockup link>) · Recommend: … · Stakes: … · By: …\" (≤ 240 chars; the link's address counts toward that limit, so keep the words short)."
+ ],
+ "decision/open-question": [
+  "ToolError: Refused: this ask lists no options and its Decide part is an open question (“which vendor do we use”). The item page would show Yes / No under it, which cannot answer it. Give 2–6 options, each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). Or reword the Decide part as a yes/no (pass ask=“Decide: whether to … · Recommend: yes or no · Stakes: … · By: …” on the update) with a Recommend part that answers yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create)."
+ ],
+ "decision/own-action-create": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“have you run”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, create the item without needs=decision, then set step=\"<his action>\" on it by update (a create has no step); the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=."
+ ],
+ "decision/own-action-update": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“have you run”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, use step=\"<his action>\" instead, and take decision out of needs; the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=."
+ ],
+ "decision/recommend-not-stance": [
+  "ToolError: Refused: this ask lists no options and its Recommend part (“the second vendor”) is not a yes or a no. With no options the item page draws only Yes / No under the ask, which cannot answer a question whose answer is a person, a topic, a date or anything else than a yes or no. Put the choices as options, options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. Or rephrase the Decide part as a yes/no question (“Decide: whether to …”) with a Recommend part of yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create)."
+ ],
+ "decision/rfc-without-link": [
+  "ToolError: Refused: this ask names an rfc to approve or pick but carries no link to it. Link the rfc in the ask: a page Oliver can open, not a path on a machine or a summary (a page in the project's brain or a doc; a link only in the description does not count). Put [rfc](<the page's link>) in the Decide part, with a short link text so the whole ask stays within 240 characters: ask=\"Decide: whether to approve the rfc [rfc](<the page's link>) · Recommend: … · Stakes: … · By: …\"."
+ ],
+ "decision/second-question": [
+  "ToolError: Refused: this ask puts two questions in its Decide part: “ship the export” and “say whether to tell the team”. A decision asks one question, and its answers are the options, so that Oliver can decide from the item page alone: ask the first one now and put the other on its own item (or fold it into the options, one option per combined answer)."
+ ],
+ "decision/second-question-lifted": [
+  "ToolError: Refused: this ask (lifted from next's first line) puts two questions in its Decide part: “ship it?” and “who reviews it?”. A decision asks one question, and its answers are the options, so that Oliver can decide from the item page alone: ask the first one now and put the other on its own item (or fold it into the options, one option per combined answer)."
+ ],
+ "description/bullet-splits-past-limit": [
+  "Refused: description bullet is 301 characters, the limit is 120 (a link's URL does not count): \"- one two three, one two three, one two three, one two …\"; the server splits a long bullet by itself while the result stays within 8 lines, and here it would make 10: cut 2 lines (merge or drop facts, shorten the long bullets, or move detail to the project page) and send the call again; the longest: \"- one two three, one two three, one two …\" (301 characters): shorten, merge or cut these first; write short `- ` bullets, one fact each (at most 8 lines of 120 characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); details go on the project page"
+ ],
+ "description/bullet-unsplittable": [
+  "Refused: description bullet is 202 characters, the limit is 120 (a link's URL does not count): \"- …\"; the server splits a long bullet at a sentence end or a space by itself, and could not split this one (no ordinary space to cut at within a line: a word or link longer than a line, or text spaced only with non-breaking or wide spaces; a bullet with lines indented under it, or more than 8 lines once split); write short `- ` bullets, one fact each (at most 8 lines of 120 characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); details go on the project page"
+ ],
+ "description/forbidden-token": [
+  "Refused: description contains 'resolved:' — a description is the live state, never a changelog, so 'resolved:' may not appear anywhere in it, in any case, even inside a longer word: \"- resolved: the old fault\". Write the state instead, e.g. `- PR 12 is merged and live`, not `- Done: PR 12 merged`"
+ ],
+ "description/lines": [
+  "Refused: description has 13 lines, the limit is 8: cut 5 (merge related facts into one bullet, or move detail to the project page); accepted form: `- Goal: <the result you want>` then short `- ` bullets, one fact each, at most 120 characters, 8 lines in all, nested ones counted"
+ ],
+ "description/marker": [
+  "Refused: description line is not a `- ` bullet: \"prose without a bullet\"; write short `- ` bullets, one fact each (at most 8 lines of 120 characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); details go on the project page"
+ ],
+ "draft-head/attachment-two-lines": [
+  "Refused: draft_head attachment is one line, without a line break. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/attachments-many": [
+  "Refused: draft_head attachments takes 1 to 10 file names. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/flag": [
+  "Refused: draft_head in_gmail_draft is true or false. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/no-fact": [
+  "Refused: draft_head names no header fact (from, to, cc, subject or attachments). draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/not-json": [
+  "Refused: draft_head must be a mapping of the message's header facts: draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/not-mapping": [
+  "Refused: draft_head must be a mapping of the message's header facts: draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/two-lines": [
+  "Refused: draft_head subject is one line, without a line break. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-head/unknown-key": [
+  "Refused: draft_head has no key 'bcc'. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ ],
+ "draft-links/four": [
+  "Refused: the draft holds a link line (\"https://example.com/a\"; \"https://example.com/b\"; \"https://example.com/c\" (and 1 more)). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field (links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines), unless the same URL is in links or is a Gmail address."
+ ],
+ "draft-links/one": [
+  "Refused: the draft holds a link line (\"https://example.com/a\"). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field (links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines), unless the same URL is in links or is a Gmail address."
+ ],
+ "draft/offer-after-closed": [
+  "the options offer Oliver a text to post, send or paste (\"post\") and that draft is retired, its step closed, so a new question would not be about it: pass draft=<the text> with this question (get prints one kept for sending), link the document that holds it in the ask or description, or pass clear_draft=true when the question is about no text"
+ ],
+ "draft/step-asks-to-post": [
+  "the step asks Oliver to post, send or paste a text (\"post\"), so put the text in draft=<the text exactly as it is to be pasted> (his item page shows it in a block with a Copy button), or link the document that holds it in the step or description (an https:// link to a doc; a GitHub issue or PR link does not count)"
+ ],
+ "goal/gate": [
+  "ToolError: Refused: the description must open with its goal, and the first bullet starts “Problem: the export fails on the”. Send the description again with that bullet as the goal:",
+  "- Goal: Problem: the export fails on the first run",
+  "If that bullet names a symptom, a cause or a trigger, write the finished outcome as the goal and move the bullet to a later bullet that opens `Problem:`. The subject names the work that closes the item and the first bullet the finished outcome it reaches: `- Goal: <the result you want, in a sentence>`; a symptom, a cause or a trigger goes in a later bullet that opens `Problem:`. Example: the symptom title “X fails when Y” becomes the task title “Make X work when Y”, with `- Goal: X works when Y` as the first bullet and `- Problem: X fails when Y` as the second. `Goal:` is case-sensitive and sits right after the dash. Retry the call with the description's first bullet changed; a session whose tool list was cached before this rule reads the live text through mcp__stackshot__create or mcp__stackshot__update if it has them, else the MCP Portal (portal_codemode_execute with codemode.stackshot_create or codemode.stackshot_update), and a relaunch does not refresh it."
+ ],
+ "goal/no-bullet": [
+  "Refused: the description must open with its goal, and it has no `- ` bullet. The subject names the work that closes the item and the first bullet the finished outcome it reaches: `- Goal: <the result you want, in a sentence>`; a symptom, a cause or a trigger goes in a later bullet that opens `Problem:`. Example: the symptom title “X fails when Y” becomes the task title “Make X work when Y”, with `- Goal: X works when Y` as the first bullet and `- Problem: X fails when Y` as the second. `Goal:` is case-sensitive and sits right after the dash. Retry the call with the description's first bullet changed; a session whose tool list was cached before this rule reads the live text through mcp__stackshot__create or mcp__stackshot__update if it has them, else the MCP Portal (portal_codemode_execute with codemode.stackshot_create or codemode.stackshot_update), and a relaunch does not refresh it."
+ ],
+ "goal/symptom": [
+  "Refused: the description must open with its goal, and the first bullet starts “Problem: the export fails on the”. Send the description again with that bullet as the goal:",
+  "- Goal: Problem: the export fails on the first run",
+  "If that bullet names a symptom, a cause or a trigger, write the finished outcome as the goal and move the bullet to a later bullet that opens `Problem:`. The subject names the work that closes the item and the first bullet the finished outcome it reaches: `- Goal: <the result you want, in a sentence>`; a symptom, a cause or a trigger goes in a later bullet that opens `Problem:`. Example: the symptom title “X fails when Y” becomes the task title “Make X work when Y”, with `- Goal: X works when Y` as the first bullet and `- Problem: X fails when Y` as the second. `Goal:` is case-sensitive and sits right after the dash. Retry the call with the description's first bullet changed; a session whose tool list was cached before this rule reads the live text through mcp__stackshot__create or mcp__stackshot__update if it has them, else the MCP Portal (portal_codemode_execute with codemode.stackshot_create or codemode.stackshot_update), and a relaunch does not refresh it."
+ ],
+ "holders/completed": [
+  "ToolError: Refused: a completed item has no mover and waits on nothing; mover go with an open item (goal alone can be set)"
+ ],
+ "ids/bad": [
+  "ToolError: bad item id 'not an id' — ids read <board name>#<n> (the old single-board id form still reads; a temporary one board-tmp-local#<n>), or <letter><n> for an older item"
+ ],
+ "links/gmail-address-in-path": [
+  "Refused: link 1 (the page): a Gmail address with the email address in the path (/mail/u/<email address>/) answers with a 404 (use https://mail.google.com/mail/?authuser=<email address>#drafts/<message id> opens a draft and https://mail.google.com/mail/?authuser=<email address>#all/<thread id> opens a thread). links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/gmail-draft-id": [
+  "Refused: link 1 (the page): the Gmail address holds compose=r-, which is the API draft id and Gmail answers it with a 404 (use https://mail.google.com/mail/?authuser=<email address>#drafts/<message id> opens a draft and https://mail.google.com/mail/?authuser=<email address>#all/<thread id> opens a thread). links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/label-long": [
+  "Refused: link 1: the label is at most 40 characters (got 41). links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/label-two-lines": [
+  "Refused: link 1: the label is one line, without a line break. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/no-label": [
+  "Refused: link 1 has no label. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/no-url": [
+  "Refused: link 1 (the page) has no url. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/not-a-list": [
+  "Refused: links must be a list of pairs: links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/not-object": [
+  "Refused: link 1 is not an object with a label and a url. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/not-pairs": [
+  "Refused: links must be a list of pairs: links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/too-many": [
+  "Refused: links takes 1 to 5 pairs, got 6: keep the ones the decision needs, and link the rest from a page. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/url-long": [
+  "Refused: link 1 (the page): the url is at most 500 characters (got 520). links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/url-not-https": [
+  "Refused: link 1 (the page): the url must start with https://. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "links/url-space": [
+  "Refused: link 1 (the page): the url has whitespace in it. links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}], 1 to 5 pairs, a label of at most 40 characters on one line and an https url of at most 500 characters"
+ ],
+ "live-read/done-unproven": [
+  "Refused: <board item 7> is marked `State handling:` in its description, so a done close needs the live data read behind the screen: add a line to outcome_text that starts `Live data read:` and says what you read in the real data behind the screen (a count, a row id, a time; at least 10 letters or digits after the colon), e.g. `- Live data read: 14 rows in the orders table at 09:12`. Read the real data the screen shows (the database, the file, the API), not the test fixture, then send the close again."
+ ],
+ "members/names-none": [
+  "ToolError: Refused: this item waits on a member (a decision) and names none, and this board has several (Oliver, Pat Example). Name the member: mover=<one of Oliver, Pat Example>, or open the step's line or a line of next with the member's name (`<member>: …`)"
+ ],
+ "members/two-different": [
+  "ToolError: Refused: the ask and the step of this item are for different members (Oliver, Pat Example). An ask beside a step names the same member: set mover=<one member> and open the step's line with that name"
+ ],
+ "members/you-line": [
+  "ToolError: Refused: the line `you: press the button` opens with `you:`, which names no member, and this board has several (Oliver, Pat Example). Open it with the member's name, `Oliver: …`"
+ ],
+ "migration/guards-unreadable": [
+  "the guards could not read it: RuntimeError: a made-up failure"
+ ],
+ "next-faults/label": [
+  "Refused: a line of next names no one: \"Status: half done\" (`Status:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)). One step is one action with one named actor: open the line with who takes it: `<session>:`, `Oliver:` or the outside party's name. A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next"
+ ],
+ "next-faults/long-in-all": [
+  "Refused: a line of next is 370 characters after its `<actor>: ` prefix, the limit is 200 (a link's URL does not count): \"home-front (a very long role a very long role a very long …\"; cut it by 170 characters: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line)"
+ ],
+ "next-faults/long-line": [
+  "Refused: a line of next is 479 characters after its `<actor>: ` prefix, the limit is 200 (a link's URL does not count): \"home-front: check the thing check the thing check the thing …\"; cut it by 279 characters: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line)"
+ ],
+ "next-faults/many-long": [
+  "Refused: a line of next is 479 characters after its `<actor>: ` prefix, the limit is 200 (a link's URL does not count): \"home-front: check the thing check the thing check the thing …\"; cut it by 279 characters: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line)",
+  "Refused: a line of next is 479 characters after its `<actor>: ` prefix, the limit is 200 (a link's URL does not count): \"home-front: check the thing check the thing check the thing …\"; cut it by 279 characters: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line)",
+  "Refused: a line of next is 479 characters after its `<actor>: ` prefix, the limit is 200 (a link's URL does not count): \"home-front: check the thing check the thing check the thing …\"; cut it by 279 characters: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line) (and 3 more lines over the limit)"
+ ],
+ "next-faults/unnamed": [
+  "Refused: a line of next names no one: \"fix it\" (and 1 more). One step is one action with one named actor: open the line with who takes it: `<session>:`, `Oliver:` or the outside party's name. A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next"
+ ],
+ "nextlines/indented-first": [
+  "NextFormError: next must start with a line naming who takes the step, not an indented, parenthesised or fenced line: written after another session's line it would read as part of that line"
+ ],
+ "owner-steps/done-his-line": [
+  "done names step 1 (Oliver: press the button), which is Oliver's: only his answer on the board ticks it, and a session cannot tick it for him. If the step is no longer wanted, withdraw what asks him (clear_ask=true or needs without decision for a decision, or change the state for a your-step) and the server drops his step with it"
+ ],
+ "project-pass/dry-on-undo": [
+  "ToolError: Refused: dry goes with project_id only"
+ ],
+ "project-pass/extra-key": [
+  "ToolError: Refused: project_id takes op, sender, items, pass_id and dry only (got extra): it writes the one key project_id and nothing else"
+ ],
+ "project-pass/no-entries": [
+  "ToolError: Refused: items is a list of 1 to 60 entries {item, before, after}"
+ ],
+ "project-pass/no-items": [
+  "ToolError: Refused: items is a list of 1 to 60 item ids"
+ ],
+ "project-pass/pass-id": [
+  "ToolError: Refused: pass_id is <YYYYMMDD-HHMMSS>-<6 hex>"
+ ],
+ "recycle-item": [
+  "ToolError: Refused: a recycle is not an item. Flag the item whose change needs it: update(<item>, recycle=true), with the after-recycle check as its next; when no item covers the change, leave it for the next recycle (no idle-recycle command is configured)"
+ ],
+ "retire-entry/empty": [
+  "an entry side is a non-empty object of the keys the pass touched"
+ ],
+ "retire-entry/other-key": [
+  "colour is not a key the retire pass writes"
+ ],
+ "said-acted/injected": [
+  "injected",
+  "it starts with '[relay]' ([said] injected_prefixes)"
+ ],
+ "said-acted/missing": [
+  "missing",
+  "no entry has this uuid"
+ ],
+ "said-acted/no-origin": [
+  "not_human",
+  "it is a queued_command with no origin, so nothing shows he sent it"
+ ],
+ "said-acted/not-human": [
+  "not_human",
+  "it is a queued_command whose origin is peer, not human"
+ ],
+ "said-acted/not-queued": [
+  "not_queued",
+  "it is a file attachment (a file read into the turn), not a message he sent; only a queued_command attachment with origin human counts"
+ ],
+ "said-acted/quote-absent": [
+  "quote",
+  "the quote is not in the queued message's prompt (whitespace aside, the quote is cut verbatim from the text he sent)"
+ ],
+ "said-acted/typed-message": [
+  "not_attachment",
+  "it is a user entry, not an attachment entry; a typed message of his is cited as his words (a tag, no kind)"
+ ],
+ "states/blocked-bare": [
+  "after=[\"<board name>#N\"] (the item it waits on)",
+  "supplies=<one line: what that item's output gives this one>"
+ ],
+ "states/date-calendar": [
+  "chase=YYYY-MM-DD (a real calendar date; got '2026-02-30')"
+ ],
+ "states/date-end-too-far": [
+  "end=YYYY-MM-DD (<today+0> to <today+30>: at most 30 days from today; <today+400> is further out)"
+ ],
+ "states/date-past": [
+  "chase=YYYY-MM-DD (today or later; 2020-01-01 is past)"
+ ],
+ "states/date-shape": [
+  "chase=YYYY-MM-DD (a real date; got 'soon')"
+ ],
+ "states/doing-bare": [
+  "needs naming an agent session (needs=[\"<session>\"]); doing is a session at work",
+  "next=<the next concrete action>"
+ ],
+ "states/long-party": [
+  "party at most 300 characters on one line (320 now)"
+ ],
+ "states/outside-bare": [
+  "needs including \"external\"",
+  "party=<who is waited on>",
+  "chase=YYYY-MM-DD"
+ ],
+ "states/parked-bare": [
+  "until=YYYY-MM-DD",
+  "wait_kind=\"time\" (the parked state is a time wait: a date alone makes the item wait until then, outside a hand-off, and states no park)",
+  "the owner's words for the date (said=[...], which records cap_ok) or wait_basis=\"<what happens> YYYY-MM-DD\""
+ ],
+ "states/step-line": [
+  "step at most 300 characters on one line (320 now); it is a summary, and what the owner runs goes in lines of next that start with his name"
+ ],
+ "states/step-lines": [
+  "step at most 20 lines (29 now)"
+ ],
+ "states/step-long": [
+  "step at most 3000 characters (3507 now)"
+ ],
+ "states/step-wide-line": [
+  "step at most 500 characters on a line outside a fenced block (a line of 602; put a long command in a ``` block)"
+ ],
+ "states/verifying-bare": [
+  "needs naming an agent session (needs=[\"<session>\"]); verifying is a session checking its work",
+  "proof=<one line: what proves it works>",
+  "end=YYYY-MM-DD (today to <today+30>, at most 30 days from today)"
+ ],
+ "states/your-call-bare": [
+  "needs including \"decision\"",
+  "ask=<the ask line>"
+ ],
+ "states/your-step-bare": [
+  "step=<one line, no command, of the single thing only the owner does; what he runs goes inside the line of next, starting with his name, of the step that runs it>"
+ ],
+ "step-proof/entry": [
+  "ProofError: each step_proof entry names a step and its proof ({'step': 1}). Pass step_proof=[{\"step\": <position or the step's exact first line>, \"proof\": \"pr_merged <owner>/<repo>#<n> | pr_released <owner>/<repo>#<n>\"}, …] (a bare #<n> or the PR's URL names a pull request too; \"proof\": \"none\" clears a step's proof; step_proof=\"none\" clears them all)"
+ ],
+ "step-proof/kind": [
+  "ProofError: step proof 'it works' is not one of: pr_merged <owner>/<repo>#<n>, pr_released <owner>/<repo>#<n> (a bare #<n> or the PR's URL works too), none"
+ ],
+ "step-proof/not-json": [
+  "ProofError: step_proof 'merged' is not a list of steps and proofs. Pass step_proof=[{\"step\": <position or the step's exact first line>, \"proof\": \"pr_merged <owner>/<repo>#<n> | pr_released <owner>/<repo>#<n>\"}, …] (a bare #<n> or the PR's URL names a pull request too; \"proof\": \"none\" clears a step's proof; step_proof=\"none\" clears them all)"
+ ],
+ "step-proof/not-list": [
+  "ProofError: step_proof takes a list of steps and proofs. Pass step_proof=[{\"step\": <position or the step's exact first line>, \"proof\": \"pr_merged <owner>/<repo>#<n> | pr_released <owner>/<repo>#<n>\"}, …] (a bare #<n> or the PR's URL names a pull request too; \"proof\": \"none\" clears a step's proof; step_proof=\"none\" clears them all)"
+ ],
+ "steps/done-and-dropped": [
+  "StepError: step 1 is in both done and dropped (home-front: build it); pick one"
+ ],
+ "steps/next-lists-done": [
+  "StepError: next still lists 'home-front: build it', which this call marks done or dropped; next holds the open steps only: take the line out of next"
+ ],
+ "steps/one-line-dropped-unsaid": [
+  "StepError: next no longer lists 1 of your open step and the call does not say what became of it: 1. home-front: build it. Send the call again with done=[1], dropped=[1] or reword={1: \"<new text>\"} (done if the work was done, dropped if no longer wanted, reword to change the words; a reworded line in next counts as a new step), or keep the line in next; clear_next=true wipes every line and marks them dropped. If this tool shows no done/dropped/reword parameter, call mcp__stackshot__update if you have it, else stackshot_update through the MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({…, done:[…]}))"
+ ],
+ "steps/resolve-already-done": [
+  "StepError: done: step 1 is already done (home-front: build it); only an open step is marked"
+ ],
+ "steps/resolve-bool": [
+  "StepError: done takes step positions (1 to 2) or the exact text of an open step"
+ ],
+ "steps/resolve-empty-entry": [
+  "StepError: done holds an empty entry; pass a step's position or its exact text"
+ ],
+ "steps/resolve-no-steps": [
+  "StepError: done: there is no step 1; the checklist has 0 (it is empty)"
+ ],
+ "steps/resolve-no-such-position": [
+  "StepError: done: there is no step 5; the checklist has 2 (1. home-front: build it; 2. home-front: ship it)"
+ ],
+ "steps/resolve-no-such-text": [
+  "StepError: done: no open step reads 'home-front: test it'; the open steps are 1. home-front: build it; 2. home-front: ship it"
+ ],
+ "steps/resolve-none-open": [
+  "StepError: done: no open step reads 'home-front: test it'; the open steps are none"
+ ],
+ "steps/resolve-two-match": [
+  "StepError: done: 'home-front: build it' matches steps 1, 2; pass the position"
+ ],
+ "steps/reword-empty-text": [
+  "StepError: reword: the new text of step 1 must be a non-empty string"
+ ],
+ "steps/reword-named-twice": [
+  "StepError: reword: step 1 is named twice"
+ ],
+ "steps/reword-not-in-next": [
+  "StepError: reword gives step 1 the text \"home-front: build it\", and the next in this call does not list that text: next lists the lines as they read after the reword. Write the new text in next, or leave next out of the call and the line is changed for you"
+ ],
+ "steps/reword-not-json": [
+  "StepError: reword takes a mapping from a step's position to its new text, e.g. reword={3: \"my-x: new words\"}"
+ ],
+ "steps/reword-not-mapping": [
+  "StepError: reword takes a mapping from a step's position to its new text, e.g. reword={3: \"my-x: new words\"}"
+ ],
+ "steps/reword-reads-as-another": [
+  "StepError: reword: step 1 would read the same as open step 2 (home-front: ship it); mark one of them instead"
+ ],
+ "steps/reword-swap": [
+  "StepError: reword: step 1 would read the same as open step 2 (home-front: ship it), whose own words change in this call too; a swap or a shift of texts between steps is not one reword, so reword them in separate calls with a different text between"
+ ],
+ "steps/reword-two-read-alike": [
+  "StepError: reword: steps 1 and 2 would both read 'home-front: same'; two open steps never read the same, so mark one of them instead"
+ ],
+ "steps/reword-two-steps": [
+  "StepError: reword: the new text of step 1 is more than one step; a reword changes one step's words, and a further step is a line of next"
+ ],
+ "steps/two-lines-dropped-unsaid": [
+  "StepError: next no longer lists 2 of your open steps and the call does not say what became of them: 1. home-front: build it; 2. home-front: ship it. Send the call again with done=[1,2], dropped=[1,2] or reword={1: \"<new text>\", 2: \"<new text>\"} (done if the work was done, dropped if no longer wanted, reword to change the words; a reworded line in next counts as a new step), or keep the line in next; clear_next=true wipes every line and marks them dropped. If this tool shows no done/dropped/reword parameter, call mcp__stackshot__update if you have it, else stackshot_update through the MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({…, done:[…]}))"
+ ],
+ "subject/cut": [
+  "Refused: the subject ends in \"...\" or an ellipsis, so it reads as cut. Reword it as a whole short title of at most 80 characters; the rest of the thought goes in the description bullets."
+ ],
+ "subject/empty": [
+  "Refused: the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words."
+ ],
+ "subject/long": [
+  "Refused: the subject is 390 characters and the limit is 80. Reword it short (a title names the work in a few words, not a clipped sentence): the detail goes in the description bullets (and the project page's timeline)."
+ ]
+}

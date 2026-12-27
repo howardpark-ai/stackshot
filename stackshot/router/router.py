@@ -95,6 +95,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import atomic as _atomic
 from stackshot.core.text import one_line
 from stackshot.model.schema import NEEDS_KINDS as _NEEDS_KINDS
+from stackshot.model.item import is_completed, meta_of
 
 RULINGS = _routing.RULINGS
 CALL_RULINGS = _routing.CALL_RULINGS
@@ -520,7 +521,7 @@ def attachment_only(text: Any) -> bool:
 
 
 def item_needs(t: dict[str, Any]) -> list[str]:
-    v = (t.get("metadata") or {}).get("needs")
+    v = meta_of(t).get("needs")
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else ([str(v).strip()] if str(v or "").strip() else [])
 
 
@@ -568,14 +569,14 @@ def _anchor_items(key: str, n: dict[str, Any], cx: Context) -> list[dict[str, An
         if n.get("anchor") and _anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) == (_anc.anchor_id(str(n["anchor"])) or n["anchor"]):   # both by the anchor's current name ([github.moved])
             scope = [g for g in (e.get("items") or [])]
             break
-    return [cx.index[g] for g in scope if g in cx.index and cx.index[g].get("status") != "completed"]
+    return [cx.index[g] for g in scope if g in cx.index and not is_completed(cx.index[g])]
 
 
 def _waits_his_decision(key: str, n: dict[str, Any], cx: Context) -> bool:
     """Does an open item a notice rests on wait on the owner's decision: one its anchor is scoped to (an anchor notice), or one its text names, of any project (the items a ruling line's `item` is read from)?"""
     rests = _anchor_items(key, n, cx) if n.get("kind") == "anchor" else []
     named = [cx.index[m.group(1)] for m in _TOKEN.finditer(full_text(n)) if m.group(1) in cx.index]
-    return any(waits_decision(t) and t.get("status") != "completed" for t in [*rests, *named])
+    return any(waits_decision(t) and not is_completed(t) for t in [*rests, *named])
 
 
 # stackshot's own `[board]` notice to an item's owner (telling.tell_owner): "[board] <id> <subject>: <writer> set next: …" (or
@@ -621,7 +622,7 @@ def item_worker(t: dict[str, Any], cx: Context) -> str:
         b = cx.background(sname) if sname.lower() not in _NEEDS_KINDS else ""
         if b:
             return b
-    line = next((x for x in str((t.get("metadata") or {}).get("next") or "").splitlines() if x.strip()), "")
+    line = next((x for x in str(meta_of(t).get("next") or "").splitlines() if x.strip()), "")
     m = re.match(r"\s*(?:[-*]\s+)?([A-Za-z][\w.-]*)\s*:", line)
     return cx.background(m.group(1)) if m else ""
 
@@ -700,7 +701,7 @@ def build_side_target(t: dict[str, Any], n: dict[str, Any], root: str, cx: Conte
             return ""
         mover = str(mod.mover or "").strip()
     except Exception:  # noqa: BLE001
-        mover = str((t.get("metadata") or {}).get("mover") or "").strip()
+        mover = str(meta_of(t).get("mover") or "").strip()
         if _is_owner_name(mover):
             return ""
     target = ""
@@ -735,7 +736,7 @@ def own_relay(who: str, text: str, key: str) -> str:
             if for_agent_rule(key, n, root, cx):
                 return ""
             named = cx.items_named(text, root)
-            if len(named) != 1 or named[0].get("status") == "completed":
+            if len(named) != 1 or is_completed(named[0]):
                 return ""
             t = named[0]
             if cx.name_of(_anc.mover_of(t)).strip().lower() != cx.name_of(str(who)).strip().lower():
@@ -913,7 +914,7 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
     for tok, _ls in p["findings"]:
         t = cx.index.get(tok)
         target = main
-        if t and t.get("status") != "completed" and cx.root(_anc.project_of(t)) == root:
+        if t and not is_completed(t) and cx.root(_anc.project_of(t)) == root:
             known += 1
             owner = cx.name_of(_anc.mover_of(t))
             agent = cx.agent_of(owner, aroot) if owner and owner != named else ""
@@ -1006,7 +1007,7 @@ def ci_engineer(key: str, n: dict[str, Any], root: str, cx: Context) -> tuple[st
     items = _anchor_items(key, n, cx)
     stored: dict[str, list[str]] = {}      # an agent that builds → the scoped items that store it as their mover
     for t in items:
-        agent = cx.builds(str((t.get("metadata") or {}).get("mover") or ""))
+        agent = cx.builds(str(meta_of(t).get("mover") or ""))
         if agent:
             stored.setdefault(agent, []).append(cx.shown(t["gid"]))
     ties = [(agent, f"the stored mover of {', '.join(refs)}") for agent, refs in stored.items()] if len(stored) == 1 else []
@@ -1253,12 +1254,12 @@ def _anchor_busy(key: str, n: dict[str, Any], cx: Context) -> bool:
         if (_anc.pilot_root(k) or k) != page:
             continue      # another page's item hangs on this anchor: it is that page's notice that is the answer to it; this page has nothing waiting
         for e in cx.anchors.get(k, []):
-            if (_anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) or "") == aid and any(g in cx.index and cx.index[g].get("status") != "completed" for g in (e.get("items") or [])):
+            if (_anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) or "") == aid and any(g in cx.index and not is_completed(cx.index[g]) for g in (e.get("items") or [])):
                 return True
     for t in cx.index.values():
-        if t.get("status") == "completed":
+        if is_completed(t):
             continue
-        meta = t.get("metadata") or {}
+        meta = meta_of(t)
         proj = str(meta.get("project") or "")
         if proj and (_anc.pilot_root(proj) or proj) != page:
             continue      # an item of another page that waits on this anchor is that page's
@@ -1315,7 +1316,7 @@ def live_place_line(ln: dict[str, Any], n: dict[str, Any], key: str, root: str, 
 
 def _his_move(t: dict[str, Any]) -> bool:
     """Is an item the owner's own move: its stored mover is the owner (the item is his to move, so a reply on its thread needs him)."""
-    m = str((t.get("metadata") or {}).get("mover") or "").strip().lower()
+    m = str(meta_of(t).get("mover") or "").strip().lower()
     return bool(m) and m in (_cfg.owner().lower(), "owner")
 
 
@@ -1687,7 +1688,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
         if au:
             return au
         named = cx.items_named(n.get("text"), root)
-        if len(named) == 1 and named[0].get("status") != "completed":
+        if len(named) == 1 and not is_completed(named[0]):
             t = named[0]
             r = item_route(t, n, root, cx)
             if r:
@@ -1755,13 +1756,13 @@ def open_items_block(root: str, cx: Context) -> list[str]:
     title cut to ITEM_TITLE_CHARS: `- <id> · mover <name> (or: no agent of this project moves it) · work by <name> · party <who> · <title>` (the last two parts only when
     there is one), then a count of the rest. So the call can send a notice about an item's work to whoever does it, not to the agent whose
     mandate shares a word with it. An empty list when the project has no open item."""
-    mine = [t for t in cx.items if t.get("status") != "completed" and cx.root(_anc.project_of(t)) == root]
+    mine = [t for t in cx.items if not is_completed(t) and cx.root(_anc.project_of(t)) == root]
     mine.sort(key=lambda t: float(t.get("updated") or 0), reverse=True)
     lines = [f"Open items of the project ({len(mine)}; a notice about an item's work goes to whoever does it):"]
     for t in mine[:OPEN_ITEMS_SHOWN]:
         mover = cx.agent_of(_anc.mover_of(t), root)         # only an agent of this project's own list: the call may name no other
         doer = item_doer(t, root, cx)
-        party = _neutral(_clean((t.get("metadata") or {}).get("wait_event"), 30))      # titles are data too: no angle bracket reaches the call
+        party = _neutral(_clean(meta_of(t).get("wait_event"), 30))      # titles are data too: no angle bracket reaches the call
         who = f"mover {_neutral(_clean(mover, 80))}" if mover else "no agent of this project moves it"
         lines.append(f"- {cx.shown(t['gid'])} · {who}" + (f" · work by {_neutral(_clean(doer, 80))}" if doer and doer != mover else "") + (f" · party {party}" if party else "")
                      + f" · {_neutral(_clean(_anc.notice_title(t), ITEM_TITLE_CHARS))}")
@@ -1995,7 +1996,7 @@ def _call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Co
     to_owner = a.get("for_owner") is True
     strong = strong_owner(n.get("text"))
     weak = needs_owner(n.get("text")) and not strong
-    named = [t for t in cx.items_named(n.get("text"), root) if t.get("status") != "completed"]
+    named = [t for t in cx.items_named(n.get("text"), root) if not is_completed(t)]
     anchor_items = _anchor_items(key, n, cx) if n.get("kind") == "anchor" else []
     decision_item = next((t for t in anchor_items if waits_decision(t)), None)
     item = decision_item or (anchor_items[0] if len(anchor_items) == 1 else None) or (named[0] if len(named) == 1 else None)
