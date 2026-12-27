@@ -60,7 +60,7 @@ def author_says_wrong(texts: list[str]) -> str:
 
 
 def _norm_line(x: Any) -> str:
-    return " ".join(re.sub(r"^[\s\-*•]+", "", str(x or "")).lower().split())
+    return one_line(re.sub(r"^[\s\-*•]+", "", str(x or "")).lower())
 
 
 def new_lines(texts: list[str], old: str) -> list[str]:
@@ -211,7 +211,7 @@ def notes_since(meta: dict[str, Any], since: float, member: str) -> list[dict[st
     out = []
     for a in answers if isinstance(answers := meta.get("answers"), list) else []:
         if isinstance(a, dict) and a.get("kind") in ("comment", "step-reply") and float(a.get("ts") or 0) > since and str(a.get("text") or "").strip() and _mgates.said_by(a, member):
-            out.append({"ts": float(a["ts"]), "kind": a["kind"], "text": " ".join(str(a["text"]).split())})
+            out.append({"ts": float(a["ts"]), "kind": a["kind"], "text": one_line(str(a["text"]))})
     return sorted(out, key=lambda x: x["ts"])
 
 
