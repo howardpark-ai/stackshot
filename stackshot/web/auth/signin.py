@@ -398,18 +398,24 @@ async def _ui_callback(request: Request):
     return r
 
 
+def forget_kept_rows(request: Request) -> str:
+    """The session this request carries is being ended: the rows kept for a late board under its address are deleted (web/kept_rows.py). -> the address, '' when the request carries no sign-in of ours."""
+    who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
+    if who:
+        from stackshot.web import all_boards as _all_boards
+        _all_boards.forget(who)
+    return who
+
+
 async def ui_logout(request: Request):
     """Sign out: only when a person opens the address (typed, or a link on the board itself)."""
     if not _ui_opened_as_page(request) or request.headers.get("sec-fetch-site", "none") not in ("none", "same-origin"):
         return PlainTextResponse("not signed out: to sign out, type this address into the browser's address bar", status_code=403, headers={"Cache-Control": "no-store"})
     from starlette.responses import HTMLResponse
     from stackshot.web.routes import my_boards as _mb
-    who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
+    who = forget_kept_rows(request)
     if who and _access.hourly("signout:" + who):      # a visit with no session of ours signs nobody out: no line; a cookie that stays valid is not a line for each visit: one an hour per account
         _access.event("signout", "ok", actor=who, account=who, board=_board())
-    if who:      # no row kept for a late board outlives the session that read it
-        from stackshot.web import all_boards as _all_boards
-        _all_boards.forget(who)
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     r.delete_cookie(_UI_COOKIE, path="/")
     return r
