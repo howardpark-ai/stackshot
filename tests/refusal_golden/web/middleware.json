@@ -8,6 +8,7 @@
   "web/middleware.py::_LinkIds.on_call_tool::{}": [],
   "web/middleware.py::_MemberSources.on_call_tool::Refused: you write under your own name{ (sender={})|} or an agent listed as yours": [],
   "web/middleware.py::_MemberSources.on_call_tool::{}": [],
+  "web/middleware.py::_MembersOnly.on_call_tool::{}": [],
   "web/middleware.py::_MembersOnly.on_request::{} | {}": [],
   "web/middleware.py::_ReadOnly.on_call_tool::{}": [],
   "web/middleware.py::_RetiredInputs.on_call_tool::{}": [],

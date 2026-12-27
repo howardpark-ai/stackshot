@@ -1,7 +1,7 @@
 {
  "sites": {
   "service/outside_reads.py::_admin_member::{} | access is handed out over the API only on the admin's own personal board, with no other member: do this one on the server | not_own_board": [],
-  "service/outside_reads.py::_admin_member::{} | this wants the operations token of an instance admin (client.py mint <name> --member <admin> --operations, on the server) | not_admin_token": [],
+  "service/outside_reads.py::_admin_member::{} | this wants the operations token of an instance admin (client.py mint <name> --rotate --member <admin> --operations, on the server) | not_admin_token": [],
   "service/outside_reads.py::_client_mint::{} | name = its fleet name, at most {} bytes, and not . or .. | bad_name": [],
   "service/outside_reads.py::_client_mint::{} | that is the server's own name: its token is not replaced over the API | server_name | {}": [],
   "service/outside_reads.py::_client_mint::{} | the clients file does not read: nothing was minted | clients_unreadable": [],
@@ -16,7 +16,7 @@
   "service/outside_reads.py::_events::{} | no event feed": [],
   "service/outside_reads.py::_keys_approve::{} | no one pending key starts with that (at least 8 hex characters; keys-list shows them) | no_pending_key": [],
   "service/outside_reads.py::_may_read::{} | {} | held_member | {} shows the whole board's: not for a member's machine token": [],
-  "service/outside_reads.py::_may_read::{} | {} | not_instance_admin | {} is the whole instance's: it wants the token of an instance admin (client.py mint <name> --member <admin>, on the server)": [],
+  "service/outside_reads.py::_may_read::{} | {} | not_instance_admin | {} is the whole instance's: it wants the token of an instance admin (client.py mint <name> --rotate --member <admin>, on the server)": [],
   "service/outside_reads.py::_since::{} | key = an ISO time": [],
   "service/outside_reads.py::read::{text/plain; charset=utf-8,{} cannot be read: {}}": [],
   "service/outside_reads.py::read::{text/plain; charset=utf-8}": [],

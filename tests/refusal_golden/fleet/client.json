@@ -10,6 +10,15 @@
   "fleet/client.py::_creds::{no address: neither {client.url} nor [client] url in {}}": [],
   "fleet/client.py::_creds::{no client config ({{}|none}): a client of it reads <boards_dir>/{}/puller/stackshot.toml, with [paths] secrets and [client] url}": [],
   "fleet/client.py::_fail::{}: detail withheld while {} is in use": [],
+  "fleet/client.py::_may_mint::{ --jobs-only|}": [],
+  "fleet/client.py::_may_mint::{} already has a token ({}); minting again would make the copy on that machine stop working. Rerun with --rotate to replace it.": [],
+  "fleet/client.py::_may_mint::{}'s token has the operations mark: run it again with --rotate --member {} --operations{} (to drop the mark, `{}stackshot client revoke {}` first)": [],
+  "fleet/client.py::_may_mint::{}'s token records the member {}: run it again with --rotate --member {}{ --operations|}{}": [],
+  "fleet/client.py::_mintable::--jobs-only takes a name of its own, not this box's hostname": [],
+  "fleet/client.py::_mintable::--operations goes with --member": [],
+  "fleet/client.py::_mintable::machine = its fleet name (letters, digits, - _ . ; it does not start with `-`)": [],
+  "fleet/client.py::_mintable::{} already holds an ordinary token: revoke it first, or pick another name (as {}-jobs)": [],
+  "fleet/client.py::_mintable::{} has a jobs-only token: re-mint it with --rotate --jobs-only, or revoke it first": [],
   "fleet/client.py::_ok_elsewhere::board {}: {}": [],
   "fleet/client.py::_post_file::is not a regular file": [],
   "fleet/client.py::_post_file::is not readable ({})": [],
@@ -20,11 +29,6 @@
   "fleet/client.py::get::{no such read: {}}": [],
   "fleet/client.py::get_of::no board named {} on this machine": [],
   "fleet/client.py::held_all.one::{not asked: found unreachable}": [],
-  "fleet/client.py::held_all.one::{not asked: out of time}": [],
-  "fleet/client.py::mint::--jobs-only takes a name of its own, not this box's hostname": [],
-  "fleet/client.py::mint::--operations goes with --member": [],
-  "fleet/client.py::mint::machine = its fleet name (letters, digits, - _ . ; it does not start with `-`)": [],
-  "fleet/client.py::mint::{} already holds an ordinary token: revoke it first, or pick another name (as {}-jobs)": [],
-  "fleet/client.py::mint::{} has a jobs-only token: re-mint it with --jobs-only, or revoke it first": []
+  "fleet/client.py::held_all.one::{not asked: out of time}": []
  }
 }

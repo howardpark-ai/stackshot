@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/member_reach.py::<module>::Refused: this call is not open to a member who is no admin of the instance.": [],
+  "web/member_reach.py::tool_refusal::{|Refused: {} is not open to a member who is no admin of the instance.}": []
+ }
+}

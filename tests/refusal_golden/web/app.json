@@ -6,6 +6,8 @@
   "web/app.py::BoardAddress._not_found::not found": [],
   "web/app.py::_custom_route_ro.wrap.guarded::this page reads GitHub and the other machines; on a read-only standby copy (STACKSHOT_READ_ONLY) it is on the live board. | {no-store}": [],
   "web/app.py::_custom_route_ro.wrap.guarded::{no-store}": [],
-  "web/app.py::_fragment::{no-store}": []
+  "web/app.py::_fragment::{no-store}": [],
+  "web/app.py::_member_refusal::{{no-store}}": [],
+  "web/app.py::_member_refusal::{{}|not open to members}": []
  }
 }
