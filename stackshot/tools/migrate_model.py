@@ -526,7 +526,7 @@ def write_report(rep: dict[str, Any], d: Path, stamp: str, tag: str) -> tuple[Pa
 
 
 # ---------------------------------------------------------------------------------------------------------------- main
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Migrate every item onto the item model: the script plans, the server writes.")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="the whole pass on a copy of the store (--store); nothing live is touched")
@@ -728,4 +728,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

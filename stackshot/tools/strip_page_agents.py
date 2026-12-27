@@ -270,7 +270,8 @@ def run_board(b: _boards.Board, apply: bool, seed: bool, only: list[str], drop: 
         return {"board": b.name, "apply": apply, "pages": [], "counts": {STRIP: 0, STRIPPED: 0, SKIPPED: 0, FAILED: 0, "no_block": 0}, "error": f"exit {r.returncode}: {tail}"}
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("keys", nargs="*", help="only these pages (full keys)")
     ap.add_argument("--board", default="", metavar="NAME", help="one board only (`main` is this config's own; another name is a folder of the boards folder); default: every board")
@@ -318,4 +319,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
