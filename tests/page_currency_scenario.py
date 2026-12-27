@@ -786,6 +786,11 @@ check("boards: …and says it when the server had nothing to remove", rc == 0 an
 BETA.write_text("{ cut short", encoding="utf-8")
 rc, out = clear("projects/delta")
 check("boards: another board's list that cannot be rewritten is exit 4, named, and left as it was", rc == 4 and str(BETA) in out and BETA.read_text(encoding="utf-8") == "{ cut short", (rc, out))
+BETA.write_text(json.dumps({"projects/delta": {S: E()}}), encoding="utf-8")
+BETA.parent.chmod(0)
+try: rc, out = clear("projects/delta")
+finally: BETA.parent.chmod(0o755)
+check("boards: a board whose state folder cannot be searched is exit 4 and named, not skipped", rc == 4 and str(BETA) in out and "PermissionError" in out and S in beta()["projects/delta"], (rc, out))
 BETA.unlink()
 # run with a board's own config, the home instance beside the boards folder is another board too
 for d in ("hub/store", "hub/state"): (T / d).mkdir()
