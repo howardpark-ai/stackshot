@@ -201,7 +201,7 @@ def _day_after(t: str, e: int, now: dt.datetime) -> tuple[int, Any, bool] | None
             raise _Ambiguous from None
     lead = re.match(_A_LEAD, a, re.I)
     nd = _states.named_dates(a[lead.end():][:40], now.date()) if lead else []
-    if nd and a[lead.end():].startswith(nd[0][0]):
+    if lead and nd and a[lead.end():].startswith(nd[0][0]):
         return e + lead.end() + len(nd[0][0]), nd[0][1], True
     if m := _A_EN_WD_RX.match(a):
         return e + m.end(), _wd_index(m["wd"]), True

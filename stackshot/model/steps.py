@@ -229,7 +229,7 @@ def mark_open(steps: list[dict[str, Any]], outcome: Any, by: str, at: float) -> 
     return [_with_of(_with_tag(_step(s["text"], st, by, at), _done_tag(tag_of(s), st)), s) if s["status"] == OPEN else dict(s) for s in steps]
 
 
-def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked: set[int] | list[int] = (), names: Callable[[str], bool] | None = None) -> list[int]:
+def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked: set[int] | list[int] | tuple[()] = (), names: Callable[[str], bool] | None = None) -> list[int]:
     """The positions of the open steps a close by one session would settle that another session still owes: open, not marked by the same call (`marked`: the positions done=[n] and dropped=[n] give), opening with a session's name
     (`names(opener)` says the name is the sender's: that step is the sender's to take, whoever wrote the line), not the owner's own step (the server makes it and his answer ticks it, and a close settles it) and not written by the sender (`own(writer)`; a line
     with no writer is the creator's, which `own` takes as the sender's). A line that names nobody owes nothing to anyone, so it never holds a close up."""
@@ -738,7 +738,7 @@ def settle_members(meta: dict[str, Any], before: dict[str, Any] | None, written:
 def open_members(meta: dict[str, Any] | None) -> list[str]:
     """The members who have an open step on the checklist (member_rows), each once, in the order of their steps' lines in next."""
     cl, _at, whose = member_rows(meta)
-    return list(dict.fromkeys(whose[i] for i in open_order(cl) if whose[i]))
+    return list(dict.fromkeys(w for i in open_order(cl) if (w := whose[i])))
 
 
 def member_for(text: Any, meta: dict[str, Any] | None = None) -> str:

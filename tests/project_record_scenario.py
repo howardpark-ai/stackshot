@@ -95,7 +95,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 from stackshot.projects import project_registry as _projects_registry
 _env.no_publish()
 check("start-time backfill: stamps every page with its existing id (none minted afresh), once", prj.stamp_registry() is True
@@ -392,12 +391,9 @@ check("anchors: remove by id", not _A.load().get("projects/alpha"), _A.load())
 try: _wt_anchors.stackshot_anchors(project="prj_00000000"); r6 = ""
 except ToolError as e: r6 = str(e)
 check("anchors: an unknown id is refused as an unknown project is", "names no page" in r6, r6)
-pushlog = T / "push.log"
-(T / "fakepush.py").write_text("import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
-                               f"open({str(pushlog)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+recorded = _env.push_log(T)
 r7 = _messaging._message(A_ID, "hello alpha, by id", "home-outsider")
-pushes = [json.loads(l) for l in pushlog.read_text().splitlines()] if pushlog.exists() else []
+pushes = recorded()
 from stackshot.router import routing
 check("message: to = the project's id is held for the router as to its key (every project is the router's), delivered to no session, the keeper's name included", r7.startswith("held for the router") and not pushes, (r7, pushes[-1:]))
 check("message: …and it is on the project's routing log under the key, with no recipient", any(n.get("label") == "message to projects/alpha" and n.get("live") is True and not n.get("to") for n in routing.read("projects/alpha")), routing.read("projects/alpha")[-1:])

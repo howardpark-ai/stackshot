@@ -424,9 +424,7 @@ def stall_rows():
         put(i, act=15, last=last)                                                  # written at B: the first step is due ten minutes after the pane went idle
         d = rd(i); d["metadata"]["last_activity"] = {"at": now0 - 20 * MIN - last * MIN + 20 * MIN, "kind": "step_done", "what": "step 1 done"}; (T / f"store/a/{i}.json").write_text(json.dumps(d))
     return B
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 handoff_svc.CLI_SESSIONS = T / "cli"
 for (_m, _n), _f in REAL.items(): setattr(_m, _n, _f)
 _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}

@@ -1158,18 +1158,13 @@ Covered:
     for d in ("store/a", "state/anchor-hub", "secrets", "touch", "repo", "brain/projects", "fleet/a"):
         (root / d).mkdir(parents=True, exist_ok=True)
     t = BASE
-    for key, val in (("repo", root), ("store", root / "store"), ("markdown", root / "board.md"), ("brain", root / "brain"), ("state", root / "state"), ("secrets", root / "secrets"), ("project_touch", root / "touch"),
-                     ("rules", root / "RULES.md"), ("timezone", "Asia/Dubai")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-    t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
     t, n = re.subn(r'(?m)^kind = "shared"[^\n]*\n', "", t, count=1); assert n == 1
-    (root / "stackshot.toml").write_text(t, encoding="utf-8")
+    _env.write(root, t, prefixes=True, rulebook=False)
     page = {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "name_line": "home-beta", "agents": {"home-beta-main": "talks"}, "status": "active", "board": [], "board_open": 0}
     (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page}}))
     (root / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
     (root / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (root / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(root / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(root / "fleet")); os.environ.pop("STACKSHOT_URL", None)
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
 
     from stackshot.core import config as cfg

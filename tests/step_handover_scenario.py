@@ -116,9 +116,7 @@ def fake_pr_merged(ref, now_, gh_st):
     gh_st[ref] = {"next": now_ + 300, "back": 0.0, "err": err, "merged": st == "merged"}
     return st == "merged", err
 checks_svc.pr_merged = fake_pr_merged
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+recorded = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -128,7 +126,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return recorded()
 def pushes_for(gid, to=None): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}") and (to is None or p[0] == U.get(to, to))]
 def mover_of(i): return _fleet_sessions_registry._session_label(telling.holder({**rd(i), "gid": f"a{i}"}))
 check("the fixture: home-builder is a front agent, home-one and home-two are background sessions with a pane, home-gone has none",
