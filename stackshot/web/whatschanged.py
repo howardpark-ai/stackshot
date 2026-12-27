@@ -4,7 +4,7 @@ For 7 days after a deploy that changes a tool's text, the brief carries one line
 
     stackshot changed on Tue Mar 3rd: <what>; see docs/design
 
-Nobody writes the <what>. tests/tool_text.snapshot.json holds the text of every tool (its parameters, its description, the labels of the lines it returns), and CI
+Nobody writes the <what>. tests/tool_text.snapshot/ holds the text of every tool (its parameters, its description, the labels of the lines it returns), and CI
 fails a pull request that changes a tool without it. When the server starts (`record`, called from server.py's start), the snapshot of the checkout it runs is compared
 with the copy kept from the last start that changed it, `<paths.state>/tool_text.released.json`: a difference becomes one entry, today's date and the generated summary
 (`summarize`), appended to `<paths.state>/tool_text.history.json`, and the copy is replaced. A deploy restarts the server whenever a tool changed, so the start is the
@@ -23,6 +23,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import atomic as _atomic
+from stackshot.web import snapshot_dir as _snapshot_dir
 
 HISTORY = "tool_text.history.json"
 RELEASED = "tool_text.released.json"
@@ -144,7 +145,7 @@ def record(snapshot: Path, today: dt.date | None = None, state_dir: Path | None 
     state_dir = state_dir or _cfg.state()
     today = today or dt.datetime.now(_cfg.tz()).date()
     try:
-        new = json.loads(snapshot.read_text(encoding="utf-8"))
+        new = _snapshot_dir.read(snapshot)
     except (OSError, ValueError) as e:
         return f"what changed: no snapshot to compare ({e.__class__.__name__})"
     if not isinstance(new, dict):

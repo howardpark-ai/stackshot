@@ -404,8 +404,8 @@ check("the stale-waits timer: 09:10 and 21:10 in the instance timezone, persiste
       rc == 0 and len(re.findall(r"(?m)^OnCalendar=\*-\*-\* (09|21):10:00 \S+$", tout)) == 2 and len(re.findall(r"(?m)^OnCalendar=", tout)) == 2 and "\nPersistent=true\n" in tout
       and "\nUnit=stackshot-stale-waits.service\n" in tout and "\nWantedBy=timers.target\n" in tout and "@" not in re.sub(r"(?m)^#.*$", "", tout), tout)
 rc, sout, _ = render_out(conf("stale-s.toml"), "stackshot-stale-waits.service")
-check("the stale-waits service: a oneshot running the all-boards module with the main config, a model lane, a project and X-Runs-With=servers once, and no [Install]",
-      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked --extra server python -m stackshot\.audit\.stale_waits_boards$", sout)
+check("the stale-waits service: a oneshot running the all-boards program with the main config, a model lane, a project and X-Runs-With=servers once, and no [Install]",
+      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked --extra server stackshot stale-waits$", sout)
       and re.search(r"(?m)^Environment=STACKSHOT_CONFIG=\S+$", sout) and len(re.findall(r"(?m)^X-Project=", sout)) == 1 and len(re.findall(r"(?m)^X-Model-Lane=", sout)) == 1
       and len(re.findall(r"(?m)^X-Runs-With=servers$", sout)) == 1 and "[Install]" not in sout, sout)
 SH = {**UENV, "HOME": str(T / "uhome-stale")}; sdir = T / "uhome-stale/.config/systemd/user"

@@ -59,7 +59,7 @@ holds that every reader takes it, and that an item without one reads as it alway
     from stackshot.service import wakes as wakes_svc, watching as watching_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
-    from stackshot.service import gates, telling
+    from stackshot.service import gates
     from stackshot.web.ui import render as UR
 
     H = 3600.0; DAY = 86400.0
@@ -254,7 +254,7 @@ holds that every reader takes it, and that an item without one reads as it alway
     logging.disable(logging.INFO)
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     def sitem(i, status="open", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": status, "updated": now - 10 * DAY,
                                                           "state_updated": now - 10 * DAY, "confirmed": now - 10 * DAY, "metadata": {"owner": U["home-owner"], "project": "projects/quill", "next": f"{BACK}: do it", **meta}}))
@@ -516,7 +516,6 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
     from stackshot.audit import audit as _audit_mod
-    from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
@@ -525,8 +524,7 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    real_tell = telling.tell_woken
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
     def wk(offset):                                     # a wake as a session writes it, minute resolution, in the instance timezone
         return time.strftime("%Y-%m-%dT%H:%M", time.gmtime(now0 + offset + ZONE_OFFSET))
 
@@ -655,7 +653,6 @@ def part_wait_reason():
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
     from stackshot.audit import audit as _audit_mod
-    from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
@@ -664,8 +661,7 @@ def part_wait_reason():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    real_tell = telling.tell_woken
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
     def wk(offset):                                     # a wake as a session writes it, minute resolution, in the instance timezone
         return time.strftime("%Y-%m-%dT%H:%M", time.gmtime(now0 + offset + ZONE_OFFSET))
 

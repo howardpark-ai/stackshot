@@ -269,6 +269,9 @@ push it. A project with a page and an agent (`agent-add`) gets a default mover f
   installs and starts the unit (and restarts the server): `doctor` only starts units while the server is
   down, so on a running instance it does not.
   Each receiver is independent; a missing token only disables that one.
+  Notion's webhook verification token is taken once, when none is stored; anchor-hub writes it to its log for you
+  to paste into the subscription form. To register again (a new subscription), remove the `"notion"` entry from
+  `<paths.state>/anchor-hub/watches.json`, run `systemctl --user restart anchor-hub`, then have Notion send it.
 - **A warm standby on a second machine.** `STACKSHOT_READ_ONLY=1` (a systemd drop-in on `stackshot.service` and
   `anchor-hub.service`) makes an instance read-only, for a board whose data directory is copied over from the
   live one: every write is refused, nothing runs in the background, and removing the drop-in and restarting
