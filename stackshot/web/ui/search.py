@@ -31,10 +31,15 @@ from stackshot.model import actor_names as _actors      # a session actor is no 
 from stackshot.web import i18n as _i18n
 from stackshot.web import search as _s
 from stackshot.web.search import (KINDS, LIMIT, MAX_Q, MIN_CHARS, REQUEST_ITEMS, TITLES, _corrupt, building, query, rebuild, standby_index, sync, terms)   # noqa: F401  — query and terms stay importable from here
+from stackshot.web.render import icon_href
 from stackshot.web.ui import under
+from stackshot.web.ui import brief_assets as _brief
 from stackshot.web.ui import kit as _ui
 from stackshot.web.ui import item_words as _words
-from stackshot.web.ui.render_state import one_read
+from stackshot.web.ui.render_chrome import _FAB_PAIR, _frame_open
+from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
+from stackshot.web.ui.render_parts import row_scripts
+from stackshot.web.ui.render_state import item_href, one_read, proj_top, rid
 from stackshot.core.text import one_line
 
 PAGE = 25                  # rows shown first, and added by each "Show more"
@@ -284,7 +289,6 @@ def newest_first(h: dict[str, Any]) -> tuple[float, int, str, str]:
 def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
     """The results page for `q` (drawn as the fleet tool's search page): the board's chrome, the query box and the When, Kind and State filters,
     the summary line, one newest-first list of rows and "Show 25 more". `opts` is the request's query parameters (see Filters). Escapes everything it draws."""
-    from stackshot.web.ui import render as R
     q = one_line(q)[:MAX_Q]
     f = parse(opts)
     ws = _s.words(q)
@@ -307,7 +311,7 @@ def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
     for i, h in enumerate(page_rows):
         if h["r"] is not None and h["r"]["gid"] not in state_of:
             state_of[h["r"]["gid"]] = board.state_kind(h["r"])
-        lis.append(_row(board, R, h, snips.get(h["rowid"], ""), ws, state_of, "se-new" if f.n > PAGE and i == f.n - PAGE else ""))
+        lis.append(_row(board, h, snips.get(h["rowid"], ""), ws, state_of, "se-new" if f.n > PAGE and i == f.n - PAGE else ""))
     left = len(pool) - len(page_rows)
 
     if rebuilding:
@@ -334,10 +338,10 @@ def results_html(board: Any, q: str, opts: Any = None, chips: str = "") -> str:
     title = _i18n.t("search.title", site=board.title) if short else _i18n.t("search.title_q", q=q, site=board.title)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{esc(title)}</title>'
-            f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + R._brief.HEAD + f'<style>{board._css()}</style></head>{R._frame_open()}{board.page_header(q=q, search_page=True, chips=chips)}'
+            f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
+            + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + _brief.HEAD + f'<style>{board._css()}</style></head>{_frame_open()}{board.page_header(q=q, search_page=True, chips=chips)}'
             f'<h1>{esc(_i18n.t("search.heading"))}</h1>{_controls(q, f, board.now, n_kind, n_state)}<div class="se-summary" role="status">{note}</div>{results}{more}</main>'
-            + board.panel_tail() + R._brief.panel_html() + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + R.row_scripts(f'<script>{R._brief.JS}</script>') + '</body></html>')      # a hit's title opens the item in the side panel on this page (ui/brief_assets.py), as on the home and the Closed review
+            + board.panel_tail() + _brief.panel_html() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + row_scripts(f'<script>{_brief.JS}</script>') + '</body></html>')      # a hit's title opens the item in the side panel on this page (ui/brief_assets.py), as on the home and the Closed review
 
 
 def _empty_hint(hits: list[dict[str, Any]], in_window: list[dict[str, Any]], f: Filters, bounded: bool, n_kind: dict[str, int], n_state: dict[str, int]) -> str:
@@ -372,14 +376,14 @@ def _controls(q: str, f: Filters, now: datetime.datetime, n_kind: dict[str, int]
             f'<noscript><button type="submit" class="b">{esc(_i18n.t("search.apply"))}</button></noscript></form>{_JS}{_HINT_JS}')
 
 
-def _row(board: Any, R: Any, h: dict[str, Any], snip: str, ws: list[str], state_of: dict[str, str], li_id: str) -> str:
+def _row(board: Any, h: dict[str, Any], snip: str, ws: list[str], state_of: dict[str, str], li_id: str) -> str:
     """One hit as a row: its kind label, the item's state tag where it has one, `#id title` (the typed words marked), how long ago it changed at the right, a who line, and the excerpt behind the guide line."""
     kind, r, x = h["kind"], h["r"], h
     kt = f'<span class="ktag">{esc(_i18n.t("search.row." + kind))}</span>'
     age = board.stamp(datetime.datetime.fromtimestamp(h["t"], board.now.tzinfo), "ir-age") if h["t"] else ""
     detail = _mark(snip) if "\x02" in snip else ""                  # a match in the title is marked in the title; the excerpt only when it holds one
     if kind in ("item", "history"):
-        pk = R.proj_top(r)       # the project it shows is the top-level one (an item on a sub-page reads as its project)
+        pk = proj_top(r)       # the project it shows is the top-level one (an item on a sub-page reads as its project)
         proj = esc(board.proj_label(pk)) if pk else ""
         grp = "" if pk else esc(board.item_group(r))          # the group once: proj_label already names it (a leading "work/" on a multi-scope instance) when there is a project; an item with none still gets it here
         proj = " · ".join(x for x in (grp, proj) if x)
@@ -391,7 +395,7 @@ def _row(board: Any, R: Any, h: dict[str, Any], snip: str, ws: list[str], state_
             bits = [esc(_i18n.t("search.updated_by", who=by)) if by else "", esc(board.when(h["t"])) if h["t"] else "", proj]
         with _words.drawing(r):      # the title in the reader's language; the match and the excerpt are of the original
             subj = board.bare(_words.tr(r.get("subject") or ""))
-        return _ui.row(tag_html=kt + " " + _ui.tag(state_of[r["gid"]]), href=R.item_href(r), rid=R.rid(r), title=subj, title_html=_hl(subj, ws), age_html=age,
+        return _ui.row(tag_html=kt + " " + _ui.tag(state_of[r["gid"]]), href=item_href(r), rid=rid(r), title=subj, title_html=_hl(subj, ws), age_html=age,
                        who_html=" · ".join(b for b in bits if b), detail_html=detail, li_class="srow", li_id=li_id, new_tab=False)
     idat = f' id="{li_id}"' if li_id else ""
     if kind == "project":

@@ -675,7 +675,7 @@ def part_live_registry():
     from stackshot.core import roster as R
     from stackshot.projects import roster_read as RD
     from stackshot.service import telling as TL
-    from stackshot.tools import page_agent_report as PAR
+    from stackshot.audit import page_agents as PAR
 
     def front(): return {"mandate_line": "talks to the member", "role": "front"}
     def back(): return {"front": False, "mandate_line": "builds it", "role": "builder"}

@@ -1,0 +1,134 @@
+:root{--bw:min(__DEF__px,48vw)}
+li.irow.is-open{background:var(--selbg);box-shadow:0 0 0 2px var(--acc)}
+li.irow.hrow.sent>.ir-top,li.irow.hrow.sent>.ir-det{opacity:.45}
+li.irow.hrow>.bnote{clear:both}
+.bdismiss,.bnote .bdismiss,.aerr .bdismiss{margin-left:6px;font-size:13px}
+#brief{position:fixed;z-index:30;top:0;right:0;bottom:0;width:var(--bw);display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 24px -18px rgba(0,0,0,.45);outline:0}
+#brief-resize{position:absolute;z-index:4;top:0;bottom:0;left:-4px;width:8px;cursor:col-resize;touch-action:none;background:transparent;outline:0}
+#brief-resize::after{content:'';position:absolute;top:0;bottom:0;left:3px;width:2px;background:var(--acc);opacity:0}
+#brief-resize:hover::after,#brief-resize:focus-visible::after,body.brief-resizing #brief-resize::after{opacity:1}
+body.brief-resizing{user-select:none;-webkit-user-select:none;cursor:col-resize}
+body.brief-resizing iframe{pointer-events:none}
+#brief[hidden],#brief-scrim[hidden],#brief-toast[hidden]{display:none}
+.brief-top{flex:none;background:var(--card)}
+.bgrab{display:none}
+.brief-bar{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:10px 16px 0}
+.brief-bar .b{flex:none;min-height:32px;padding:3px 9px;white-space:nowrap}
+@media(pointer:coarse){.brief-bar .b{min-width:44px;min-height:44px}}
+#brief-main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+#brief-totop{position:absolute;right:20px;bottom:20px;z-index:3}      /* the script raises it above the answer bar */
+.bload{margin:0;padding:20px 16px;color:var(--mut)}
+.bfail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:20px 16px}
+.bfail>p{flex:1 0 100%;margin:0}
+.bfail a.b{text-decoration:none}
+.bchanged{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--warn);background:var(--card);font-size:13px}
+.bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
+.bcorner{position:absolute;top:4px;right:4px;z-index:3;display:flex;align-items:center;gap:2px}.bcorner .xp-pop{left:auto;right:0}
+.bhead{flex:none;position:relative;padding:4px 16px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+/* the corner's buttons share the project line's row, so the title under it keeps the head's whole width */
+.bhead .ir-proj{display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;min-height:28px;margin:0;padding-right:24px}
+.bhead>.ir-top:first-child{padding-right:24px}.bhead:has(.iorig) .ir-proj,.bhead:has(.iorig)>.ir-top:first-child{padding-right:52px}
+@media(pointer:coarse){.bhead .ir-proj{min-height:44px}.bhead .ir-proj,.bhead>.ir-top:first-child{padding-right:40px}.bhead:has(.iorig) .ir-proj,.bhead:has(.iorig)>.ir-top:first-child{padding-right:84px}}
+.bhead .ir-top{margin:0;font-family:inherit;font-size:15px;line-height:22px;font-weight:inherit}
+.bhead .ir-link:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(pointer:coarse){.bhead .ir-link{padding:15px 0}li.irow.hrow a.ir-link{padding:11px 0}}
+.bq{display:flex;align-items:flex-start;gap:4px;margin:0;font-size:16px;font-weight:600;line-height:1.45}
+.bq>span{min-width:0}
+.bstate{margin:6px 0 0;font-size:14px;color:var(--mut)}
+.nl{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:0 0 4px}
+.nwhat{margin:0 0 10px}.nwhat .nl{display:inline;margin-right:6px}
+.ng{margin:0;font-size:15px;line-height:1.5;font-weight:600;color:var(--fg)}
+.bbody ol.tl{list-style:none;margin:6px 0 14px;padding:0}
+.bbody .tl>li{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:8px;padding:0 0 10px 18px;margin:0;font-size:14px;line-height:1.5;list-style:none}
+.tl>li::before{content:'';position:absolute;left:3px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--ibd);box-sizing:border-box}
+.tl>li::after{content:'';position:absolute;left:7px;top:17px;bottom:-4px;width:1px;background:var(--line)}
+.tl>li:last-child::after{display:none}
+.tt{font-size:12px;color:var(--mut);line-height:21px;font-variant-numeric:tabular-nums}
+.tx{min-width:0;color:var(--fg)}
+.tl>li.more::before{display:none}
+.tl .more summary,.nbox .bev>summary,.bback-old>summary{cursor:pointer;color:var(--mut);font-size:13px}
+.tl .more summary{list-style:none;position:relative;margin-left:-66px;padding-left:66px;line-height:21px}
+.tl .more summary::-webkit-details-marker{display:none}
+.tl .more summary::before{content:'▸';position:absolute;left:0;top:0;z-index:1;width:15px;text-align:center;line-height:21px}
+.tl .more details[open]>summary::before{content:'▾'}
+.tl .more summary:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:4px}
+.tl .more details p{margin:6px 0 0;font-size:13px;color:var(--mut)}
+@media(pointer:coarse){.nbox .bev>summary,.bback-old>summary{min-height:44px;display:flex;align-items:center;gap:4px}.nbox .bev>summary::before,.bback-old>summary::before{content:'▸'}.nbox .bev[open]>summary::before,.bback-old[open]>summary::before{content:'▾'}.tl .more summary{min-height:44px;display:flex;align-items:center}.tl .more summary::before{top:50%;transform:translateY(-50%)}}
+.bbody .tl>li.now,.bbody .tl>li.end{grid-template-columns:minmax(0,1fr);row-gap:4px}
+.tl>li.now::before{left:0;top:12px;width:15px;height:15px;background:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+.tl>li.now::after{top:30px}
+.tl>li.end::before{left:0;top:3px;width:15px;height:15px;background:var(--fg)}
+.tl>li.nx::before{background:var(--bg);border:2px dashed var(--mut);width:11px;height:11px;left:2px}
+.tl>li.nx .tx{color:var(--mut)}
+.nbox{border:1px solid var(--ibd);border-radius:10px;padding:10px 12px;background:var(--card);color:var(--fg)}
+.nbox.you{border:2px solid var(--acc)}.nbox.you>.nl{color:var(--acc);font-size:13px}
+.nq{margin:0;font-size:16px;font-weight:600;line-height:1.45}
+.nr{margin:6px 0 0;font-size:14px;line-height:1.5}.nr.warnline{color:var(--warn)}
+.bbody .nbox .iask{margin:0;padding:0;border:0;border-radius:0;background:transparent}
+.nbox .bpart{margin:0 0 8px}.nbox .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+.nbox .bev{margin:6px 0 0;font-size:13px}
+.bback-old{margin:0 0 14px}.bback-old>.bbrief{margin-top:8px}
+.bitem .istep{display:flex;align-items:flex-start;gap:4px}
+.bitem .istep>.istepbody{flex:1 1 auto;min-width:0;margin-top:0}
+.bitem .istep>.xp{flex:none;margin-top:4px}
+@media(pointer:coarse){.bitem .istep>.xp{margin-top:-4px}}
+.bbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;padding:12px 16px 0;overflow-wrap:anywhere}
+.bbody>*{flex:none;min-width:0}
+.bbody::after{content:'';order:1;flex:none;height:20px}
+.bfacts{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--mut)}
+.bitem .iask .breco{margin:6px 0 0;font-size:14px;line-height:1.5}
+.bitem .iask .iopts{margin-top:8px}
+.bsent .bnext,.bsent .bretry{margin:10px 8px 14px 0}
+.bheld{margin:0 0 14px}
+.bheld .dhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.bheld .dhead button.copy{margin-left:0}
+.bbody>form.ianswer[data-cards]{display:contents}
+.bbody>form.ianswer[data-cards]>.acards{margin-bottom:14px}
+.bbody .bfoot,.bbody>form.ianswer:not([data-cards]){order:2;position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:8px 16px calc(10px + env(safe-area-inset-bottom));border:0;border-top:2px solid var(--line);border-radius:0;background:var(--card)}
+.bbody .nbox>form.ianswer{margin:10px 0 0;padding:0;border:0;border-radius:0;background:transparent}
+.bbody .nbox>form.ianswer[data-cards]{display:contents}
+.bbody .nbox>form.ianswer[data-cards]>.acards{margin:10px 0}
+.bbody .nbox .bfoot,.bbody .nbox>form.ianswer:not([data-cards]){position:sticky;bottom:0;z-index:2;margin:10px -12px -10px;padding:8px 12px calc(10px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--line);border-radius:0 0 8px 8px;background:var(--card)}
+.bitem .bfoot label,.bbody>form.ianswer:not([data-cards])>label,.bbody .nbox>form.ianswer:not([data-cards])>label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bitem .abtns,.bitem .abtns-send{align-items:center}
+.bitem.justsent form[data-comment-only]{display:none}
+#brief-toast{position:fixed;left:50%;bottom:24px;z-index:32;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0;padding:10px 16px;border:1px solid var(--ibd);border-radius:8px;background:var(--card);color:var(--fg);font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.22);overflow-wrap:anywhere}
+#brief-scrim{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.42)}
+body.brief-open::after{display:none}
+@media(min-width:800px){body.brief-open #layout,body.panel-pin.brief-open #layout{padding-right:var(--bw)}
+body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open{visibility:hidden}
+body.brief-open #reload,body.brief-open #totop{right:calc(var(--bw) + 20px)}      /* the page's pair stays in use, left of the panel */
+#brief-scrim{display:none}}
+@media__NARROW__{#brief-resize{display:none}
+body.brief-open #panel-open{visibility:hidden}
+#brief{top:auto;left:0;width:auto;height:92vh;height:92dvh;border-left:0;border-radius:16px 16px 0 0;overflow:hidden}
+.brief-top,#brief .bhead{touch-action:none;user-select:none;-webkit-user-select:none}
+.bgrab{display:block;width:44px;height:5px;margin:0 auto;border-radius:3px;background:var(--ibd);position:relative;top:6px}
+.brief-bar{flex-wrap:wrap;gap:4px;padding:12px 8px 0}
+.brief-bar .b{min-width:44px;min-height:44px;padding:3px 8px}
+.bitem form.ianswer textarea{font-size:16px}
+.bitem .bfoot{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
+.bitem .bfoot>*{grid-column:1/-1}
+.bbody .tl>li.now{margin-right:-8px}      /* on a 360 px phone the step form in the box stays 300 px or wider, so its chip stays left of the composer */
+.bbody .nbox .bfoot,.bbody .nbox>form.ianswer:not([data-cards]){padding-left:6px;padding-right:6px}
+html.sheet,html.sheet body{overflow:hidden}}
+main.briefpage{overflow-wrap:anywhere}
+#brief-page>.bitem{margin-top:12px;border:1px solid var(--line);border-radius:12px}
+#brief-page>.bchanged{box-sizing:border-box}
+#brief-page .bhead{border-radius:12px 12px 0 0;position:sticky;top:var(--bhd,var(--hdr,0px));z-index:4}
+#brief-page .bbody{flex:none;overflow:visible}
+#brief-page .bfoot,#brief-page .bbody>form.ianswer:not([data-cards]){border-radius:0 0 12px 12px}
+body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
+.bbody .bcanvas{flex:none;display:flex;flex-direction:column;margin:10px 0 0}
+.bcanvas>iframe{flex:none;width:100%;height:360px;border:0;border-radius:8px;box-shadow:0 0 0 1px var(--line);background:transparent}      /* no scroll box of its own: the page reports its height and the script sets it (360 px until then); */      /* the frame takes the board's color-scheme (inherited), so its backdrop matches the theme the page is served in */
+.bbody .bcanvas-older{margin:10px 0 0;font-size:13px}.bcanvas-older>summary{cursor:pointer;color:var(--mut);min-height:28px}.bcanvas-older>.bcanvas{display:flex;flex-direction:column;margin:8px 0 0}
+.bsent .bnow{margin:4px 0 0;font-size:13px;color:var(--mut)}
+.bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
+@media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
+.bbody .bbrief{margin:0;font-size:14px;line-height:1.5}
+.bbrief .bpart{margin:0 0 8px}.bbrief .bpart:last-child{margin-bottom:0}
+.bbrief .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.bbrief .bpart-question .bpt{font-size:16px;font-weight:600;line-height:1.45}
+.bbrief .bpt{overflow-wrap:anywhere}
+.bbrief>.xp{margin-top:4px}
+.bbody .iask,.bbody .draft{margin-bottom:14px}.bbody .isent{margin-bottom:12px}

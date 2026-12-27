@@ -6,8 +6,8 @@
 What it checks:
   * the file parses, its top level is an object, every key and every value is a string;
   * each value is a plain template: balanced braces, every field a plain identifier (no `{}`, `{a.b}`, `{a[0]}`, `{a!r}`, `{a:>4}`);
-  * for a key some call passes by a literal (`t("key", name=...)`, `_t`, `i18n.t`, `_i18n.t` in Python, and `SST('key', {name: ...})` in the page scripts
-    held in Python strings), the value's fields are exactly the names that call passes. A call that spreads (`**fields`) or passes a non-literal object is not checked.
+  * for a key some call passes by a literal (`t("key", name=...)`, `_t`, `i18n.t`, `_i18n.t` in Python, and `SST('key', {name: ...})` in the page scripts,
+    whether held in Python strings or kept as `*.js` files under stackshot/), the value's fields are exactly the names that call passes. A call that spreads (`**fields`) or passes a non-literal object is not checked.
 A key with no literal call site (it is built at run time, or read from a table) gets only the template check.
 """
 from __future__ import annotations
@@ -107,7 +107,7 @@ def object_keys(s: str, i: int) -> set[str] | None:
 
 
 def script_calls(path: Path) -> list[tuple[str, set[str] | None, int]]:
-    """(key, fields passed or None when unknown, line) of each `SST('key', {...})` in a file's text (the page scripts are strings in Python files)."""
+    """(key, fields passed or None when unknown, line) of each `SST('key', {...})` in a file's text (a page script is a string in a Python file or a .js file of its own)."""
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
@@ -123,6 +123,16 @@ def script_calls(path: Path) -> list[tuple[str, set[str] | None, int]]:
             k += 1
         out.append((m.group(2), object_keys(text, k) if k < len(text) and text[k] == "{" else None, line))
     return out
+
+
+def sources(root: Path) -> list[Path]:
+    """The files under stackshot/ that hold call sites: Python, and the page scripts kept as files."""
+    return sorted(p for g in ("*.py", "*.js") for p in (root / "stackshot").rglob(g))
+
+
+def calls(path: Path) -> list[tuple[str, set[str] | None, int]]:
+    """The call sites of one source file: the page-script ones, and in a Python file its `t()` calls too."""
+    return (python_calls(path) if path.suffix == ".py" else []) + script_calls(path)
 
 
 def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -154,9 +164,9 @@ def check(root: Path) -> list[str]:
             problems.append(f"{CATALOG}: {k}: not a plain template (unbalanced brace, positional or non-identifier field, conversion or format spec)")
         else:
             fields[k] = f
-    for py in sorted((root / "stackshot").rglob("*.py")):
-        rel = py.relative_to(root).as_posix()
-        for key, passed, line in python_calls(py) + script_calls(py):
+    for path in sources(root):
+        rel = path.relative_to(root).as_posix()
+        for key, passed, line in calls(path):
             if key not in fields or passed is None:
                 continue
             if passed != fields[key]:
