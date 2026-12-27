@@ -199,7 +199,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     if len(step) > _states.LINE_MAX:      # …and the step field's own limit, which a line with a long link can pass the gate above and still break
         return {}, (400, {"error": f"step is one line of at most {_states.LINE_MAX} characters — got {len(step)}; say what the mover does in one line"})      # a lead found on a sibling page is on none of this page's lists
     if then not in agents:
-        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map) nor the board's back agent: " + ", ".join(sorted(agents))})
+        return {}, (400, {"error": f"then {then!r} is not the board's back agent nor an agent listed on {key}'s page (its agents map): " + ", ".join(sorted(agents))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]
     subject = _svcstore._shown_ids(subject)
     while (hit := next((b for b in prefixes if subject.startswith(b) and (len(subject) == len(b) or subject[len(b)].isspace() or any(subject[len(b):].startswith(o) for o in prefixes))), "")):
