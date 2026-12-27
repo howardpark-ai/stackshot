@@ -157,11 +157,12 @@ CREDS = (".claude/.credentials.json", ".claude.json", ".claude-second/.credentia
          ".config/stackshot/boards/b/secrets/brain-db.password", ".config/stackshot/boards/b/secrets/frontdoor.token",
          ".config/stackshot/boards/b/secrets/frontdoor-verify.key", ".config/stackshot/boards/b/secrets/client-tokens/laptop.token",
          ".config/stackshot/boards/b/secrets/a-later-file", ".config/stackshot/boards/b/gbrain/.gbrain/config.json", ".gbrain/config.json",
-         "brain/.gbrain-owner.json", ".cache/stackshot/a-later-file")
+         "brain/.gbrain-owner.json", ".cache/stackshot/a-later-file",
+         ".config/stackshot/jobs/a-later-file")
 MINE = (".config/stackshot/stackshot.toml", ".config/gh/config.yml", ".ssh/known_hosts", "work/notes.txt", "work/slides.key", "work/.env", "work/a b\nc", ".claude/history.jsonl",
         ".config/stackshot/stackshot.toml.bak", ".config/stackshot/client.url", ".config/stackshot/locales/ko.json", ".config/stackshot/boards/b/stackshot.toml",
         ".config/stackshot/boards/b/data/board-data/next-id", ".config/stackshot/boards/b/pages/projects/page.md", ".cache/stackshot/test-venv/pyvenv.cfg",
-        "work/repo/.config/stackshot/example.json")
+        ".config/stackshot/jobs/stackshot.toml", "work/repo/.config/stackshot/example.json")
 
 
 def filesystem(path, files, links=(), label="stackshot-home", uuid="11111111-2222-3333-4444-555555555555", deleted=False):

@@ -274,7 +274,7 @@ Left out, wherever under `/home` they are:
 - `.credentials.json*`, `.claude.json*` (Claude Code's sign-in, the connectors' tokens and settings)
 - `client.token`, `client-tokens/*.token`, `agent-keys/` (machine tokens and agents' keys; `vm/keys.py` issues a VM's again)
 - in an account's `.config/stackshot/`, stackshot's secrets folder: every file and folder but `*.toml*`, `client.url`, `plugin.json`,
-  `test-launcher`, `clean-text-deny`, `frontdoor-members.json`, `translate-names.json`, `locales/` and `boards/`. That covers
+  `test-launcher`, `clean-text-deny`, `frontdoor-members.json`, `translate-names.json`, `locales/`, `boards/` and `jobs/stackshot.toml`. That covers
   `github-tokens.json`, `clients.json`, `keys*.json`, `oauth.env`, `*.key`, `*.token`, `portal/`, `anchor-hub/`, `render-cookie*`
 - `.config/stackshot/boards/<name>/secrets/`, whole (a hosted board's own secrets; the rest of the board's folder is kept)
 - in any `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`

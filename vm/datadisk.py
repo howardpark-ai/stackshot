@@ -30,7 +30,7 @@ CREDENTIALS = (
 # unless named here; its cache folder keeps no file of its own. Both are those of an account's home folder
 SETTINGS, CACHE = (".config", "stackshot"), (".cache", "stackshot")
 SETTINGS_KEPT = ("*.toml*", "client.url", "plugin.json", "test-launcher", "clean-text-deny", "frontdoor-members.json", "translate-names.json",
-                 "locales", "boards")
+                 "locales", "boards")          # and jobs/stackshot.toml, the settings beside a jobs-only sign-in
 PATTERNS = tuple(pattern.split("/") for pattern in CREDENTIALS)
 ENTRY = re.compile(r"/([0-9]+)/([0-7]{6})/[0-9]+/[0-9]+/([^/]*)/[0-9]*/\n")      # one line of `debugfs ls -p`: inode, mode, name
 
@@ -49,7 +49,7 @@ def unlisted(under):
     """the same for stackshot's two folders, where a file is left out unless it is known to hold no secret. Below a folder that is left out
     the pattern ends in `*`: a link there goes with it, while one that stands in the folder's own place is refused"""
     folder, rest = under[:2], under[2:]
-    if rest and folder == SETTINGS and not any(fnmatch.fnmatchcase(rest[0], kept) for kept in SETTINGS_KEPT):
+    if rest and folder == SETTINGS and rest != ("jobs", "stackshot.toml") and not any(fnmatch.fnmatchcase(rest[0], kept) for kept in SETTINGS_KEPT):
         return [*SETTINGS, rest[0], "*"] if len(rest) > 1 else [*SETTINGS, rest[0]]
     return [*CACHE, rest[0]] if len(rest) == 1 and folder == CACHE else None
 
