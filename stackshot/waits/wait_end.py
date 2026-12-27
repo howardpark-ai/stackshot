@@ -42,6 +42,7 @@ from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _watch
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line
+from stackshot.core.nums import number_or_zero
 
 ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT = "item", "pr", "box", "url", "stored", "delivery", "event"
 KINDS = (ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT)
@@ -221,6 +222,7 @@ _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
 _BARE_PR = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?(\d+)\b)|(?<![\w/#-])#(\d+)\b", re.I)      # a # after a word character or a hyphen is no bare PR: ab-#7 is a board id (a board name may end in a hyphen)
 _EV_RELEASED = re.compile(r"\b(?:released?|live|ship(?:s|ped)?|deploy(?:s|ed)?|go(?:es)?\s+live)\b|\ub9b4\ub9ac\uc2a4|\ubc30\ud3ec|\ucd9c\uc2dc", re.I)      # the Korean: release, deploy, launch
 _EV_MERGED = re.compile(r"\b(?:merged?|merges|lands?|landed)\b|\uba38\uc9c0|\ubcd1\ud569", re.I)      # the Korean: merge (loanword), merge (own word)
+_RELEASE_NAME = re.compile(r"\b(?:release|deploy(?:ment)?|live)[\s-]+(?:fix|script|job|workflow|gate|check|queue|pipeline|change|pr|step|tool(?:ing)?|bug)\b", re.I)      # a release word that only names what is changed ("the merge of the deploy fix")
 _WAIT_WORD = re.compile(r"\b(?:wait(?:s|ing)?|await(?:s|ing)?|pending)\b|\ub300\uae30|\uae30\ub2e4", re.I)      # the plain waiting words (wait, await, pending; Korean: wait, wait for): a status line that names a pull request with one and with no merge or release word waits for its merge
 _PURE_WAIT = re.compile(
     r"wait(?:s|ing)?\s+(?:for|on|until)\s+(?:the\s+)?(?:(?:PR|pull request)\s*)?(?:#\d+|[\w.-]+/[\w.-]+#\d+|https?://github\.com/\S+?/pull/\d+)"
@@ -282,9 +284,21 @@ def _pr_event(body: str) -> str:
     return _sp.PR_RELEASED if rel else _sp.PR_MERGED if mer else ""
 
 
+def stamped(meta: dict[str, Any], *fields: str) -> dict[str, float]:
+    """The pull requests an item records under `fields` (merged_at, merged_seen, live_at, live_seen) → {key under the repository's current name: its time, 0 where the field keeps none}."""
+    out: dict[str, float] = {}
+    for field in fields:
+        stored = meta.get(field)
+        for k in stored if isinstance(stored, (dict, list)) else ():
+            repo, _, n = str(k).rpartition("#")
+            key = f"{_cfg.canon_repo(repo)}#{n}"
+            out[key] = max(out.get(key, 0.0), number_or_zero(stored[k]) if isinstance(stored, dict) else 0.0)
+    return out
+
+
 def awaited_prs(kind: str, anchor: Any, event: Any, own_repo: str = "") -> tuple[frozenset[str], str]:
     """What pull requests a stored anchor or event wait waits for → ({"owner/repo#n"}, pr_merged | pr_released); (frozenset(), "") when it names none that can be told apart. An event wait: the one its
-    phrase names (a bare #n is `own_repo`'s). An anchor wait: the pull request its anchor is; else every one its event words name (a bare #n is the anchor's repository's), released when they name a release."""
+    phrase names (a bare #n is `own_repo`'s). An anchor wait, only where its event words name a merge or a release: the pull request its anchor is (an issue is none); else every one the words name (a bare #n is the anchor's repository's)."""
     if kind == "event":
         try:
             spec = _ew.resolved(_ew.parse(event), own_repo, _cfg.canon_repo)
@@ -294,13 +308,17 @@ def awaited_prs(kind: str, anchor: Any, event: Any, own_repo: str = "") -> tuple
     if kind != "anchor":
         return frozenset(), ""
     words = str(event or "")
-    what = _sp.PR_RELEASED if _EV_RELEASED.search(words) else _sp.PR_MERGED
-    aid = _anc.anchor_id(_anc.split_fragment(str(anchor or ""))[0]) or ""
+    if not (_EV_MERGED.search(words) or _EV_RELEASED.search(words)):
+        return frozenset(), ""      # "a maintainer's reply": the wait is for no merge, whatever its anchor is
+    what = _sp.PR_RELEASED if _EV_RELEASED.search(_RELEASE_NAME.sub(" ", words)) else _sp.PR_MERGED
+    url = _anc.split_fragment(str(anchor or ""))[0]
+    aid = _anc.anchor_id(url) or ""
     repo, _, n = aid.removeprefix("github:").partition("#") if aid.startswith("github:") else ("", "", "")
-    if n:
+    issue = bool(n) and "/issues/" in url
+    if n and not issue:
         return frozenset({f"{_cfg.canon_repo(repo)}#{int(n)}"}), what
     repo = repo.partition("@")[0]
-    refs = [(r or repo, num) for r, num, _at in pr_refs(words)]
+    refs = [(r or repo, num) for r, num, _at in pr_refs(words) if not (issue and num == int(n) and _cfg.canon_repo(r or repo) == _cfg.canon_repo(repo))]
     if not refs or not all(r for r, _num in refs):
         return frozenset(), ""
     return frozenset(f"{_cfg.canon_repo(r)}#{num}" for r, num in refs), what

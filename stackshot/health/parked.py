@@ -22,7 +22,6 @@ import re
 from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
-from stackshot.core import config as _cfg
 from stackshot.core import store as _store
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
@@ -92,11 +91,8 @@ def happened(item: dict[str, Any], kind: str, anchor: str, event: str, since: fl
     merged since. A merge of any other pull request tied to the item says nothing. A release, a wait that names no pull request and any other event are not stored on the item, so they read as not yet."""
     from stackshot.service import released_live as _rlive  # noqa: PLC0415
     keys, what = _wend.awaited_prs(kind, anchor, event, _rlive.own_repo())
-    stored = (item.get("metadata") or {}).get("merged_at")
-    if what != _ew.PR_MERGED or not isinstance(stored, dict):
-        return False
-    merged = {_cfg.canon_repo(str(k).rpartition("#")[0]) + "#" + str(k).rpartition("#")[2]: _la_float(v) for k, v in stored.items()}
-    return all(k in merged for k in keys) and max(merged[k] for k in keys) > since
+    merged = _wend.stamped(item.get("metadata") or {}, "merged_at")
+    return what == _ew.PR_MERGED and all(k in merged for k in keys) and max(merged[k] for k in keys) > since
 
 
 def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float, items: dict[str, dict[str, Any]] | None = None, gid: str = "",
