@@ -5,6 +5,7 @@ How it works: docs/script-notes.md, "tools/registry_agents_backfill.py".
     uv run --extra server python -m stackshot.tools.registry_agents_backfill [--apply]    a dry run unless --apply
     ... --add NAME --board BOARD [--apply]    ... --remove NAME [--apply]                 rows of project-less agents
 
+The backfill's --apply inserts, updates and deletes rows of `agents` and `projects` in one transaction.
 Run it under the front door's config. The database password is never printed.
 """
 from __future__ import annotations
