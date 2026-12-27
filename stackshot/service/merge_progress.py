@@ -188,17 +188,11 @@ def announce(gid: str, it: dict[str, Any], meta: dict[str, Any], key: str, word:
     sid = _hooks().session_id(mover)
     if not sid:
         return f"its mover {mover} has no session"
-    keys, what = _wend.awaited_prs(_watch.stored_kind(meta), meta.get("wait_anchor"), meta.get("wait_event"), _rlive.own_repo())
-    live = what == _ew.PR_RELEASED
-    done = _wend.stamped(meta, LIVE_AT, "live_seen") if live else {key: 0.0, **_wend.stamped(meta, MERGED_AT, "merged_seen")}
-    left = sorted(keys - set(done))
-    if not keys or (key in keys and not live and not left):
-        says = "the step that waited on it may be done. Check it and mark the step if it is."
-    elif not left:
-        says = f"{', '.join(_rlive.pr_shown(k) for k in sorted(keys))} had already {'gone live' if live else 'merged'}, so the item's wait on that is over. Check the step that waited on it."
+    if _wend.merge_awaited(meta, _rlive.own_repo()) == key:
+        says = f"{ref} {word} at {at}; the step that waited on it may be done. Check it and mark the step if it is."
     else:
-        says = f"the item waits for {', '.join(_rlive.pr_shown(k) for k in left)} to {'go live' if live else 'merge'}, which this merge alone is not. Check whether a step depended on this one."
-    text = f"[stackshot] {_gh.shown(gid)}: {ref} {word} at {at}; {says} {_anc.notice_title(it)} \u2192 {_telling.notice_link(gid)}"
+        says = f"{ref} {word} at {at}. Check whether a step waited on this merge alone, and mark it if it is done."
+    text = f"[stackshot] {_gh.shown(gid)}: {says} {_anc.notice_title(it)} \u2192 {_telling.notice_link(gid)}"
     def send() -> Any:
         return _telling.tell_woken(gid, sid, text, tag="release")
     send.told = (gid, sid)      # type: ignore[attr-defined]  # the pair a wake that ends a wait on the same event must not tell again

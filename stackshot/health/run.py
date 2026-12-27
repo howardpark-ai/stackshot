@@ -14,7 +14,7 @@ The first run on a board only records when it ran (`_pass.since`): no clock star
 Gates, as the stall pass has them: `[health] mode` (off | shadow | on; shadow journals what it would do and sends and writes nothing), the stall pass switched on and not paused, the board not paused, the instance not a read-only copy.
 
 Journal lines (stderr): `health: <gid> trigger A: no progress <m> min, mover <x>, pane <p>` · `health: <gid> woke <to> (rung <r>)` · `health: <gid> rerouted <from> -> <to> (rung <r>)` ·
-`health: <gid> raised: <m> min with no move` · `health: <gid> not raised: already raised at <t>` · `health: <gid> parked with nothing behind it: <why>`; the last line of stdout is the board's summary `<n> items, A=<a> B=<b> calls=<c>` (and `, parked <n>` when the third look listed some)."""
+`health: <gid> raised: <m> min with no move` · `health: <gid> not raised: already raised at <t>` · `health: <gid> parked, check its wait: <why>`; the last line of stdout is the board's summary `<n> items, A=<a> B=<b> calls=<c>` (and `, parked <n>` when the third look listed some)."""
 from __future__ import annotations
 
 import argparse
@@ -438,7 +438,7 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
             if opts.item and gid != opts.item:
                 continue
             out["parked"].append([gid, why])
-            line = f"{gid} parked with nothing behind it: {why}"
+            line = f"{gid} parked, check its wait: {why}"
             _say(f"health: {line}")
             if opts.dry_run:
                 opts.plan.append(line)

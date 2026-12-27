@@ -19,6 +19,7 @@ store, a fake clock, the panes and the notices replaced by recordings, no networ
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
+import _awaited_merge_cases as AWAITED
 tmp = _scratch.mkdtemp(prefix="bhealth-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 (T / "home/.claude/sessions").mkdir(parents=True)
@@ -481,7 +482,7 @@ check("12 a held item with no basis and an open step of a session is listed", "g
 check("12 the reason is in everyday words and names the step", "nothing on it says what it waits for" in listed(got).get("g1", "") and "do the thing" in listed(got).get("g1", ""), got)
 check("12 a held item with a live basis is not listed", "g2" not in listed(got), got)
 check("12 a held item whose open step is the owner's is not listed", "g3" not in listed(got), got)
-check("12 the journal and the summary carry it; nothing is sent, woken or written to the item", "g1 parked with nothing behind it" in got.get("log", "") and RUN.summary(got).endswith("parked 1") and not SENT and not got.get("woke") and not health_lines(1), (got.get("log"), SENT))
+check("12 the journal and the summary carry it; nothing is sent, woken or written to the item", "g1 parked, check its wait" in got.get("log", "") and RUN.summary(got).endswith("parked 1") and not SENT and not got.get("woke") and not health_lines(1), (got.get("log"), SENT))
 got = parked_run((4, dict(wait_kind="item", after=["g5"], until="")), (5, dict(status="open")), (6, dict(wait_kind="item", after=["g7"], until="")), (7, dict()))
 # the items a wait is after: g5 and g7 are open here, so g4 and g6 have a live basis
 check("12 a wait after items that are still open is not listed", "g4" not in listed(got) and "g6" not in listed(got), got)
@@ -491,34 +492,35 @@ check("12 a wait after items that have all closed is listed as met", "every one 
 wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY); seed(8); PANE.update({"builder-a": "idle"})
 got = tick(0)
 check("12 an event wait whose event has not happened is not listed", "g8" not in listed(got), got)
-def met(**kw):
-    """One parked item with `kw`, after a tick: is it listed as waiting on an event that has happened. Each carries the record of a merge since the park began."""
-    kw.setdefault("last_pr_event", {"at": now0 - 5 * MIN, "kind": "pr_merged", "what": "PR 5 merged"})
+# a merge since the park: "already happened" only for a stored event wait on that very merge; a wait it cannot be told of is listed with the merge as a fact to check, never as met and never left out
+def why(**kw):
+    """The reason g8, parked with `kw`, is listed with; "" when it is not listed"""
     wipe(); park(8, until=DAY, **kw); seed(8); PANE.update({"builder-a": "idle"})
-    return "already happened" in listed(tick(0)).get("g8", "")
+    return listed(tick(0)).get("g8", "")
+def fact(said, n): return f"o/r#{n} merged since (check whether that ends its wait)" in said and "already happened" not in said and not any(x in said for x in AWAITED.OTHERS)
 SINCE, OLD = now0 - 5 * MIN, now0 - 900 * MIN
-PR5 = "https://github.com/o/r/pull/5"
-EV = dict(wait_kind="event", wait_event="pr_merged o/r#5")
-AN = dict(wait_kind="anchor", wait_anchor=PR5, wait_event="the merge")
-REPO = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="PR #5 merged")
-for name, wait in (("event", EV), ("anchor on the pull request", AN), ("anchor on the repository, the number in its words", REPO)):
-    check(f"12 {name}: listed as met when the awaited pull request has merged since the park", met(**wait, merged_at={"o/r#5": SINCE}))
-    check(f"12 {name}: not listed when another tied pull request merged since the park", not met(**wait, merged_at={"o/r#7": SINCE}))
-    check(f"12 {name}: not listed when the same number merged in another repository", not met(**wait, merged_at={"o/other#5": SINCE}))
-    check(f"12 {name}: not listed when the awaited pull request merged before the park", not met(**wait, merged_at={"o/r#5": OLD}))
-    check(f"12 {name}: not listed on a record that does not say which pull request merged", not met(**wait))
-check("12 a wait that names no pull request is not listed on a merge", not met(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="the next release", merged_at={"o/r#5": SINCE}))
-check("12 a wait for a release is not listed on the merge alone", not met(wait_kind="anchor", wait_anchor=PR5, wait_event="PR 5 released", merged_at={"o/r#5": SINCE}))
-AN5 = dict(wait_kind="anchor", wait_anchor=PR5)
-for words in ("the merge of the deploy fix", "merge of the release script"):
-    check(f"12 a merge wait is listed when its words hold a release word as a name: {words}", met(**AN5, wait_event=words, merged_at={"o/r#5": SINCE}))
-for words in ("merged and released", "merge, then deploy"):
-    check(f"12 a wait for the merge and then the release is not listed on the merge: {words}", not met(**AN5, wait_event=words, merged_at={"o/r#5": SINCE}))
-check("12 an anchor wait for something other than a merge or a release is not listed on the merge", not met(**AN5, wait_event="a reviewer's reply", merged_at={"o/r#5": SINCE}))
-check("12 an anchor on an issue is not a pull request of that number", not met(wait_kind="anchor", wait_anchor="https://github.com/o/r/issues/5", wait_event="the fix merged", merged_at={"o/r#5": SINCE}))
-both = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="PR #5 and PR #6 merged")
-check("12 a wait on two pull requests is not listed when one of them has merged", not met(**both, merged_at={"o/r#5": SINCE}))
-check("12 a wait on two pull requests is listed when the last one has merged since the park", met(**both, merged_at={"o/r#5": OLD, "o/r#6": SINCE}))
+EV5 = dict(wait_kind="event", wait_event="pr_merged o/r#5"); AN5 = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/5", wait_event="the merge")
+for name, wait, n in AWAITED.waits("https://github.com/o/r"):
+    said = why(**wait, merged_at={f"o/r#{n}": SINCE}); check(f"12 listed with the merge as a fact to check: {name}", fact(said, n), said)
+    said = why(**wait, merged_at={f"o/r#{n}": OLD}); check(f"12 not listed on a merge from before the park: {name}", said == "", said)
+said = why(**EV5, merged_at={"o/r#5": SINCE})
+check("12 an event wait whose own pull request has merged since the park is listed as met", "already happened" in said, said)
+for name, wait, at in (("another pull request merged", EV5, {"o/r#7": SINCE}), ("the same number merged in another repository", EV5, {"o/other#5": SINCE}), ("it merged before the park", EV5, {"o/r#5": OLD}),
+                       ("it waits for the release", dict(EV5, wait_event="pr_released o/r#5"), {"o/r#5": SINCE})):
+    said = why(**wait, merged_at=at); check(f"12 an event wait that names what it waits for is not listed when {name}", said == "", said)
+said = why(**dict(EV5, server_fixed={"wait_end": ["pr:o/r#5|x"]}), merged_at={"o/r#5": SINCE})
+check("12 an event wait the server read out of a next line's words is listed with the merge as a fact to check", fact(said, 5), said)
+said = why(**AN5, merged_at={"o/r#5": SINCE, "o/r#7": SINCE - 60})
+check("12 of two merges since the park the newest is named", fact(said, 5) and "#7" not in said, said)
+for name, wait in (("event", EV5), ("anchor", AN5)):      # a merge from before the times were kept: the last pull request event is all there is, and it names no repository
+    said = why(**wait, last_pr_event={"at": SINCE, "kind": "pr_merged", "what": "PR 5 merged"})
+    check(f"12 {name} wait: a merge known only as the item's last pull request event is a fact to check", "PR 5 merged since (check whether that ends its wait)" in said and "already happened" not in said, said)
+moved = _cfg.CFG.setdefault("github", {}); had = moved.get("moved"); moved["moved"] = {"old/r": "o/r"}
+try: said = why(**EV5, merged_at={"old/r#5": SINCE})
+finally:
+    if had is None: moved.pop("moved", None)
+    else: moved["moved"] = had
+check("12 a merge kept under the repository's old name is the same merge", "already happened" in said, said)
 wipe(); park(9, wait_kind="event", wait_event="", until=DAY); seed(9); PANE.update({"builder-a": "idle"})
 got = tick(0)
 check("12 an event wait that names no event is listed", "g9" in listed(got), got)
@@ -542,7 +544,7 @@ got = tick(0)
 check("12 a relay wait that names nothing is listed as before", "names none" in listed(got).get("g36", ""), got)
 wipe(); park(1); put(2, prog=300, state="your-call", needs=["decision"], mover="", ask="Decide: x · Recommend: y · Stakes: z · By: no date", hold=True, until=DAY); seed(1, 2); PANE.update({"builder-a": "idle"})
 got = tick(0, dry_run=True)
-check("12 --dry-run prints it and writes nothing", any("g1 parked with nothing behind it" in l for l in got.get("plan", [])) and "g2" not in listed(got) and not SENT and not health_lines(1), got)
+check("12 --dry-run prints it and writes nothing", any("g1 parked, check its wait" in l for l in got.get("plan", [])) and "g2" not in listed(got) and not SENT and not health_lines(1), got)
 got = tick(0, item="g2")
 check("12 --item narrows the list to that item", got.get("parked") == [], got)
 

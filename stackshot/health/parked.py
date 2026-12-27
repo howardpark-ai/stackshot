@@ -9,7 +9,7 @@ The wait is read as the item model reads it (`model.derive`: the kind and what i
 
   time    a park on a date: its basis is the stored `wait_basis` of that date, the `wait_reason` its bare until was accepted with, or the owner's recorded words. None of the two: empty; an item its basis or `after` names answered or closed since the park began: met
   item    waits after other items: it names none: empty; every one of them has closed: met
-  anchor  waits on an anchor event: it names no anchor: empty; the pull requests it waits to merge (its anchor, or those its words name) have merged, the last since the park began: met
+  anchor  waits on an anchor event: it names no anchor: empty; a tied pull request merged since the park began: listed with that merge and a request to check, never as met (what the wait expects is free text)
   event   waits on a fleet event: it names none: empty; a `pr_merged` wait whose own pull request merged since the park began: met (an event nothing stores the arrival of is read as still ahead)
   relay   waits on news only the owner relays: it names no event or party: empty; an item its words name (an id such as g12 or <board>#12) answered or closed since the park began: met
   list    waits on a list: met when every line has arrived
@@ -22,8 +22,10 @@ import re
 from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
+from stackshot.core import config as _cfg
 from stackshot.core import store as _store
 from stackshot.github import ghsync as _gh
+from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.waits import event_waits as _ew
@@ -87,13 +89,26 @@ def session_steps(item: dict[str, Any], meta: dict[str, Any], project: str = "",
     return out
 
 
-def happened(item: dict[str, Any], kind: str, anchor: str, event: str, since: float) -> bool:
-    """Has what the wait names happened since the park began, as the item itself records it: every pull request it waits to merge (`wait_end.awaited_prs`) is in `metadata.merged_at`, the last of them
-    merged since. A merge of any other pull request tied to the item says nothing. A release, a wait that names no pull request and any other event are not stored on the item, so they read as not yet."""
+def merge_says(item: dict[str, Any], kind: str, event: str, since: float, now: float) -> str:
+    """"" or what a merge since the park began says of an anchor or event wait. The wait is called met only when `wait_end.merge_awaited` names that very pull request; a wait that cannot be told apart is listed
+    with the newest merge as a fact to check. An event wait for anything but a merge says exactly what it waits for, and no merge is that."""
     from stackshot.service import released_live as _rlive  # noqa: PLC0415
-    keys, what = _wend.awaited_prs(kind, anchor, event, _rlive.own_repo())
-    merged = _wend.stamped(item.get("metadata") or {}, "merged_at")
-    return what == _ew.PR_MERGED and all(k in merged for k in keys) and max(merged[k] for k in keys) > since
+    at: dict[str, float] = {}
+    for k, v in (meta_of(item).get("merged_at") or {}).items():
+        repo, _, n = str(k).rpartition("#")
+        at[f"{_cfg.canon_repo(repo)}#{n}"] = _la_float(v)      # a merge kept under a repository's old name is the same merge
+    awaited = _wend.merge_awaited(meta_of(item), _rlive.own_repo())
+    if awaited and at:
+        return "it is parked on an event that has already happened" if at.get(awaited, 0.0) > since else ""
+    if kind == "event" and not event.lower().startswith(_ew.PR_MERGED):
+        return ""
+    last = max(at, key=lambda k: at[k], default="")
+    if last and at[last] > since:
+        merged = f"{_rlive.pr_shown(last)} merged"
+    else:
+        rec = _la.pr_event(item, now)      # a merge from before `merged_at` was kept
+        merged = rec["what"] if rec and rec["kind"] == _la.PR_MERGED and rec["at"] > since else ""
+    return f"it is parked, and {merged} since (check whether that ends its wait)" if merged else ""
 
 
 def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float, items: dict[str, dict[str, Any]] | None = None, gid: str = "",
@@ -125,10 +140,8 @@ def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], A
         return met or ("" if (w.event or w.until) else "it is parked on news only the owner relays but names none")
     elif w.kind == _wl.LIST:
         return "it is parked on a list and everything on it has arrived" if _wl.done(meta) else ""
-    if happened(item, w.kind, w.anchor, w.event, _since(item)):
-        return "it is parked on an event that has already happened"
     cause = _watch.due(item, now, list(after_open(item) or []))
-    return f"it is parked, but {_DATE_WORDS.get(cause, 'its wait is over')}" if cause else ""
+    return f"it is parked, but {_DATE_WORDS.get(cause, 'its wait is over')}" if cause else merge_says(item, w.kind, w.event, _since(item), now)
 
 
 def flagged(items: dict[str, dict[str, Any]], now: float, front: Callable[[str, str], bool] | None = None, skip_test: bool = True) -> list[tuple[str, str]]:
