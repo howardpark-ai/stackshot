@@ -18,7 +18,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
@@ -39,6 +38,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.service.items import readable_rows
 from stackshot.model.item import is_open, meta_of
 
 
@@ -116,19 +116,9 @@ def _terminal_bullets(*lines: str) -> str:
 
 
 def _terminal_open_items(session: str) -> list[str]:
-    """The ids of the open items marked as `session`'s terminal prompt. A file is read as text first (the mark is a key in its JSON), so a store of thousands is cheap to scan."""
-    out = []
-    for gid, p in _item_files():
-        try:
-            if '"terminal_prompt"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
-        mark = str((meta_of(it)).get("terminal_prompt") or "")
-        if is_open(it) and mark and _terminal_same(mark, session):
-            out.append(gid)
-    return out
+    """The ids of the open items marked as `session`'s terminal prompt (read through the store's cached reader, so a file not written since is not read again)."""
+    marked = ((gid, it, str((meta_of(it)).get("terminal_prompt") or "")) for gid, _p, it in readable_rows(open_only=True))
+    return [gid for gid, it, mark in marked if is_open(it) and mark and _terminal_same(mark, session)]
 
 
 def _filed_here(found: list[str], machine: str) -> list[str]:

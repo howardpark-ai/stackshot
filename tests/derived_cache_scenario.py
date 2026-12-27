@@ -795,6 +795,36 @@ def part_item_reads():
             drawn.clear()
             check("the hand-off brief says nothing over an item file it cannot read, not answering with part of the board", HO.handoff_brief() == "" and drawn == {}, drawn)
             check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a10")] and "a13" not in NT._model_report(0))
+
+            # the lookups that find an item by its mark, and the three scans that only read (cue line, send steps, twins of one report)
+            from stackshot.service import consent_twin as CT, cue_note as CN, job_alert as JA, job_gap as JG, sent_match as SM, terminal_prompt as TP, twin_pass as TW
+            marks = {"job_alert": "u@h", "job_gap": "t:c", "terminal_prompt": "alpha-main", CT.MARK: "other#1", CT.ANCHOR_MARK: "added", "wait_anchor": "https://github.com/o/r/pull/1"}
+            put("a1", **marks); put("a2", "completed", **marks); put("a3", "on_hold", **marks); put("a10", test=True, **marks); put("b7", **marks)
+            put("a19", needs=["decision"], step="Send the mail to the supplier", **{"your-step": True})
+            shown = CN._gh.shown
+            lookups = {
+                "the open failed-run items": (lambda: JA._jobalert_items("u@h", True), ["a1", "a3", "b7"]),
+                "the closed failed-run items": (lambda: JA._jobalert_items("u@h", False), ["a2"]),
+                "the open job-gap items": (lambda: JG._jobgap_open_items("t:c"), ["a1", "a3", "b7"]),
+                "the open terminal-prompt items": (lambda: TP._terminal_open_items("alpha-main"), ["a1", "a3", "b7"]),
+                "the open twin": (lambda: CT._open_twin("other#1"), "a1"),
+                "the twin's anchor": (lambda: CT._added_by_a_twin("https://github.com/o/r/pull/1", "projects/alpha"), True),
+            }
+            for name, (fn, want) in lookups.items():
+                check(f"{name}: found as stored", fn() == want, fn())
+            check("a mark no open item carries finds none", (JG._jobgap_open_items("no:mark"), CT._open_twin("no#1"), CT._added_by_a_twin("https://github.com/o/r/pull/2", "projects/alpha")) == ([], "", False))
+            check("the twin report pass reads every item as stored, closed ones included, in the store's order", TW._stored() == stored(), [g for g, _i in TW._stored()])
+            was = {"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "relay", "wait_event": "news"}}
+            put("a1", mover="alpha-main", wait_kind="relay", wait_event="other news"); put("b7", mover="alpha-main", wait_kind="relay", wait_event="more news")
+            cue = lambda: CN.note("a1", was, {"status": "open", "metadata": {"mover": "alpha-main"}})
+            check("the cue line names the mover's other open item on a relay wait, not the item itself", f"{shown('b7')} (relay" in cue() and f"{shown('a1')} (" not in cue(), cue())
+            check("the send steps hold the open item whose step sends a mail", [v["gid"] for v in SM._views()] == ["a19"], SM._views())
+            (T / "store/a/13.json").unlink()
+            time.sleep(0.3); NR.load_all()
+            for name, fn in (*((n, f) for n, (f, _w) in lookups.items()), ("the twin report pass", TW._stored), ("the cue line", cue), ("the send steps", SM._views)):
+                check(f"{name} opens no item file that has not been written", opens(fn) == [], opens(fn))
+            put("a1", "completed", **marks)
+            check("a close is seen by the next lookup", JG._jobgap_open_items("t:c") == ["a3"] and CT._open_twin("other#1") == "a3", JG._jobgap_open_items("t:c"))
         finally:
             for mod, name, value in reversed(swapped): setattr(mod, name, value)
     except Exception:

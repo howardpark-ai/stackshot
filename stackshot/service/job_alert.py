@@ -38,7 +38,7 @@ from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import xlock as _xlock
-from stackshot.core.store import _item_files, file_is_test
+from stackshot.core.store import file_is_test
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
@@ -56,6 +56,7 @@ from stackshot.service import telling as _telling
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.service.items import readable_rows
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_open as item_is_open, meta_of
 
@@ -111,18 +112,8 @@ def _jobalert_mark(unit: str, host: str) -> str:
 
 
 def _jobalert_items(mark: str, is_open: bool) -> list[str]:
-    """The ids of the items marked as this (unit, host)'s failed run, the open ones or the others (the mark is read as text first, so a store of thousands is cheap to scan). The key is the item's own: it survives a restart."""
-    out = []
-    for gid, p in _item_files():
-        try:
-            if '"job_alert"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
-        if (item_is_open(it)) == is_open and str((meta_of(it)).get("job_alert") or "") == mark:
-            out.append(gid)
-    return out
+    """The ids of the items marked as this (unit, host)'s failed run, the open ones or the others (read through the store's cached reader, so a file not written since is not read again). The key is the item's own: it survives a restart."""
+    return [gid for gid, _p, it in readable_rows(open_only=is_open) if item_is_open(it) == is_open and str((meta_of(it)).get("job_alert") or "") == mark]
 
 
 def _jobalert_open_items(mark: str) -> list[str]:
