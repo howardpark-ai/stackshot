@@ -7,29 +7,33 @@ The pure half: no server import, no file, no clock. A pull request is tied to an
   words      the item's own words (its description, its steps, the status tags of its open steps and the lines of its next) name the pull request: its URL in any repository, or its number written `#n`, `PR n` or `PR #n` only for an item that speaks of
              that repository without a URL: one whose project page holds an anchor in the repository (its project is the repository's), or one that already has a pull request of the repository
              anchored to it. A bare number in any other item may be another repository's ("see #116" in an item of another project), so it ties nothing.
+             A bare `#n` that is an item number of this board is that item, never a pull request.
 
 The first reason found is the one a History line gives (anchored, then body, then words)."""
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Container, Iterable
 
 PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
 BARE = re.compile(r"(?<![\w/&#-])#(\d+)\b|\bPRs?\s+#?(\d+)\b", re.I)
+_CALLED_PR = re.compile(r"\b(?:PRs?|pull requests?)(?:\s+#?|#)\d+(?:\s*(?:,|&|\+|/|and|or)\s*#\d+)*", re.I)      # numbers the words call a pull request: PR #n, PR n, PRs #n and #m
 ANCHORED, BODY, WORDS = "anchored", "body", "words"
 HOW = {ANCHORED: "an anchor of the item names it", BODY: "the pull request's description names the item", WORDS: "the item's own words name it"}
 
 
-def names(text: str, key: str, bare_repos: Iterable[str] = (), canon: Callable[[str], str] = str.lower) -> bool:
-    """Does `text` name the pull request `key` ("owner/repo#n", lower-case, already in its current name)? By its URL always, by its number only when `key`'s repository is one of `bare_repos`."""
+def names(text: str, key: str, bare_repos: Iterable[str] = (), canon: Callable[[str], str] = str.lower, items: Container[int] = ()) -> bool:
+    """Does `text` name the pull request `key` ("owner/repo#n", lower-case, already in its current name)? By its URL always, by its number only when `key`'s repository is one of `bare_repos`.
+    A bare `#n` whose n is one of `items` (the item numbers of this board) is that item: then only words that call it a pull request count."""
     repo, _, n = str(key).rpartition("#")
     for m in PR_URL.finditer(text or ""):
         if m.group(2) == n and canon(m.group(1)).lower() == repo:
             return True
     if repo in {canon(r).lower() for r in bare_repos if r}:
-        for m in BARE.finditer(text or ""):
-            if (m.group(1) or m.group(2)) == n:
-                return True
+        if any(n in re.findall(r"\d+", m.group(0)) for m in _CALLED_PR.finditer(text or "")):
+            return True
+        if int(n) not in items:
+            return any((m.group(1) or m.group(2)) == n for m in BARE.finditer(text or ""))
     return False
 
 
@@ -50,7 +54,7 @@ def repo_pages(store: Any, repo_of_url: Callable[[str], str]) -> dict[str, set[s
 
 
 def tied(key: str, body_items: Iterable[str], scoped: dict[str, set[str]], texts: dict[str, str], projects: dict[str, str] | None = None, pages: dict[str, set[str]] | None = None,
-         canon: Callable[[str], str] = str.lower) -> dict[str, str]:
+         canon: Callable[[str], str] = str.lower, items: Container[int] = ()) -> dict[str, str]:
     """→ {item id: why} for the pull request `key`: `body_items` the ids its body names (already resolved to the store's), `scoped` {item id: the pull requests anchored to it}, `texts` {item id: its
     description, steps, the status tags of its open steps and the lines of its next, one string} of the items to search, `projects` {item id: its project page}, `pages` (repo_pages) {repository: the project pages that hold an anchor in it}: a number written
     without a URL ties only an item of one of those pages or one with a pull request of the repository anchored to it. The caller passes open items only."""
@@ -66,6 +70,6 @@ def tied(key: str, body_items: Iterable[str], scoped: dict[str, set[str]], texts
         if gid in out:
             continue
         speaks = repo in {repo_of(k) for k in scoped.get(gid, ())} or projects.get(gid, "") in pages.get(repo, ())      # a project's own repository, or one the item has a pull request in
-        if names(text, key, [repo] if speaks else (), canon):
+        if names(text, key, [repo] if speaks else (), canon, items):
             out[gid] = WORDS
     return out

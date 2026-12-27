@@ -151,6 +151,7 @@ def _merge_tied(rows: list[dict[str, Any]], now: float, waiting: bool = False) -
     out = _TiedRows()
     out.problem = problem
     out.waiting = off_ladder & set(texts)
+    numbers = _gh.item_numbers(g for g, _ in _item_files())
     for row in rows:
         key = f"{_cfg.canon_repo(str(row['repo']))}#{int(row['n'])}"
         body: list[str] = []
@@ -161,7 +162,7 @@ def _merge_tied(rows: list[dict[str, Any]], now: float, waiting: bool = False) -
                 continue
             if g in texts and g not in body:
                 body.append(g)
-        tied = _mtie.tied(key, body, {g: ks for g, ks in scoped.items() if g in texts}, texts, projects, pages, _cfg.canon_repo)
+        tied = _mtie.tied(key, body, {g: ks for g, ks in scoped.items() if g in texts}, texts, projects, pages, _cfg.canon_repo, numbers)
         out.append((row, key, tied))
     return out
 
