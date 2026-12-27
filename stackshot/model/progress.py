@@ -12,23 +12,24 @@ agent through `audit/busy_tell.py`, and a live background mover's silence throug
            the server's own bookkeeping) moves the item only by a status or phase change (a wake, a close), never by a step mark, a merge note, a mover, a state or needs"""
 from __future__ import annotations
 
-from typing import Any
+from typing import Final
 
 from stackshot.core.text import one_line as _norm
+from stackshot.model.schema import Item, Metadata
 
 DONE, DROPPED = "done", "dropped"
 MERGED = "merged "          # the prefix of an entry of `metadata.released_told` for a merge (a bare ref there is a release)
-TOLD = "released_told"
-SEEN = "merged_seen"        # metadata: the keys ("owner/repo#n") of the pull requests the hub saw merge that are tied to the item (the server's merge pass); a separate list from `released_told`, whose entries tell the mover and settle a step
+TOLD: Final = "released_told"
+SEEN: Final = "merged_seen"        # metadata: the keys ("owner/repo#n") of the pull requests the hub saw merge that are tied to the item (the server's merge pass); a separate list from `released_told`, whose entries tell the mover and settle a step
 SETTLED = "settled_prs"      # metadata: the keys of the pull requests whose event ticked a step of the item or closed it (service/proofs.py): their merged_at and live_at are written whatever the item's status
 
 
-def _meta(item: dict[str, Any] | None) -> dict[str, Any]:
+def _meta(item: Item | None) -> Metadata:
     m = (item or {}).get("metadata")
     return m if isinstance(m, dict) else {}
 
 
-def marks(item: dict[str, Any] | None) -> frozenset[tuple[str, str]]:
+def marks(item: Item | None) -> frozenset[tuple[str, str]]:
     """The checklist's steps that were marked done or dropped, as (text, status): a step joins the set when it is marked, and a reword of an open step does not."""
     out: set[tuple[str, str]] = set()
     for s in _meta(item).get("steps") or []:
@@ -37,7 +38,7 @@ def marks(item: dict[str, Any] | None) -> frozenset[tuple[str, str]]:
     return frozenset(out)
 
 
-def merges(item: dict[str, Any] | None) -> frozenset[str]:
+def merges(item: Item | None) -> frozenset[str]:
     """The pull requests the server recorded as merged for the item: the "merged <ref>" entries of `released_told` (a merge that settled a step) and the keys of `merged_seen` (a merge the hub saw
     that is tied to the item), as "merged <ref>" both, so a pull request in both lists is one."""
     m = _meta(item)
@@ -48,11 +49,11 @@ def merges(item: dict[str, Any] | None) -> frozenset[str]:
     return frozenset(out)
 
 
-def state_of(item: dict[str, Any] | None, phase: bool = True, who: bool = True) -> tuple[str, ...]:
+def state_of(item: Item | None, phase: bool = True, who: bool = True) -> tuple[str, ...]:
     """What a state change is, as one comparable value: the item's status, the phase the board shows it in (alive or waiting) and the kind of its wait, its mover, its state and its needs.
     `phase` False leaves the phase and the wait kind out (an item saved before the server stored them is not changed by the save that stores them); `who` False leaves the mover, the state and the
     needs out (a save that is no one's write, such as a migration renaming a session, does not move the item)."""
-    it = item or {}
+    it: Item = item or {}
     m = _meta(it)
     needs = m.get("needs")
     needs_s = ",".join(sorted(_norm(n) for n in needs)) if isinstance(needs, (list, tuple)) else _norm(needs)
@@ -60,7 +61,7 @@ def state_of(item: dict[str, Any] | None, phase: bool = True, who: bool = True) 
             _norm(m.get("mover")) if who else "", _norm(m.get("state")) if who else "", needs_s if who else "")
 
 
-def moved(before: dict[str, Any] | None, after: dict[str, Any], real: bool = True) -> list[str]:
+def moved(before: Item | None, after: Item, real: bool = True) -> list[str]:
     """What in this save is progress, as short words ([] when none): "created" (no item before it), "step" (a step newly marked done or dropped), "state" (see `state_of`), "merged" (a pull
     request newly recorded as merged). `real`: the save is someone's write about the work (a session's write, the owner's answer, an anchor's event: activity.counts); a save that is not (the server's
     bookkeeping, a migration, an audit) moves the item only by its status, its phase and the kind of its wait (a wake, a close), never by a step mark, a merge note, a mover, a state or needs."""
