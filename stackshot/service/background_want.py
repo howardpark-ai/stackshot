@@ -36,8 +36,6 @@ from stackshot.projects import projects as _prj
 from stackshot.core import atomic as _atomic
 
 KIND = "message"          # the one kind of notice that wants an agent: a message a session wrote, never a board or anchor notice
-MAX_OPEN = 3              # [background_agent] max_open: wants open at once
-COOLDOWN_MINUTES = 60     # [background_agent] cooldown_minutes: before a project whose want was served wants again
 SCHEMA = 1
 
 
@@ -46,20 +44,14 @@ def enabled() -> bool:
     return _cfg.background_agent_enabled()
 
 
-def _setting(key: str, default: int) -> int:
-    try:
-        v = int(_cfg.get("background_agent", key))
-    except (TypeError, ValueError):
-        return default
-    return v if v >= 0 else default
-
-
 def max_open() -> int:
-    return _setting("max_open", MAX_OPEN)
+    """[background_agent] max_open: wants open at once."""
+    return _cfg.BACKGROUND_AGENT_MAX_OPEN.value()
 
 
 def cooldown_seconds() -> float:
-    return float(_setting("cooldown_minutes", COOLDOWN_MINUTES)) * 60.0
+    """[background_agent] cooldown_minutes: before a project whose want was served wants again."""
+    return float(_cfg.BACKGROUND_AGENT_COOLDOWN_MINUTES.value()) * 60.0
 
 
 def state_path() -> Path:
