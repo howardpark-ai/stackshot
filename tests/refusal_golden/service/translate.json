@@ -1,5 +1,6 @@
 {
  "sites": {
+  "service/translate.py::Prepared.legend::{{}{}{} stands for {}}": [],
   "service/translate.py::Prepared.restore::a code fence was added": [],
   "service/translate.py::Prepared.restore::a digit is lost": [],
   "service/translate.py::Prepared.restore::a line break or other text was added": [],

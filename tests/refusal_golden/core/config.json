@@ -1,5 +1,7 @@
 {
  "sites": {
+  "core/config.py::<module>::{ask,refuse_after}": [],
+  "core/config.py::<module>::{ask,refuse_link_prefixes}": [],
   "core/config.py::_read_file::{}: include must be a path, e.g. include = \"/path/to/base.toml\" (got {})": [],
   "core/config.py::_read_file::{}: include {} cannot be read ({})": [],
   "core/config.py::_read_file::{}: include {} is not valid TOML ({})": [],

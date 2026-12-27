@@ -15,7 +15,6 @@
   "github/ghsync.py::enabled::{sync}": [],
   "github/ghsync.py::issue_ids::{issue_ids}": [],
   "github/ghsync.py::marker::<!-- stackshot:{}{ (was {})|} -->": [],
-  "github/ghsync.py::title_of::{{}|(no subject)}": [],
   "github/ghsync.py::write_atomic::write {}": []
  }
 }

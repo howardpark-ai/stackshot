@@ -1,8 +1,8 @@
 {
  "sites": {
-  "anchors/anchorhub/gworkspace.py::run._gmail_watch::no GMAIL_PUBSUB_TOPIC": [],
-  "anchors/anchorhub/gworkspace.py::run.hook_drive::unknown channel": [],
-  "anchors/anchorhub/gworkspace.py::run.hook_gmail::bad body": [],
-  "anchors/anchorhub/gworkspace.py::run.hook_gmail::bad token": []
+  "anchors/anchorhub/gworkspace.py::GoogleReceiver._gmail_watch::no GMAIL_PUBSUB_TOPIC": [],
+  "anchors/anchorhub/gworkspace.py::GoogleReceiver.hook_drive::unknown channel": [],
+  "anchors/anchorhub/gworkspace.py::GoogleReceiver.hook_gmail::bad body": [],
+  "anchors/anchorhub/gworkspace.py::GoogleReceiver.hook_gmail::bad token": []
  }
 }
