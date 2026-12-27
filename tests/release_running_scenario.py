@@ -375,7 +375,7 @@ check("6 a release that fails before its merge says it ended too", s["rc"] == 1 
 def three(d): seen["three"] = until(lambda: len(lines(d / "running_calls")) >= 3)
 s = fast("run-fails", merge="ok", deploy_ssh=HOST, running_fails="1", hold="until-waiting", lockhook=three, extra={**QUIET, "RELEASE_RUNNING_BEAT": "0.2"})
 check("6 every send fails: the release is green, deployed and reports once, as ever",
-      s["rc"] == 0 and s["deployed"] and len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS) and seen.get("three") and told(s) is None, (s["rc"], s["msgs"], s["log"][-400:]))
+      s["rc"] == 0 and s["deployed"] and len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS) and seen.get("three") and told(s) is None, (s["rc"], s["deployed"], seen.get("three"), told(s), s["msgs"], s["log"][-400:]))
 check("6 …the sends beside it are said once, in the sender's own log, never in the release's",
       len(publog(s)) == 1 and "PR #23: deploy-host was not told that the release runs: exit status 255" in publog(s)[0] and "was not told that the release runs" not in s["log"], (publog(s), s["log"][-400:]))
 last = [l for l in s["log"].splitlines() if "was not told that this release ended" in l]
