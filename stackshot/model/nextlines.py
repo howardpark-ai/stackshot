@@ -24,7 +24,7 @@ import hashlib
 import re
 from typing import Any, Callable
 
-from stackshot.model import model_guards as _mg
+from stackshot.model import line_forms as _forms
 
 NONE_WORDS = ("none", "clear", "-")      # next="none" removes the sender's lines, as it does for due, wake, needs and ask
 _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
@@ -45,7 +45,7 @@ def split(text: Any) -> list[str]:
     raw_all = str(text or "")
     if not raw_all.strip():
         return []
-    masked = _mg._FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw_all).splitlines()
+    masked = _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw_all).splitlines()
     raws = raw_all.splitlines()
     out: list[list[str]] = []
     for i, raw in enumerate(raws):

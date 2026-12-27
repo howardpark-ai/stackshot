@@ -21,6 +21,7 @@ from stackshot.core import personal_boards as _personal
 from stackshot.core import timing as _timing
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
+from stackshot.web.auth import admin as _admin
 from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import my_boards as _mb
@@ -125,6 +126,11 @@ async def not_set_up(request: Request) -> Response:
     if own or not _signin._ui_person(request):
         if (guard := _signin._ui_guard(request)) is not None:
             return guard
+    if request.path_params["row"] in _menu.ADMIN_ONLY:      # refused to everyone here (the admins have sala's own screens), and each non-admin's ask is logged
+        who = _signin._ui_person(request) or ""
+        if not (who and _members.is_instance_admin_email(who)):
+            _admin.log_refusal(who, request.path_params["row"])
+        return _mb.refused(request, missing=True, headers=_NO_STORE)
     row = next((r for r in _menu.rows() if r["kind"] == "screen" and r["id"] == request.path_params["row"]), None)
     if row is None or not member(request):
         return _mb.refused(request, missing=True, headers=_NO_STORE)

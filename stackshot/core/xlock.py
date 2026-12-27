@@ -81,7 +81,7 @@ def holds(name: str) -> bool:
 def enabled() -> bool:
     """[locks] cross_process, read at each first hold (the key is restart-only, so it stays as the process started with it): False only when it is set to false.
     The read-only standby never takes the flock either: it writes nothing, and its backstop refuses a lock file's creation."""
-    return fcntl is not None and _cfg.get("locks", "cross_process", default=True) is not False and not _ro.is_read_only()
+    return fcntl is not None and _cfg.LOCKS_CROSS_PROCESS.value() and not _ro.is_read_only()
 
 
 def _open(path: Path) -> int:

@@ -113,7 +113,7 @@ def start_board(name):
     telling.gate_result = lambda: ("", "")
     telling.tell_comment = lambda *a, **k: []
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     with _writes.ITEM_LOCK:
         for p in sorted(pathlib.Path(os.environ["STACKSHOT_CONFIG"]).parent.glob("store/a/*.json")):
             _writes.save(f"a{p.stem}", _svcstore._load(f"a{p.stem}"))

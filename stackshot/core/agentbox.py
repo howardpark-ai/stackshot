@@ -33,6 +33,7 @@ The box is the instance owner's machine. A board of the instance whose members d
 others is not one) is `withheld` from it, and this module is where that holds, for every caller: nothing is started (`argv` and `run` raise `BoxError`), a copied path reads as an empty folder,
 a lookup of transcripts finds none, and `down()` is true. Never the fallback to this machine: `host()` stays set, so no caller reads the server's own files instead.
 An `ssh` entry of [released.repos] does not come through here (it is plain ssh): service/released_live.py `where` refuses it on a withheld board.
+Nor do the server's own panes and the CLI's sign-in there: fleet/push.py (message delivery) and core/cloud.py (a cloud session's title) each ask `withheld()` themselves.
 
 One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 255, a timeout) every other read and lookup is answered from what is held, at once, until
 `retry_seconds` are over, and then one call (the probe) goes through for all of them.
@@ -60,6 +61,7 @@ from typing import Any, Iterable, Sequence
 
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _pm
+from stackshot.core import proc as _proc
 from stackshot.core import xlock as _xlock
 from stackshot.core.lines import newline_lines
 
@@ -452,7 +454,7 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     limit = float(timeout) if timeout else _num("timeout", TIMEOUT)
     h = host()
     if not h:
-        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+        return _proc.run([str(c) for c in cmd], text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
     if withheld():
         raise _closed()
     if _locked():
@@ -463,7 +465,7 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     if not slots.acquire(timeout=limit):       # local queueing behind this process's other calls, not a sign that the box is silent: it does not count the box as down
         raise _err(f"no free ssh slot within {limit:g} s ({_SLOTS[0]} calls to the agents box are running)")
     try:
-        r = subprocess.run(full, capture_output=True, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+        r = _proc.run(full, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
     except subprocess.TimeoutExpired as e:
         raise _down_err(f"no answer from the agents box within {limit:g} s") from e
     except OSError as e:

@@ -2,10 +2,8 @@
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. This module imports render_text and never render.py."""
 import contextlib, os, datetime, re
 from stackshot.web.i18n import t as _t
-from stackshot.core import filecache as _filecache
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
-from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import fleet as _fleet   # whether a machine has a name (machine_columns)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -63,14 +61,6 @@ def receiver_state(v):
     """A receiver's status as (word, class): ("healthy ✓", "ok"), ("unreachable ✗", "warn") or ("error ✗", "bad")."""
     if v.get("ok"): return _t("js.rcv.ok"), "ok"
     return (_t("js.rcv.warn"), "warn") if re.search(_NET_ERR, str(v.get("error") or ""), re.I) else (_t("js.rcv.bad"), "bad")
-def load_dir(d, test=False, skip_status=""):
-    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it. `skip_status`: items of that status are left out too."""
-    out = {}
-    for p, t in _filecache.read_json_dir(d, skip_status):     # parsed once per written file; each call gets its own dicts, which the Board writes into
-        if not isinstance(t, dict) or "id" not in t: continue      # not a task file
-        if not test and _cstore.is_test(t): continue
-        t["_path"] = p; out[str(t.get("id"))] = t
-    return out
 def num(r):
     try: return int(r["id"])
     except Exception: return 0

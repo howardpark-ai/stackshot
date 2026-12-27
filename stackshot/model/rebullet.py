@@ -22,6 +22,7 @@ import unicodedata
 from collections import Counter
 from typing import Any, Callable
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt
 from stackshot.model import title_label as _tl
 from stackshot.core import board_names as _bn
@@ -99,7 +100,7 @@ def _urls(text: str) -> set[str]:
 
 
 def _fences(text: str) -> list[str]:
-    return [_norm(m.group(0)) for m in _mg._FENCE_RX.finditer(str(text or ""))]
+    return [_norm(m.group(0)) for m in _forms.BLOCK_RX.finditer(str(text or ""))]
 
 
 _RX_LEAD_MARK = re.compile(r"^[ \t]*(?:[-*+•>][ \t]*)?")
@@ -164,7 +165,7 @@ def lost(old: str, new: str) -> list[str]:
 
 def _outside_blocks(text: str) -> list[str]:
     """The non-blank lines of a text that are neither inside a fenced block nor a `>` quote line."""
-    t = _mg._FENCE_RX.sub("\n", str(text or ""))
+    t = _forms.BLOCK_RX.sub("\n", str(text or ""))
     return [ln for ln in t.splitlines() if ln.strip() and not _mg._QUOTE_LINE_RX.match(ln)]
 
 

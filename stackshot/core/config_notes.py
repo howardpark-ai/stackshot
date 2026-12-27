@@ -237,7 +237,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
         out.append('[steps] shell_url only applies with owner_shell = "sala-shell", so no Open shell link is drawn: set owner_shell = "sala-shell" or remove shell_url')
     out.extend(_c.released_notes(cfg))
     out.extend(_c.report_notes(cfg))
-    pm = _c.get("presence", "minutes", cfg=cfg)
+    pm = _c.PRESENCE_MINUTES.raw(cfg)
     if pm is not None:
         try:
             ok = not isinstance(pm, bool) and float(pm) > 0

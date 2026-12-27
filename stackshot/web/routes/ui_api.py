@@ -454,7 +454,7 @@ def _runners_token_maker(request: Request):
 async def site_runners(request: Request):
     """The CI runners page: the count cards and each machine's CI runners, idle, running, disabled or offline, with a Disable / Enable button per machine (runners.py).
     Behind the board's sign-in like the other pages; matched before the catch-all below."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "runners")
     if g is not None:
         return g
     from stackshot.web.routes import my_boards as _mb
@@ -484,7 +484,7 @@ async def fragment_routes(request: Request):
 async def site_runners_json(request: Request):
     """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in when its stream (`?live=1`, web/live.py) says it changed.
     The snapshot behind it is the last one, at once; a view or a stream starts no read: the server reads on its own schedule (runners.loop), so more viewers make no more GitHub calls."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "runners.json")
     if g is not None:
         return g
     from starlette.concurrency import run_in_threadpool
@@ -492,7 +492,7 @@ async def site_runners_json(request: Request):
     nmod = _ui_mods()[2]
     if _live.wanted(request):      # the page's stream: one look at the snapshot for all the open pages, and an event only when what it shows changed
         async def look():
-            if _admin.guard(request) is not None:
+            if _admin.guard(request) is not None or not _admin.is_machine_admin(request):
                 return None
             return await _live.shared(("runners", _i18n.current()), _live.EVERY_S - 1, lambda: run_in_threadpool(lambda: nmod.live_state(_runners.serve_live())))
         return _live.stream(look)
@@ -507,7 +507,8 @@ async def site_runners_switch(request: Request):
     email = _signin._ui_email(request)
     if not email:
         return PlainTextResponse("sign in to the board to disable or enable a CI machine", status_code=403)
-    if not _admin.is_admin(request):
+    if not _admin.is_machine_admin(request):
+        _admin.log_refusal(email, "runners.switch")
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if not await _from_own_page(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)

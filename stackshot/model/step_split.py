@@ -31,9 +31,9 @@ import bisect
 import re
 from typing import Any
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt
 from stackshot.model import owner_steps as _os
-from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 
 SPLIT_OVER = 110          # a one-line step or line of his longer than this, with two or more actions, is split
@@ -154,7 +154,7 @@ def _plan(text: Any, line_max: int) -> tuple[list[Entry], str]:
     t = _steps.clean(text)
     raw = str(text or "")
     one_line_run = "\n" not in raw.strip() and bool(inline_run(t))      # `1) a 2) b 3) c` on one line is no numbered list of lines: it is the run to cut at its items
-    if len(t) <= SPLIT_OVER or (_sc.structured(raw) and not one_line_run) or line_max < 20:
+    if len(t) <= SPLIT_OVER or (_forms.structured(raw) and not one_line_run) or line_max < 20:
         return [], ""
     if len(t) > SPLIT_MAX:
         return [], f"the server splits a step into lines only up to {SPLIT_MAX} characters, and this one runs {len(t)}"

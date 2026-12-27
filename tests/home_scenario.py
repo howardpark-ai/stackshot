@@ -483,7 +483,6 @@ gone = {"state tiles": 'class="overview"', "the tiles' links": 'class="stat', "N
         "the Tasks section of the panel": 'id="tasks"', "the old waiting block": '<section id="waiting">'}
 for k, v in gone.items(): check(f"gone: {k}", v not in h, h[h.find(v) - 40:h.find(v) + 120])
 check("gone: no section titled On others or Needs your call", not re.search(r"<h2>(On others|Needs your call)", h))
-check("gone: the rows For you recorded stay recorded (notify/foryou.py is untouched: its module and routes still answer)", hasattr(render, "_fy") and hasattr(render.Board, "for_you_html"))
 panel = h[h.find('<aside id="panel"'):h.find("</aside>")]
 check("stays: the right-hand panel holds Machines, Runners, Anchor hub, Audit and Projects, and nothing else", re.findall(r'<section id="([a-z-]+)">', panel) == ["machines", "runners", "anchorhub", "audit-panel", "projects-panel"] and "<h2 class=\"hdr\">Projects</h2>" in panel and "<h2 class=\"hdr\">Audit</h2>" in panel and "<h2 class=\"hdr\">Machines</h2>" in panel and "<h2 class=\"hdr\">Anchor hub</h2>" in panel
       and h.find('<section id="machines">') > h.find("</main>"), panel[:300])

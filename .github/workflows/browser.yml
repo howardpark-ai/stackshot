@@ -7,7 +7,7 @@
 # home-look     the home page checks (home_look_check, dark_default_check, hcard_height_check, home_step_command_check, home_step_send_check), the longest
 # light-checks  the other checks, two at a time (tools/browser_lanes.py); every check runs whatever another did, so one failure hides no other
 # brief-queue   a merge-queue entry runs brief_check whatever it changes, as brief.yml did
-# one-check     a workflow_dispatch run with a check's name tries that one check (tests/<name>.py) in CI before it joins a job here, e.g. phone_width_check
+# one-check     a workflow_dispatch run with a check's name tries that one check (tests/<name>.py) in CI before it joins a job here
 # browser-gate  one result for the run: red when any job failed or was cancelled, green when the rest passed or had nothing to run
 # merge_group: the browser checks stay off the queue (none is required, so they would spend slots without gating); brief keeps its queue run.
 # Chromium is cached under ~/.cache/ms-playwright by the playwright version of uv.lock (.github/actions/browser-setup).
@@ -50,6 +50,7 @@ jobs:
       memo_box_attach: ${{ steps.plan.outputs.memo_box_attach }}
       member_pages: ${{ steps.plan.outputs.member_pages }}
       item_flows: ${{ steps.plan.outputs.item_flows }}
+      phone_width: ${{ steps.plan.outputs.phone_width }}
     steps:
       - uses: actions/checkout@v4
       - name: the checks the changed paths reach
@@ -69,8 +70,8 @@ jobs:
 
   home-look:
     # The board home as a person sees it (tests/home_look_check.py), the shipped dark look (tests/dark_default_check.py) and the count cards at every width (tests/hcard_height_check.py), one browser.
-    # The same job runs the step buttons (tests/home_step_send_check.py). phone_width_check is not here yet:
-    # it still fails in sections beyond the home lists and joins once it passes; a workflow_dispatch run with the check's name tries one (job one-check).
+    # The same job runs the step buttons (tests/home_step_send_check.py).
+    # A workflow_dispatch run with a check's name tries one that is in no job yet (job one-check).
     needs: plan
     if: ${{ github.event_name != 'merge_group' && needs.plan.outputs.home_look == 'true' }}
     runs-on: ubuntu-latest
@@ -117,7 +118,7 @@ jobs:
   light-checks:
     # The other checks, in two parallel lanes of one job. Each runs when the plan asks for it, and after another failed, so the run shows every failure.
     needs: plan
-    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true' || needs.plan.outputs.fragment == 'true' || needs.plan.outputs.font_slices == 'true' || needs.plan.outputs.release_stage == 'true' || needs.plan.outputs.invite_expiry == 'true' || needs.plan.outputs.memo_box_attach == 'true' || needs.plan.outputs.member_pages == 'true' || needs.plan.outputs.item_flows == 'true') }}
+    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true' || needs.plan.outputs.fragment == 'true' || needs.plan.outputs.font_slices == 'true' || needs.plan.outputs.release_stage == 'true' || needs.plan.outputs.invite_expiry == 'true' || needs.plan.outputs.memo_box_attach == 'true' || needs.plan.outputs.member_pages == 'true' || needs.plan.outputs.item_flows == 'true' || needs.plan.outputs.phone_width == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:

@@ -969,6 +969,11 @@ def _true(v: Any, default: bool) -> bool:
 RUNNER_PROCESSES = ("inline", "unit")
 
 
+def _positive(v: Any, default: float) -> float:
+    n = _days(v, default)
+    return default if isinstance(v, bool) else n
+
+
 def _process(v: Any, default: str) -> str:
     s = _text(v, default).lower()
     return s if s in RUNNER_PROCESSES else "inline"
@@ -988,10 +993,18 @@ REGISTRY_AUDIT_SEND = Setting("registry_audit", "send", False, _true)
 REGISTRY_KEEPER_DEBTS = Setting("registry_audit", "keeper_debts", False, _true)
 BOARD_CHECK_MODE = Setting("board_check", "mode", "off", lambda v, default: _board_check_of(_text(v, default).lower()))
 ITEMS_API_OWNER_MOVER_KIND = Setting("items_api", "owner_mover_kind", "legacy", lambda v, default: _text(v, default).lower())
+LADDER_ENABLED = Setting("ladder", "enabled", False, _true)
+LADDER_LOOK_MINUTES = Setting("ladder", "look_minutes", 30.0, _days)
+ANSWER_TIMELINE_ENABLED = Setting("answer_timeline", "enabled", False, _true)
+ANSWER_TIMELINE_SECOND_BRAIN = Setting("answer_timeline", "second_brain", False, _true)
+PRESENCE_MINUTES = Setting("presence", "minutes", 30.0, _positive)
+LOCKS_CROSS_PROCESS = Setting("locks", "cross_process", True, lambda v, _: v is not False)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
-                                      BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND)
-RETIRED_KEYS = (("runner", "enabled"),)      # in a declared table, no longer read, and told so by a note of its own
+                                      BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
+                                      LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS)
+RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
+                ("ladder", "main_hours"), ("ladder", "silence"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:
