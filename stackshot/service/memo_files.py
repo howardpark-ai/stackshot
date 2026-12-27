@@ -29,6 +29,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.core import imagetiles as _imagetiles
 from stackshot.github import ghsync as _gh
+from stackshot.model.item import meta_of
 
 MAX_FILE = 10 * 1024 * 1024          # bytes of one file
 MAX_IMAGE = 5 * 1024 * 1024          # bytes of an image (png, jpeg, gif, webp by its first bytes): kept as uploaded, photo location data included, so a bigger one is refused, not shrunk
@@ -313,7 +314,7 @@ def words(files: Any) -> str:
 def listing(item: dict[str, Any]) -> list[dict[str, Any]]:
     """Every file recorded on an item's answers, oldest first."""
     out = []
-    for a in (item.get("metadata") or {}).get("answers") or []:
+    for a in (meta_of(item)).get("answers") or []:
         if isinstance(a, dict) and isinstance(a.get("files"), list):
             out += [f for f in a["files"] if isinstance(f, dict) and valid_id(f.get("id"))]
     return out

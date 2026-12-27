@@ -81,6 +81,7 @@ from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import meta_of
 
 REQUESTS = _cfg.state("requests.json")      # the request map: a request id -> the item it filed (server.py makes its folder at start)
 _REQ_LOCK = threading.RLock()      # the request map is read and rewritten whole: one thread at a time (the tool's creates and the client API's questions share it)
@@ -401,7 +402,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     desc_note = fc.call(_gates.gate_model, {"status": "open", "subject": subject, "description": description, "metadata": meta}, None, creating=True, date_given=bool(until_v), end_default=not until_v, said_in=said_l, default="")    # the write guards of the item model, every field judged on a create
     fc.call(_wait_gates._anchor_wait_gate, {}, meta, creating=True)                  # an anchor wait: its anchor must be on the project's list already (after the model guards, whose refusals are more specific)
     if _writes.session_next() and not call.by and not next_bad and not fc.marked(_faults.NEXT) and (not _nl.split(meta.get("next")) or str(meta.get("next")).strip().lower() in _nl.NONE_WORDS) \
-            and not _model.stood_his({"status": "open", "metadata": meta}, lambda i_: _item_read._after_open(i_.get("metadata") or {})):      # N6: a session's create leaves the item with an open step (his server-made step, from needs=decision with an ask or a your-step, counts)
+            and not _model.stood_his({"status": "open", "metadata": meta}, lambda i_: _item_read._after_open(meta_of(i_))):      # N6: a session's create leaves the item with an open step (his server-made step, from needs=decision with an ask or a your-step, counts)
         fc.add(f"Refused: the new item has no open step in next: {_nr.NO_STEP_FIX_HELD if meta.get('hold') else _nr.NO_STEP_FIX}")
     if not _writes.terminal_row():      # the terminal prompt's row files "<owner>: open … and answer" and sets its state your-step in the next call (service/terminal_prompt.py `_terminal_state`; a create sets no step): its own script, not a session hiding a step
         fc.call(_gates.gate_owner_step, {"status": "open", "subject": subject, "description": description, "metadata": meta}, create=True)     # The owner's step under an agent's state is refused, as on an update

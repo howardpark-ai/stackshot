@@ -66,6 +66,7 @@ from stackshot.waits import members_pass as _members_pass
 from stackshot.waits import until_pass as _until_pass
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- the start-up migrations (once per start, before the server serves)
@@ -81,7 +82,7 @@ def migrate_needs() -> list[str]:
                     it = json.load(f)
             except Exception:
                 continue
-            if it.get("status") != "open" or not _legacy_needs(it):
+            if not is_open(it) or not _legacy_needs(it):
                 continue
             _writes.save(gid, it)
             out.append(gid)
@@ -98,7 +99,7 @@ def migrate_owner_mover() -> list[str]:
     On a board of several members only the answers of the member concerned are that proof (member_gates.said_by): of the member handed to for a hand-off record, of the member stored as mover for the way back.
     One stderr line per item; nothing is posted to GitHub (mirror off). [model] guards = false skips the mover part, [model] handoff = false the record part. → the gids rewritten."""
     out = []
-    after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
+    after = lambda i_: _item_read._after_open(meta_of(i_))
     for gid, p in _item_files():
         with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
             try:
@@ -106,7 +107,7 @@ def migrate_owner_mover() -> list[str]:
                     it = json.load(f)
             except Exception:
                 continue
-            if it.get("status") != "open" or not isinstance(it.get("metadata"), dict):
+            if not is_open(it) or not isinstance(it.get("metadata"), dict):
                 continue
             did: list[str] = []
             try:
@@ -186,13 +187,13 @@ def _retire_rank_pass(apply: bool = True) -> list[dict[str, Any]]:
         except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
             continue
         hm = head.get("metadata")
-        if head.get("status") != "open" or not isinstance(hm, dict) or ("rank" not in hm and hm.get("state") != "queued"):
+        if not is_open(head) or not isinstance(hm, dict) or ("rank" not in hm and hm.get("state") != "queued"):
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
                 m = it.get("metadata")
-                if it.get("status") != "open" or not isinstance(m, dict) or ("rank" not in m and m.get("state") != "queued"):
+                if not is_open(it) or not isinstance(m, dict) or ("rank" not in m and m.get("state") != "queued"):
                     continue
                 out.append({"gid": gid, "item": _gh.shown(gid), "rank": m.get("rank"), "queued": m.get("state") == "queued"})
                 if apply:
@@ -226,15 +227,15 @@ def _close_marks_pass(apply: bool = True) -> list[dict[str, Any]]:
                 head = json.load(f)
         except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
             continue
-        if head.get("status") != "completed" or not any(isinstance(s, dict) and s.get("status") == _steps.OPEN for s in ((head.get("metadata") or {}).get("steps") or [])):
+        if not is_completed(head) or not any(isinstance(s, dict) and s.get("status") == _steps.OPEN for s in ((meta_of(head)).get("steps") or [])):
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                m = it.get("metadata") or {}
+                m = meta_of(it)
                 cl = _steps.view(m, closed=True)
                 open_ix = [i for i, x in enumerate(cl) if x["status"] == _steps.OPEN]
-                if it.get("status") != "completed" or not open_ix:
+                if not is_completed(it) or not open_ix:
                     continue
                 at = float(it.get("state_updated") or it.get("updated") or 0)
                 out.append({"gid": gid, "item": _gh.shown(gid), "outcome": str(m.get("outcome") or ""), "status": _steps.close_status(m.get("outcome")), "at": at,
@@ -290,13 +291,13 @@ def _nested_steps_pass(apply: bool = True) -> list[dict[str, Any]]:
         except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
             continue
         hm = head.get("metadata") if isinstance(head, dict) else None
-        if not isinstance(hm, dict) or head.get("status") != "open" or not hm.get("step_lines") or not str(hm.get("step") or "").strip():
+        if not isinstance(hm, dict) or not is_open(head) or not hm.get("step_lines") or not str(hm.get("step") or "").strip():
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
                 m = it.get("metadata") if isinstance(it, dict) else None
-                if not isinstance(m, dict) or it.get("status") != "open" or not m.get("step_lines"):
+                if not isinstance(m, dict) or not is_open(it) or not m.get("step_lines"):
                     continue
                 keeper = str(m.get("owner") or "")
                 rows = _nested.plan(m, keeper)
@@ -333,14 +334,14 @@ def _mover_backfill_pass(apply: bool = True) -> list[dict[str, Any]]:
                 head = json.load(f)
         except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
             continue
-        hm = head.get("metadata") or {}
-        if head.get("status") != "open" or _model.norm_who(hm.get("mover")) or _needs_sessions(hm):
+        hm = meta_of(head)
+        if not is_open(head) or _model.norm_who(hm.get("mover")) or _needs_sessions(hm):
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                m = it.get("metadata") or {}
-                if it.get("status") != "open" or _model.norm_who(m.get("mover")) or _needs_sessions(m):
+                m = meta_of(it)
+                if not is_open(it) or _model.norm_who(m.get("mover")) or _needs_sessions(m):
                     continue
                 mod = _item_read._model_of({**it, "gid": gid})
                 if mod.state != _model.ALIVE or _members.is_member(mod.mover) or mod.wait is not None:
@@ -454,7 +455,7 @@ def _close_description_repair(apply: bool = False, days: float = 14.0, now: floa
                 try:
                     with open(_path(gid), encoding="utf-8") as f:
                         it = json.load(f)
-                    if it.get("status") != "completed" or str(it.get("description") or "") != row["before"] or str((it.get("metadata") or {}).get("outcome_text") or "").strip():
+                    if not is_completed(it) or str(it.get("description") or "") != row["before"] or str((meta_of(it)).get("outcome_text") or "").strip():
                         skipped["moved"] = skipped.get("moved", 0) + 1
                         continue
                     meta = it.setdefault("metadata", {})
@@ -535,13 +536,13 @@ def migrate_backfill(gid: str, shown: str, w: dict[str, Any]) -> dict[str, Any]:
     try:
         with _writes.ITEM_LOCK:
             item = _load(gid)
-            if item.get("status") != "open":
+            if not is_open(item):
                 return _mig.refuse(shown, f"the item is {item.get('status')}: a closed item is left as it is")
             if abs(float(item.get("updated") or 0) - exp) > 1e-6:
                 return {"item": shown, "action": "moved", "why": "the item was written since it was planned: planned again, never overwritten"}
             if migrate_sig(gid, item) != sig:
                 return {"item": shown, "action": "moved", "why": "an answer or a comment arrived on the item since it was planned (neither moves `updated`): planned again, never overwritten"}
-            meta = json.loads(json.dumps(item.get("metadata") or {}, default=str))
+            meta = json.loads(json.dumps(meta_of(item), default=str))
             added = _nbf.apply(meta, _nbf.plan(meta, "open", str(meta.get("owner") or "")), str(meta.get("owner") or ""))
             if not added:
                 return {"item": shown, "action": "already", "why": ""}
@@ -593,9 +594,9 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
                 return {"item": shown, "action": "moved", "why": "the item was written since it was planned: planned again, never overwritten"}
             if migrate_sig(gid, item) != sig:
                 return {"item": shown, "action": "moved", "why": "an answer or a comment arrived on the item since it was planned (neither moves `updated`): planned again, never overwritten"}
-            was = json.dumps(item.get("metadata") or {}, sort_keys=True, default=str)
+            was = json.dumps(meta_of(item), sort_keys=True, default=str)
             meta = json.loads(was)
-            if item.get("status") == "completed":
+            if is_completed(item):
                 extra = [k for k in (*sets, *drops) if k not in _mig.OUTCOME_FIELDS]
                 if extra or meta.get("outcome") or str(sets.get("outcome") or "") not in migration_outcomes():
                     return {"item": shown, "action": "already" if meta.get("outcome") and not extra else "refused",
@@ -616,7 +617,7 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
                     meta.pop(k, None)
                 meta.update(sets)
             else:
-                if item.get("status") != "open":
+                if not is_open(item):
                     return _mig.refuse(shown, f"the item is {item.get('status')}")
                 late = [k for k in (*sets, *drops) if k in _mig.OUTCOME_FIELDS]
                 if late:
@@ -696,7 +697,7 @@ def migrate_wake_row(gid: str, item: dict[str, Any], hint: dict[str, Any]) -> "_
     kind of row to build: nothing it says goes into a text. The kind must be one of WAKE_KINDS; the fields are those the hint names that are in WAKE_FIELD_KEYS and are still unset on the item;
     a default_end row is built from the stored ask_by (a date) and stands only when the hint's default is that same day; an anchor_seen row from the stored anchor wait and a notice count (a number);
     a wait_anchor row's note of the anchors scoped to the item from the anchors file. → None when the row no longer stands."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     kind = str(hint.get("kind") or "")
     if kind not in WAKE_KINDS:
         return None
@@ -738,9 +739,9 @@ def migrate_wake(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             item = _load(gid)
         except ToolError:
             continue
-        if item.get("status") != "open":
+        if not is_open(item):
             continue
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         res = migrate_wake_row(gid, item, r)
         if res is None:
             continue
@@ -842,9 +843,9 @@ def migrate_send_wake(spec: dict[str, Any], by: str) -> dict[str, Any]:
             raise ToolError(f"Refused: {label} has nobody to send to")
         for gid in gids:
             item = _load(_norm_id(gid))
-            if item.get("status") != "open":
+            if not is_open(item):
                 raise ToolError(f"Refused: {_gh.shown(gid)} is not open")
-            if sid not in [x for x, _w in _wakes.reminder_to(item.get("metadata") or {})]:
+            if sid not in [x for x, _w in _wakes.reminder_to(meta_of(item))]:
                 raise ToolError(f"Refused: {_gh.shown(gid)}'s own notices do not go to that session")
         text = str(ent.get("text") or "") + (f"\n\nNote from {by.split(' via ')[0]}: {note}" if note else "")
         ent["sent"] = {"at": dt.datetime.now(_hooks().zone()).isoformat(timespec="seconds"), "by": by, "note": note or ""}
