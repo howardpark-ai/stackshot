@@ -5,7 +5,7 @@ a set of functions. A module that moves changes its path here and in no behavior
 
     tests/run-suite importer_rules  -> exit 0 / 1"""
 import ast, sys
-from _import_graph import parse, modules, imports, imports_any, used, taken_from, names_file, process_calls, defined
+from _import_graph import parse, modules, imports, imports_any, used, taken_from, names_file, literals, reads_off_loaded, process_calls, defined
 fails = []; ran = []
 def check(name, ok, detail=""):
     ran.append(name)
@@ -23,8 +23,9 @@ check("a name in a comment or a docstring is not used by the code", "save_it" in
 PACKAGE = modules()
 EVERY_NAME = set().union(*(defined(t) for _, t in PACKAGE))
 def reaches(tree, path, target, by_name=False):
-    """the module imports or reaches the target; by_name: or its code names the target's last part at all, however it got there"""
-    return bool(imports_any(tree, path, (target,))) or (by_name and target.rpartition(".")[2] in used(tree))
+    """the module imports or reaches the target; by_name: or its code or a string literal names the target's last part at all, however it got there"""
+    last = target.rpartition(".")[2]
+    return bool(imports_any(tree, path, (target,))) or (by_name and (last in used(tree) or any(last in s for s in literals(tree))))
 def importers(target, by_name=False):
     return sorted(path for path, tree in PACKAGE if path != target.replace(".", "/") + ".py" and reaches(tree, path, target, by_name))
 def still_defined(names):
@@ -42,11 +43,12 @@ def router_writes(tree, path):
 STARTS = {"agent_add", "agent_retire"}
 PUSHERS = tuple(p[:-3].replace("/", ".") for p, _ in PACKAGE if "push" in p.rsplit("/", 1)[-1])
 def want_acts(tree, path):
-    return imports_any(tree, path, ("subprocess", "socket", "stackshot.service.telling") + PUSHERS) + sorted(STARTS & used(tree)) + process_calls(tree, path)
+    said = sorted(n for n in used(tree) | literals(tree) if any(w in n for w in STARTS | {"push", "telling"}))
+    return imports_any(tree, path, ("subprocess", "socket", "stackshot.service.telling") + PUSHERS) + said + process_calls(tree, path)
 TIE = "stackshot.audit.subagent_tie"
 READS = {"running", "pending_tasks", "read_parent", "resumes", "interrupted"}
 def tie_reads(tree, path):
-    return sorted(READS & taken_from(tree, path, TIE))
+    return sorted((READS & taken_from(tree, path, TIE)) | reads_off_loaded(tree, "subagent_tie", {"subagent_tie", "_tie", "TIE"}, READS))
 
 # ---- each way round a rule that must be caught, planted in a source of its own
 def planted(rule, path, *sources):
@@ -54,17 +56,21 @@ def planted(rule, path, *sources):
         check(f"planted in {path} and caught: {source!r}", bool(rule(ast.parse(source), path)), rule.__name__)
 planted(tie_reads, "stackshot/audit/fake.py", "from . import subagent_tie as _tie\n_tie.running()", "from ..audit import subagent_tie as _tie\n_tie.running()",
         "import stackshot.audit.subagent_tie\nstackshot.audit.subagent_tie.running()", "from stackshot import audit\naudit.subagent_tie.pending_tasks()")
+planted(tie_reads, "stackshot/service/fake.py", "_tie = _hooks().audit_mod('subagent_tie')\n_tie.running()", "TIE = _hooks().audit_mod('subagent_tie')\nTIE.read_parent()",
+        "_hooks().audit_mod('subagent_tie').interrupted()", "t = _hooks().audit_mod('subagent_tie')\nt.resumes()", "subagent_tie.pending_tasks()")
 planted(membership_reads, "stackshot/service/fake.py", "p = 'state/roster.json'", "p = f'{x}/roster.json'", "import stackshot.core\nstackshot.core.roster.Roster()",
         "from stackshot import core\ncore.roster.Roster()")
 planted(want_acts, "stackshot/service/fake.py", "import asyncio\nasyncio.create_subprocess_exec('a')", "from asyncio import create_subprocess_shell as run\nrun('a')",
         "from os import system\nsystem('a')", "from stackshot import tools\ntools.standby_push.run()", "from ..tools import standby_push",
         "from stackshot.service.catches import _telling", "from stackshot.service import catches\ncatches._telling.hold_notice()")
+planted(want_acts, "stackshot/service/fake.py", "hooks().push_noted('a', 'b')", "audit._push('a', 'b')", "hooks().audit_mod('telling')", "x.telling_line()",
+        "f(verb='agent_add')", "f(f'agent_retire {x}')")
 def relay_use(tree, path): return reaches(tree, path, "stackshot.web.sala_relay", True)
 planted(relay_use, "stackshot/service/fake.py", "from stackshot import web\nweb.sala_relay.x()", "from importlib import import_module\nimport_module('.sala_relay', 'stackshot.web')",
-        "from .. import web as w\nw.sala_relay.x()")
+        "from .. import web as w\nw.sala_relay.x()", "uvicorn.run('stackshot.web.sala_relay:app')")
 def howto_use(tree, path): return reaches(tree, path, "stackshot.model.step_howto", True)
 planted(howto_use, "stackshot/service/fake.py", "from stackshot.web.ui import render_home\nrender_home.step_howto.x()",
-        "from stackshot.web.ui import render_home\nrender_home._howto.x()", "from stackshot import model\nmodel.step_howto.x()")
+        "from stackshot.web.ui import render_home\nrender_home._howto.x()", "from stackshot import model\nmodel.step_howto.x()", "m = f('stackshot.model.step_howto')")
 planted(router_writes, "stackshot/router/fake.py", "from .. import service as s\ns.update.x()", "import stackshot\nstackshot.web.app.x()")
 check("a docstring or a longer file name is no read of the file", not names_file(ast.parse("'state/roster.json'\ndef f():\n    'roster.json'\nq = 'old-roster.json'"), "roster.json"))
 

@@ -117,11 +117,25 @@ def taken_from(tree, path, module):
     return {n[len(module) + 1:].split(".")[0] for n in refs(tree, path) if n.startswith(module + ".")}
 
 
-def names_file(tree, filename):
-    """the string literals (an f-string's parts too) that are the file or a path ending in it; a docstring is none"""
+def literals(tree):
+    """the string literals of a module's code (an f-string's parts too); a docstring is none"""
     docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
-    return sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
-                   and n.value.rsplit("/", 1)[-1] == filename})
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs}
+
+
+def names_file(tree, filename):
+    """the string literals that are the file or a path ending in it"""
+    return sorted(s for s in literals(tree) if s.rsplit("/", 1)[-1] == filename)
+
+
+def reads_off_loaded(tree, module, aliases, names):
+    """the `names` read off a module no import statement shows: off one of `aliases`, off an `audit_mod(module)` result, or off a name such a result was assigned to"""
+    def loaded(n):
+        return (isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", None)) == "audit_mod"
+                and bool(n.args) and isinstance(n.args[0], ast.Constant) and n.args[0].value == module)
+    held = set(aliases) | {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) and loaded(n.value) for t in n.targets if isinstance(t, ast.Name)}
+    return {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in names
+            and (loaded(n.value) or getattr(n.value, "id", getattr(n.value, "attr", None)) in held)}
 
 
 def process_calls(tree, path):
