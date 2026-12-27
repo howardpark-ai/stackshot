@@ -358,7 +358,7 @@ he has answered a decision on it, get keeps printing it after its step closes (n
 said later, so send it from there, then pass clear_draft=true or close the item. A write that asks or rewords a decision
 after an answer, or with an option such as Send, while the draft stays retired is refused unless it passes draft= or clear_draft=true. An open decision shows its current draft. A text a
 session can send itself (a Slack message, an email in his name, new or a reply) is not his step: it goes to him as a decision (needs=decision, an ask, the options Send / Change it /
-Don't send, the text in draft), and the session sends it when he picks Send; a step with a draft is for what only he
+Leave it unsent, the text in draft), and the session sends it when he picks Send; a step with a draft is for what only he
 can post or paste himself (an app or account a session cannot reach). An item whose step is such a post, send or paste
 carries the text: a write that sets the step or mover of an item so that it is his step, or that sets or clears its
 draft, with a step that names a text to post, send or paste ({{DRAFT_STEMS}}, and the instance's own words of
