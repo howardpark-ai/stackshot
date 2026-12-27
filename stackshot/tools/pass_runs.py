@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from stackshot.core import datewords as _datewords
 from stackshot.tools import migrate_model as MM  # noqa: E402  — say
 from stackshot.tools import stamp_phase as SP  # noqa: E402  — write_atomic
 
@@ -37,9 +38,7 @@ def human_date(iso: Any) -> str:
         t = dt.datetime.fromisoformat(s)
     except ValueError:
         return s
-    d = t.day
-    suffix = "th" if 11 <= d % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(d % 10, "th")
-    return f"{t:%a %b} {d}{suffix}" + (f" {t:%H:%M}" if "T" in s or " " in s else "")
+    return f"{t:%a %b} {t.day}{_datewords.ordinal(t.day)}" + (f" {t:%H:%M}" if "T" in s or " " in s else "")
 
 
 def kst_stamp() -> str:

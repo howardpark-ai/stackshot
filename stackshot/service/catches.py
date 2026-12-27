@@ -41,6 +41,7 @@ from typing import Any, Iterator
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import instance as _inst
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.service import agents as _agents
@@ -65,13 +66,9 @@ FYI_PER_BUILDER = 10                                          # held fyis one bu
 _BUDGET: dict[tuple[str, str], int] = {}                      # (builder, UTC hour of the clock) -> fyis sent; in memory
 
 
-def _ord(n: int) -> str:
-    return f"{n}th" if 10 <= n % 100 <= 20 else f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
-
-
 def shown_day(d: dt.date) -> str:
     """A date as a person reads it: Mon Nov 2nd."""
-    return f"{d:%a %b} {_ord(d.day)}"
+    return f"{d:%a %b} {d.day}{_datewords.ordinal(d.day)}"
 
 
 def shown_time(when: dt.datetime) -> str:
