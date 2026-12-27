@@ -20,12 +20,12 @@ from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import store as _store
 from stackshot.core import xlock as _xlock
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
 from stackshot.model import similar as _sim
 from stackshot.model import title_label as _tl
-from stackshot.service.items import readable_rows
 from stackshot.waits import waiting as _wt
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import meta_of
@@ -70,7 +70,8 @@ def told() -> set[str]:
 
 
 def _stored() -> "list[tuple[str, dict[str, Any]]]":
-    return [(g, it) for g, _p, it in readable_rows()]
+    held = _store.read_items(cached=False, must_list=True)      # read fresh: the run is under its lock, and its answer decides what is recorded as told
+    return sorted(held.items(), key=lambda kv: (kv[0][0], int(kv[0][1:])))
 
 
 def _line(older: str, newer: str, items: dict[str, dict[str, Any]], score: float) -> str:
