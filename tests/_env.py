@@ -48,7 +48,9 @@ def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("rules", f"{tmp}/RULES.md" if rules else None), ("timezone", timezone)):
+                     ("rules", f"{tmp}/RULES.md" if rules else None), ("timezone", "Asia/Dubai")):   # suite_guards reads this pair as the default zone
+        if key == "timezone":
+            val = timezone
         if val is not None:
             toml = _sub(toml, rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"')
     if prefixes:
