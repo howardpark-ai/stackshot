@@ -183,7 +183,7 @@ def depends_on(ask: str) -> list[str]:
     return list(dict.fromkeys(c.group(1) for m in hits for c in _CITE_RX.finditer(m.group("a"))))
 
 
-def dropped_deps(ask: str, lookup: Callable[..., tuple[Any, ...] | None], ask_at: float | None = None) -> list[tuple[str, float, str]]:
+def dropped_deps(ask: str, lookup: Callable[..., tuple | None], ask_at: float | None = None) -> list[tuple[str, float, str]]:
     """The items the ask waits on (`depends_on`) that were closed as DROPPED AFTER the ask was written (`ask_at`, the epoch of its record): [(number, closed epoch, how it ended in words)]. None known
     ask time: nothing is found (a drop cannot be compared with a write nobody dated, and an ask written about a dependency that was already dropped is the fallout of it). `lookup(number)` → (status,
     outcome, closed epoch[, label]) of an item, a superseded one followed to the end of its replacement chain; None when it cannot be read (then it is left out)."""
