@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import Any, Callable, Protocol
 
 from stackshot.core import board_addresses, board_names, local_socket
+from stackshot.core import proc as _proc
 
 ID = re.compile(r"[0-9a-f]{32}")
 DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"
@@ -180,7 +181,7 @@ class PsqlServer:
                 raise BrainServerError(str(e)) from None
         cmd = [self.s.psql, "-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-h", self.s.host, "-p", str(self.s.port), "-U", self.s.admin_user, "-d", db or self.s.admin_db, "-f", "-"]
         try:
-            r = subprocess.run(cmd, input=sql, capture_output=True, text=True, env=env, timeout=60)
+            r = _proc.run(cmd, input=sql, text=True, env=env, timeout=60)
         except FileNotFoundError:
             raise BrainServerError(f"the program {self.s.psql!r} is not found: set [{TABLE}.brain_server] psql") from None
         except subprocess.TimeoutExpired:
@@ -315,7 +316,7 @@ class GbrainMinter:
         try:
             for args in (init, migrate, *pages, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
                 try:
-                    r = subprocess.run([self.program, *args], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
+                    r = _proc.run([self.program, *args], text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
                 except FileNotFoundError:
                     raise CreateError(f"the program {self.program!r} is not found: set [{TABLE}] gbrain_program") from None
                 except subprocess.TimeoutExpired:

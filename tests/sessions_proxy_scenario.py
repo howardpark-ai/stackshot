@@ -19,7 +19,7 @@ Covers:
 import asyncio, contextlib, io, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="sessions-proxy-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -129,8 +129,11 @@ import websockets.exceptions
 ws_seen, ws_closed, ws_ready, ws_state = [], [], threading.Event(), {}
 
 
+def _ws_record(conn, request, response):      # before the answer leaves: the handler starts after it, and the test reads `ws_seen` as soon as the board has the answer
+    ws_seen.append({"path": request.path, "forwarded": request.headers.get_all("x-forwarded-for"), "headers": {k.lower(): v for k, v in request.headers.items()}, "sub": conn.subprotocol})
+
+
 async def _ws_handler(conn):
-    ws_seen.append({"path": conn.request.path, "forwarded": conn.request.headers.get_all("x-forwarded-for"), "headers": {k.lower(): v for k, v in conn.request.headers.items()}, "sub": conn.subprotocol})
     try:
         async for m in conn:
             if m == "close-me":
@@ -147,7 +150,7 @@ def _ws_thread():
 
     async def main():
         sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sctx.load_cert_chain(str(T / "srv.pem"))
-        srv = await _wss.serve(_ws_handler, "127.0.0.1", 0, ssl=sctx, subprotocols=["tty"], compression=None)
+        srv = await _wss.serve(_ws_handler, "127.0.0.1", 0, ssl=sctx, subprotocols=["tty"], compression=None, process_response=_ws_record)
         ws_state["port"], ws_state["srv"] = srv.sockets[0].getsockname()[1], srv
         ws_ready.set()
         await srv.serve_forever()
@@ -175,7 +178,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import sessions_proxy as _sp
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 from starlette.testclient import TestClient
 
 KEYF = T / "sala.key"

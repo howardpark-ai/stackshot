@@ -83,7 +83,7 @@ from stackshot.github import ghsync as _gh
 _env.no_publish()
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False

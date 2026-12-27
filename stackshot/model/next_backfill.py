@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.model import line_forms as _forms
 from stackshot.model import member_gates as _mgates
 from stackshot.model import owner_steps as _hs
 from stackshot.model import model as _model
@@ -30,7 +31,7 @@ def _base(rec: dict[str, Any]) -> str:
     step = _steps.clean(rec.get("step"))
     if step:
         return step
-    return _hs.decide_of(rec.get("ask")) or NONE_TEXT
+    return _forms.decide_of(rec.get("ask")) or NONE_TEXT
 
 
 def _stem(text: Any) -> str:

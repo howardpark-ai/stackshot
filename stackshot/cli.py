@@ -53,6 +53,7 @@ from pathlib import Path
 if __package__ in (None, ""):     # started by its path (python3 stackshot/cli.py): the checkout must be importable
     sys.path[:] = [str(Path(__file__).resolve().parent.parent)] + [p for p in sys.path if os.path.abspath(p or ".") != str(Path(__file__).resolve().parent)]
 from stackshot import paths as _paths  # noqa: E402
+from stackshot.core import proc as _proc  # noqa: E402
 
 HERE = _paths.ROOT
 EXAMPLE = HERE / "stackshot.example.toml"
@@ -256,7 +257,7 @@ def local_tz() -> str:
     except OSError:
         pass
     try:
-        v = subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"], capture_output=True, text=True, timeout=5).stdout.strip()
+        v = _proc.run(["timedatectl", "show", "-p", "Timezone", "--value"], text=True, timeout=5).stdout.strip()
         if v:
             return v
     except Exception:

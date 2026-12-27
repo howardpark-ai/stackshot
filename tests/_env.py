@@ -8,6 +8,7 @@ settings asked for, writes `tmp/stackshot.toml` and `tmp/RULES.md`, sets STACKSH
 It makes no folder under `tmp`. It returns the config text as written. Every replacement must match exactly once. It runs before the suite's first `from stackshot` import.
 
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
+    _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
 
     prefixes=True          prefixes = ["[work] ", "[home] "]
     transcripts=("a", "b") transcripts = ["tmp/a", "tmp/b"]
@@ -31,6 +32,13 @@ def _sub(toml, pattern, line):
 def no_publish():
     from stackshot.web import publish
     publish.PUBLISHER = lambda: None
+
+
+def sign_in(mode):
+    from stackshot.web.auth import signin
+    was = signin._auth_mode
+    signin._auth_mode = lambda: mode
+    return lambda: setattr(signin, "_auth_mode", was)
 
 
 def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False):

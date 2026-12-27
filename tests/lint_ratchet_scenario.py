@@ -5,10 +5,13 @@ with the real ruff.
 
 Covers: findings the base has pass; a new finding fails and is named, as is a second finding of a rule in a file that had one; an edit that only moves lines
 passes; a fixed finding passes; a renamed file keeps its count; code moved into another file fails; the base is the merge base, so what the base branch gained
-later is not counted; a rule newly selected counts what the base already had; a base commit that does not exist is not a pass; no file is left in TMPDIR.
+later is not counted; a rule newly selected counts what the base already had; a base commit that does not exist is not a pass; a script with no .py suffix that
+pyproject.toml lists is linted on both commits, and every such script of the tree is listed; the workflow step picks the base by the run (a two-commit push to
+main, a queue/** push, a merge-queue entry, a manual run, a pull request) from a shallow checkout and writes no origin/main; no file is left in TMPDIR.
 
     tests/run-suite lint_ratchet   → exit 0 / 1"""
-import json, os, subprocess, sys
+import json, os, subprocess, sys, tomllib
+import yaml
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -95,7 +98,60 @@ check("a newly selected rule counts what the base already had", rc == 0, (rc, ou
 
 rc, out = ratchet("nowhere")
 check("a base commit that does not exist is not a pass", rc == 2, (rc, out))
+
+# a script with no suffix, listed in extend-include: its old findings are counted on the base too, a new one fails
+write("pyproject.toml", '[tool.ruff]\nextend-include = ["tool"]\n[tool.ruff.lint]\nselect = ["F"]\n')
+write("tool", "#!/usr/bin/env python3\nimport os\n")
+git("add", "-A"); git("commit", "-q", "-m", "a script")
+rc, out = ratchet()
+check("the findings a listed script has on the base pass", rc == 0, (rc, out))
+write("tool", "#!/usr/bin/env python3\nimport os\nprint(nowhere)\n")
+rc, out = ratchet()
+check("a new finding in a listed script fails", rc == 1 and "tool:3: F821" in out, (rc, out))
 check("the base tree is removed", os.listdir(scratch) == [], os.listdir(scratch))
+
+with open(os.path.join(STACK, "pyproject.toml"), "rb") as fh:
+    listed = tomllib.load(fh)["tool"]["ruff"]["extend-include"]
+scripts = []
+for dirpath, dirs, names in os.walk(STACK):
+    dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
+    for n in names:
+        path = os.path.join(dirpath, n)
+        if n.endswith((".py", ".pyi")) or os.path.islink(path) or not os.path.isfile(path): continue
+        with open(path, "rb") as fh: first = fh.readline(200)
+        if first.startswith(b"#!") and (b"python" in first or b"uv run" in first): scripts.append(os.path.relpath(path, STACK))
+check("every Python script with no .py suffix is linted", sorted(scripts) == sorted(listed), (scripts, listed))
+
+# the workflow step: run its shell in a shallow checkout of a fixture origin, with a stand-in `uv` that records the base it was given
+with open(os.path.join(STACK, ".github", "workflows", "tests.yml"), encoding="utf-8") as fh:
+    step = next(s for s in yaml.safe_load(fh)["jobs"]["suites"]["steps"] if s.get("name") == "no new lint finding")
+origin = os.path.join(tmp, "origin"); os.makedirs(origin)
+shas = []
+repo = origin
+git("init", "-q", "-b", "main")
+for n in range(4):
+    write("f", f"{n}\n"); git("add", "-A"); git("commit", "-q", "-m", f"c{n}")
+    shas.append(subprocess.run(["git", "rev-parse", "HEAD"], cwd=origin, env=ENV, capture_output=True, text=True, check=True).stdout.strip())
+git("branch", "queue/g")
+git("reset", "-q", "--hard", shas[1])        # main: c0 c1; queue/g: c2 c3 on top
+stand = os.path.join(tmp, "bin"); os.makedirs(stand)
+with open(os.path.join(stand, "uv"), "w") as fh: fh.write('#!/bin/sh\nfor a; do last=$a; done\ngit merge-base "$last" HEAD\n')
+os.chmod(os.path.join(stand, "uv"), 0o755)
+
+def picks(name, branch, event, ref, want, **extra):
+    repo_dir = os.path.join(tmp, "co-" + name)
+    subprocess.run(["git", "clone", "-q", "--depth=2", "--branch", branch, "file://" + origin, repo_dir], env=ENV, check=True, capture_output=True, timeout=60)
+    subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/main"], cwd=repo_dir, env=ENV, check=True, capture_output=True, timeout=60)
+    env = {**ENV, "PATH": stand + os.pathsep + ENV["PATH"], "EVENT": event, "REF": ref, "QUEUE_BASE": "", "BEFORE": "", **extra}
+    r = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=repo_dir, env=env, capture_output=True, text=True, timeout=120)
+    main = subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/remotes/origin/main"], cwd=repo_dir, env=ENV, capture_output=True, timeout=60)
+    check(name, r.returncode == 0 and r.stdout.strip().splitlines()[-1:] == [want] and main.returncode != 0, (r.returncode, r.stdout, r.stderr, want))
+
+picks("a push of several commits to main compares with the tip before it", "queue/g", "push", "refs/heads/main", shas[0], BEFORE=shas[0])
+picks("a queue branch compares with main", "queue/g", "push", "refs/heads/queue/g", shas[1])
+picks("a manual run on a branch compares with main", "queue/g", "workflow_dispatch", "refs/heads/g", shas[1])
+picks("a merge-queue entry compares with the queue's base", "queue/g", "merge_group", "refs/heads/gh-readonly-queue/main/pr-1", shas[1], QUEUE_BASE=shas[1])
+picks("a pull request compares with its first parent", "queue/g", "pull_request", "refs/pull/1/merge", shas[2])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

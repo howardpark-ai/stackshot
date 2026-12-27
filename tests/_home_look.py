@@ -221,8 +221,6 @@ KOR = {
     "menu.group.sessions": "\uc138\uc158",   # Sessions
     "menu.overview": "\uac1c\uc694",   # Overview
     "menu.jobs": "\uc608\uc57d \uc791\uc5c5",   # Scheduled jobs
-    "menu.machines": "\uba38\uc2e0",   # Machines
-    "menu.usage": "\uc0ac\uc6a9\ub7c9",   # Usage
     "menu.shell": "\uc178",   # Shell
     "menu.soon": "{name} \ud654\uba74\uc740 \uc544\uc9c1 \uc124\uc815\ub418\uc9c0 \uc54a\uc558\uc5b4\uc694. \ubcf8\uc778 \uba38\uc2e0\uacfc \ud568\uaed8 \uc81c\uacf5\ub3fc\uc694.",   # {name} is not set up yet. It comes with your own machine.
     "page.none": "\uc5c6\uc74c",   # none
@@ -392,7 +390,7 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     with _writes.ITEM_LOCK:
         for k in ("1", "2", "3", "4", "5", "6", "7", "8"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))

@@ -9,7 +9,7 @@ import sys
 from typing import Any
 
 from stackshot.core import canvas_words as _cw
-from stackshot.model.owner_steps import decide_of
+from stackshot.model.line_forms import decide_of
 from stackshot.service import canvas as _canvas
 from stackshot.service import store as _svcstore
 

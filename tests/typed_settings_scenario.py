@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check] and [items_api].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence] and [locks].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -13,6 +13,8 @@ _env.write(T, _instance.apply(_instance.base_toml()))
 from stackshot.core import config as C  # noqa: E402
 from stackshot.core import config_notes  # noqa: E402,F401
 from stackshot.model import step_commands as SC  # noqa: E402
+from stackshot.core import xlock  # noqa: E402
+from stackshot.service import answer_timeline as AT, ladder as LD, telling as TL  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -50,6 +52,17 @@ instance, members = C.CFG.get("instance"), C.CFG.pop("members", None)
 C.CFG["instance"] = {"owner": "Sam Example"}
 reads("items_api", "owner_mover_kind", C.owner_mover_kind, [(UNSET, "sam"), ("", "sam"), ("legacy", "sam"), (" Owner ", "owner"), ("other", "sam"), (5, "sam")])
 C.CFG["instance"], C.CFG["members"] = instance, members
+for key, accessor in (("enabled", LD.ladder_on),):
+    reads("ladder", key, accessor, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("ladder", "look_minutes", LD.ladder_look, [(UNSET, 30.0), (20, 20.0), (0.5, 0.5), ("7", 7.0), (True, 1.0), (0, 30.0), (-1, 30.0), ("x", 30.0), ([2], 30.0), (float("nan"), 30.0)])
+for key, accessor in (("enabled", AT.enabled), ("second_brain", AT.second_brain)):
+    reads("answer_timeline", key, accessor, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("presence", "minutes", TL.presence_minutes, [(UNSET, 30.0), (20, 20.0), (0.5, 0.5), ("7", 7.0), (True, 30.0), (0, 30.0), (-1, 30.0), ("x", 30.0), ([2], 30.0), (float("nan"), 30.0)])
+reads("locks", "cross_process", xlock.enabled, [(UNSET, True), (True, True), (False, False), (0, True), ("false", True)])
+def presence_notes(value):
+    return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
+check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
+      [len(presence_notes(v)) for v in ("x", 0, True, 5, "7")] == [1, 1, 1, 0, 0], [presence_notes(v) for v in ("x", 0, True, 5, "7")])
 
 def shell_notes(steps):
     return [line for line in C.notes({"steps": steps}) if line.startswith("[steps] shell_url")]
@@ -69,6 +82,9 @@ check("notes: a key no declaration holds is named with its table and the keys th
     "[runner] proces is not read by this version, so it is unused: the keys are process",
     "[wait_guard] max_call is not read by this version, so it is unused: the keys are enabled, max_calls, model, timeout_seconds",
     "[freshness] call_day is not read by this version, so it is unused: the keys are agent_days, call_days, external_days"], got)
+got = unused({"ladder": {"look_minute": 1}, "answer_timeline": {"secondbrain": True}, "presence": {"minute": 1}, "locks": {"cross_proces": False}})
+check("notes: a misspelt ladder, answer timeline, presence or locks key is named", [line.split(" is not read")[0] for line in got] == ["[ladder] look_minute", "[answer_timeline] secondbrain", "[presence] minute", "[locks] cross_proces"], got)
+check("notes: the retired [ladder] keys stay unsaid", unused({"ladder": {"main_hours": 4, "silence": True}}) == [], unused({"ladder": {"main_hours": 4, "silence": True}}))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))

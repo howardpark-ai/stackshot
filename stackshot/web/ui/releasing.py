@@ -48,7 +48,7 @@ _ROOT = _paths.ROOT
 
 def _run(argv: list[str]) -> str:
     """Run `argv`, its stdout, no shell. Replaced by a test with a stub."""
-    return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
+    return _proc.run(argv, text=True, timeout=5).stdout
 
 
 def _unit_prs() -> set[int] | None:

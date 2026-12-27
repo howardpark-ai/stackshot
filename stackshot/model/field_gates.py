@@ -19,6 +19,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.model import line_forms as _forms
 from stackshot.model import bare_board_id as _bbi
 from stackshot.model import bullet_text as _bt
 from stackshot.model import faults as _faults
@@ -686,7 +687,7 @@ def bare_command_faults(next_: str, known: set[str], what: str, who: str = "") -
 
 def _prose_of(line: str) -> str:
     """A line of the owner's with its backticked commands taken out: what the line limit counts, since a line that must say what to do beside its command cannot also make the command shorter."""
-    m = _mg._NAME_RX.match(_mg._MARK_RX.sub("", line.strip().replace("**", "")))
+    m = _forms.NAME_RX.match(_forms.MARK_RX.sub("", line.strip().replace("**", "")))
     if not m or m.group("name").casefold() not in _members.names_cf():
         return line
     return _sc.SPAN_RX.sub(lambda s: "" if _sc.span_kind(s.group(1)) == "command" or _sc.looks_like_command(s.group(1)) else s.group(0), line)
@@ -701,8 +702,8 @@ def _next_len(line: str) -> int:
     actor, as the actor check reads it: `my-x (builder): `, a list marker or bold marks in front of it), so that a long session name costs the action no room; a link counts by its text and a naked
     URL not at all (_visible_len). A line with no recognizable prefix counts whole."""
     s = line.strip()
-    c = _mg._MARK_RX.sub("", s.replace("**", ""))
-    m = _mg._NAME_RX.match(c)
+    c = _forms.MARK_RX.sub("", s.replace("**", ""))
+    m = _forms.NAME_RX.match(c)
     if not m or _mg.not_actor(m.group("name")):         # `Status:` and the like name no one
         return _visible_len(line)
     target = len(s.replace("**", "")) - len(c) + m.end()        # the characters of s, bold marks aside, that the prefix (marker and spaces in front of it included) takes

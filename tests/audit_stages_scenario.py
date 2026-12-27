@@ -201,7 +201,6 @@ Covers, from the findings log and the run records the audits already write (audi
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.audit import audit as _audit_mod
-    from stackshot.web.auth import signin as _signin
     _env.no_publish()
     from starlette.testclient import TestClient
     posts = []
@@ -421,14 +420,14 @@ Covers, from the findings log and the run records the audits already write (audi
         config.CFG["audit"]["enabled"] = True
 
         # ---- 8. signed out
-        real_mode = _signin._auth_mode; _signin._auth_mode = (lambda: "google"); config.CFG["auth"]["ui_open"] = False
+        restore_mode = _env.sign_in("google"); config.CFG["auth"]["ui_open"] = False
         try:
             r = c.get("/audits", follow_redirects=False)
             check("signed out: GET /audits asks for the board's sign-in first, as every page does, and shows no audit", r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Faudits" and "Audits" not in r.text, (r.status_code, r.headers.get("location")))
             r = c.post("/audits", follow_redirects=False)
             check("the page takes GET only", r.status_code == 405, r.status_code)
         finally:
-            _signin._auth_mode = real_mode; config.CFG["auth"]["ui_open"] = True
+            restore_mode(); config.CFG["auth"]["ui_open"] = True
 
     _scratch.cleanup()
     if fails: print(f"FAILED: audits page scenario, {len(ran)} checks, {len(fails)} failed"); sys.exit(1)

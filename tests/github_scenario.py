@@ -2438,6 +2438,7 @@ check("six processes noting 40 reads and 40 writes each, at once, add up exactly
 
 # ---- anchor-hub's reads go through the same ledger (anchorhub/github.py, the gh CLI): counted, a 304 free, the pass cut short over the cap
 import stackshot.anchors.anchorhub.core as ahc; import stackshot.anchors.anchorhub.github as ghr
+pull_max_age, ghr.PULL_MAX_AGE = getattr(ghr, "PULL_MAX_AGE", 3600), 0      # the fixtures here change a pull request's payload without moving its issue's `updated_at` (a push on GitHub moves it): every look reads the pull request
 AN = "github:example-owner/stackshot#26"; NA = "github:example-owner/stackshot@notifications"; RP = "/repos/example-owner/stackshot"; calls = []; ghcli = {"304": False}; call_args = []; FAILS = set(); NOTFOUND = set()
 NPATH = f"{RP}/notifications?all=true&per_page=50"
 def thread(updated): return {"id": "t1", "updated_at": updated, "reason": "comment", "subject": {"type": "Issue", "url": "https://api.github.com/repos/example-owner/stackshot/issues/5", "title": "a thread"}, "repository": {"id": 7}}
@@ -2482,7 +2483,7 @@ try:
     GHD[f"{RP}/issues/26"] = {**GHD[f"{RP}/issues/26"], "comments": 1, "updated_at": "2026-10-28T01:00:00Z"}
     CPATH = f"{RP}/issues/26/comments?since=2026-10-28T00:00:00Z&per_page=20"; GHD[CPATH] = [{"user": {"login": "kim"}, "body": "why?", "html_url": "https://x/c1", "created_at": "2026-10-28T01:00:00Z"}]
     FAILS.add(CPATH); ghcli["304"] = False; one_pass()
-    check("anchor-hub: the issue changed and its comments read failed: the issue's ETag is dropped (the next pass reads it again)", f"{RP}/issues/26" not in hub.gh_state["etags"] and f"{RP}/issues/26" in [c for c in calls[-3:]], (list(hub.gh_state["etags"]), calls[-3:]))
+    check("anchor-hub: the issue changed and its comments read failed: the issue's ETag is dropped (the next pass reads it again)", f"{RP}/issues/26" not in hub.gh_state["etags"] and f"{RP}/issues/26" in [c for c in calls[-4:]], (list(hub.gh_state["etags"]), calls[-4:]))
     FAILS.discard(CPATH); ghcli["304"] = True; ni = len(calls); one_pass()
     iargs = [a for a in call_args[ni:] if f"{RP}/issues/26" in a]
     check("anchor-hub: …and that pass sends the issue read with no validator (a 200, not a 304), reads the comments, and keeps going", len(iargs) == 1 and "-H" not in iargs[0] and CPATH in calls[ni:], (iargs, calls[ni:]))
@@ -2761,6 +2762,20 @@ try:
     NOTFOUND.add(f"{RP}/issues/91"); add_pr(91, None, state="open"); h91 = fresh_hub([91]); GHD[f"{RP}/issues/91"] = GHD[f"{RP}/issues/91"]; pass_of(h91)
     check("reader: an anchor that never answered with an issue is not 'gone' (it has no state: it may not exist yet)", h91.savers["github_repos"]()["gone"] == {}, h91.savers["github_repos"]())
     NOTFOUND.discard(f"{RP}/issues/91")
+    # an open pull request is read when its issue says it changed, not on every look: the pull request's payload carries the whole base repository, so GitHub answers it 200 after any push to the repository
+    ghr.PULL_MAX_AGE = pull_max_age      # as it runs, from here
+    add_pr(94, None, state="open"); K94 = "github:example-owner/stackshot#94"; P94 = f"{RP}/pulls/94"; I94 = f"{RP}/issues/94"
+    GHD[P94] = {**GHD[f"{RP}/pulls/26"], "head": {"sha": "a" * 40, "ref": "x/y"}}
+    h94 = fresh_hub([94]); pass_of(h94); ni = len(calls); pass_of(h94); pass_of(h94)
+    check("anchor-hub: looks at an open pull request whose issue has not changed read the issue and not the pull request", calls[ni:].count(I94) == 2 and P94 not in calls[ni:], calls[ni:])
+    GHD[I94] = {**GHD[I94], "updated_at": "2026-10-29T00:00:00Z"}; GHD[P94] = {**GHD[P94], "head": {"sha": "b" * 40, "ref": "x/y"}}
+    GHD[f"{RP}/commits/{'b' * 40}/check-runs?per_page=100"] = {"check_runs": []}
+    ni = len(calls); pass_of(h94)
+    check("anchor-hub: …an issue that changed (a push) reads the pull request in the same look, after the issue", P94 in calls[ni:] and calls[ni:].index(I94) < calls[ni:].index(P94) and h94.gh_state["ci"][K94]["sha"] == "b" * 40, (calls[ni:], h94.gh_state["ci"][K94]))
+    GHD[I94] = {**GHD[I94], "updated_at": "2026-10-29T01:00:00Z"}; FAILS.add(P94); pass_of(h94); FAILS.discard(P94); ni = len(calls); pass_of(h94)
+    check("anchor-hub: …a pull request read that failed is made again on the next look", P94 in calls[ni:], calls[ni:])
+    h94.gh_state["ci"][K94]["read"] = time.time() - ghr.PULL_MAX_AGE; ni = len(calls); pass_of(h94)
+    check("anchor-hub: …and one not read for PULL_MAX_AGE is read though the issue is unchanged", P94 in calls[ni:], calls[ni:])
     h90.saved = {"github_repos": {"archived": {"Example-Owner/Stackshot": 123.0, "x/y": "bad"}, "gone": {"github:example-owner/stackshot#90": 456.0, "github:o/r#1": -1}}}
     del caught[:]; h90b = ahc.Hub(); h90b.write_status = lambda: None; h90b.emit = lambda ev: None; h90b.bindings = {K90: {OWNER}}; h90b.saved = h90.saved; ghr.run(h90b)
     r90 = h90b.savers["github_repos"]()

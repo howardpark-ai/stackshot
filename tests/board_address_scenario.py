@@ -91,7 +91,7 @@ _env.no_publish()
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's one member; BEA is signed in to the host and is on no list of this board's (the same to this process as a member of another board)
 from stackshot.web import uiprefs as _uiprefs
 if MODE != "ro": _uiprefs.set_frame_origins(ADA, [PARENT])      # the answer frame is the member's own setting
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
+_env.sign_in("google")      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 for i in (1, 2, 3):
     if MODE == "ro": break      # a standby copy writes nothing, not even this
     with _writes.ITEM_LOCK:
@@ -554,14 +554,16 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
           [_signin._ui_signed_in(_Rq(COOKIE[ADA])), _signin._ui_signed_in(_Rq(COOKIE["expired"])), _signin._ui_signed_in(_Rq(COOKIE["nameless"])),
            _signin._ui_signed_in(_Rq(_signin._ui_sign("[1]"))), _signin._ui_signed_in(_Rq("junk"))] == [True, False, False, False, False])
     # ---- the sign-in the board does not read: [auth] ui_open, or the server's auth off
-    saved = (_signin._ui_open, _signin._auth_mode)
+    saved_open, restores = _signin._ui_open, []
     try:
-        for label, patch in (("ui_open", lambda: setattr(_signin, "_ui_open", lambda: True)), ("auth off", lambda: setattr(_signin, "_auth_mode", lambda: "off"))):
-            _signin._ui_open, _signin._auth_mode = saved; patch()
+        for label, patch in (("ui_open", lambda: setattr(_signin, "_ui_open", lambda: True)), ("auth off", lambda: restores.append(_env.sign_in("off")))):
+            _signin._ui_open = saved_open; patch()
             check(f"stub: with {label} there is no sign-in to read: this board's address is served to anybody", drive("/bd/ok")[0] == 200 and drive("/bd/ok", BEA)[0] == 200)
             check(f"stub: with {label} another board's name is still the one 404", is404(drive("/nosuch/ok")) and is404(drive("/nosuch/ok", ADA)))
     finally:
-        _signin._ui_open, _signin._auth_mode = saved
+        _signin._ui_open = saved_open
+        for restore in restores:
+            restore()
     # ---- the setting's notes, the helpers and the redirects that carry the prefix
     from stackshot.web.routes.answers import _answer_back
     check("the notes of a refused path_prefix are in the config's notes", any("[web] path_prefix" in n for n in _cfg.notes({**_cfg.CFG, "web": {"path_prefix": "items"}})))

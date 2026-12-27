@@ -55,6 +55,7 @@ from stackshot import paths as _paths
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import proc as _proc
 from stackshot.projects import keeper as _kp
 from stackshot.projects import pages as _pg
 from stackshot.projects import project_registry as pr
@@ -1400,7 +1401,7 @@ def project_cli(config: str, argv: list[str]) -> tuple[int, str, str]:
     """Run `tools/project.py --board <config> --json <argv>` as a child process of that board's config → (exit code, stdout, stderr). A process holds ONE board's config, record lock and page store fixed at import, so a
     write on another board is a child of that board (as service/projects.py asks another board its name check); the child takes that board's record lock around its own write. Raises subprocess.TimeoutExpired / OSError."""
     from stackshot.core import interp as _interp
-    r = subprocess.run(_interp.resilient([sys.executable, "-m", "stackshot.tools.project", "--board", config, "--json", *argv]), capture_output=True, text=True, timeout=MOVE_STEP_TIMEOUT, cwd=str(_paths.ROOT))
+    r = _proc.run(_interp.resilient([sys.executable, "-m", "stackshot.tools.project", "--board", config, "--json", *argv]), text=True, timeout=MOVE_STEP_TIMEOUT, cwd=str(_paths.ROOT))
     return r.returncode, r.stdout, r.stderr
 
 
@@ -2052,7 +2053,7 @@ def page_keeper(page_keys: list[str], agent: str, *, apply: bool = False, by: st
 # ---- the page moves
 def default_runner(args: list[str]) -> tuple[int, str]:
     """rename_page.py, run as the command it is (the gbrain CLI is on the server box) → (exit code, its output)."""
-    r = subprocess.run([sys.executable, _paths.program("projects", "rename_page"), *args], capture_output=True, text=True, timeout=1800)
+    r = _proc.run([sys.executable, _paths.program("projects", "rename_page"), *args], text=True, timeout=1800)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 

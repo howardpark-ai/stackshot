@@ -847,6 +847,7 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     def mt(i): return rd(i)["metadata"]
 
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import steps as S; from stackshot.model import nextlines as NL; from stackshot.model import owner_steps as HS; from stackshot.web import itempage as IP; from stackshot.model import next_backfill as NB
+    from stackshot.model import line_forms as _forms
     from stackshot.service import answer as answer_svc
     from stackshot.service import store as _service_store
     from stackshot.core import instance as _core_instance
@@ -1226,7 +1227,7 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
 
     # ---- 9. the pure helpers
     check("decide_of: the Decide part; a leading `Decide:` stripped; a watcher's ask cut at its first ` · `; plain words kept",
-          HS.decide_of(ASK) == D1 and HS.decide_of("Decide:   x   · Recommend: y") == "x" and HS.decide_of("is it there yet? · wake Fri") == "is it there yet?" and HS.decide_of("") == "", HS.decide_of(ASK))
+          _forms.decide_of(ASK) == D1 and _forms.decide_of("Decide:   x   · Recommend: y") == "x" and _forms.decide_of("is it there yet? · wake Fri") == "is it there yet?" and _forms.decide_of("") == "", _forms.decide_of(ASK))
     check("with_answer puts the arrow after the first line only, answer_words prefers the label", HS.with_answer("Oliver: a\n  more", "Ship") == "Oliver: a → Ship\n  more" and HS.answer_words("Ship", "x") == "Ship" and HS.answer_words("", "") == "")
 
     # ---- stage 5: the server's step is the item's member's (a list of two put where members() reads it)
@@ -1292,7 +1293,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/service/terminal_prompt.py:_terminal_open": (1, "marks every open line that is a terminal question"),
         "stackshot/service/released.py:named_prs": (1, "the open steps' text scanned as a bag for references"),
         "stackshot/service/proofs.py:proof_events": (1, "builds a set of (kind, number, key) the open steps wait on"),
-        "stackshot/audit/audit_run.py:already_satisfied": (1, "a test that some step cites an item"),
+        "stackshot/audit/send_recheck.py:already_satisfied": (1, "a test that some step cites an item"),
         "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),
         "stackshot/web/ui/releasing.py:step_prs": (1, "a set of numbers"),
         "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),

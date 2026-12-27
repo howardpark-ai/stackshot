@@ -7,7 +7,7 @@ Part 1, whether the panel is open (panel_open):
   * uiprefs: open is the default for nobody signed in, for a person with no entry and for a file with no such key (one written before the key existed: no migration); closing stores
     `"panel_open": false`, opening again removes the key, and a person left with no setting has no entry; the panel order and the panel state leave each other and the person's other keys
     alone; a value that is not `false` reads as open; two people differ; a file that cannot be read gives open and a save raises without changing it; a failed save leaves no temporary file;
-  * the page: every root page that carries the panel (home, which the For you section is part of, an item page, a project page, Projects, Closed, Audits, Search) is drawn open by default (body.panel-pin,
+  * the page: every root page that carries the panel (home, an item page, a project page, Projects, Closed, Audits, Search) is drawn open by default (body.panel-pin,
     the button expanded, "Hide summary panel"), the item page included (it no longer starts closed on its own); with the panel stored closed the same pages come with a bare body and the
     button offering to show it, and nothing else in the page differs (same shell and block fingerprints, the sections in the person's order); another person and a visitor not signed in
     still get it open; the home's kept draw stays open for everyone; the order and the state apply together;

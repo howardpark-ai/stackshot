@@ -8,8 +8,10 @@ counts what the base already had. A file git sees as renamed keeps the count it 
     uv run --locked --only-group tests python tools/lint_ratchet.py check [--base REF]
 
 `check` fails when a file has more findings of a rule than the base commit has, and lists every finding of that rule in that file (which of them is new is not
-known from a count). The base commit is the merge base of REF (default origin/main) and HEAD; CI passes HEAD^1, the base of a pull request's merge commit and of a
-merge-queue group. Code moved from one file into another counts as new there. Exit 0 passes, 1 fails, anything else could not judge."""
+known from a count). The base commit is the merge base of REF (default origin/main) and HEAD. CI's step "no new lint finding" picks REF by the run: a pull request, HEAD^1 (the base
+tip of its merge commit); a merge-queue entry, the queue's base commit; a push to main, the tip main had before the push (every commit of the push counts); a push
+to a queue/** branch and a manual run, origin's main. A manual run on main therefore compares main with itself and can find nothing new. Code moved from one file
+into another counts as new there. Exit 0 passes, 1 fails, anything else could not judge."""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +20,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from collections import Counter
+from fnmatch import fnmatch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +63,8 @@ def renames(root: Path, base: str) -> dict[str, str]:
 
 def base_counts(root: Path, base: str) -> Counter:
     """the counts of the base commit's files under the tree's pyproject.toml, renamed files under their new names."""
-    paths = [p for p in run(root, "git", "ls-tree", "-r", "-z", "--name-only", base).split("\0") if p.endswith(LINTED)]
+    extra = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("ruff", {}).get("extend-include", [])
+    paths = [p for p in run(root, "git", "ls-tree", "-r", "-z", "--name-only", base).split("\0") if p.endswith(LINTED) or any(fnmatch(p, g) for g in extra)]
     with tempfile.TemporaryDirectory(prefix="lint-base-") as tmp:
         tree, tar = Path(tmp).resolve() / "tree", Path(tmp) / "base.tar"
         tree.mkdir()

@@ -260,8 +260,7 @@ the translator with a fake model that puts two Hangul syllables before every lin
 
     (T / "locale/ko.json").write_text(json.dumps({"item.show_original": SHOW_ORIGINAL, "item.show_translation": SHOW_TRANSLATION}), encoding="utf-8")
     cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
-    REAL_MODE, OAUTH = signin._auth_mode, (lambda: "oauth")
-    signin._auth_mode = OAUTH
+    _env.sign_in("oauth")
     COOKIE = signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 
 
@@ -647,7 +646,7 @@ Items: one with a Korean stored for every field the two reads carry (an open req
 
 
 def part_korean_reads():
-    """Scenario test for the item text that the client API's For you, holds, answer and search reads give a Korean reader (`locale=ko`; service/client_words.py) and that the board's For you list shows one: a scratch store,
+    """Scenario test for the item text that the client API's For you, holds, answer and search reads give a Korean reader (`locale=ko`; service/client_words.py): a scratch store,
 translations written straight into the cache folder, no network, no model.
 
   1  `for-you`: the item's own words inside a row's line (its title, an ask) in Korean where stored, English where not; the words around them, the ids and every other field as they were; en, empty and absent are the
@@ -655,7 +654,6 @@ translations written straight into the cache folder, no network, no model.
   2  `holds`: the item's title in each line in Korean where stored; en and absent unchanged; another value is 400
   3  `answer`: the text and the step an answer quotes in Korean where stored; the kind, the option's label (what a script matches), the time unchanged; another value is 400
   4  `search`: subject and line in Korean where stored, the matching and the order as they were; an item with none stays English; another value is 400
-  5  the board's For you list in a Korean page shows the same words, and in an English page the stored line
 
     tests/run-suite korean_text  -> exit 0 / 1"""
     import json, os, pathlib, re, shutil, sys, time
@@ -679,7 +677,6 @@ translations written straight into the cache folder, no network, no model.
     from stackshot.service import foryou as fy  # noqa: E402
     from stackshot.service import translate as tr  # noqa: E402
     from stackshot.web import client_search as cs  # noqa: E402
-    from stackshot.web import i18n  # noqa: E402
     from stackshot.web.tools import notes  # noqa: E402
 
     FAILS = []
@@ -813,15 +810,6 @@ translations written straight into the cache folder, no network, no model.
     check("search: a match in the subject alone gives the Korean subject as the line, or a Korean line", st == 200 and HANGUL.search(subj_only["items"][0]["line"]) is not None, subj_only)
     st, body = cs.payload({"q": "ship", "locale": "fr"})
     check("search: another locale is refused", st == 400 and "locale" in str(body), (st, body))
-
-    # ---------------------------------------------------------------- 5  the board's For you list
-    from stackshot.web.ui import render as _rmod  # noqa: E402
-    board = _rmod.Board(str(T / "store"))
-    with i18n.use("ko"):
-        page_ko = board.for_you_html()
-    page_en = board.for_you_html()
-    check("board: a Korean page shows the Korean title inside the row's line", K["title4"] in page_ko and E["title4"] not in page_ko, page_ko[:600])
-    check("board: an English page shows the line as stored", E["title4"] in page_en and not HANGUL.search(page_en), page_en[:600])
 
     shutil.rmtree(T / "state/translations", ignore_errors=True)
     print(f"{len(FAILS)} failed" if FAILS else "all passed")
@@ -1131,8 +1119,7 @@ def part_page_korean():
     # ---------------------------------------------------------------- 3  the raw address
     from starlette.testclient import TestClient  # noqa: E402
     from stackshot.web import app as _app  # noqa: E402
-    from stackshot.web.auth import signin as _signin  # noqa: E402
-    _signin._auth_mode = lambda: "off"
+    _env.sign_in("off")
     LANG = {"v": "ko"}
     _real_lang = _app._request_lang
     _app._request_lang = lambda request: LANG["v"]

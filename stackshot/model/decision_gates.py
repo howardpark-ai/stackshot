@@ -638,6 +638,23 @@ _SUBJECT_TAIL = r"(?:\s*:|\s+(?!(?:and|or)\b)(?-i:[a-z])|\s*(?:\ub2d8)?(?:\uc774
 _ACCOUNT_TAIL = r"(?:['\u2019]s\s+(?:[\w-]+\s+)?|\s+)(?:account|sign-in|login|mailbox|inbox|profile)\b|(?:\s*\ub2d8)?(?:\uc758)?\s*\uacc4\uc815"
 
 
+# Three phrasings the option translation gets wrong in Korean, whoever the subject is, each with a wording it gets right.
+# X is a product or a workspace ("Notion", "Google Drive", "the Acme workspace"), never a day, a month or a language.
+_PRODUCT = (r"((?:(?:[Tt]he\s+)?(?:[A-Z][\w.&-]*\s+){0,2}[Ww]orkspace"
+            r"|(?!(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December|English|Korean|PR)\b)"
+            r"[A-Z][A-Za-z0-9]*(?:\.[a-z]+)?(?:\s+[A-Z][A-Za-z0-9]*)?)(?![\w'\u2019-]))")
+# "hold" and "connect" count only after a subject, so "Hold Slack" and "Connect on the workspace" do not.
+# "holds X" counts only where X ends its phrase: "holds Google keys" and "holds Notion's token" are ordinary uses.
+_PHRASINGS = (
+    (re.compile(r"(?:\b[Hh]olds|(?<=\w )hold)\s+" + _PRODUCT + r"(?=\s*(?:$|[.,;:!?)\u2014]|(?:for\s+(?:now|the\s+moment)|until|till|as\s+(?:is|it\s+is)|and|but|while)\b))"),
+     "which reads in Korean as having or running it: to say it is left as it is, write \u201cleaves {x} alone\u201d."),
+    (re.compile(r"(?:\b[Cc]onnects|(?<=\w )connect)\s+on\s+" + _PRODUCT),
+     "which can read in Korean as connecting to it or through it, and can drop who acts: write \u201cdoes the connecting in {x}\u201d."),
+    (re.compile(r"\b[Aa]dds?\s+it\s+(?:in|into)\s+" + _PRODUCT),
+     "which can lose what is added in Korean: name it, e.g. \u201cadds the key to {x}\u201d."),
+)
+
+
 def _roman_one(text: str, start: int, end: int) -> bool:
     """Is the capital I at text[start:end] the Roman numeral one: right after a numbering noun and ending the clause (Phase I, Type I; not "the option I prefer"), or next to another numeral in a list (I and II, II or I)?"""
     return bool((_ROMAN_NOUN_RX.search(text[:start]) and _ROMAN_END_RX.match(text, end)) or _ROMAN_AFTER_RX.match(text, end) or _ROMAN_BEFORE_RX.search(text[:start]))
@@ -667,7 +684,8 @@ def _names_rx(names: Any, head: str, tail: str) -> re.Pattern[str] | None:
 
 
 def _option_note(label: str, line: str, name: str, who: str, subject: re.Pattern[str] | None, account: re.Pattern[str] | None) -> str:
-    """The one note about an option, its label read before its line: a bare pronoun, else the member asked named as the one who acts, else an account named by a person's name; "" for none."""
+    """The one note about an option, its label read before its line: a bare pronoun, else the member asked named as the one who acts, else an account named by a person's name,
+    else a phrasing the translation gets wrong (_PHRASINGS); "" for none."""
     texts = [(label, "option"), (line, "the line of option")]
     for text, part in texts:
         if w := _bare_pronoun(text, _OPT_PRONOUN_RX):
@@ -678,12 +696,16 @@ def _option_note(label: str, line: str, name: str, who: str, subject: re.Pattern
     for text, part in texts:
         if account and "@" not in label + line and account.search(_QUOTED_RX.sub(" ", text)):
             return f"{part} {name} names an account by a person's name: name the service and the sign-in, e.g. \u201cthe ChatGPT account dana@example.com\u201d."
+    for text, part in texts:
+        for rx, why in _PHRASINGS:
+            if m := rx.search(_QUOTED_RX.sub(" ", text)):
+                return f"{part} {name} says \u201c{m[0]}\u201d, " + why.format(x=m[1])
     return ""
 
 
 def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) -> str:
-    """Reply notes when an option's label or line says a bare pronoun, names the member asked as the one who acts or names an account by a person's name, or the ask line
-    says you/I/me/my, else ""; one note per option, at most three of them, and the ask line's note always besides."""
+    """Reply notes for an option's label or line (see _option_note) and for an ask line that says you/I/me/my, else ""; one note per option, at most three of them,
+    and the ask line's note always besides."""
     out: list[str] = []
     ask_out: list[str] = []
     who = _mgates.asked_word(meta)

@@ -9,7 +9,7 @@ Each sign-in that opens a stream: the board's browser cookie, the session made f
 import asyncio, contextvars, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="stream-removal-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -64,7 +64,7 @@ from stackshot.web import server, live as _live, stopping as _stopping, all_boar
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import board_pages as _bp, canvas as _cv, my_boards as _mb, ui_api as _ui_api
 
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on a live host
+_env.sign_in("google")      # the sign-in is asked for, as on a live host
 app = server.mcp.http_app()
 
 # ------------------------------------------------------------------------------------------------ what the streams show, changeable
