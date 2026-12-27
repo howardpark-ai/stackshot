@@ -213,7 +213,7 @@ from stackshot.web.routes import search_json as _search_route
 
 real = _app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed
 _signin._ui_open, _signin._auth_mode = (lambda: False), (lambda: "google")
-_search_route._own = lambda q, limit: drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
+_search_route._own = lambda q, limit, viewer="": drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
 _search_route._members.listed = lambda who: True
 for who, want in ((ADMIN, True), (MEMBER, False)):
     async def _owner(_request, v=who):
