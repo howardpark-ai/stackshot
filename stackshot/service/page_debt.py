@@ -6,7 +6,7 @@ stays as it is. Live ([router] page_debt_shadow = false): the edit is applied wi
 failed or slow call, an old_text that does not match, a refused put, a put that timed out and whose read back shows no edit) goes to the agent that keeps the page (its own `agent:`), else the project's builder, else
 its -main agent, as a page-update notice in the words of today's relay, and the debt is theirs from then on. A put that timed out is read back first: a page that shows the edit counts as written.
 
-`page_debt_pass` is the pass `POST /client/page-debt` asks for; the route stays in web/server.py. The ledger of the debts, the grace minutes, the session ids and the page agents of a project are still the surface's:
+`page_debt_pass` is the pass `POST /client/page-debt` asks for; the route stays in web/server.py. The ledger of the debts, the grace minutes and the session ids are still the surface's:
 they come through `Hooks` in service/passes_hooks.py, looked up when the pass runs. A suite that replaces a function or the clock of the pass sets it here (and `time` here, since this module reads its own).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -31,6 +31,7 @@ from stackshot.projects import brains as _brains, keeper as _kp
 from stackshot.router import page_debt as _page_debt
 from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
+from stackshot.service import agents as _agents
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service.passes_hooks import hooks as _hooks
@@ -104,8 +105,8 @@ def page_debt_fallback(key: str, moved: dict[str, dict[str, Any]], debts: list[t
     The message carries no [for <owner>] mark, to a front agent or any other: it is the agent's own page update to write and holds nothing for the owner,
     and its delivery reads no mark. → who was told."""
     own = page_agent(key)
-    main = _hooks().main_agent(key)
-    back = _hooks().builder_agent(key)
+    main = _agents._main_agent(key)
+    back = _agents._builder_agent(key)
     if not back:
         try:
             back = _anc.background_lead(key)      # a project with a background agent and no front: that agent keeps its page, not the scope's general -main agent
