@@ -240,7 +240,7 @@ def _record_cap_words(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         if quote and " ".join(quote.split()) != " ".join(text.split()):
             raise ToolError(f"Refused: the quote is not what the entry says ({_clip_line(text, 80)!r}); the server records the entry's own text")
         when = _hooks().when_words(dt.datetime.fromtimestamp(float(hit.get("ts") or 0), _hooks().zone()))
-        kind = AnswerKind.COMMENT if hit.get("kind") == AnswerKind.COMMENT else "answer"
+        kind = "comment" if hit.get("kind") == AnswerKind.COMMENT else "answer"
         src = f"{_members.first_name()}'s {kind} on {'the board' if hit.get('via') in ('board', 'app') else 'GitHub'}, {when}" + (f" (comment {hit['comment_id']}, {str(hit.get('url') or '').strip()})" if hit.get("comment_id") is not None else "")
         commit = re.sub(r"[^0-9a-f]", "", str(spec.get("commit") or "").lower())[:12]
         if commit:
