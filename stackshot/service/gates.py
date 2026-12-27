@@ -2263,7 +2263,7 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
     fails the check refuses the whole write, naming the entry and the test; an unreadable one (a cloud session, another
     machine, a name no live pane carries) stores the entry unchecked. [] when nothing was passed. An entry of kind acted (proof he did his steps:
     a queued_command attachment entry of human origin) is stored with tag Done-by and kind acted; it never counts as his words or his decision.
-    `dry`: only the lookups (the registry copy, the transcripts on the agents' box) are made, for `update.said_preread` to run before the item lock; the fixes are not noted and the result is thrown away.
+    `dry`: only the lookups (the registry copy, the transcripts) are made, for `update.said_preread` to run before the item lock; the fixes are not noted and the result is thrown away.
     `item`: the item the write is on (an update; a create has none). A text `said` that no transcript message of his holds is also looked for in his own board answers and comments on that item (board_said):
     found, the entry is checked, with the answer's time, and stands for the same recency and parked-length rules as a transcript message."""
     if said is None or said == [] or (isinstance(said, str) and not said.strip()):

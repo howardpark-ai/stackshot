@@ -42,6 +42,7 @@ from stackshot.model import decision_gates as _dg
 from stackshot.model import draft as _draft
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import ref_links as _ref_links
+from stackshot.model import said as _said
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
 from stackshot.model import field_gates as _fg
@@ -1487,12 +1488,10 @@ def update_unlocked(call: UpdateArgs) -> str:
 
 
 def said_preread(call: UpdateArgs) -> None:
-    """With [agents_box] ssh set, the lookups of the write's `said` that go over ssh (the copy of the session registry, the transcripts on the agents' box) are made here, BEFORE the item lock, and
-    kept in the write's lookaside (`agentbox.lookaside`): under the lock nothing is sent to the box, because a slow or silent box would hold up every write of every item. The gate is run dry
-    (no fix noted, the result thrown away, any refusal left for the real run under the lock to raise again from the same answers), with the session it will be given there: the sender, else the
-    item's owner, else its mover. Nothing without that setting or without a `said`."""
-    if not _ab.enabled():
-        return
+    """The lookups of the write's `said` (the transcripts, and with [agents_box] ssh set the copy of the session registry) are made here, BEFORE the item lock, so a long transcript or a slow box does not hold up every
+    write of every item. They are kept for the write: a transcript on this box in `said.kept_scans`, so under the lock only what was appended since is read; with [agents_box] ssh set the box's answers in
+    `agentbox.lookaside`, so under the lock nothing is sent to it. The gate is run dry (no fix noted, the result thrown away, any refusal left for the real run under the lock to raise again), with the session
+    it will be given there: the sender, else the item's owner, else its mover. Nothing without a `said`."""
     try:
         said = call.said
         if said is None or said == [] or (isinstance(said, str) and not said.strip()):
@@ -1515,8 +1514,8 @@ def update_item(*args: Any, **kwargs: Any) -> str:
     h.evwait_preread(call.wait_kind, call.wait_event)      # an event wait's facts (GitHub, git) are read before the lock, not under it
     for phrase_ in _wlw.event_phrases(call.waits):      # …and those of every event line of a list
         h.evwait_preread("event", phrase_)
-    with _ab.lookaside():
-        said_preread(call)          # …and the said gate's lookups on the agents' box: no ssh is made while the item lock is held (core/agentbox.py)
+    with _ab.lookaside(), _said.kept_scans():
+        said_preread(call)          # …and the said gate's lookups: the transcripts are read, and the agents' box asked, before the item lock is taken
         with _writes.ITEM_LOCK:
             try:
                 try:
