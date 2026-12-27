@@ -377,6 +377,7 @@ class PlainIO:
             raise OSError(f"{slug}: {type(e).__name__}: {e}") from e
 
     def _write(self, f: Path, content: str) -> None:
+        import os
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f".{f.name}.{os.getpid()}.tmp")
         _atomic.write_text(f, content, tmp=tmp, unlink_on_error=True)
