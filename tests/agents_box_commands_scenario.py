@@ -54,13 +54,23 @@ for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "STACKSHOT_SALA"): os.envir
 def put(rel, text):
     p = BOX / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
 
+# The reader writes each request to the system log under its own tag. Run here, those lines would read as real reads and refusals of this machine, so every run of it goes through
+# STUBBED, which hands it a `syslog` that writes to SYSLOG. A wrapper and not PYTHONPATH: the reader is run with -I, as sshd runs it, which ignores the environment's paths.
+STUBBED = T / "reader_stubbed.py"
+STUBBED.write_text(f'''import runpy, sys, types
+def record(*args):
+    with open({str(SYSLOG)!r}, "a", encoding="utf-8") as f:
+        f.write(str(args[-1]) + "\\n")
+sys.modules["syslog"] = types.SimpleNamespace(LOG_WARNING=4, openlog=lambda *args: None, syslog=record)
+runpy.run_path({str(READER)!r}, run_name="__main__")
+''', encoding="utf-8")
 STUB = T / "stubbin"; STUB.mkdir()
 (STUB / "ssh").write_text(f'''#!/bin/sh
 while [ "$1" != "--" ]; do shift; done; shift; shift      # the options, then the host
 SSH_ORIGINAL_COMMAND="$*"; export SSH_ORIGINAL_COMMAND
 printf '%s\\n' "$*" >> "{CALLS}"
 HOME="{BOX}"; export HOME
-exec "{sys.executable}" -I "{READER}" "{CONF}"
+exec "{sys.executable}" -I "{STUBBED}" "{CONF}"
 ''', encoding="utf-8")
 (STUB / "ssh").chmod(0o755)
 os.environ["PATH"] = f"{STUB}{os.pathsep}{os.environ.get('PATH', '')}"
@@ -138,7 +148,7 @@ check("reader: the ping answers one exact line", (code.returncode, code.stdout, 
 
 # ---- what is no read
 def asks(command, stdin="", conf=CONF):
-    r = subprocess.run([sys.executable, "-I", str(READER), str(conf)], input=stdin, capture_output=True, text=True, timeout=60,
+    r = subprocess.run([sys.executable, "-I", str(STUBBED), str(conf)], input=stdin, capture_output=True, text=True, timeout=60,
                        env={**os.environ, "HOME": str(BOX), "SSH_ORIGINAL_COMMAND": command})
     return r.returncode, r.stdout, r.stderr
 
