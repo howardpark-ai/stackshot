@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "registry/exchange.py::_count::{} boards, {} aliases, {} addresses{, {} other fields|}": [],
+  "registry/exchange.py::_locked::the file is being changed by someone else": [],
+  "registry/exchange.py::_replace::the export is larger than the file's reading limit": [],
+  "registry/exchange.py::export::[registry_database] needs host and password_file": []
+ }
+}

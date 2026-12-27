@@ -1,0 +1,40 @@
+{
+ "sites": {
+  "model/model.py::check_fields::ask_by is YYYY-MM-DD, a real date (got {})": [
+   "check-fields/ask-by"
+  ],
+  "model/model.py::check_fields::until is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a real date (got {})": [
+   "check-fields/until"
+  ],
+  "model/model.py::check_fields::wait_kind is one of {} (got {}){}": [
+   "check-fields/wait-kind"
+  ],
+  "model/model.py::check_fields::{; a wait on someone outside is wait_kind=\"relay\" with wait_event=<who>, until=<the day to chase> and needs=[\"external\"]|}": [
+   "check-fields/wait-kind"
+  ],
+  "model/model.py::check_fields::{} is one line of at most {} characters (got {})": [
+   "check-fields/long",
+   "gates/model-field-long"
+  ],
+  "model/model.py::derive::mover={} on an item whose state is {}, which is {} move": [
+   "alarm: every rule of an item in work, with an agent beside his call",
+   "mover_state: an agent, beside a wait field",
+   "mover_state: on his step",
+   "mover_state: the write sets mover"
+  ],
+  "model/model.py::derive::{} stored on an alive item, which waits on nothing": [],
+  "model/model.py::derive::{}; that keeps {}'s step. No park is offered: it would delete that step, and a new until alone leaves this line standing": [],
+  "model/model.py::derive::{}; to keep it, {} {}{ in an update of its own, not beside waits|}{ and wait_basis=<what it waits on, with its date YYYY-MM-DD>|}: {}, and a new until alone leaves it and this line standing{}": [],
+  "model/model.py::member_word::the item's member": [],
+  "model/model.py::words::model: dead": [],
+  "model/model.py::words::model: waiting": [],
+  "model/model.py::words::model: waiting on {} · mover {}{ (then {})|}{}": []
+ },
+ "texts": {
+  "check-fields/ask-by": "ask_by is YYYY-MM-DD, a real date (got '2026-1-1')",
+  "check-fields/long": "goal is one line of at most 300 characters (got 400)",
+  "check-fields/until": "until is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a real date (got 'soon')",
+  "check-fields/wait-kind": "wait_kind is one of time | anchor | item | relay | event (got 'external'); a wait on someone outside is wait_kind=\"relay\" with wait_event=<who>, until=<the day to chase> and needs=[\"external\"]",
+  "gates/model-field-long": "Refused: goal is one line of at most 300 characters (got 400)"
+ }
+}

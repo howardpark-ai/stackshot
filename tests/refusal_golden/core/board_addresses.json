@@ -1,0 +1,27 @@
+{
+ "sites": {
+  "core/board_addresses.py::Roster.refusal::{the address {} is already the address of the board {}}": [],
+  "core/board_addresses.py::Roster.refusal::{the address {} is an alias of the board {} (`[board] aliases`)}": [],
+  "core/board_addresses.py::Roster.refusal::{the address {} is the id of the board {}}": [],
+  "core/board_addresses.py::Roster.refusal::{the address {} is the name of the backend {}}": [],
+  "core/board_addresses.py::_last_good::{the last good copy of the addresses file}": [],
+  "core/board_addresses.py::_locked::the addresses file is being changed by someone else: try again in a moment": [],
+  "core/board_addresses.py::_parse::{} is not a JSON object of board -> address: fix or remove it": [],
+  "core/board_addresses.py::_parse::{} is not valid JSON: fix or remove it": [],
+  "core/board_addresses.py::_parse::{}: the address of {} is not a usable board address: fix or remove it": [],
+  "core/board_addresses.py::_under_database::the registry database cannot be changed ({}): nothing was written": [],
+  "core/board_addresses.py::_under_lock::{}": [],
+  "core/board_addresses.py::_under_lock::{} cannot be changed: {}": [],
+  "core/board_addresses.py::_write::the addresses file would grow past {} bytes, so it is not changed": [],
+  "core/board_addresses.py::one_name_problems.two::board {} holds two names: {} ({}) and {} ({}); a board has one name, so remove the second": [],
+  "core/board_addresses.py::plan_defaults::{}": [],
+  "core/board_addresses.py::read_file::{} cannot be read: {}": [],
+  "core/board_addresses.py::read_file::{} is larger than {} bytes: fix or remove it": [],
+  "core/board_addresses.py::read_file::{} is not UTF-8 text: fix or remove it": [],
+  "core/board_addresses.py::read_strict::the registry database cannot be read, or is not loaded": [],
+  "core/board_addresses.py::rename.edit::no board {}": [],
+  "core/board_addresses.py::rename.edit::you are not a member of that board": [],
+  "core/board_addresses.py::rename.edit::{{}|{the address {} is taken|{}}} | {{}|}": [],
+  "core/board_addresses.py::rename.edit::{}": []
+ }
+}

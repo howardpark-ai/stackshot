@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "web/routes/search_json.py::register_door.found::{unavailable}": [],
+  "web/routes/search_json.py::search_json::sala did not answer": [],
+  "web/routes/search_json.py::search_json::signed out: open the board in the browser to sign in again": []
+ }
+}

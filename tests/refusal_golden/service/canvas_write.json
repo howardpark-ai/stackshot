@@ -1,0 +1,29 @@
+{
+ "sites": {
+  "service/canvas_write.py::<module>::the canvas writes are off ([canvas] write = false) until the pages are moved in; the reads (history, list, read) work": [],
+  "service/canvas_write.py::_checked::the page has no item link in its first part: open it with <a href=\"{{{{board_url}|}}}\"><board name>#N</a>, the link to the item it is for (the text <board name>#N alone is not a link)": [],
+  "service/canvas_write.py::_checked::the page holds a NUL byte": [],
+  "service/canvas_write.py::_checked::the page is empty: pass page=<the page's HTML text>": [],
+  "service/canvas_write.py::_checked::the page is not UTF-8 text": [],
+  "service/canvas_write.py::_checked::the page is {} bytes, over the {}-byte limit": [],
+  "service/canvas_write.py::_checked::this board has no address ([instance] board_url), so a page has no item link to check": [],
+  "service/canvas_write.py::_checked::{} | title | {}": [],
+  "service/canvas_write.py::_old_form::the page writes {}, the old single-board id form, which does not say which board it means (a link's words too). Write {}#{} for an item of this board (the page is for {}), or the other board's name and number for an item of another board, and save the page again": [],
+  "service/canvas_write.py::_read::no canvas {}{|: a new canvas is add}": [],
+  "service/canvas_write.py::_read::{{}|{}: nothing written over it}": [],
+  "service/canvas_write.py::_refuse::{Refused: {}}": [],
+  "service/canvas_write.py::add::{} | session | {}": [],
+  "service/canvas_write.py::add::{}: nothing written over it": [],
+  "service/canvas_write.py::read_page::canvas {} has no current page yet": [],
+  "service/canvas_write.py::read_page::no version {} of canvas {}: history lists them": [],
+  "service/canvas_write.py::read_page::read takes number=<the canvas's number>": [],
+  "service/canvas_write.py::read_page::the bytes of {version {} of |}canvas {} are not on disk": [],
+  "service/canvas_write.py::read_page::{}\n[{} bytes left out after the first {}: the full page is at {}{/versions/{}|}]": [],
+  "service/canvas_write.py::undo::canvas {} has no earlier version to restore": [],
+  "service/canvas_write.py::undo::the bytes of version {} of canvas {} are not on disk: nothing changed": [],
+  "service/canvas_write.py::undo::{} | session | {}": [],
+  "service/canvas_write.py::undo::{}: nothing written over it": [],
+  "service/canvas_write.py::update::canvas {} has no current page yet: nothing to revise": [],
+  "service/canvas_write.py::update::{} | session | {}": []
+ }
+}

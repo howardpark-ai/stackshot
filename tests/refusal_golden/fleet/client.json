@@ -1,0 +1,30 @@
+{
+ "sites": {
+  "fleet/client.py::<module>::usage: client.py released --pr <PR url> --sha <merge commit> [--checked <commit the live check passed at, or the deployed commit of another repository>] [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists; the other boards of [board_create] boards_dir are asked too, a board that cannot be asked is a line)": [],
+  "fleet/client.py::_activate::the board {} cannot be called from this machine: {}": [],
+  "fleet/client.py::_auth::{no token for the board {} ({}): that board's client token is not on this machine}": [],
+  "fleet/client.py::_auth::{no token on this machine ({}): mint one on the server box and provision it}": [],
+  "fleet/client.py::_creds::{its client config {} does not read ({})}": [],
+  "fleet/client.py::_creds::{its client config {} has no [paths] secrets (the folder of its client.token)}": [],
+  "fleet/client.py::_creds::{its token file {} is missing: mint a token on that board's server box and provision it there}": [],
+  "fleet/client.py::_creds::{no address: neither {client.url} nor [client] url in {}}": [],
+  "fleet/client.py::_creds::{no client config ({{}|none}): a client of it reads <boards_dir>/{}/puller/stackshot.toml, with [paths] secrets and [client] url}": [],
+  "fleet/client.py::_fail::{}: detail withheld while {} is in use": [],
+  "fleet/client.py::_ok_elsewhere::board {}: {}": [],
+  "fleet/client.py::_post_file::is not a regular file": [],
+  "fleet/client.py::_post_file::is not readable ({})": [],
+  "fleet/client.py::_post_file::is not readable ({}) (2)": [],
+  "fleet/client.py::_post_file::is over the {}-byte limit": [],
+  "fleet/client.py::_wrong_board:: [this call went to the board {}; if the item or name is on another board, add {} <{}>]": [],
+  "fleet/client.py::fetch_file::the file is over {} MB": [],
+  "fleet/client.py::get::{no such read: {}}": [],
+  "fleet/client.py::get_of::no board named {} on this machine": [],
+  "fleet/client.py::held_all.one::{not asked: found unreachable}": [],
+  "fleet/client.py::held_all.one::{not asked: out of time}": [],
+  "fleet/client.py::mint::--jobs-only takes a name of its own, not this box's hostname": [],
+  "fleet/client.py::mint::--operations goes with --member": [],
+  "fleet/client.py::mint::machine = its fleet name (letters, digits, - _ . ; it does not start with `-`)": [],
+  "fleet/client.py::mint::{} already holds an ordinary token: revoke it first, or pick another name (as {}-jobs)": [],
+  "fleet/client.py::mint::{} has a jobs-only token: re-mint it with --jobs-only, or revoke it first": []
+ }
+}

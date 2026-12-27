@@ -1,0 +1,21 @@
+{
+ "sites": {
+  "projects/pages.py::_force_hint::Only if their board edit needed no page change either: `python3 {}/stackshot/projects/pages.py clear {} --force` clears every writer's.": [],
+  "projects/pages.py::_inline_map.mapping::a key without a value": [],
+  "projects/pages.py::_inline_map.mapping::an open map": [],
+  "projects/pages.py::_inline_map.mapping::not a map": [],
+  "projects/pages.py::_inline_map.quoted::an open quote": [],
+  "projects/pages.py::_inline_map::text after the map": [],
+  "projects/pages.py::_refusal::{Refused}": [],
+  "projects/pages.py::_verdict_why::the reason is under three words": [],
+  "projects/pages.py::_verdict_why::{not a `no change, <reason>` line: an item this turn updated or confirmed needs no line|not a `no change, <reason>` line}": [],
+  "projects/pages.py::_who_raw::a writer the server could not name": [],
+  "projects/pages.py::board_ask.one::{} \"{}\" ({}next: {}{; it names you in its needs: close it when your step completes it, or hand it on: set mover= to whoever takes it next|})": [],
+  "projects/pages.py::ct_at.git::git {} failed ({}) in the pages checkout": [],
+  "projects/pages.py::describe::{} changed at {} but carries no `metadata.project` — set it (TaskUpdate metadata) and update that page. Only if the item does carry one (the reply did not say it, and the server could not be asked): `python3 {}/stackshot/projects/pages.py clear '{}'`.": [],
+  "projects/pages.py::describe::{}{}If no page change is due: `python3 {}/stackshot/projects/pages.py clear {}`.": [],
+  "projects/pages.py::refused::{{Refused}|{{\\{\\s*\"result\"\\s*:\\s*\"Refused}}|{}}": [],
+  "projects/pages.py::stale_touches::{} | the page gate accepts its pages unchecked until it reads again": [],
+  "projects/pages.py::stale_touches::{} | the server gave no time for its page, so the page gate accepts it unchecked": []
+ }
+}

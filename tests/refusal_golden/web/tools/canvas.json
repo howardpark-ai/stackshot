@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/tools/canvas.py::stackshot_canvas::Refused: action is one of {}": [],
+  "web/tools/canvas.py::stackshot_canvas::Refused: add takes no number (the board gives it); a revision of canvas N is update": []
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "sites": {
+  "web/routes/sessions_proxy.py::_Key.get::key_file {} has an unusable value (white space or a character outside ASCII)": [],
+  "web/routes/sessions_proxy.py::_Key.get::{} | key_file": [],
+  "web/routes/sessions_proxy.py::_gate::{{forbidden}}": [],
+  "web/routes/sessions_proxy.py::_gate::{{method not allowed}}": [],
+  "web/routes/sessions_proxy.py::_gate::{{not found}}": [],
+  "web/routes/sessions_proxy.py::_pass_on::{} | cross-origin request refused": [],
+  "web/routes/sessions_proxy.py::_pass_on::{} | forbidden": [],
+  "web/routes/sessions_proxy.py::_pass_on::{} | request too large": [],
+  "web/routes/sessions_proxy.py::_pass_on::{} | request too large (2)": [],
+  "web/routes/sessions_proxy.py::_pass_on::{} | the sessions manager did not answer": [],
+  "web/routes/sessions_proxy.py::proven_address::sala did not answer": [],
+  "web/routes/sessions_proxy.py::proven_address::{} | signed out: open the app to sign in again": [],
+  "web/routes/sessions_proxy.py::proven_address::{} | signed out: open the board in the browser to sign in again": [],
+  "web/routes/sessions_proxy.py::root_page::{} | not found": [],
+  "web/routes/sessions_proxy.py::sessions::{not found}": []
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "projects/move_pages.py::_call::{refused: {}}": [],
+  "projects/move_pages.py::list_slugs::{} | list_pages | {slug} | {list,--slug-prefix,--sort,slug,--limit,--offset,--json}": [],
+  "projects/move_pages.py::list_slugs::{}: the page list is unreadable ({})": [],
+  "projects/move_pages.py::mirror_path::unsafe slug {}": [],
+  "projects/move_pages.py::read::{} | get_page | {} | {get,--include-content,--content-only,--json}": [],
+  "projects/move_pages.py::read::{}: {} unreadable ({})": [],
+  "projects/move_pages.py::select::refused: a slug stands in more than one source of the source brain ({}); this tool moves a brain with one source per slug": [],
+  "projects/move_pages.py::select::refused: the source's page list names no source id for some pages, so this tool cannot tell whether a slug stands in more than one source; a dry run goes on, but --apply needs --assume-default-source (every page of the source is taken to be in its default source: check with `sources list` on the brain host)": [],
+  "projects/move_pages.py::server_timeline::{} | get_timeline | {} | {timeline,--limit,--json}": [],
+  "projects/move_pages.py::thin_problem::the {} brain is a thin client (its CLI refuses `call`) and no client secret is readable for it: its home is not the home of a configured brain with a secret_file ([gbrain] or [[brains]]), and its env file sets none": []
+ }
+}

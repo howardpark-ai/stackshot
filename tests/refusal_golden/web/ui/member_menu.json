@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/ui/member_menu.py::_row::<a class=\"mm-r\" id=\"mm-{}\" href=\"{}\"{}>{}</a>": [],
+  "web/ui/member_menu.py::_row::<span class=\"mm-r mm-off\" id=\"mm-{}\" role=\"link\" aria-disabled=\"true\">{}</span>": []
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "registry/brains.py::has_table::{{SELECT to_regclass('public.brains') IS NOT NULL}}": []
+ }
+}

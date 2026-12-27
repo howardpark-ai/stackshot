@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "registry/agents.py::loose_refusal::{} is an agent of the board {} with no project (a row of the registry), and an agent's project is on its own board: remove that row first (`registry_agents_backfill --remove {} --apply` under the front door's config), or pick another name": [],
+  "registry/agents.py::projects_of::{{{SELECT id, board FROM projects}}}": [],
+  "registry/agents.py::remove::{|{} has no project-less row}": [],
+  "registry/agents.py::sync_board::board {} has no row in `boards`": []
+ }
+}

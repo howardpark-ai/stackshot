@@ -1,0 +1,25 @@
+{
+ "sites": {
+  "service/item_sync.py::_itemsync_open::{step {} is no step: a first open files the item with what he does (on a repeat open, none, clear and - set nothing)}": [],
+  "service/item_sync.py::_itemsync_open::{{} already has {} open items filed by this route and the cap is {}: an open item must close before another is filed (a repeat of an open marker is always answered; a marker that changes on every run is the usual cause)}": [],
+  "service/item_sync.py::_itemsync_open::{{} is already open on {}: a marker belongs to one item at a time; close it there first, or use another marker for {}}": [],
+  "service/item_sync.py::_itemsync_plan::{mover is {} (his step is the one step) or the lead of {} ({{}|none is listed}: the lead's step is the one step); got {}}": [],
+  "service/item_sync.py::_itemsync_plan::{no front agent is listed for {} in {}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; {}}": [],
+  "service/item_sync.py::_itemsync_plan::{no project {}: an id, a page key or a bare slug of a page in the registry}": [],
+  "service/item_sync.py::_itemsync_plan::{step is empty once the mover's name is taken off it: say what the mover does}": [],
+  "service/item_sync.py::_itemsync_plan::{step is one line of at most {} characters — got {}; say what the mover does in one line}": [],
+  "service/item_sync.py::_itemsync_plan::{subject is only a tag: write the action and its object (no tag is needed, the project gives the group)}": [],
+  "service/item_sync.py::_itemsync_plan::{the project record cannot be read right now, nothing was filed: {}}": [],
+  "service/item_sync.py::_itemsync_plan::{then {} is not an agent listed on {}'s page (its agents map): {}}": [],
+  "service/item_sync.py::_itemsync_plan::{{} is ambiguous: it names { and }; write the full key or the id}": [],
+  "service/item_sync.py::_itemsync_plan::{{} is required to open}": [],
+  "service/item_sync.py::_itemsync_post::{action = open | refresh | close}": [],
+  "service/item_sync.py::_itemsync_post::{marker = <kind>:<what>: a lower-case kind (at most 40 characters of letters, digits, _ . -), a colon, then at most 80 characters of letters, digits and _ . - / (no spaces)}": [],
+  "service/item_sync.py::_itemsync_post::{marker is required: the item's mark, <kind>:<what> (for example plugin_sync:stackshot), the same every time the same condition is reported}": [],
+  "service/item_sync.py::_itemsync_post::{not taken: {}; item-sync takes {} and nothing else}": [],
+  "service/item_sync.py::_itemsync_post::{sender = the script's own label: one word of letters, digits and _ . - (at most 60 characters), no spaces or markup}": [],
+  "service/item_sync.py::_itemsync_post::{{} does not take {}; item-sync {} takes {{}|no field} and the marker}": [],
+  "service/item_sync.py::_itemsync_text::{{} is one line, with no control character}": [],
+  "service/item_sync.py::_itemsync_text::{{} is text}": []
+ }
+}

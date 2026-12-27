@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "service/consent_list.py::payload::text/plain | member = the member whose personal board asks (consents?member=<name>, or key=<name> as `client.py get consents <member>` sends it)": []
+ }
+}

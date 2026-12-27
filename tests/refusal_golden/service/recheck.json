@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "service/recheck.py::<module>::stackshot line check": [],
+  "service/recheck.py::_queued::wrong shape (kind {})": [],
+  "service/recheck.py::send::{}": []
+ }
+}

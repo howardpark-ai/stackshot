@@ -1,0 +1,15 @@
+{
+ "sites": {
+  "core/boards.py::_read::its store {} is no readable folder": [],
+  "core/boards.py::_read::no [paths] state in its stackshot.toml": [],
+  "core/boards.py::_read::no [paths] store in its stackshot.toml": [],
+  "core/boards.py::_read::stackshot.toml does not parse ({})": [],
+  "core/boards.py::_read_projects_own::projects is not an object": [],
+  "core/boards.py::agent_boards::{} is not an object": [],
+  "core/boards.py::live_holders::projects is not an object": [],
+  "core/boards.py::one_board_refusal::{} is already listed on {} of the board {}, and an agent belongs to exactly one board (only a personal board's user agent acts across boards): retire it there first (`agent-retire` on that board), or pick another name": [],
+  "core/boards.py::other_records_by_board::{} is not an object": [],
+  "core/boards.py::other_roles_by_board::sessions is not an object": [],
+  "core/boards.py::unread_others::sessions is not an object": []
+ }
+}

@@ -1,6 +1,7 @@
-"""Golden file of the write guards' verdicts and of the wording of the write refusals — fixture data, no live store, no network, no server socket.
+"""Golden files of the write guards' verdicts and of the wording of the write refusals — fixture data, no live store, no network, no server socket.
 
-tests/refusal_golden.json holds three things, and this suite fails when any of them changes:
+tests/refusal_golden/ holds three things, in one file for each source module (stackshot/<path>.py has <path>.json; tests/_refusal_files.py). This suite fails when any of them changes, and when a
+file is missing, stale, or there for a module that has nothing recorded:
 
   rules   for each rule of the write guards (`check` of stackshot/model/model_guards.py), made-up writes it refuses and writes just inside its limits that no rule refuses
           (tests/_refusal_cases_rules.py), each with the whole verdict: every problem in its order, or "accepted".
@@ -9,7 +10,7 @@ tests/refusal_golden.json holds three things, and this suite fails when any of t
           source wording only: when it is given is not held.
   texts   for each other case (tests/_refusal_cases_*.py), the exact text the product code gives for a made-up input.
 
-After a change that is meant, record the file again and read its diff:  tests/run-suite refusal_golden --write
+After a change that is meant, record it and read the diff (only files that differ are written, or deleted):  tests/run-suite refusal_golden --write
 To see that the rule cases fail for a change to any one condition of the write guards (by hand, some minutes):  tests/run-suite refusal_golden --mutants
 
     tests/run-suite refusal_golden        → exit 0 / 1"""
@@ -18,7 +19,6 @@ import collections, difflib, json, logging, os, pathlib, re, sys, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 
-GOLDEN = pathlib.Path(SCR) / "refusal_golden.json"
 tmp = _scratch.mkdtemp(prefix="refusaltest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -61,7 +61,7 @@ sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server  # noqa: E402,F401  — fills every hook table, as the running server does
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts  # noqa: E402
 from stackshot.model import model, model_guards  # noqa: E402
-import _refusal_record  # noqa: E402
+import _refusal_files, _refusal_record  # noqa: E402
 import _refusal_cases_gates, _refusal_cases_model, _refusal_cases_rules  # noqa: E402
 _web_publish._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
@@ -78,10 +78,10 @@ def recorded(*modules, trace=True):
 WRITE = "--write" in sys.argv[1:]
 if "--mutants" in sys.argv[1:]:
     import _refusal_mutants
-    sys.exit(_refusal_mutants.main(lambda: recorded(_refusal_cases_rules, trace=False), json.loads(GOLDEN.read_text(encoding="utf-8")), [a for a in sys.argv[1:] if a != "--mutants"]))
+    sys.exit(_refusal_mutants.main(lambda: recorded(_refusal_cases_rules, trace=False), _refusal_files.joined(_refusal_files.stored()), [a for a in sys.argv[1:] if a != "--mutants"]))
 rec = recorded(_refusal_cases_rules, _refusal_cases_model, _refusal_cases_gates)
 
-# ---------------------------------------------------------------------------------------------------------------- against the golden file
+# ---------------------------------------------------------------------------------------------------------------- against the golden files
 def keyed():
     """Site key (file::function::wording, `(n)` for the n-th of the same) → the cases that reach it."""
     seen = collections.Counter(); out = {}
@@ -94,9 +94,10 @@ def keyed():
 now = {"rules": rec.rules, "sites": keyed(), "texts": dict(sorted(rec.texts.items()))}
 reached = sum(1 for v in now["sites"].values() if v)
 verdicts = [v for cases in rec.rules.values() for v in cases.values()]
+want, have = _refusal_files.split(now, rec.home), _refusal_files.stored()
 passed = sum(v[0] == "accepted" for v in verdicts)
 counts = (f"{len(rec.rules)} write guard rules: {len(verdicts) - passed} writes refused, {passed} accepted; {len(now['sites'])} refusal sites: {reached} reached by a case, "
-          f"{len(now['sites']) - reached} held by source wording only; {len(now['texts'])} other refusal texts")
+          f"{len(now['sites']) - reached} held by source wording only; {len(now['texts'])} other refusal texts; {len(want)} files")
 fails = [f"case {n} failed (above)" for n in rec.failed]
 for rule in sorted({*model_guards.GUARDS, *_refusal_cases_rules.RULES}):
     has = rec.rules.get(rule, {}).values()
@@ -105,12 +106,11 @@ for rule in sorted({*model_guards.GUARDS, *_refusal_cases_rules.RULES}):
 if WRITE:
     if fails:
         print("\n".join(f"FAIL {f}" for f in fails) + f"\nnot written: {len(fails)} failures"); sys.exit(1)
-    GOLDEN.write_text(json.dumps(now, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"written: {counts}"); sys.exit(0)
+    done = _refusal_files.write(want, have)
+    print("\n".join([*done, f"{len(done)} golden file(s) written or deleted: {counts}"])); sys.exit(0)
 
-if not GOLDEN.is_file():
-    print("FAIL no golden file: tests/run-suite refusal_golden --write"); sys.exit(1)
-gold = json.loads(GOLDEN.read_text(encoding="utf-8"))
+fails += _refusal_files.faults(want, have)
+gold = _refusal_files.joined(have)      # what stands in them, to say what changed
 for k in sorted(set(now["sites"]) - set(gold["sites"])):
     fails.append(f"a refusal with no golden entry (new or reworded): {k[:400]}")
 for k in sorted(set(gold["sites"]) - set(now["sites"])):

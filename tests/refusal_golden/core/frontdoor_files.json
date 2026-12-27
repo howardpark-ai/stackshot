@@ -1,0 +1,26 @@
+{
+ "sites": {
+  "core/frontdoor_files.py::_members_loaded::{} | members_file": [],
+  "core/frontdoor_files.py::_members_pairs::members_file {} is not a JSON object of member -> [boards]": [],
+  "core/frontdoor_files.py::_members_pairs::members_file {} is not valid JSON": [],
+  "core/frontdoor_files.py::_read_text::{} {} cannot be read: not a regular file": [],
+  "core/frontdoor_files.py::_read_text::{} {} cannot be read: not text": [],
+  "core/frontdoor_files.py::_read_text::{} {} cannot be read: {}": [],
+  "core/frontdoor_files.py::_read_text::{} {} cannot be read: {} (2)": [],
+  "core/frontdoor_files.py::_read_text::{} {} cannot be read: {} (3)": [],
+  "core/frontdoor_files.py::_read_text::{} {} is larger than {} bytes, so it is not used": [],
+  "core/frontdoor_files.py::_read_text::{} {} is larger than {} bytes, so it is not used (2)": [],
+  "core/frontdoor_files.py::_read_text::{} {} {}": [],
+  "core/frontdoor_files.py::database_members::the registry database {} and there is no usable last-good copy of it": [],
+  "core/frontdoor_files.py::database_members::{is not loaded|cannot be read}": [],
+  "core/frontdoor_files.py::file_pairs::{} | members_file": [],
+  "core/frontdoor_files.py::member_records.named::{the address-keyed entry {}|{}}": [],
+  "core/frontdoor_files.py::members_file_fault::{{}; the last-good copy stands in (age {}s, kept for {}s)|{}}": [],
+  "core/frontdoor_files.py::members_file_fault::{|the registry database cannot be read or is not loaded; its last-good copy stands in (age {}s, kept for {}s)}": [],
+  "core/frontdoor_files.py::members_file_fault::{} | members_file": [],
+  "core/frontdoor_files.py::read_env_value::{} {} holds no usable {}": [],
+  "core/frontdoor_files.py::read_secret::{} {} has an unusable value (a control or other non-printable character)": [],
+  "core/frontdoor_files.py::read_secret::{} {} has an unusable value (shorter than {} characters)": [],
+  "core/frontdoor_files.py::read_secret::{} {} is empty": []
+ }
+}

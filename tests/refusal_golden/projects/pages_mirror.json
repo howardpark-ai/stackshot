@@ -1,0 +1,13 @@
+{
+ "sites": {
+  "projects/pages_mirror.py::git::git cannot be run: {}": [],
+  "projects/pages_mirror.py::git::git {} did not end within {} seconds": [],
+  "projects/pages_mirror.py::git::git {} failed: {}": [],
+  "projects/pages_mirror.py::main::refused: the config cannot be read: {}": [],
+  "projects/pages_mirror.py::remote_for::the checkout has {no remote|several remotes and no upstream for {}}: set the push remote": [],
+  "projects/pages_mirror.py::run::refused: the checkout is on {{}|no branch}, not {}; nothing changed": [],
+  "projects/pages_mirror.py::run::refused: the source folder {} is missing or has no file; nothing changed": [],
+  "projects/pages_mirror.py::run::refused: this run would delete {} of {} tracked files (the limit is {}); nothing changed. Run with --allow-delete if that is meant": [],
+  "projects/pages_mirror.py::run::refused: {} is not a git checkout; nothing changed": []
+ }
+}

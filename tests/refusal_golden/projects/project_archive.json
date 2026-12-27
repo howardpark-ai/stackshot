@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "projects/project_archive.py::_write_wait::archive wait list": [],
+  "projects/project_archive.py::verdict::{done,already {}}": [],
+  "projects/project_archive.py::verdict::{never,the project record has no entry for it, so it never listed an agent}": [],
+  "projects/project_archive.py::verdict::{staffed,{} agent(s) pending}": [],
+  "projects/project_archive.py::verdict::{unset,'{}' is not among the configured retired_statuses, so the page would not move to the Archived group}": [],
+  "projects/project_archive.py::verdict::{wait,{} open item(s): {}{ …|}}": []
+ }
+}

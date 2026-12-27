@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "model/close_repair.py::<module>::{not closed,closed before the window,the store's git has no earlier revision,no revision shows the close,the description is already what it was before the close,the revision before the close has no description,the description was edited after the close,has outcome text}": [],
+  "model/close_repair.py::scan::old": [],
+  "model/close_repair.py::scan::open": []
+ }
+}

@@ -1,0 +1,33 @@
+{
+ "sites": {
+  "core/agentbox.py::<module>::\nimport glob, json, os, sys\nmode = spec[\"mode\"]               # `spec` is read from the first line of standard input by the command line that runs this\nif mode == \"mirror\":\n    root = os.path.expanduser(spec[\"root\"]); cap = int(spec[\"cap\"]); pk = spec.get(\"pid_key\")\n    files, skipped = {}, []\n    for pat in spec[\"patterns\"]:\n        for f in sorted(glob.glob(os.path.join(glob.escape(root), pat))):\n            rel = os.path.relpath(f, root)\n            try:\n                st = os.stat(f)\n                if not os.path.isfile(f):\n                    continue\n                if st.st_size > cap:\n                    skipped.append(rel); continue\n                with open(f, \"rb\") as fh:\n                    text = fh.read().decode(\"utf-8\", \"replace\")\n                if pk:\n                    try:\n                        os.kill(int(json.loads(text)[pk]), 0)\n                    except PermissionError:\n                        pass\n                    except Exception:\n                        continue\n                files[rel] = [text, st.st_mtime_ns]\n            except OSError:\n                continue\n    json.dump({\"files\": files, \"skipped\": skipped}, sys.stdout)\nelif mode == \"glob\":\n    out = []\n    for f in sorted(glob.glob(os.path.expanduser(spec[\"pattern\"]))):\n        try:\n            out.append([f, os.stat(f).st_mtime])\n        except OSError:\n            continue\n    json.dump(out, sys.stdout)\nelif mode == \"lines\":\n    all_of, any_of, ci, cap, total = spec[\"all\"], spec[\"any\"], spec[\"ci\"], int(spec[\"cap\"]), 0\n    try:\n        fh = open(spec[\"path\"], \"rb\")\n    except OSError as e:\n        sys.stderr.write(\"cannot open the file: %s\\n\" % e.__class__.__name__); sys.exit(3)\n    with fh:\n        for raw in fh:\n            line = raw.decode(\"utf-8\", \"replace\").rstrip(\"\\n\")\n            hay = line.lower() if ci else line\n            if all(x in hay for x in all_of) and (not any_of or any(x in hay for x in any_of)):\n                total += len(line) + 1\n                if total > cap:\n                    sys.stderr.write(\"more than the limit of matching text\\n\"); sys.exit(4)\n                sys.stdout.write(line + \"\\n\")\nelse:\n    sys.exit(2)\n": [],
+  "core/agentbox.py::_admit::the agents box does not answer ({{}|not asked again yet})": [],
+  "core/agentbox.py::_age_text::{{} h|{{} min|{} s}}": [],
+  "core/agentbox.py::_call::{{python3,import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())}}": [],
+  "core/agentbox.py::_call::{}: {{}|the agents box returned exit {}}": [],
+  "core/agentbox.py::_closed::the agents box is not used for this board: the instance's first member is not one of its members": [],
+  "core/agentbox.py::_copy_locked::files is not an object": [],
+  "core/agentbox.py::_copy_locked::{mirror,{{max_file_bytes}}} | cannot copy {}": [],
+  "core/agentbox.py::_copy_locked::{{}|{{cannot copy {}: the box's answer is not readable ({})}}}": [],
+  "core/agentbox.py::_remote_command::scratch prefix {} is not a plain word": [],
+  "core/agentbox.py::_remote_command::sh -c {}": [],
+  "core/agentbox.py::_unasked::{} was not looked up before the write, and the agents box is not asked while a write holds the item lock": [],
+  "core/agentbox.py::glob::a list of files": [],
+  "core/agentbox.py::glob::cannot list files: the box's answer is not readable ({})": [],
+  "core/agentbox.py::glob::{glob} | cannot list files": [],
+  "core/agentbox.py::grep_lines::a transcript": [],
+  "core/agentbox.py::grep_lines::{lines} | cannot read the transcript": [],
+  "core/agentbox.py::require_copy::a copy of the box's files has not ended": [],
+  "core/agentbox.py::require_copy::a copy of the box's files is being made, and the box was not asked in this write": [],
+  "core/agentbox.py::require_copy::no copy of {} has been made, the agents box has not answered{ ({})|}": [],
+  "core/agentbox.py::require_copy::the agents box does not answer ({{}|{}|not asked again yet})": [],
+  "core/agentbox.py::require_copy::the copy of {} is not whole: {} is larger than max_file_bytes and was left out": [],
+  "core/agentbox.py::require_copy::the copy of {} is {} old and the agents box has not answered since": [],
+  "core/agentbox.py::run::a command": [],
+  "core/agentbox.py::run::no answer from the agents box within {} s": [],
+  "core/agentbox.py::run::no free ssh slot within {} s ({} calls to the agents box are running)": [],
+  "core/agentbox.py::run::ssh could not be started ({}: {})": [],
+  "core/agentbox.py::run::the agents box does not answer over ssh: {{}|ssh exited 255}": [],
+  "core/agentbox.py::unreachable::the agents box does not answer over ssh ({})": []
+ }
+}

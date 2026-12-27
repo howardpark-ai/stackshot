@@ -1,0 +1,24 @@
+{
+ "sites": {
+  "projects/project_registry.py::<module>::a surface is { or }": [],
+  "projects/project_registry.py::parse::agent {} front {} conflicts with its role {}: a front agent holds the role {}, a background agent { or }": [],
+  "projects/project_registry.py::parse::agent {} role {} (one of {})": [],
+  "projects/project_registry.py::parse::agents": [],
+  "projects/project_registry.py::parse::language {} (one of {})": [],
+  "projects/project_registry.py::parse::not an id with an object": [],
+  "projects/project_registry.py::parse::retired is set on a project that is not archived": [],
+  "projects/project_registry.py::parse::status {}": [],
+  "projects/project_registry.py::parse::the record is not an object": [],
+  "projects/project_registry.py::parse::{} entry {}: {}": [],
+  "projects/project_registry.py::parse::{} is not a list of strings": [],
+  "projects/project_registry.py::parse::{} is not a map of page keys to agent names": [],
+  "projects/project_registry.py::parse::{} is not a string": [],
+  "projects/project_registry.py::parse::{} is not an object": [],
+  "projects/project_registry.py::parse::{} needs at, by and how ({})": [],
+  "projects/project_registry.py::parse::{} {}, this code reads {}": [],
+  "projects/project_registry.py::record_error::{} cannot be read ({})": [],
+  "projects/project_registry.py::surface_problem::agent {}: surface {} is not known; {}": [],
+  "projects/project_registry.py::surface_problem::{agent {} {}|}": [],
+  "projects/project_registry.py::surface_problem::{is a background agent: a {s} agent is a front agent|{is the project's keeper: the keeper is a sala session, never a {s} agent|{is named -main: the -main agent is a sala session, never a {s} agent|}}}": []
+ }
+}

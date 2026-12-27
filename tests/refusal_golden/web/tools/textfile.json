@@ -1,0 +1,17 @@
+{
+ "sites": {
+  "web/tools/textfile.py::Texts._check::{}.md: the late value {} is declared and no text uses it": [],
+  "web/tools/textfile.py::Texts._check::{}.md: the value {} is passed and no text uses it": [],
+  "web/tools/textfile.py::Texts._check::{}.md: {} {} is in the shared file too: say it once": [],
+  "web/tools/textfile.py::Texts._check::{}.md: {} {} names {{{}}}, which no value or piece defines": [],
+  "web/tools/textfile.py::Texts._get::{}.md: no {} {}": [],
+  "web/tools/textfile.py::Texts._get::{}.md: {} is not a declared late value": [],
+  "web/tools/textfile.py::Texts._no_cycle::{}.md: pieces refer to each other in a circle: {}": [],
+  "web/tools/textfile.py::Texts._resolve::{}.md: {{{}}} is not given a value where the text is asked for": [],
+  "web/tools/textfile.py::_sections.close::{}: section {} {} is empty": [],
+  "web/tools/textfile.py::_sections.close::{}: section {} {} is there twice": [],
+  "web/tools/textfile.py::_sections::{}:{}: a blank line inside section {} {}: a section is one text, wrapped at spaces": [],
+  "web/tools/textfile.py::_sections::{}:{}: a section header reads `## <description|param|text> <name> [lead] [trail]`": [],
+  "web/tools/textfile.py::_sections::{}:{}: text before the first section": []
+ }
+}

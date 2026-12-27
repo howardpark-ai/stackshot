@@ -1,0 +1,23 @@
+{
+ "sites": {
+  "service/consent_twin.py::<module>::body = {board (the shared board's name), item (as get consents showed it), anchor, source (at most {} characters), condition (at most {} characters), member (this board's member), state (A), project (a page key of this board), sender (the member, or a session in the member's agents)}, and no other field": [],
+  "service/consent_twin.py::_line::{{} is a line of text. {}}": [],
+  "service/consent_twin.py::_line::{{} is one plain line of at most {} characters. {}}": [],
+  "service/consent_twin.py::_refused::{{Refused: {}}}": [],
+  "service/consent_twin.py::twin::[consent] enforce_from is not set on this board, so no consent is asked yet and there is no twin to keep": [],
+  "service/consent_twin.py::twin::anchor is not one of the member's own accounts (mail, calendar, drive): only those have a twin": [],
+  "service/consent_twin.py::twin::board is a word, item an id as get consents showed it, anchor an anchor id. {}": [],
+  "service/consent_twin.py::twin::member is not this board's member: a twin is kept for the one person this board belongs to": [],
+  "service/consent_twin.py::twin::not taken: {}. {}": [],
+  "service/consent_twin.py::twin::project {} names {no page|more than one page}: write one page key of this board": [],
+  "service/consent_twin.py::twin::sender is the member, or a session in the member's agents": [],
+  "service/consent_twin.py::twin::state is A: only a consent the member answered A (their personal board watches) has a twin; the shared board stays the authority on it": [],
+  "service/consent_twin.py::twin::the body is an object. {}": [],
+  "service/consent_twin.py::twin::this is not a personal board: a twin lives on the member's own board, and a shared board never reads a member's own source": [],
+  "service/consent_twin.py::twin::{no front agent is listed for {} in {}, so nobody keeps the twin; {}}": [],
+  "service/consent_twin.py::twin::{the project record cannot be read right now, nothing was filed: {}}": [],
+  "service/consent_twin.py::twin::{} is required, one line of text. {}": [],
+  "service/consent_twin.py::twin::{} | condition | {}": [],
+  "service/consent_twin.py::twin::{} | source | {}": []
+ }
+}

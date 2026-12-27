@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/routes/drive.py::<module>::{no-store,default-src 'none'; script-src {}; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none',DENY,nosniff,no-referrer}": [],
+  "web/routes/drive.py::page::<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>{}</title><link rel=\"icon\" href=\"{{/favicon.svg}}\" type=\"image/svg+xml\"><style>{}{}</style></head><body><h1>{}</h1>{}{}<code id=\"path\" hidden></code><p id=\"none\" hidden>{{drive.none}}</p><script>{}</script></body></html>": []
+ }
+}

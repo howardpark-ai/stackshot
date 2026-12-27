@@ -1,0 +1,9 @@
+{
+ "sites": {
+  "web/tools/route.py::_check_ruler::Refused: you rule only a notice delivered to a session of yours — this one was not; its own recipient or an admin of the instance rules it": [],
+  "web/tools/route.py::_check_target::Refused: {} is no agent of this board — to=<the session name of an agent of {}>": [],
+  "web/tools/route.py::_route::Refused: a notice that was passed names the agent it went to — to=<agent's session name>": [],
+  "web/tools/route.py::_route::Refused: no notice {} in the routing log — the id is the last word of the notice you received (\"notice a1b2c3d4e5f6\")": [],
+  "web/tools/route.py::_route::Refused: {}": []
+ }
+}

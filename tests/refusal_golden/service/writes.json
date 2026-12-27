@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "service/writes.py::WriteContext.__post_init__::WriteContext.settle must be '', {} or {}, not {}": [],
+  "service/writes.py::key_item_guard::Refused: {} asks {} whether to trust a caller's key, and only the server writes it: no session rewords, hands on, confirms, closes or reopens it. {} answers it with its buttons, and the server closes it. On the server box `stackshot client keys approve` or `keys revoke` settles the key too.": [],
+  "service/writes.py::save::item write": [],
+  "service/writes.py::save::the write path has no steps installed (web/wiring.py installs them, called from web/server.py at its import)": []
+ }
+}

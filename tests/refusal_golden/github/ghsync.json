@@ -1,0 +1,21 @@
+{
+ "sites": {
+  "github/ghsync.py::GitHub._throttle::{} | {} | writes": [],
+  "github/ghsync.py::GitHub._throttle::{} | {} | writes (2)": [],
+  "github/ghsync.py::GitHub._throttle::{} | {} | writes (3)": [],
+  "github/ghsync.py::GitHub.request::GitHub write": [],
+  "github/ghsync.py::GitHub.request::{} | no GitHub token (gh auth login, or [github] token_file): not sent": [],
+  "github/ghsync.py::GitHub.request::{} | redirected ({} {}{ → {}|}); the repo may have moved": [],
+  "github/ghsync.py::GitHub.request::{} | {}": [],
+  "github/ghsync.py::_WriteRedirects.redirect_request::{} | {} | {} | {} | {}": [],
+  "github/ghsync.py::_issue_number::{} | the create was answered without an issue number ({})": [],
+  "github/ghsync.py::_move::{} | {}: nothing to move (no file under {} or {})": [],
+  "github/ghsync.py::backfill_bodies::{backfill_bodies}": [],
+  "github/ghsync.py::body_of::{{{{}|_none_},<sub>Mirrored from {} by {{{name}|stackshot}}; the item is written through it, not here.</sub>}}": [],
+  "github/ghsync.py::enabled::{sync}": [],
+  "github/ghsync.py::issue_ids::{issue_ids}": [],
+  "github/ghsync.py::marker::<!-- stackshot:{}{ (was {})|} -->": [],
+  "github/ghsync.py::title_of::{{}|(no subject)}": [],
+  "github/ghsync.py::write_atomic::write {}": []
+ }
+}

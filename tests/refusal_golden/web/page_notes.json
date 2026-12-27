@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "web/page_notes.py::_file::page {}: no file in the brain's working tree and get_page has none yet": [],
+  "web/page_notes.py::make.page_written::{body is JSON {\"slug\": text, \"deleted\": bool, \"rename_from\": text}}": [],
+  "web/page_notes.py::make.page_written::{no-store}": [],
+  "web/page_notes.py::note_page_write::page slug refused: {}": []
+ }
+}

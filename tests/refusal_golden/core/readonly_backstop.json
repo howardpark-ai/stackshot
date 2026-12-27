@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "core/readonly_backstop.py::_hook::git {}": [],
+  "core/readonly_backstop.py::_hook::open {} for writing": [],
+  "core/readonly_backstop.py::_hook::{} {}": []
+ }
+}

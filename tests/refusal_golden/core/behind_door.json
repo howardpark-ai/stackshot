@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "core/behind_door.py::<module>::refused: the signed header of this request is not accepted (it is altered, signed with another secret, older than this board's replay window, or dated ahead of its clock).": [],
+  "core/behind_door.py::<module>::refused: the signed identity of this call is not accepted (it is altered, signed with another secret, older than this board's replay window, or dated ahead of its clock).": [],
+  "core/behind_door.py::<module>::refused: this board cannot read the secret that checks a signed identity, so it accepts no call until that is fixed (the board's log says why).": [],
+  "core/behind_door.py::<module>::refused: this board cannot read the secret that checks the sign-in service's header, so it answers no check until that is fixed (the board's log says why).": [],
+  "core/behind_door.py::<module>::refused: this board takes calls through its front door only, and this call carries no signed identity.": [],
+  "core/behind_door.py::<module>::refused: this board's secret for the sign-in service's header is the same as its identity secret, so it answers no check until the two differ (the board's log says why).": [],
+  "core/behind_door.py::<module>::refused: this check takes a request from the sign-in service only, and this request carries no signed header.": [],
+  "core/behind_door.py::_holds::{} | identity_secret_file": [],
+  "core/behind_door.py::check::{} | identity_secret_file": [],
+  "core/behind_door.py::check_verify::{} | verify_secret_file": []
+ }
+}

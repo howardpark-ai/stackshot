@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "registry/db.py::apply_migrations::migration {} was applied as {}, the file is now {}": [],
+  "registry/db.py::migrations::two migrations carry one number": [],
+  "registry/db.py::migrations::{}: a migration is named NNNN_name.sql": []
+ }
+}

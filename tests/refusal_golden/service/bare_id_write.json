@@ -1,0 +1,9 @@
+{
+ "sites": {
+  "service/bare_id_write.py::_canvas::Refused: canvas {} has no readable current page": [],
+  "service/bare_id_write.py::_canvas::{canvas {},already}": [],
+  "service/bare_id_write.py::_canvas::{canvas {},set}": [],
+  "service/bare_id_write.py::write::Refused: the old-id sweep writes only from the server box (a machine in [model] rebullet_machines; none is set when the list is empty)": [],
+  "service/bare_id_write.py::write::Refused: {} is not open; a closed item is left alone": []
+ }
+}

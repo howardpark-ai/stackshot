@@ -1,0 +1,17 @@
+{
+ "sites": {
+  "core/frontdoor_config.py::_backend::{{[[frontdoor.backends]] entry {} is not a table, so it is left out: write each backend as a [[frontdoor.backends]] table}}": [],
+  "core/frontdoor_config.py::_backend::{{{} board = {} is not a usable board name (letters, digits, '.', '_' and '-', starting with a letter or digit), so it is left out: it is the value of a brain tool's board argument}}": [],
+  "core/frontdoor_config.py::_backend::{{{} has no usable name (letters, digits, '.', '_' and '-', starting with a letter or digit), so it is left out: it is the value of a call's board argument}}": [],
+  "core/frontdoor_config.py::_backend::{{{} kind = {} is neither \"board\" nor \"brain\", so it is left out}}": [],
+  "core/frontdoor_config.py::_backend::{{{} repeats the name of an earlier entry, so it is left out: give each backend its own name}}": [],
+  "core/frontdoor_config.py::_backend::{{{} url is not an http(s) URL with a host (no user name or password in it), so it is left out: write url = \"http://127.0.0.1:8010/mcp\"}}": [],
+  "core/frontdoor_config.py::_backend::{{}{{} has both token_file and oauth, so it is left out: a backend gets one credential}}": [],
+  "core/frontdoor_config.py::_backend::{{}{{} has no token_file and no oauth, so it is left out: the front door calls a backend with its own credential}}": [],
+  "core/frontdoor_config.py::_backend::{{}{{} oauth needs client_id_file and client_secret_file (paths), so it is left out: write oauth = { client_id_file = \"...\", client_secret_file = \"...\", scopes = [\"read\", \"write\"] }}}": [],
+  "core/frontdoor_config.py::_backend::{{}{{} personal = {} is not true or false, so it is left out: a brain that may be meant as one person's own is never served as a shared one}}": [],
+  "core/frontdoor_config.py::_backend::{{}{{} token_file is not a path, so it is left out: write token_file = \"<path of the file holding the bearer token>\"}}": [],
+  "core/frontdoor_config.py::_members::{{[frontdoor] members is not a table: write [frontdoor.members.\"<member>\"]}}": [],
+  "core/frontdoor_config.py::parse::{{[frontdoor] is not a table, so the front door has no settings and does not start: write [frontdoor] and one [[frontdoor.backends]] per board or brain}}": []
+ }
+}

@@ -1,0 +1,27 @@
+{
+ "sites": {
+  "core/config.py::_read_file::{}: include must be a path, e.g. include = \"/path/to/base.toml\" (got {})": [],
+  "core/config.py::_read_file::{}: include {} cannot be read ({})": [],
+  "core/config.py::_read_file::{}: include {} is not valid TOML ({})": [],
+  "core/config.py::_read_file::{}: include {} itself has an include line; only one level is read, so move its keys into the base or the board file": [],
+  "core/config.py::file_pages_line:: This board has no agents: file an item on project={}/general unless it belongs to another page; a page that does not exist yet, {}/general included, is made first with the brain's put_page (slug {}/<name>). A create with no mover, needs or next is the member's own step.": [],
+  "core/config.py::path::{}": [],
+  "core/config.py::publish_host_refusal::[release] deploy_ssh is the host word {} and its [hosts] lookup did not resolve, so it names no box this one can be (fix the lookup, or name the host)": [],
+  "core/config.py::publish_host_refusal::[release] deploy_ssh says the server runs on {} (if that is another name for this box, set deploy_ssh to this box's hostname)": [],
+  "core/config.py::publish_host_refusal::[server] box = false says the server runs on another box": [],
+  "core/config.py::publish_host_refusal::publish: refused on {}, which is not the server host: {}{; the server answers at {}|}. Nothing was fetched, written, committed or pushed; {}": [],
+  "core/config.py::publish_host_refusal::{run it there: `{}`|run it on the server host: `{} {}`}": [],
+  "core/config.py::publish_host_refusal::~/stackshot/bin/stackshot publish": [],
+  "core/config.py::read::{}: the instance config {} cannot be read ({})": [],
+  "core/config.py::record_host_refusal::this box ({}) is not the server host: [release] deploy_ssh names {}, where the project record lives (if {} is another name for this box, set deploy_ssh to this box's hostname)": [],
+  "core/config.py::record_host_refusal::{}; its copy of the project record may be behind the live one, so nothing is read or written here (a dry run would plan from old state, an --apply would write it over the live record). Run it where the record is: {}": [],
+  "core/config.py::record_host_where::{ssh {} {}|on the server box}": [],
+  "core/config.py::refused::[{}] {} = \"{}\" in {}: removed; \"{}\" is the one value left ({}) — set {} = \"{}\" or drop the line": [],
+  "core/config.py::release_deploy_units::[release] {} = {} is not a unit name: a plain name ending in .service, with no leading '-', space or slash": [],
+  "core/config.py::reload::refused, the running config is kept:\n{}": [],
+  "core/config.py::secret_mode_text::{is readable by group or others (mode {}), so it is not used: chmod 600 it|}": [],
+  "core/config.py::server_host_refusal::this box ({}) is not the server host: [release] deploy_ssh is the host word {} and its [hosts] lookup did not resolve, so it names no box this one can be (fix the lookup, or name the host)": [],
+  "core/config.py::server_host_refusal::this box ({}) is not the server host: [release] deploy_ssh names {}, so the server's units belong there (an alias or an address of this box is not recognized: name this box by its hostname)": [],
+  "core/config.py::server_host_refusal::this box ({}) is not the server host: [server] box = false says the server runs on another box": []
+ }
+}

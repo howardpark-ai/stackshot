@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "service/job_gap.py::_jobgap_open::{no front agent is listed for {} in {}, so there is nobody to keep the item; {}}": [],
+  "service/job_gap.py::_jobgap_post::{action = open | clear}": [],
+  "service/job_gap.py::_jobgap_post::{code = the gap's code (no-description | no-lane | bad-lane | not-git | git-differs): lower-case letters, digits and -, at most 40 characters}": [],
+  "service/job_gap.py::_jobgap_post::{detail must be text of at most {} characters ({} now); shorten it, the watcher's own report has the rest}": [],
+  "service/job_gap.py::_jobgap_post::{repo = the repository that holds the job's script, as owner/name (--repo)}": [],
+  "service/job_gap.py::_jobgap_post::{repo {} is not one this server knows: {{}|none is listed} ([job_gap.repos] maps a repo to the project page that owns it)}": [],
+  "service/job_gap.py::_jobgap_post::{repo {} maps to {}, which is {no project page|ambiguous} in the registry; fix [job_gap.repos]}": [],
+  "service/job_gap.py::_jobgap_post::{sender = the script's own label: one line of at most 80 characters (unit-gaps)}": [],
+  "service/job_gap.py::_jobgap_post::{the project record cannot be read right now, nothing was filed: {}}": [],
+  "service/job_gap.py::_jobgap_post::{timer = the unit's name (foo.timer, foo.service): letters, digits and @ : _ . - only, at most 120 characters}": []
+ }
+}

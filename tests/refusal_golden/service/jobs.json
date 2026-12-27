@@ -1,0 +1,12 @@
+{
+ "sites": {
+  "service/jobs.py::<module>::the registry database has no jobs table yet: run tools/registry_provision.py --migrate": [],
+  "service/jobs.py::<module>::this server has no registry database, so it keeps no jobs record": [],
+  "service/jobs.py::listing::text/plain": [],
+  "service/jobs.py::listing::text/plain (2)": [],
+  "service/jobs.py::listing::text/plain (3)": [],
+  "service/jobs.py::listing::{text/plain,the jobs record could not be read ({})}": [],
+  "service/jobs.py::post::{{action = put | remove}}": [],
+  "service/jobs.py::post::{{the jobs record could not be written ({})}}": []
+ }
+}

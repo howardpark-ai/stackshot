@@ -1,0 +1,18 @@
+{
+ "sites": {
+  "projects/brains.py::_label::{the default brain|second brain {}}": [],
+  "projects/brains.py::default::{shared}": [],
+  "projects/brains.py::looked_in::{} is routed to second brain {} by its [[brains]] entry, so it was looked up in that brain and not in the default brain; if every page of that brain reads as missing, check the entry's prefixes and slugs": [],
+  "projects/brains.py::looked_in::{} is routed to second brain {} by its new_prefixes entry {} (a page that exists in no brain starts there), so it was looked up in that brain and not in the default brain; if it is an existing page of the default brain, it reads there once its local copy holds it": [],
+  "projects/brains.py::looked_in::{} is routed to second brain {} by its {}, so it was looked up in that brain and not in the default brain; if every page under that {} reads as missing, check that it names a folder in that brain's copy ([[brains]] {})": [],
+  "projects/brains.py::prepare::{refused: second brain {} has no home in its [[brains]] entry, so the CLI for {} would use the default brain; set home = \"<its GBRAIN_HOME folder>\" on that entry}": [],
+  "projects/brains.py::prepare::{refused: the default brain has no home in [gbrain] and a second brain is configured, so the gbrain CLI would run on whichever brain its own home holds; set home = \"<its GBRAIN_HOME folder>\" under [gbrain]}": [],
+  "projects/brains.py::prepare::{refused: {}: {}}": [],
+  "projects/brains.py::shared_refusal::brain {} is marked shared ({}): stackshot writes nothing of its board onto a shared brain's pages (no Current-state edit, timeline line, new page or project-lines copy); the page is kept by its own people": [],
+  "projects/brains.py::shared_refusal::{[gbrain] shared = true|[[brains]] {} shared = true}": [],
+  "projects/brains.py::stale::its local copy {} has not been synced for {} h (stale_hours {})": [],
+  "projects/brains.py::unusable::its local copy {} holds no pages (not mounted, or a clone still in progress)": [],
+  "projects/brains.py::unusable::its local copy {} is missing": [],
+  "projects/brains.py::unusable::its local copy {} is not a git copy (no .git: not mounted, or not cloned yet)": []
+ }
+}

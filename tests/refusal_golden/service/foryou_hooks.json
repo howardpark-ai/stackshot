@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "service/foryou_hooks.py::hooks::the For you rows have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
+ }
+}

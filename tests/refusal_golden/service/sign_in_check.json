@@ -1,0 +1,9 @@
+{
+ "sites": {
+  "service/sign_in_check.py::check::{address,address = the email address, at most 320 characters}": [],
+  "service/sign_in_check.py::check::{door,door = {}}": [],
+  "service/sign_in_check.py::check::{key,refused: only the web server's own key, approved as `{}`, may ask who signs in}": [],
+  "service/sign_in_check.py::check::{sender,refused: `sender` is `{}`}": [],
+  "service/sign_in_check.py::check::{{the member records cannot be read, so there is no answer; ask again,unavailable}}": []
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "web/ui/render_brief.py::BriefMixin.gh_calls_card.row::<span class=\"lbl\">{}</span><span class=\"val\">{} <span class=\"cap\">/ {}</span></span>": []
+ }
+}

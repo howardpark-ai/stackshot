@@ -1,0 +1,28 @@
+{
+ "sites": {
+  "fleet/puller.py::_bad_text::git ls-tree at {}: {}": [],
+  "fleet/puller.py::_bad_text::{{} is missing at {}|{} does not compile at {}}": [],
+  "fleet/puller.py::_clean::a git operation is in progress in the checkout ({})": [],
+  "fleet/puller.py::_clean::local changes in the checkout": [],
+  "fleet/puller.py::_clean::{{}|git status failed}": [],
+  "fleet/puller.py::_git::{git not found}": [],
+  "fleet/puller.py::_git::{git {}: no answer in {} s}": [],
+  "fleet/puller.py::_git::{git {}: {}}": [],
+  "fleet/puller.py::_ignored_in_the_way::git diff: {{}|exit {}}": [],
+  "fleet/puller.py::_ignored_in_the_way::git ls-files: {{}|exit {}}": [],
+  "fleet/puller.py::_ignored_in_the_way::{untracked ignored file(s) in the way: {}{ …|}|}": [],
+  "fleet/puller.py::_save_legacy::{could not save the rollback branch {}: it does not read back}": [],
+  "fleet/puller.py::_save_legacy::{could not save the rollback branch {}: {{}|exit {}}}": [],
+  "fleet/puller.py::_stranded.unknown::{unknown,could not tell whether {} is in origin/main (git exit {})}": [],
+  "fleet/puller.py::_stranded::{the server's commit {}}": [],
+  "fleet/puller.py::_stranded::{this checkout}": [],
+  "fleet/puller.py::_stranded::{this checkout} (2)": [],
+  "fleet/puller.py::_stranded::{unknown,could not tell whether this checkout is in origin/main: git fetch: {{}|exit {}}}": [],
+  "fleet/puller.py::_switch_origin::repo address {}: git fetch: {{}|exit {}}": [],
+  "fleet/puller.py::_switch_origin::repo address {}: git remote: {{}|exit {}}": [],
+  "fleet/puller.py::_switch_origin::repo address {}: it does not hold the server's commit {}": [],
+  "fleet/puller.py::_switch_origin::repo address {}: it has no branches": [],
+  "fleet/puller.py::_take_repo::{{{{}|repo address {}: waiting out the backoff after an earlier try}}}": [],
+  "fleet/puller.py::deliver::{{{auth}}\n}": []
+ }
+}

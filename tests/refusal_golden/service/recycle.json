@@ -1,0 +1,9 @@
+{
+ "sites": {
+  "service/recycle.py::_recycle_due::Refused: --pr takes a GitHub pull request URL (https://github.com/<owner>/<repo>/pull/<n>) — got {}": [],
+  "service/recycle.py::_recycle_due::Refused: a recycle is marked only on items a session of your own holds": [],
+  "service/recycle.py::_recycle_due::Refused: name the item that waits for the recycle (--item <id>) or the pull request whose anchored items do (--pr <url>), one of them. recycle-due never files an item; when no item covers the change, {}": [],
+  "service/recycle.py::_recycle_due::Refused: no open item is anchored to {}. If an item serves it, anchor the PR to that item (anchors(project, add=[url], items=[id])) and run this again; if none does, {}": [],
+  "service/recycle.py::_recycle_due::Refused: {} is completed; a recycle waits on an open item. If no open item covers the change, {}": []
+ }
+}

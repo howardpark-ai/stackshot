@@ -1,0 +1,11 @@
+{
+ "sites": {
+  "model/consent_step.py::ask_line::{}{} yourself and tell this item when it has {} · Recommend: yes, check by hand (you have no personal board, so it is the only way) · Stakes: this board never reads your account, and nothing from it is stored here · By: when you next open this item": [],
+  "model/consent_step.py::ask_line::{}{} yourself and tell this item when it has {}, or your personal board watches it and tells the item · Recommend: your personal board watches · Stakes: this board never reads your account, and nothing from it is stored here · By: when you next open this item": [],
+  "model/consent_step.py::source_words::the Drive file": [],
+  "model/consent_step.py::source_words::the Slack direct message": [],
+  "model/consent_step.py::source_words::the mail thread": [],
+  "model/consent_step.py::source_words::the repo notifications": [],
+  "model/consent_step.py::step_text::{}: tell the item whether you check {} by hand ({})": []
+ }
+}

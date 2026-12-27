@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "web/ui/kit.py::row::<li class=\"irow{}\"{ id={}{}{}|}{}{ data-st={}{}{}|}>{}{<div class=\"ir-who\">{}</div>|}{<div class=\"ir-actl\">{}</div>|}{<div class=\"ir-det\">{}</div>|}{<div class=\"ir-act\">{}</div>|}</li>": [],
+  "web/ui/kit.py::rows::<ul class=\"ir-rows{}\">{}</ul>": [],
+  "web/ui/kit.py::tag::<span class=\"tag t-{}\">{}</span>": []
+ }
+}

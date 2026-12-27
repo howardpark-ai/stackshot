@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "registry/reader.py::_bounded::registry read did not finish": [],
+  "registry/reader.py::_fetch::[registry_database] needs host and password_file": []
+ }
+}

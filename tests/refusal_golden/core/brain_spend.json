@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "core/brain_spend.py::record::kind must be one of {}": [],
+  "core/brain_spend.py::record::usd must be a number of dollars, zero or more": [],
+  "core/brain_spend.py::status::{}": []
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "sites": {
+  "service/stamp.py::PassHost.__getattr__::{}": [],
+  "service/stamp.py::_stamp_open::{{closed: the item is {}, and a closed item is left as it is}}": [],
+  "service/stamp.py::_stamp_open::{{no such item}}": [],
+  "service/stamp.py::_stamp_open::{{the item file does not read}}": [],
+  "service/stamp.py::_stamp_open::{{the item has no metadata}}": [],
+  "service/stamp.py::_stamp_write::item write": [],
+  "service/stamp.py::_stamp_write_op::Refused: dry goes with stamp only": [],
+  "service/stamp.py::_stamp_write_op::Refused: items is a list of 1 to {} {item ids|entries {item, before, after}}": [],
+  "service/stamp.py::_stamp_write_op::Refused: pass_id is <YYYYMMDD-HHMMSS>-<6 hex>": [],
+  "service/stamp.py::_stamp_write_op::Refused: {} takes op, sender, items and pass_id only (got {}): it writes the two keys phase and waits_on and nothing else": [],
+  "service/stamp.py::_unstamp_one::? | an entry is an object {item, before, after}": [],
+  "service/stamp.py::_unstamp_one::{} | the undo names {}: an entry holds item, before and after only": [],
+  "service/stamp.py::_unstamp_one::{} | {} holds a value no stamp writes": [],
+  "service/stamp.py::_unstamp_one::{} | {} is {phase, waits_on}, and names no other key": []
+ }
+}

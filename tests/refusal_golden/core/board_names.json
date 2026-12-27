@@ -1,0 +1,16 @@
+{
+ "sites": {
+  "core/board_names.py::alias_problems::[board] aliases entry {} is not an alias: it is listed twice": [],
+  "core/board_names.py::alias_problems::[board] aliases entry {} is not an alias: it is the board's own name": [],
+  "core/board_names.py::alias_problems::[board] aliases entry {} is not an alias: it is the name of {}": [],
+  "core/board_names.py::alias_problems::[board] aliases entry {} is not an alias: this board has no name of its own (a name in its web address) for it to be another name of": [],
+  "core/board_names.py::alias_problems::[board] aliases entry {} is not an alias: {}": [],
+  "core/board_names.py::alias_problems::{{[board] aliases is not a list, so the board has no alias: write it as aliases = [\"m1\"]}}": [],
+  "core/board_names.py::brain_refusal::the name {} is reserved: a name ending in {} is a board's brain access, which takes that board's kind and roles, so no board can be called that": [],
+  "core/board_names.py::owner_refusal::the name {} is reserved for the first board, so no other board can have it": [],
+  "core/board_names.py::valid::a board's name is text, not {}": [],
+  "core/board_names.py::valid::the board name {} is not allowed: use 2 to 32 lower-case letters, digits and hyphens, starting with a letter (it is the first part of the board's web address)": [],
+  "core/board_names.py::valid::the board name {} is reserved: it is a page directory of [pages] dirs, which the server answers at /{}/<page>, so a board cannot have it": [],
+  "core/board_names.py::valid::the board name {} is reserved: it is the first part of a web address the server already answers, so a board cannot have it": []
+ }
+}

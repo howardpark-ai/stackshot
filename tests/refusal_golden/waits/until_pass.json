@@ -1,0 +1,22 @@
+{
+ "sites": {
+  "waits/until_pass.py::due_why::already due: not migrated (its date is past and was {}: as until the watchers would act on it at once); re-save it with the date you mean": [],
+  "waits/until_pass.py::entry_problem::an entry side is a non-empty object of the keys the pass changed": [],
+  "waits/until_pass.py::entry_problem::{{} is not a key the until pass writes|}": [],
+  "waits/until_pass.py::history_line::the stored wait was rewritten as {} (it was {}); nothing else on the item changed": [],
+  "waits/until_pass.py::one::{moved,the item was written between the read and the replace: its write stands, and the next run rewrites it}": [],
+  "waits/until_pass.py::one::{refused,the item would read differently as until: {}; left as it is}": [],
+  "waits/until_pass.py::one::{set,rewritten as until}": [],
+  "waits/until_pass.py::one::{would_set,the wait would be rewritten as until}": [],
+  "waits/until_pass.py::same::conflicts: {}": [],
+  "waits/until_pass.py::same::watched {} -> {}": [],
+  "waits/until_pass.py::undo_one::? | an entry is an object {item, before, after}": [],
+  "waits/until_pass.py::undo_one::{} | before and after name the same keys": [],
+  "waits/until_pass.py::undo_one::{} | history is the line the pass added (text) and dropped a list of log lines": [],
+  "waits/until_pass.py::undo_one::{} | the undo names {}: an entry holds item, before, after, history and dropped only": [],
+  "waits/until_pass.py::write_op::Refused: dry goes with until only": [],
+  "waits/until_pass.py::write_op::Refused: items is a list of 1 to {} {item ids|entries {item, before, after}}": [],
+  "waits/until_pass.py::write_op::Refused: pass_id is <YYYYMMDD-HHMMSS>-<6 hex>": [],
+  "waits/until_pass.py::write_op::Refused: {} takes op, sender, items, pass_id and dry only (got {}): it rewrites the wait keys and nothing else": []
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "service/green_tick.py::<module>::{it conflicts with main,a required check failed,it is a draft}": [],
+  "service/green_tick.py::skip_reason::conflict": [],
+  "service/green_tick.py::skip_reason::draft": [],
+  "service/green_tick.py::skip_reason::{{check,blocked}}": []
+ }
+}

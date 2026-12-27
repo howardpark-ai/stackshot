@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "model/ids.py::_norm_id::bad item id {} — ids read <board name>#<n> (the old single-board id form still reads; a temporary one {}#<n>), or <letter><n> for an older item": [
+   "ids/bad"
+  ]
+ },
+ "texts": {
+  "ids/bad": "bad item id 'not an id' — ids read <board name>#<n> (the old single-board id form still reads; a temporary one board-tmp-local#<n>), or <letter><n> for an older item"
+ }
+}

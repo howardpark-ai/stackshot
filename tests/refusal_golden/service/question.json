@@ -1,0 +1,25 @@
+{
+ "sites": {
+  "service/question.py::_question::{no front agent is listed and no lead is known for {} ({}; a lead is a background agent the record lists on the project, or on its hub), so there is nobody to take the question after {} answers; {}, and a lead also serves}": [],
+  "service/question.py::_question::{no project {}: an id (prj_<8 hex>), a page key or a bare slug of a page in the registry}": [],
+  "service/question.py::_question::{options is a list of {label, line, recommended}}": [],
+  "service/question.py::_question::{project, ask and text are required: the project, the ask line (Decide: … · Recommend: … · Stakes: … · By: …) and the question's text}": [],
+  "service/question.py::_question::{request_id = a token of the script's own: one line of at most 120 characters}": [],
+  "service/question.py::_question::{request_id is required (--request-id): a token of the script's own, the same each time one question is filed again, so a retry files nothing twice}": [],
+  "service/question.py::_question::{sender = the script's own label: one line of at most 80 characters (nightly-job, size-watch)}": [],
+  "service/question.py::_question::{subject is required (--subject): the item's subject, the action and its object (no tag is needed: the project gives the group)}": [],
+  "service/question.py::_question::{the project record cannot be read right now, nothing was filed: {}}": [],
+  "service/question.py::_question::{{{} lists no front agent, so this is kept by {}, its lead|}}": [],
+  "service/question.py::_question::{{} is ambiguous: it names { and }; write the full key or the id}": [],
+  "service/question.py::_question_close::{reason = one line of text}": [],
+  "service/question.py::_question_close::{reason is {} characters and at most {} are taken ([close] reason_max): shorten it}": [],
+  "service/question.py::_question_close::{request_id = a token of the script's own: one line of at most 120 characters}": [],
+  "service/question.py::_question_close::{request_id is required (--request-id): the token the question was filed with}": [],
+  "service/question.py::_question_close::{sender = the script's own label: one line of at most 80 characters (nightly-job, size-watch)}": [],
+  "service/question.py::_question_text::{the question's text has no line of words (only markers, digits or punctuation)}": [],
+  "service/question.py::_question_text::{the question's text has {} characters and at most {} are taken; shorten it, and put long detail on the project's page}": [],
+  "service/question.py::_question_text::{the question's text has {} lines and an item's description takes at most {} (one more is the line that says who filed it{, and one the line that says who keeps it|}); shorten it, and put long detail on the project's page}": [],
+  "service/question.py::_question_text::{{{}{{- Filed by {} (a script on {})}}}}": [],
+  "service/question.py::_question_text::{{}{\n{}|}\n\nFiled by {} (a script on {})}": []
+ }
+}

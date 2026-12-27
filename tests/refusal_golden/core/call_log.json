@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "core/call_log.py::<module>::Refused: (?:(?:[2-9]|[1-9]\\d+) problems(?: in this call|\\.)|1 problem in this call).*?\\s\\(1\\) (.*?)(?:\\s\\(2\\) |\\sNot checked yet|\\Z)": [],
+  "core/call_log.py::<module>::Refused: (?:clear_)?wait_basis\\b|wait_basis goes with": [],
+  "core/call_log.py::<module>::Refused: a (?:park|hold) names what it waits for": [],
+  "core/call_log.py::<module>::Refused: option \\d+ ": [],
+  "core/call_log.py::<module>::Refused: said[\\[:]": [],
+  "core/call_log.py::kind_of::Refused: {}": []
+ }
+}

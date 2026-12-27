@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "service/terminal_prompt.py::_terminal_open::{no project to file under: the session's project{ and {}|} has no front agent listed in {}; {}}": [],
+  "service/terminal_prompt.py::_terminal_projects::the project record cannot be read right now, nothing was filed: {}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{action = open | clear}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{question is required (--question): the one line the pane is asking}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{question must be one line (it is shown on {}'s row); shorten it, the pane has the rest}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{question must be one line of at most {} characters ({} now); shorten it, the pane has the rest}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{sender = the script's own label: required, one line of at most 80 characters (permission-hook)}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{session = a pane's name or id without spaces or any of [ ] ( ) < > @ ` (a name like that would render as markup or mention someone on the item); use the name or id sala has for the pane}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{session = a session with no open prompt that another machine filed (this one has one, and only that machine changes it)}": [],
+  "service/terminal_prompt.py::_terminal_prompt::{session = the pane's name or id, at most 120 characters}": []
+ }
+}

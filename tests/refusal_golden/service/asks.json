@@ -1,0 +1,16 @@
+{
+ "sites": {
+  "service/asks.py::<module>::A client whose tool has no ask parameter writes the line as the first line of next instead.": [],
+  "service/asks.py::<module>::Decide: ship the thing now · Recommend: yes · Stakes: a week of delay · By: no date": [],
+  "service/asks.py::_ask_fault::it holds a line break, and an ask is one line": [],
+  "service/asks.py::_ask_fault::it is {} characters, and the limit is {}: cut {} or more{}": [],
+  "service/asks.py::_ask_fault::the part {} is empty": [],
+  "service/asks.py::_ask_fault::the part {} is missing{ (and {})|}": [],
+  "service/asks.py::_ask_fault::the parts are not in the order {}": [],
+  "service/asks.py::_ask_fault::{the parts are joined by “{}” and the separator is “ · ” (a space, a middle dot, a space)|the parts are not joined by “ · ” (a space, a middle dot, a space)}": [],
+  "service/asks.py::_ask_owed::Refused: a needs=decision item needs an ask line: ask=\"{}\" (≤ {} chars). By names a real date from outside, never a buffer you made up; with none, write \"By: no date\". {}": [],
+  "service/asks.py::_gate_ask::Refused: ask must read \"{}\" in one line of at most {} characters. This ask fails because {}. By names a real date from outside (a meeting, a deadline someone else set), never a buffer you made up; with none, write \"By: no date\". {Your ask in the form, to send again|An ask that passes, to copy the shape from}:\n{}": [],
+  "service/asks.py::_gate_ask::{}": [],
+  "service/asks.py::_next_put::Refused: {}": []
+ }
+}

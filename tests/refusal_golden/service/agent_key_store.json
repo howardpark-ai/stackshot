@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "service/agent_key_store.py::_Locked.__enter__::the key store cannot be locked ({})": [],
+  "service/agent_key_store.py::_check_name::the agent name must be letters, digits and hyphens, starting with a letter or digit": [],
+  "service/agent_key_store.py::_load::the key store cannot be read ({})": [],
+  "service/agent_key_store.py::_load::the key store is not in the expected form; it is left as it is": [],
+  "service/agent_key_store.py::_load_cached::the key store cannot be read ({})": [],
+  "service/agent_key_store.py::_write::the key store cannot be written ({})": []
+ }
+}

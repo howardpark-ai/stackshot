@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "service/agent_keys.py::_check_key::{}": [],
+  "service/agent_keys.py::_key_refusal_text::Refused: the key of this call belongs to {}, not to {}. A write goes as the agent its key belongs to.": [],
+  "service/agent_keys.py::_key_refusal_text::Refused: this write by {} carries no agent key. An agent writes on the connection that holds the key its launcher issued.": [],
+  "service/agent_keys.py::_key_refusal_text::{{}|the sender}": [],
+  "service/agent_keys.py::check::{}": [],
+  "service/agent_keys.py::refusal_text::Refused: {} belongs to another board, not {}. An agent writes only on its own board (only a personal board's user agent acts across boards).": [],
+  "service/agent_keys.py::refusal_text::Refused: {} is not a registered agent of the {} board. An agent writes only on its own board.": [],
+  "service/agent_keys.py::refusal_text::{{}|the sender}": [],
+  "service/agent_keys.py::sign::Refused: this connection is signed in as the agent {} by its key, so a write goes as {} and no one else ({}={}).": [],
+  "service/agent_keys.py::sign::{{}|another name}": []
+ }
+}

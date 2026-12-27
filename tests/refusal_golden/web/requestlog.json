@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/requestlog.py::RequestLogMiddleware._lifespan.send_logged::{start}": [],
+  "web/requestlog.py::RequestLogMiddleware._lifespan.send_logged::{stop}": []
+ }
+}

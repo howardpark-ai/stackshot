@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/ui/hosted.py::_about::{runners.hosted.about_row} {}": [],
+  "web/ui/hosted.py::_job::<li class=\"rn rhj {queued|running}\"><span class=\"rdot\" aria-hidden=\"true\"></span><b class=\"rname\">{}</b> <span class=\"rst\">{}</span> <span class=\"rjob\"><span class=\"rwhat\">{}</span>{}</span></li>": []
+ }
+}

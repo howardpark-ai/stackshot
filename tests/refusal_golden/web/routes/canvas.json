@@ -1,0 +1,12 @@
+{
+ "sites": {
+  "web/routes/canvas.py::<module>::refused: canvases are not created or edited through the board before the cutover; this address reads them": [],
+  "web/routes/canvas.py::_not_found::not found": [],
+  "web/routes/canvas.py::_refused::{{GET, HEAD}}": [],
+  "web/routes/canvas.py::canvas_raw::signed out: open the board in the browser to sign in again": [],
+  "web/routes/canvas.py::canvas_revision::signed out: open the board in the browser to sign in again": [],
+  "web/routes/canvas.py::client_payload::{canvas {} cannot be read: {}}": [],
+  "web/routes/canvas.py::client_payload::{no canvas {}: a canvas is a number}": [],
+  "web/routes/canvas.py::client_payload::{no canvas {}: the store has none, or it has no current page}": []
+ }
+}

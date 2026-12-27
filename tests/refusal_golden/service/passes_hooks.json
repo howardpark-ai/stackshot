@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "service/passes_hooks.py::hooks::the page-debt call, the migrations, the fleet events, the client reads and the recycle bookkeeping have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
+ }
+}

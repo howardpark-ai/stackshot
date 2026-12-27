@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "model/holders.py::_model_apply::Refused: a completed item has no mover and waits on nothing; {} go with an open item (goal alone can be set)": [
+   "holders/completed"
+  ]
+ },
+ "texts": {
+  "holders/completed": "Refused: a completed item has no mover and waits on nothing; mover go with an open item (goal alone can be set)"
+ }
+}

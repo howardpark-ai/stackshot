@@ -1,0 +1,11 @@
+{
+ "sites": {
+  "web/routes/my_boards.py::_row::<li><a href=\"{}\">{}</a></li>": [],
+  "web/routes/my_boards.py::closed_review::signed out: open the board in the browser to sign in again": [],
+  "web/routes/my_boards.py::my_boards::not found": [],
+  "web/routes/my_boards.py::refusal_page::<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>{}</title>{<link rel=\"stylesheet\" href=\"{}\">|}<style>{}</style></head>{}<header class=\"top\"><div class=\"hbar\"><p class=\"site\"><a href=\"/\"><img class=\"logo\" src=\"{favicon.svg}\" alt=\"\" aria-hidden=\"true\">stackshot</a></p></div></header><h1>{}</h1><p>{}</p><p><a href=\"/\">{}</a></p></main></div></body></html>": [],
+  "web/routes/my_boards.py::refused::{not found}": [],
+  "web/routes/my_boards.py::refused::{{{notfound.title,notfound.text}|{boards.unknown.title,boards.unknown}}}": [],
+  "web/routes/my_boards.py::root::{signed out: open the board in the browser to sign in again}": []
+ }
+}

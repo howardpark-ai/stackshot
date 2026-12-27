@@ -1,0 +1,32 @@
+{
+ "sites": {
+  "service/checks.py::check_eval::{no item {}}": [],
+  "service/checks.py::check_eval::{not a check the server knows: {}}": [],
+  "service/checks.py::check_eval::{{}|{{} needs a session and a lane}}": [],
+  "service/checks.py::check_label::{item_closed {}|{}}": [],
+  "service/checks.py::check_shown::{the reply that carried the result is shown on the screen|{}}": [],
+  "service/checks.py::check_words:: (the server closes the item when it passes{}{}{; not readable at the last pass: {}|})": [],
+  "service/checks.py::check_words::{; met, and waiting for {}'s decision before it closes the item|}": [],
+  "service/checks.py::check_words::{; the reply read as {} at the last pass|}": [],
+  "service/checks.py::delivered_hold::delivered {} {}": [],
+  "service/checks.py::lane_codes_hint::; lanes such as {}": [],
+  "service/checks.py::lane_codes_hint::; the tool's lanes: {}": [],
+  "service/checks.py::parse_check::Refused: check {}: {}. check is {}": [],
+  "service/checks.py::parse_check::delivered is for an item that came from a request (it carries the sender and the message id); this one did not": [],
+  "service/checks.py::parse_check::delivered names the request's own sender and message ({} and {})": [],
+  "service/checks.py::parse_check::delivered takes the session that sent the request and the id of its message (m- and eight hex digits)": [],
+  "service/checks.py::parse_check::delivered {} {}": [],
+  "service/checks.py::parse_check::item_closed cannot name the item itself": [],
+  "service/checks.py::parse_check::item_closed names a board item by its id (or <letter><n> for an older item)": [],
+  "service/checks.py::parse_check::item_closed names {}, which does not exist": [],
+  "service/checks.py::parse_check::item_closed {}": [],
+  "service/checks.py::parse_check::lane needs a lane record, and none is configured ([client] lanes_file is empty), so it could never pass": [],
+  "service/checks.py::parse_check::lane takes a session name and a lane (a short lowercase word: a lane code, or an old word of one{})": [],
+  "service/checks.py::parse_check::lane {} {}": [],
+  "service/checks.py::parse_check::not a check the server knows": [],
+  "service/checks.py::parse_check::pr_merged names the pull request as <owner>/<repo>#<n> or by its URL": [],
+  "service/checks.py::parse_check::pr_merged {}/{}#{}": [],
+  "service/checks.py::parse_check::unit_active takes one systemd user unit name with its type suffix (stackshot.service, backup.timer)": [],
+  "service/checks.py::parse_check::unit_active {}": []
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "sites": {
+  "web/all_boards_view.py::<module>::{boards.state.slow,boards.state.closed,boards.state.refused,boards.state.away,boards.state.error}": [],
+  "web/all_boards_view.py::body::<h1 class=\"sr\">{{{}|{boards.title}}}</h1><div id=\"boards\">{}{}{}</div>{}": [],
+  "web/all_boards_view.py::chips.one::<a class=\"bchip\" href=\"{}\"{ aria-current={}{}{}|}>{}</a>": [],
+  "web/all_boards_view.py::closed_body.link::<p class=\"bnote\"><a href=\"{}\">{}</a></p>": [],
+  "web/all_boards_view.py::closed_body.none::{|<p class=\"{}\">{}</p>}": [],
+  "web/all_boards_view.py::closed_body::<h1 class=\"sr\">{{{}|{boards.closed.title}}}</h1><div id=\"boards\">{}{}{}{}</div>": [],
+  "web/all_boards_view.py::item_links::{(<aside id=\"brief\"(?:(?! data-own=)[^<>])*?)( hidden>)}": [],
+  "web/all_boards_view.py::off_section::<section id=\"{board-{}}\" class=\"bsec off\"><div class=\"bhead\"><h2 class=\"bname\">{}</h2>{}</div><p class=\"why\">{{{boards.state.error}}}</p>{}</section>": []
+ }
+}

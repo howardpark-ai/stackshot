@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "core/autonomy.py::<module>::{{release,merge a change that ships, with no design choice, migration, new notice or cost},{release-migrating,ship a change with a database migration, which a revert does not undo},{design-choice,settle a design choice the person has not made},{new-notice,start anything new the person receives (mail, notice, report, a new recurring output)},{spend,start a new cost or raise a cap (spending inside a standing cap is no action)},{message-person,send a text to another person, which goes out under the person's name},{email,send an email: a Gmail draft to the person as a decision, sent on their Send},{connector-write,write through a connector (calendar, Notion, Slack)},{merge,merge a pull request on green checks where the agent holds the maintainer role},{delete,delete anything the session did not create (its own scratch is no action)},{retire,retire a session (a throwaway session's end needs a recorded reason)},{revive,revive a session found unable to work, with a recorded reason, never as a sweep},{fleet-op,a fleet operation: recycle, update, reboot, rename, lane},{public-repo,create a public repository}}": [],
+  "core/autonomy.py::_parse::{{} cannot be read: {}}": [],
+  "core/autonomy.py::_parse::{{} does not exist}": [],
+  "core/autonomy.py::_parse::{{}: person is not a table of tables (write one [person.<name>] table per member)}": [],
+  "core/autonomy.py::problems::[person.{}] has no level for {}: it reads {}": [],
+  "core/autonomy.py::problems::[person.{}] {} = {} is no level (one of {}): it reads {}": [],
+  "core/autonomy.py::problems::[person.{}] {} is no kind of action: it is ignored (kinds are added in stackshot/core/autonomy.py)": [],
+  "core/autonomy.py::problems::member {} has no [person.{}] table: every kind reads {}": [],
+  "core/autonomy.py::problems::{autonomy profile could not be checked: {}}": [],
+  "core/autonomy.py::problems::{{}: every action reads {} until it is written}": []
+ }
+}

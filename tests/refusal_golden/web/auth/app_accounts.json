@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "web/auth/app_accounts.py::after_google::This account cannot connect this app | <p>You are signed in as {}. That account may not connect <strong>{}</strong>, so nothing was connected.</p><p>Start again from the app and choose the right account.</p>": [],
+  "web/auth/app_accounts.py::after_google::{<strong>{}</strong>|an account that could not be read}": [],
+  "web/auth/app_accounts.py::after_google::{{{}|this app}}": []
+ }
+}

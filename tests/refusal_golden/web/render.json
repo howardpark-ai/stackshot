@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "web/render.py::<module>::{an open after item,a pane recycle,an outside party (needs external),an anchor scoped to it}": [],
+  "web/render.py::<module>::{{{}|full}}": [],
+  "web/render.py::Board._when::<span class=\"aflag\" title=\"{the anchors service cannot read it since {} {}: {}}\">unreadable</span>": [],
+  "web/render.py::Board.stamp::<span class=\"tip{}\" data-ts=\"{}\"{ data-q|} data-tip=\"{no change since |}{} {}\" title=\"\">{>{} ago|{}}</span>": [],
+  "web/render.py::hold_whys::{{}|after {}}": [],
+  "web/render.py::receiver_type::{push|{push + poll|poll}}": []
+ }
+}

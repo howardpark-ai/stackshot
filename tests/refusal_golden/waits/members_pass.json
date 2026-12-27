@@ -1,0 +1,26 @@
+{
+ "sites": {
+  "waits/members_pass.py::entry_problem::an entry side is a non-empty object of the keys the pass changed": [],
+  "waits/members_pass.py::entry_problem::{{} is not a key the members pass writes|}": [],
+  "waits/members_pass.py::history_line::the first person was stamped on what the item stored without a name ({}); nothing else on the item changed": [],
+  "waits/members_pass.py::one::{moved,the item was written between the read and the replace: its write stands, and the next run stamps it}": [],
+  "waits/members_pass.py::one::{refused,the item would read differently with the first person stamped: {}; left as it is}": [],
+  "waits/members_pass.py::one::{set,the first person stamped}": [],
+  "waits/members_pass.py::one::{would_set,the first person would be stamped}": [],
+  "waits/members_pass.py::one::{{kept|same},{{}|{}|nothing stored without a name}}": [],
+  "waits/members_pass.py::plan_for::a `you:` line is kept: with the name in its place the lines would read differently ({})": [],
+  "waits/members_pass.py::plan_for::by = {} on {} answer{}": [],
+  "waits/members_pass.py::plan_for::decision's mover stored as {}": [],
+  "waits/members_pass.py::plan_for::you: -> {}: on {} line(s) of next": [],
+  "waits/members_pass.py::undo_one::? | an entry is an object {item, before, after}": [],
+  "waits/members_pass.py::undo_one::{} | before and after name the same keys": [],
+  "waits/members_pass.py::undo_one::{} | history is the line the pass added (text) and dropped a list of log lines": [],
+  "waits/members_pass.py::undo_one::{} | the undo names {}: an entry holds item, before, after, history and dropped only": [],
+  "waits/members_pass.py::write_op::Refused: dry goes with members only": [],
+  "waits/members_pass.py::write_op::Refused: items is a list of 1 to {} {item ids|entries {item, before, after}}": [],
+  "waits/members_pass.py::write_op::Refused: pass_id is <YYYYMMDD-HHMMSS>-<6 hex>": [],
+  "waits/members_pass.py::write_op::Refused: {} takes op, sender, items, pass_id and dry only (got {}): it writes the first person on what is stored without a name and nothing else": [],
+  "waits/members_pass.py::you_edits::{{a stored step that matches a `you:` line does not open with `you:` itself: left as it is}}": [],
+  "waits/members_pass.py::you_edits::{{next has a `you:` at the start of a line that is not a line of its own (inside a fenced block or a note): left as it is}}": []
+ }
+}

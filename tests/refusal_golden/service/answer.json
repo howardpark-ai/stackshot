@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "service/answer.py::_answer::{{closednote,the item is closed}|closed}": [],
+  "service/answer.py::_answer::{{stalenote,late, the item no longer asks this}|stale}": [],
+  "service/answer.py::_shared_line::{} did their step on {}: {}. {}{, with their note: “{}”|}": [],
+  "service/answer.py::_shared_line::{} sent a note on their step on {}: {}. The item stays with {}: “{}”": []
+ }
+}

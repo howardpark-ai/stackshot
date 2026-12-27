@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "fleet/session_ids.py::no_registry_why::[client] session_links is empty, so no store is looked for (set it to the fleet tool's store, the directory that holds <letter>/session-registry.json)": [],
+  "fleet/session_ids.py::no_registry_why::no <letter>/session-registry.json is readable under [client] session_links": []
+ }
+}

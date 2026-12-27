@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "service/handoff.py::handoff_pane::a retired session, its pane gone": [],
+  "service/handoff.py::handoff_pane::no pane of it is in the heartbeat": [],
+  "service/handoff.py::handoff_write_move::handed to {}: {}": []
+ }
+}

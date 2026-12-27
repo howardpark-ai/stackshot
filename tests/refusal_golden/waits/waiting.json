@@ -1,0 +1,21 @@
+{
+ "sites": {
+  "waits/waiting.py::<module>::history unreadable: ask {} to answer again on the item": [],
+  "waits/waiting.py::basis_problem::it names no date as YYYY-MM-DD": [
+   "gates/basis-no-date"
+  ],
+  "waits/waiting.py::basis_problem::none of its dates ({}) falls from the wake day {} to {} days after it ({}): the basis is the outside date the wait is for; the wake may come up to {} days before it (an early check), not more": [
+   "gates/basis-wrong-date"
+  ],
+  "waits/waiting.py::basis_problem::{} is not a real calendar date": [],
+  "waits/waiting.py::entry_pairs::{a state move ({}) came after it and before the move that set the current wake}": [],
+  "waits/waiting.py::entry_pairs::{given since the move that set the current wake or park}": [],
+  "waits/waiting.py::entry_pairs::{it has no time}": [],
+  "waits/waiting.py::entry_pairs::{older than the move that set the current wake or park ({}) by more than 24 hours, and no history shows that nothing moved between}": [],
+  "waits/waiting.py::entry_pairs::{the last thing before the move that set the current wake or park: no state move lies between}": [],
+  "waits/waiting.py::entry_pairs::{within 24 hours before the move that set the current wake or park (no history shows an earlier move)}": [],
+  "waits/waiting.py::mover_for::{outside,{{}|the fleet tool} (pane recycle)}": [],
+  "waits/waiting.py::mover_of::{outside,an outside party}": [],
+  "waits/waiting.py::when_words::an unreadable date": []
+ }
+}

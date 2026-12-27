@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "waits/named_wait.py::<module>::name it so the server wakes the item: wait_kind=\"event\", wait_event=\"item_answered <decision item id>\" for the answer to a decision item; after=[<item id>] for the close of an item; a fleet event (pr_merged, pr_released, ...); or a wait_anchor on the anchor where it will be posted. If only a person can say and no item or anchor exists, ask it as a decision item and wait on its answer": [],
+  "waits/named_wait.py::refusal::Refused: the relay wait {} waits on a decision or an event but names none, so nothing could wake the item when it happens and it would sleep past it. Only a wait that {}": []
+ }
+}

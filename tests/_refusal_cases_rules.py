@@ -1,6 +1,6 @@
 """tests/_refusal_cases_rules.py: made-up writes for each rule of the write guards, `check` of stackshot/model/model_guards.py (tests/refusal_golden_scenario.py).
 
-Each rule has writes it refuses and writes just inside its limits that no rule refuses. The golden file keeps the whole verdict of each: every problem in its order, or "accepted".
+Each rule has writes it refuses and writes just inside its limits that no rule refuses. The golden files keep the whole verdict of each: every problem in its order, or "accepted".
 `tests/run-suite refusal_golden --mutants` (tests/_refusal_mutants.py) shows that these cases fail for a change to any one condition of the rules.
 
 The clock stands still at NOW, so a limit in days is met exactly and the texts hold fixed dates."""

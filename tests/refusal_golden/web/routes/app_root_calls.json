@@ -1,0 +1,9 @@
+{
+ "sites": {
+  "web/routes/app_root_calls.py::root_call::{} | cross-origin request refused": [],
+  "web/routes/app_root_calls.py::root_call::{} | forbidden": [],
+  "web/routes/app_root_calls.py::root_call::{} | forbidden (2)": [],
+  "web/routes/app_root_calls.py::root_call::{} | method not allowed | {}": [],
+  "web/routes/app_root_calls.py::root_call::{} | not found": []
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "sites": {
+  "core/frontdoor_signin_config.py::parse::{identity_secret_file}": [],
+  "core/frontdoor_signin_config.py::parse::{identity_secret_file} (2)": [],
+  "core/frontdoor_signin_config.py::parse::{members_file}": [],
+  "core/frontdoor_signin_config.py::parse::{{[{}] is not a table, so the sign-in service has no settings and does not start: write [{}] with board_verify_url, verify_secret_file and members_file}}": []
+ }
+}

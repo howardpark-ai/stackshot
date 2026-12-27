@@ -1,0 +1,14 @@
+{
+ "sites": {
+  "fleet/inbox.py::deliberate::a hold on it in {} has not been lifted": [],
+  "fleet/inbox.py::deliberate::deliveries of its kind are paused (paused-{}.json)": [],
+  "fleet/inbox.py::label::{from: {}\n{}|{}}": [],
+  "fleet/inbox.py::why::it was handed to a puller that has not confirmed it yet": [],
+  "fleet/inbox.py::why::no puller has asked for it: its session's puller may be down or behind": [],
+  "fleet/inbox.py::why::no puller has asked for it: the session's name here may differ from the one its puller reports": [],
+  "fleet/inbox.py::why::no running session is tied to its permanent id {} by the session registry{, though {} runs under its name (a relaunch the registry has not recorded yet)|}": [],
+  "fleet/inbox.py::why::the session is asleep and has not been woken yet: the wake that a waiting line starts is late or has failed, and the line waits in the inbox until it comes": [],
+  "fleet/inbox.py::why::{} running sessions carry the name {} ({}), so the name does not say which one it is for": [],
+  "fleet/inbox.py::why::{} running sessions carry the permanent id {} ({}) and nothing says which is the newer": []
+ }
+}

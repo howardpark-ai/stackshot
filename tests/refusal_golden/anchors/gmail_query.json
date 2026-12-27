@@ -1,0 +1,26 @@
+{
+ "sites": {
+  "anchors/gmail_query.py::_Parser.group::an opening parenthesis is never closed": [],
+  "anchors/gmail_query.py::_Parser.group::parentheses are nested more than {} deep": [],
+  "anchors/gmail_query.py::_Parser.group::{}": [],
+  "anchors/gmail_query.py::_Parser.parse::a closing parenthesis has no opening one": [],
+  "anchors/gmail_query.py::_Parser.parse::a closing parenthesis has no opening one (2)": [],
+  "anchors/gmail_query.py::_Parser.parse::the query has no terms": [],
+  "anchors/gmail_query.py::_Parser.unit::{}": [],
+  "anchors/gmail_query.py::_Parser.unit::{} has nothing before it": [],
+  "anchors/gmail_query.py::_Parser.unit::{}: has no value": [],
+  "anchors/gmail_query.py::_Parser.unit::{}: sits inside the parentheses of {}:( ): write the keys outside, or one key for the whole group": [],
+  "anchors/gmail_query.py::_Parser.value::a quoted phrase is empty": [],
+  "anchors/gmail_query.py::_compile::{the query is longer than {} characters}": [],
+  "anchors/gmail_query.py::_plain::negation (-) is not supported: the matcher has no NOT": [],
+  "anchors/gmail_query.py::_plain::negation ({}) is not supported: the matcher has no NOT": [],
+  "anchors/gmail_query.py::_plain::{ } is not supported: write OR between the terms": [],
+  "anchors/gmail_query.py::_plain::{} runs straight into a quotation mark or parenthesis: put a space or a key (subject:) before it": [],
+  "anchors/gmail_query.py::_show::{} contains \"{}\"": [],
+  "anchors/gmail_query.py::_tokens::a quotation mark is never closed": [],
+  "anchors/gmail_query.py::_tokens::text follows a closing parenthesis with no space between them": [],
+  "anchors/gmail_query.py::_tokens::text follows a closing quotation mark with no space between them": [],
+  "anchors/gmail_query.py::_tokens::{}: is not a key the matcher knows (it reads from:, to:, cc:, subject: and person:, in lowercase); put the text in quotation marks to match it as text": [],
+  "anchors/gmail_query.py::_tokens::{}: is not supported: the matcher reads from:, to:, cc:, subject: and person: only": []
+ }
+}

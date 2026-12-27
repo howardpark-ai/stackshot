@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "web/ui/render_item.py::ItemMixin._item_html.fold::<details class=\"fold{}\" data-fold=\"item.{}\"{ open|} id=\"{}\"><summary><h2>{}</h2></summary>{}</details>": [],
+  "web/ui/render_item.py::ItemMixin.for_you_html.row::<li class=\"fy-row{ urgent|}\" id=\"fy-{}\"><span class=\"fy-main\">{}<span class=\"fy-what\">{}{}</span></span><span class=\"fy-when\" title=\"{}\">{}</span><form class=\"fy-seen\" method=\"post\" action=\"{/for-you/seen}\"><input type=\"hidden\" name=\"id\" value=\"{}\"><button type=\"submit\" class=\"b\" title=\"{{foryou.seen_tip}}\">{foryou.seen_btn}</button></form></li>": [],
+  "web/ui/render_item.py::ItemMixin.wait_html.one::<li><span class=\"dim\">{}</span> · {}{}</li>": []
+ }
+}

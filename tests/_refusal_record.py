@@ -2,6 +2,7 @@
 (tests/refusal_golden_scenario.py)."""
 from __future__ import annotations
 
+import collections
 import datetime
 import re
 import sys
@@ -35,14 +36,19 @@ class Recorder:
         self.texts: dict[str, str] = {}
         self.rules: dict[str, dict[str, Any]] = {}      # rule → case → the verdict of the write guards
         self.reached: dict[int, list[str]] = {}
+        self.home: dict[str, str] = {}      # case → the module its text goes with in the golden files
         self.failed: list[str] = []
         self._hits: set[tuple[str, int]] = set()
+        self._called = ""      # the module the running case called first
 
     def day(self, n: int) -> str:
         return time.strftime("%Y-%m-%d", time.gmtime(time.time() + n * 86400 + self.offset))
 
     def _trace(self, frame: Any, event: str, arg: Any) -> Any:
-        lines = self.files.get(frame.f_code.co_filename)
+        file = frame.f_code.co_filename
+        if not self._called and file.startswith(ROOT):
+            self._called = file.removeprefix(ROOT)
+        lines = self.files.get(file)
         if lines is None:
             return None
 
@@ -69,7 +75,7 @@ class Recorder:
 
     def _run(self, name: str, fn: Callable[[], Any]) -> Any:
         """What `fn` gives back, or the message of the refusal it raises; BROKEN when it raises anything else."""
-        self._hits = set()
+        self._hits, self._called = set(), ""
         old, old_thread = sys.gettrace(), threading.gettrace()
         if self.trace:
             sys.settrace(self._trace)
@@ -91,9 +97,13 @@ class Recorder:
         return BROKEN
 
     def _reach(self, name: str, text: str) -> None:
+        """Note the sites the case went through, and the module that words most of the text: the one the case called first where no site words it."""
+        words: collections.Counter[str] = collections.Counter()
         for i, s in enumerate(self.sites):
             if self._went_through(s, text):
                 self.reached.setdefault(i, []).append(name)
+                words[s.path] += sum(len(c) for c in _chunks(s) if c in text)
+        self.home[name] = min(words, key=lambda path: (-words[path], path)) if words else self._called
 
     def case(self, name: str, fn: Callable[[], Any], near: bool = False) -> None:
         """Run `fn` (a call into the product code with made-up input) and keep the refusal it gives: the message of the refusal it raises, or the sentence(s) it returns."""
@@ -129,12 +139,17 @@ class Recorder:
         self._reach(full, "\n".join(said))
 
     def _went_through(self, s: "_rs.Site", text: str) -> bool:
-        chunks = [c for c in re.split(r"[{}|]|\n", s.words) if len(c.strip()) >= 6]
+        chunks = _chunks(s)
         said = not chunks or max(chunks, key=len) in text
         if s.scope == "<module>":
             return bool(chunks) and len(max(chunks, key=len)) >= 20 and said
         path = ROOT + s.path
         return said and any((path, n) in self._hits for n in range(s.first, s.last + 1))
+
+
+def _chunks(s: "_rs.Site") -> list[str]:
+    """The literal parts of a site's wording that are long enough to look for in a text."""
+    return [c for c in re.split(r"[{}|]|\n", s.words) if len(c.strip()) >= 6]
 
 
 def _said(out: Any) -> str:

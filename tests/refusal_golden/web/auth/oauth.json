@@ -1,0 +1,12 @@
+{
+ "sites": {
+  "web/auth/oauth.py::_auth::auth=google but STACKSHOT_GOOGLE_CLIENT_ID/SECRET not set (env file {})": [],
+  "web/auth/oauth.py::_auth::unknown auth mode {}": [],
+  "web/auth/oauth.py::_who::Refused: this agent key is not accepted on this board.": [],
+  "web/auth/oauth.py::_who::Refused: this agent key is not accepted on this board. (2)": [],
+  "web/auth/oauth.py::_who::Refused: {{}|unknown identity} is not allowed on this board": [],
+  "web/auth/oauth.py::_who::Refused: {} is not allowed on this board": [],
+  "web/auth/oauth.py::_who::Refused: {} is not let in. {}": [],
+  "web/auth/oauth.py::_who::{}": []
+ }
+}

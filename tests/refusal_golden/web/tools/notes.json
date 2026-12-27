@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/tools/notes.py::_owner_param::Refused: owner is not a parameter of {} any more (it was accepted until {}). {Pass sender=<your own session>: the server records it as the item's creator. |}Say who moves the item with mover=<a session, {} or the project's background agent> (and then=<who takes it after {}'s answer or step>). To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {}.": [],
+  "web/tools/notes.py::_sender_required::Refused: pass sender=<your session name or id>, because with the GitHub mirror on every change must name who made it (the board records the author of each change).": []
+ }
+}

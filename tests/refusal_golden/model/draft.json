@@ -1,0 +1,16 @@
+{
+ "sites": {
+  "model/draft.py::offer_problem::{the options offer {} a text to post, send or paste (\"{}\")|{} answered the earlier question on the draft the item holds}": [],
+  "model/draft.py::offer_problem::{} and that draft is retired, its step closed, so a new question would not be about it: pass draft=<the text> with this question (get prints one kept for sending), link the document that holds it in the ask or description, or pass clear_draft=true when the question is about no text": [
+   "draft/offer-after-closed"
+  ],
+  "model/draft.py::problem::the step asks {} to post, send or paste a text (\"{}\"), so put the text in draft=<the text exactly as it is to be pasted> (his item page shows it in a block with a Copy button), or link the document that holds it in the step or description (an https:// link to a doc; a GitHub issue or PR link does not count){}": [
+   "draft/step-asks-to-post"
+  ],
+  "model/draft.py::problem::{ (the draft the item holds is retired, its step closed: pass draft= with the text for this one)|}": []
+ },
+ "texts": {
+  "draft/offer-after-closed": "the options offer Oliver a text to post, send or paste (\"post\") and that draft is retired, its step closed, so a new question would not be about it: pass draft=<the text> with this question (get prints one kept for sending), link the document that holds it in the ask or description, or pass clear_draft=true when the question is about no text",
+  "draft/step-asks-to-post": "the step asks Oliver to post, send or paste a text (\"post\"), so put the text in draft=<the text exactly as it is to be pasted> (his item page shows it in a block with a Copy button), or link the document that holds it in the step or description (an https:// link to a doc; a GitHub issue or PR link does not count)"
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "fleet/sessions_registry.py::_Index.__missing__::{}": [],
+  "fleet/sessions_registry.py::explain::{a cloud or Cowork session (not in the fleet tool's registry)}": [],
+  "fleet/sessions_registry.py::explain::{a name no registry session carries}": [],
+  "fleet/sessions_registry.py::explain::{ambiguous: {} sessions carry the name ({} live)}": [],
+  "fleet/sessions_registry.py::explain::{no session registry to resolve it against}": [],
+  "fleet/sessions_registry.py::explain::{{{} sessions list this transcript id|an id no registry session carries}}": []
+ }
+}

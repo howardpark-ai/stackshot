@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "service/update_hooks.py::_hooks::the update has no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "sites": {
+  "web/routes/memo_files.py::_send::no such file": [],
+  "web/routes/memo_files.py::_send::no such file (it may have been removed 30 days after the item closed)": [],
+  "web/routes/memo_files.py::_upload::no such item | {} | {}": [],
+  "web/routes/memo_files.py::_upload::refused: the page's token does not match; reload the item's page and send again | {} | {}": [],
+  "web/routes/memo_files.py::_upload::refused: this did not come from the board's own page | {} | {}": [],
+  "web/routes/memo_files.py::_upload::sign in to the board to attach a file | {} | {}": [],
+  "web/routes/memo_files.py::_upload::the upload was cut off | {} | {} | {}": [],
+  "web/routes/memo_files.py::client_download::a machine's token is needed": []
+ }
+}

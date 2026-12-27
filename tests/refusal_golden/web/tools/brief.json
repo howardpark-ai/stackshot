@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "web/tools/brief.py::_since::completed_since {} is not a window: write 7d, 36h or a day such as 2026-11-23 (the items completed since then)": []
+ }
+}

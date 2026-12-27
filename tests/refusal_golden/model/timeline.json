@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "model/timeline.py::<module>::Refused: {what} needs happened=, and this call passes none. Add happened=<{}> to this same call; the item's timeline shows it to him. Nothing was written.": [
+   "gates/brief-timeline-owed"
+  ]
+ },
+ "texts": {
+  "gates/brief-timeline-owed": "Refused: a decision put to him needs happened=, and this call passes none. Add happened=<one sentence, at most 160 characters, on what happened and why, in the language he reads> to this same call; the item's timeline shows it to him. Nothing was written. This call also needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line)."
+ }
+}

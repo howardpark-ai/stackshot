@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "service/update_close.py::_close_default::{Nothing is written and the item stays open: the server fills in {} only on a close that leaves nothing behind, and {{the item's done check ({}) has not passed}}. Pass {} yourself}": [],
+  "service/update_close.py::_close_default::{Nothing is written and the item stays open: {it has no steps and no outcome, so the server cannot fill in |it has no steps, so the server cannot fill in }{}. Pass {} yourself{|, or add the steps and mark them}}": [],
+  "service/update_close.py::_close_default::{Nothing is written and the item stays open: {}, so the server cannot fill in {} {(it does that only when every step is done or dropped). Pass {} yourself|(it does that only when every step is done or dropped). Mark {them|it} in the same call (done=[...] or dropped=[...]) and leave out what you want filled, or pass {} yourself}}": []
+ }
+}

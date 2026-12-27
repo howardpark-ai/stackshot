@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "service/update_waits.py::_fix_loose_reason::\n(fixed: this park had a wake and no wait reason, and your {} says what it waits for (\"{}\"), so that line is the wait_basis. Send wait_basis=\"<what it waits on, with its date YYYY-MM-DD>\" to use other words: the server then leaves the field alone)": [],
+  "service/update_waits.py::_fix_loose_reason::{{wait reason: the park had a wake and no reason; the {} line \"{}\" is its wait_basis. A wait_basis sent in a later write replaces it}}": [],
+  "service/update_waits.py::_fix_loose_reason::{{} (wake {})|{}}": [],
+  "service/update_waits.py::_list_end_words::Refused: waits=[] ends the list, and until={} beside it would be a later day than the list's backstop day {}: moving a date out is not progress. Send waits=[] alone to end the wait (or until={} or earlier to wait on that date alone)": [],
+  "service/update_waits.py::_list_plan::Refused: a completed item waits on nothing; waits goes with an open item": [],
+  "service/update_waits.py::_list_plan::Refused: a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait": []
+ }
+}

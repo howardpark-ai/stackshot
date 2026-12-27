@@ -1,0 +1,10 @@
+{
+ "sites": {
+  "model/nextlines.py::write::next must start with a line naming who takes the step, not an indented, parenthesised or fenced line: written after another session's line it would read as part of that line": [
+   "nextlines/indented-first"
+  ]
+ },
+ "texts": {
+  "nextlines/indented-first": "next must start with a line naming who takes the step, not an indented, parenthesised or fenced line: written after another session's line it would read as part of that line"
+ }
+}

@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "service/canvas_arg.py::gate::Refused: canvas {} is not a canvas of this board. Add the page first (the canvas tool, action=add) and pass the number it returns; {}": [],
+  "service/canvas_arg.py::gate::Refused: clear_canvas removes the canvas; it does not go with a canvas number": [],
+  "service/canvas_arg.py::gate::Refused: {}": []
+ }
+}

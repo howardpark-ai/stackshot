@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "web/ui/canvas.py::item_block.one::<section class=\"bcanvas\"><iframe sandbox=\"allow-scripts\" src=\"{}\" data-items=\"{}\" data-canvases=\"{}\" title=\"{}\" loading=\"{lazy|eager}\"></iframe><a class=\"bcanvas-open\" href=\"{}\">{{brief.canvas_open}}</a></section>": []
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "sites": {
+  "projects/projects.py::_read::ids entry {}": [],
+  "projects/projects.py::_read::ids is not an object": [],
+  "projects/projects.py::_read::marks entry {}": [],
+  "projects/projects.py::_read::marks is not an object": [],
+  "projects/projects.py::_read::not an object": [],
+  "projects/projects.py::_read::pending_agents entry {}": [],
+  "projects/projects.py::_read::pending_agents is not an object": [],
+  "projects/projects.py::_read::schema {}, this code reads {}": [],
+  "projects/projects.py::_read::{} does not parse ({})": [],
+  "projects/projects.py::_read::{} is not a valid project record: {}": [],
+  "projects/projects.py::agent_gap::{{no-front-agent|no-agents-map}}": [],
+  "projects/projects.py::read_fields::{another board's projects cannot be read, so what it holds is not known here}": [],
+  "projects/projects.py::read_fields::{no page registry here (<store>/projects.json is missing or empty): run it on the server box}": [],
+  "projects/projects.py::read_fields::{no project {}: an id (prj_<8 hex>), a page key or a bare slug}": [],
+  "projects/projects.py::read_fields::{the project record cannot be read: {}}": [],
+  "projects/projects.py::read_fields::{the project record cannot be read: {}} (2)": [],
+  "projects/projects.py::rename::rename needs two different page keys": [],
+  "projects/projects.py::rename::{} has no project id: nothing to move": [],
+  "projects/projects.py::write_atomic::write {}": []
+ }
+}

@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "core/drive_open.py::<module>::{{about,blob,chrome,data,file,filesystem,ftp,http,https,intent,jar,javascript,mailto,ms-appinstaller,ms-msdt,search,search-ms,sms,tel,vbscript,view-source,ws,wss}}": []
+ }
+}

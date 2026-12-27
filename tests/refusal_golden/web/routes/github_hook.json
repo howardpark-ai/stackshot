@@ -1,0 +1,13 @@
+{
+ "sites": {
+  "web/routes/github_hook.py::hook.refused::refused {} delivery {}: {} {}": [],
+  "web/routes/github_hook.py::hook::{} | Not Found": [],
+  "web/routes/github_hook.py::hook::{} | bad signature": [],
+  "web/routes/github_hook.py::hook::{} | ignored": [],
+  "web/routes/github_hook.py::hook::{} | not a JSON object": [],
+  "web/routes/github_hook.py::hook::{} | ok": [],
+  "web/routes/github_hook.py::hook::{} | pong": [],
+  "web/routes/github_hook.py::hook::{} | too large": [],
+  "web/routes/github_hook.py::hook::{} | unexpected payload ({})": []
+ }
+}

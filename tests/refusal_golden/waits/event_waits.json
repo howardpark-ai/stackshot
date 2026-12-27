@@ -1,0 +1,39 @@
+{
+ "sites": {
+  "waits/event_waits.py::<module>::job_run is not reported by anything, so such a wait turns only on its backstop day; wait on `job_ok <name>` to come back when a failing job's next run succeeds": [],
+  "waits/event_waits.py::<module>::pr_released <owner/repo#n> | pr_merged <owner/repo#n> | recycle [<machine>] | fleet_op <verb | any | many> [<machine>] | job_ok <name> | box_online <machine> | item_answered <item id> (the decision item whose answer ends the wait)": [
+   "wait_input: event: no event the fleet reports"
+  ],
+  "waits/event_waits.py::arrival::PR #{} is {live|merged}": [],
+  "waits/event_waits.py::arrival::a recycle finished{ on {}|}{ ({})|}": [],
+  "waits/event_waits.py::arrival::fleet op {} finished{ on {}|}{, {} sessions|}{ ({})|}": [],
+  "waits/event_waits.py::arrival::job {} ran successfully after a failure": [],
+  "waits/event_waits.py::arrival::job {} ran{ ({})|}": [],
+  "waits/event_waits.py::arrival::the decision on {{}|the item} was answered": [],
+  "waits/event_waits.py::arrival::{{}|the machine} is online": [],
+  "waits/event_waits.py::event_from_report::a fleet_op report names the op: verb (lane, provision, update …)": [],
+  "waits/event_waits.py::event_from_report::a job_run report names the job: name": [],
+  "waits/event_waits.py::event_from_report::kind is one of {} (a pull request's merge and release, and a machine coming online, the server sees for itself); got {}": [],
+  "waits/event_waits.py::event_from_report::machine {} is not a machine name": [],
+  "waits/event_waits.py::event_from_report::sessions is a whole number": [],
+  "waits/event_waits.py::event_from_report::sessions is a whole number (2)": [],
+  "waits/event_waits.py::parse::an event wait names its event in wait_event: {}": [],
+  "waits/event_waits.py::parse::box_online names the machine to wait for: box_online <machine>; got {}": [],
+  "waits/event_waits.py::parse::fleet_op takes the op and at most a machine: fleet_op <verb | any | many> [<machine>] (any = every op, many = every op over more than one session); got {}": [],
+  "waits/event_waits.py::parse::item_answered names the decision item whose answer ends the wait: item_answered <item id>; got {}": [],
+  "waits/event_waits.py::parse::recycle takes at most a machine: recycle [<machine>]; got {}": [],
+  "waits/event_waits.py::parse::wait_event {} is not an event the server watches. Pass one of: {}": [
+   "wait_input: event: no event the fleet reports"
+  ],
+  "waits/event_waits.py::parse::{} names a pull request: {} <owner/repo#n> (a bare #n is this repository's, a PR URL works too); got {}": [],
+  "waits/event_waits.py::parse::{} takes the job's name: {} <name>; got {}{. {}|}": [],
+  "waits/event_waits.py::resolved::{} #{}: this server has no GitHub repository of its own to read a bare #{} against; name the pull request as <owner/repo>#{}": [],
+  "waits/event_waits.py::words::PR {} {live|merged}{| ({})}": [],
+  "waits/event_waits.py::words::the answer to the decision on {}": [],
+  "waits/event_waits.py::words::the next recycle{ of {}|}": [],
+  "waits/event_waits.py::words::the next run of job {} (not reported: only its backstop day ends this wait)": [],
+  "waits/event_waits.py::words::the next successful run of job {}, once it has failed": [],
+  "waits/event_waits.py::words::{} coming online": [],
+  "waits/event_waits.py::words::{}{ on {}|}": []
+ }
+}

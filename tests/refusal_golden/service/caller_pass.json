@@ -1,0 +1,31 @@
+{
+ "sites": {
+  "service/caller_pass.py::_parse_claim::{iss = the key's fingerprint, 64 lowercase hex characters}": [],
+  "service/caller_pass.py::_parse_claim::{the header's alg is EdDSA, and nothing else}": [],
+  "service/caller_pass.py::_parse_claim::{{claim = a compact JWS: <header>.<payload>.<signature>, each part base64url, the whole at most 2048 characters}}": [],
+  "service/caller_pass.py::_parse_claim::{{claim = a compact JWS: <header>.<payload>.<signature>, each part base64url}}": [],
+  "service/caller_pass.py::_parse_claim::{{claim: the header and the payload are JSON objects}}": [],
+  "service/caller_pass.py::_parse_claim::{{claim: the header and the payload are JSON objects}} (2)": [],
+  "service/caller_pass.py::_refuse::{{claim refused: {}}}": [],
+  "service/caller_pass.py::_slow::{too many calls; try again in {} seconds}": [],
+  "service/caller_pass.py::_stale::aud is not this board": [],
+  "service/caller_pass.py::_stale::iat and exp are numbers (seconds since the epoch) and jti is 8 to 128 printable characters": [],
+  "service/caller_pass.py::_stale::iat is more than {} seconds from the server's clock": [],
+  "service/caller_pass.py::_stale::it has expired": [],
+  "service/caller_pass.py::_stale::its life (exp - iat) must be over 0 and at most {} seconds": [],
+  "service/caller_pass.py::claim_pass::this jti was already used": [],
+  "service/caller_pass.py::claim_pass::this jti was already used (2)": [],
+  "service/caller_pass.py::claim_pass::{claim refused: the key is not approved,unknown}": [],
+  "service/caller_pass.py::claim_pass::{claim refused: the key is not approved,{pending|unknown}}": [],
+  "service/caller_pass.py::claim_pass::{this server has no board address ([instance] board_url), so a claim has no audience to name}": [],
+  "service/caller_pass.py::claim_pass::{this server has no signature library (the `cryptography` package), so it cannot verify a claim}": [],
+  "service/caller_pass.py::claim_pass::{too many calls; try again in {} seconds}": [],
+  "service/caller_pass.py::claim_pass::{too many claims in their first minute; try again shortly}": [],
+  "service/caller_pass.py::enroll::{label and sender are required, each starting with a letter or digit and at most {} characters: label = what the key is for (letters, digits, spaces and . _ , + -), sender = the label its calls carry (letters, digits and . _ -)}": [],
+  "service/caller_pass.py::enroll::{public_key = an Ed25519 public key: its 32 raw bytes in base64url without padding (43 characters)}": [],
+  "service/caller_pass.py::enroll::{public_key is a weak key (a point of the curve that is not a public key anyone holds the secret of, or not in its canonical form): make a key pair and send its public half}": [],
+  "service/caller_pass.py::enroll::{the server cannot read its list of keys just now, so this key was not kept; the reason is in the server's log}": [],
+  "service/caller_pass.py::enroll::{{} keys already wait for the owner's answer; one must be approved or revoked (or expire, after {} days) first}": [],
+  "service/caller_pass.py::enroll::{{} keys from this address already wait for the owner's answer; one must be approved or revoked (or expire, after {} days) first}": []
+ }
+}

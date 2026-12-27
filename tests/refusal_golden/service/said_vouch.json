@@ -1,0 +1,13 @@
+{
+ "sites": {
+  "service/said_vouch.py::<module>::Refused: that quote is too short for a vouch to cover: a vouched message covers a quote of at least {} characters that are not spaces; pass a longer piece of his sentence verbatim": [],
+  "service/said_vouch.py::<module>::refused: only sala's own key may vouch: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`, and `sender` must be that key's label or start with it and a `-`; a machine token or a plain connector vouches for nothing": [],
+  "service/said_vouch.py::entry::{}": [],
+  "service/said_vouch.py::vouch::{agent = the front agent's name: one line of at most 80 characters,agent}": [],
+  "service/said_vouch.py::vouch::{not_sala}": [],
+  "service/said_vouch.py::vouch::{sender = the caller's own label: one line of at most 80 characters,sender}": [],
+  "service/said_vouch.py::vouch::{text = the human-typed message, not empty, at most {} characters,text}": [],
+  "service/said_vouch.py::vouch::{ts = the message's clock in epoch seconds, not in the future (or left out for now),ts}": [],
+  "service/said_vouch.py::vouch::{{} is not a front agent any project page lists; only a listed front agent's relay can be vouched for,not_front}": []
+ }
+}

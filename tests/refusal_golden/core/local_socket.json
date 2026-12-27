@@ -1,0 +1,21 @@
+{
+ "sites": {
+  "core/local_socket.py::Connection.connect::nothing is sent over the socket {}: {}": [],
+  "core/local_socket.py::distrust::the folders of {} cannot be checked (too many links)": [],
+  "core/local_socket.py::distrust::the folders of {} cannot be checked ({})": [],
+  "core/local_socket.py::distrust::{} belongs to another account": [],
+  "core/local_socket.py::distrust::{} belongs to another account (2)": [],
+  "core/local_socket.py::distrust::{} belongs to another account (3)": [],
+  "core/local_socket.py::distrust::{} is writable by other accounts": [],
+  "core/local_socket.py::listen::socket {} is taken, most likely by another stackshot server": [],
+  "core/local_socket.py::listen::the folder {} of {} must belong to this account and be closed to group and others (chmod 700)": [],
+  "core/local_socket.py::listen::{} {} exists and is not a socket": [],
+  "core/local_socket.py::listen::{} {} {}": [],
+  "core/local_socket.py::listen::{} {}: {}, so no client would send anything over it": [],
+  "core/local_socket.py::problem::holds a character other than letters, digits and _ . / @ + : , = -": [],
+  "core/local_socket.py::problem::is longer than the {} bytes a Unix socket's path may have": [],
+  "core/local_socket.py::problem::is not an absolute path": [],
+  "core/local_socket.py::take::with [server] socket set, [server] host must be a loopback address, which the services on this machine are told": [],
+  "core/local_socket.py::transport.Checked.handle_async_request::nothing is sent over the socket {}: {} | {}": []
+ }
+}

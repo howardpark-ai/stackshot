@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "notify/landed.py::parse::not a landed list": []
+ }
+}

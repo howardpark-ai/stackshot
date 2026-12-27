@@ -1,0 +1,7 @@
+{
+ "sites": {
+  "service/anchor_offers.py::_call::anchors(project=\"{}\", add=[{}]{, items=[\"{}\"]|})": [],
+  "service/anchor_offers.py::_relay_line::{{}|{<their Slack thread or Drive file link, or gmail:q:from:<their address>>}}": [],
+  "service/anchor_offers.py::project_line::{} | {https://github.com/<owner>/<repo>/releases,<the project's Slack channel link>}": []
+ }
+}

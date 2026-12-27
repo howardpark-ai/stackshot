@@ -1,0 +1,5 @@
+{
+ "sites": {
+  "service/checks_hooks.py::hooks::the done check, the release settle and the step proofs have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
+ }
+}

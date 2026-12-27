@@ -1,0 +1,13 @@
+{
+ "sites": {
+  "fleet/connectors.py::_fetch::{git fetch failed: {}}": [],
+  "fleet/connectors.py::_fetch::{the checkout is not on a branch}": [],
+  "fleet/connectors.py::build::connectors: [portal] account_id is empty; nothing to build": [],
+  "fleet/connectors.py::build::connectors: no portal of account {}… carries the entry {}": [],
+  "fleet/connectors.py::cf_get::connectors: Cloudflare {}: HTTP {}": [],
+  "fleet/connectors.py::cf_get::connectors: Cloudflare {}: {{}|not successful}": [],
+  "fleet/connectors.py::cf_get::connectors: Cloudflare {}: {}": [],
+  "fleet/connectors.py::resolve::{not an MCP tool}": [],
+  "fleet/connectors.py::resolve::{not one of ours}": []
+ }
+}

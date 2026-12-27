@@ -1,0 +1,54 @@
+{
+ "sites": {
+  "model/draft_head.py::<module>::draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most {} characters, 1 to {} attachments of at most {} characters": [
+   "draft-head/attachment-two-lines",
+   "draft-head/attachments-many",
+   "draft-head/flag",
+   "draft-head/no-fact",
+   "draft-head/not-json",
+   "draft-head/not-mapping",
+   "draft-head/two-lines",
+   "draft-head/unknown-key"
+  ],
+  "model/draft_head.py::_one_line::draft_head {} is a non-empty line of text": [],
+  "model/draft_head.py::_one_line::draft_head {} is at most {} characters (got {})": [],
+  "model/draft_head.py::_one_line::draft_head {} is one line, without a line break": [
+   "draft-head/attachment-two-lines",
+   "draft-head/two-lines"
+  ],
+  "model/draft_head.py::parse::Refused: draft_head attachments takes 1 to {} file names. {}": [
+   "draft-head/attachments-many"
+  ],
+  "model/draft_head.py::parse::Refused: draft_head has no key {}. {}": [
+   "draft-head/unknown-key"
+  ],
+  "model/draft_head.py::parse::Refused: draft_head in_gmail_draft is true or false. {}": [
+   "draft-head/flag"
+  ],
+  "model/draft_head.py::parse::Refused: {}. {}": [
+   "draft-head/two-lines"
+  ],
+  "model/draft_head.py::parse::Refused: {}. {} (2)": [
+   "draft-head/attachment-two-lines"
+  ],
+  "model/draft_head.py::parse::{{Refused: draft_head must be a mapping of the message's header facts: {}}}": [
+   "draft-head/not-json"
+  ],
+  "model/draft_head.py::parse::{{Refused: draft_head must be a mapping of the message's header facts: {}}} (2)": [
+   "draft-head/not-mapping"
+  ],
+  "model/draft_head.py::parse::{{Refused: draft_head names no header fact (from, to, cc, subject or attachments). {}}}": [
+   "draft-head/no-fact"
+  ]
+ },
+ "texts": {
+  "draft-head/attachment-two-lines": "Refused: draft_head attachment is one line, without a line break. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/attachments-many": "Refused: draft_head attachments takes 1 to 10 file names. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/flag": "Refused: draft_head in_gmail_draft is true or false. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/no-fact": "Refused: draft_head names no header fact (from, to, cc, subject or attachments). draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/not-json": "Refused: draft_head must be a mapping of the message's header facts: draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/not-mapping": "Refused: draft_head must be a mapping of the message's header facts: draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/two-lines": "Refused: draft_head subject is one line, without a line break. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters",
+  "draft-head/unknown-key": "Refused: draft_head has no key 'bcc'. draft_head={\"from\": \"me@example.com\", \"to\": \"you@example.com\", \"cc\": \"...\", \"subject\": \"...\", \"attachments\": [\"report.pdf\"], \"in_gmail_draft\": false}, at least one key, each of from, to, cc and subject one line of at most 200 characters, 1 to 10 attachments of at most 120 characters"
+ }
+}

@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "service/mover_steps.py::_state_apply_core::Refused: a completed item has no step or supplies (its outcome is its record); they go with an open item": [],
+  "service/mover_steps.py::_state_apply_core::Refused: {step|supplies} needs {}. Add {it|them} to this write": []
+ }
+}

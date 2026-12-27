@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "web/hosted.py::_read_minutes::GitHub's billing answer had an unexpected shape": [],
+  "web/hosted.py::_read_repo::GitHub's answer for {} named no usable account": []
+ }
+}

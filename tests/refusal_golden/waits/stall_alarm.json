@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "waits/stall_alarm.py::reason::eta": [],
+  "waits/stall_alarm.py::reason::quiet": []
+ }
+}

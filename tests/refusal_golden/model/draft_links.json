@@ -1,0 +1,33 @@
+{
+ "sites": {
+  "model/draft_links.py::<module>::links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]": [
+   "draft-links/four",
+   "draft-links/one",
+   "links/gmail-address-in-path",
+   "links/gmail-draft-id",
+   "links/label-long",
+   "links/label-two-lines",
+   "links/no-label",
+   "links/no-url",
+   "links/not-a-list",
+   "links/not-object",
+   "links/not-pairs",
+   "links/too-many",
+   "links/url-long",
+   "links/url-not-https",
+   "links/url-space"
+  ],
+  "model/draft_links.py::faults::{Refused: the draft holds a link line ({}). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field ({}), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last {} lines), unless the same URL is in links or is a Gmail address.}": [
+   "draft-links/four",
+   "draft-links/one"
+  ],
+  "model/draft_links.py::faults::{}{ (and {} more)|}": [
+   "draft-links/four",
+   "draft-links/one"
+  ]
+ },
+ "texts": {
+  "draft-links/four": "Refused: the draft holds a link line (\"https://example.com/a\"; \"https://example.com/b\"; \"https://example.com/c\" (and 1 more)). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field (links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines), unless the same URL is in links or is a Gmail address.",
+  "draft-links/one": "Refused: the draft holds a link line (\"https://example.com/a\"). The draft is the text to paste, so a link on a line of its own does not belong in it: put it in the `links` field (links=[{\"label\": \"Gmail draft\", \"url\": \"https://mail.google.com/...\"}]), which the card draws as a clickable chip beside the ask, and leave the draft's text without it. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines), unless the same URL is in links or is a Gmail address."
+ }
+}

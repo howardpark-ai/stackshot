@@ -1,0 +1,31 @@
+{
+ "sites": {
+  "model/brief_text.py::<module>::Refused: the item's brief was written for an earlier step, and this write changes the step (or his next line) and leaves the brief as it is, so he would read the new step over the old brief. Fix it in this same call, either way: write a brief for the new step (brief=<text>), or clear the old one (clear_brief=true). Nothing was written.": [
+   "gates/brief-stale"
+  ],
+  "model/brief_text.py::<module>::Refused: {what} asks a question that closed decision(s) {ids} may already have settled, and its Searched: line does not name {each}. Open {each} and name {each} in the Searched: line with what it settled, e.g. Searched: {first} settles the order, so no new ask; or Searched: {first} does not settle this because ... . If one settles the question, raise no new ask. Nothing was written.": [],
+  "model/brief_text.py::<module>::Refused: {what} needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, Next (what happens once he answers, with real names and numbers), Risk (only when there is a real one); at most {max} characters. It is the item's own field (not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.)": [
+   "gates/brief-owed",
+   "gates/brief-owed-happened"
+  ],
+  "model/brief_text.py::<module>::Refused: {what} needs {}. {lacks} Add or fix it in the brief in this same call. If an earlier decision of his already settles the question, raise no new ask. Nothing was written.": [
+   "gates/brief-searched-owed"
+  ],
+  "model/brief_text.py::searched_lacks::The brief has no Searched: line with text after it (it starts its own line).": [
+   "gates/brief-owed",
+   "gates/brief-owed-happened",
+   "gates/brief-searched-owed",
+   "gates/brief-timeline-owed"
+  ],
+  "model/brief_text.py::searched_lacks::has {} word{} of the {} it needs to say what was found": [],
+  "model/brief_text.py::searched_lacks::names no place searched (write items, search, page or timeline)": [],
+  "model/brief_text.py::searched_lacks::{Its Searched: line { and }.|}": [],
+  "model/brief_text.py::what::{{a decision put to him,a step for him},a decision put to him and a step for him}": []
+ },
+ "texts": {
+  "gates/brief-owed": "Refused: a decision put to him needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, Next (what happens once he answers, with real names and numbers), Risk (only when there is a real one); at most 2000 characters. It is the item's own field (not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.) This call also needs happened=<one sentence, at most 160 characters, on what happened and why, in the language he reads>; add it beside the brief. This call also needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line).",
+  "gates/brief-owed-happened": "Refused: a decision put to him needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, Next (what happens once he answers, with real names and numbers), Risk (only when there is a real one); at most 2000 characters. It is the item's own field (not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.) This call also needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line).",
+  "gates/brief-searched-owed": "Refused: a decision put to him needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line). Add or fix it in the brief in this same call. If an earlier decision of his already settles the question, raise no new ask. Nothing was written.",
+  "gates/brief-stale": "Refused: the item's brief was written for an earlier step, and this write changes the step (or his next line) and leaves the brief as it is, so he would read the new step over the old brief. Fix it in this same call, either way: write a brief for the new step (brief=<text>), or clear the old one (clear_brief=true). Nothing was written."
+ }
+}

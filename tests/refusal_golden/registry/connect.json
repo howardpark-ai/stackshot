@@ -1,0 +1,12 @@
+{
+ "sites": {
+  "registry/connect.py::read_password::password file {}: cannot be opened ({})": [],
+  "registry/connect.py::read_password::password file {}: larger than 4096 bytes": [],
+  "registry/connect.py::read_password::password file {}: mode {} lets a group or others read it; chmod 600 it": [],
+  "registry/connect.py::read_password::password file {}: not UTF-8 text": [],
+  "registry/connect.py::read_password::password file {}: not a regular file": [],
+  "registry/connect.py::read_password::password file {}: not owned by the user running this": [],
+  "registry/connect.py::read_password::password file {}: the first line is shorter than {} characters": [],
+  "registry/connect.py::read_password::password file {}: the password has a control character": []
+ }
+}

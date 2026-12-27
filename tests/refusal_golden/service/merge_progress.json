@@ -1,0 +1,6 @@
+{
+ "sites": {
+  "service/merge_progress.py::<module>::{the merge group failed its required checks,the merge group's checks timed out,a merge conflict with main,removed from the queue by hand,branch protection failed for the merge group}": [],
+  "service/merge_progress.py::_queue_why::{GitHub gives the reason as \"{}\"|GitHub gave no reason}": []
+ }
+}

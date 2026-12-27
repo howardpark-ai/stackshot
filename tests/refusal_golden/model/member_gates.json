@@ -1,0 +1,19 @@
+{
+ "sites": {
+  "model/member_gates.py::gate_members::Refused: the ask and the step of this item are for different members ({}). An ask beside a step names the same member: set mover=<one member> and open the step's line with that name": [
+   "members/two-different"
+  ],
+  "model/member_gates.py::gate_members::Refused: the line `{}` opens with `you:`, which names no member, and this board has several ({}). Open it with the member's name, `{}: …`": [
+   "members/you-line"
+  ],
+  "model/member_gates.py::gate_members::Refused: this item waits on a member ({}) and names none, and this board has several ({}). Name the member: mover=<one of {}>, or open the step's line or a line of next with the member's name (`<member>: …`)": [
+   "members/names-none"
+  ],
+  "model/member_gates.py::gate_members::{a decision|{a step of a member's|a decision and a step}}": []
+ },
+ "texts": {
+  "members/names-none": "Refused: this item waits on a member (a decision) and names none, and this board has several (Oliver, Pat Example). Name the member: mover=<one of Oliver, Pat Example>, or open the step's line or a line of next with the member's name (`<member>: …`)",
+  "members/two-different": "Refused: the ask and the step of this item are for different members (Oliver, Pat Example). An ask beside a step names the same member: set mover=<one member> and open the step's line with that name",
+  "members/you-line": "Refused: the line `you: press the button` opens with `you:`, which names no member, and this board has several (Oliver, Pat Example). Open it with the member's name, `Oliver: …`"
+ }
+}
