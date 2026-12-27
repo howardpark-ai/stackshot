@@ -506,7 +506,7 @@ that does not answer, or an answer with no time, never fails the notice: it give
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    released_svc._OWN_REPO[:] = [REPO]
+    rlive_svc._OWN_REPO[:] = [REPO]
     rlive_svc.HERE = T / "repo"
     telling.tell_woken = lambda *a, **k: None
     FAKE = FakeGH()

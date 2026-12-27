@@ -59,14 +59,14 @@ def stream(look: Callable[[], Awaitable["tuple[Any, Any] | None"]], wake: "Calla
     """The event stream. `look()` answers (what to compare, what to send), or None when the reader may no longer read (the stream ends, and the page's reconnect meets the plain refusal).
     `wake()` returns when a change may have happened before EVERY_S is over; `done()` runs when the stream ends. `look()` runs in the request's language and for its viewer: the body is sent
     after the handler has returned, where neither is set any more."""
-    lang, who = _i18n.current(), _board_home.viewer()
+    lang, who, links = _i18n.current(), _board_home.viewer(), _board_home.links_open()
 
     async def events():
         last, sent = object(), 0.0
         try:
             while not _stopping.stopping():
                 try:
-                    with _i18n.use(lang), _board_home.use_viewer(who):
+                    with _i18n.use(lang), _board_home.use_viewer(who), _board_home.use_links_open(links):
                         got = await look()
                 except Exception:  # noqa: BLE001  — a look that fails ends the stream: the page reconnects, waiting longer each time
                     return
