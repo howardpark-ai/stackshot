@@ -209,7 +209,7 @@ def line(rep: dict[str, Any]) -> str:
     return f"Next rules: {rep['items']} item(s) break a rule · {per}"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="The open items that break the Next rules N1 to N7 (read only).")
     ap.add_argument("--line", action="store_true", help="the one line of counts the brief carries")
     ap.add_argument("--json", action="store_true", help="the report as JSON")
@@ -233,4 +233,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

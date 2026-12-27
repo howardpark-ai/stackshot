@@ -271,9 +271,9 @@ check("web/server.py is the entry only: under 400 lines, no `noqa: F401` re-expo
       _srv_lines < 400 and not _srv_f401 and not _srv_writers, (_srv_lines, _srv_f401, _srv_writers))
 
 # ---- one signature for a module's main: main(argv: list[str] | None = None, ...) -> int, started by main() with no argv of its own (None reads sys.argv)
-NOT_YET = {"anchors/anchor_hub.py", "anchors/anchor_hub_google_auth.py", "audit/audit_run.py", "audit/stale_waits.py", "fleet/client.py", "fleet/connectors.py", "fleet/puller.py", "fleet/push.py",
-           "health/run.py", "projects/move_pages.py", "projects/pages.py", "projects/projects.py", "projects/rename_page.py", "tools/board_report.py",
-           "tools/drop_renamed_pending.py", "tools/font_slices.py", "tools/next_report.py", "tools/refusal_report.py", "tools/rulebook_scan.py", "tools/stamp_phase.py"}
+NOT_YET = {"anchors/anchor_hub.py", "anchors/anchor_hub_google_auth.py", "audit/stale_waits.py", "fleet/client.py", "fleet/connectors.py", "fleet/puller.py", "fleet/push.py",
+           "health/run.py", "projects/move_pages.py", "projects/pages.py", "projects/projects.py", "tools/board_report.py",
+           "tools/drop_renamed_pending.py", "tools/font_slices.py", "tools/refusal_report.py", "tools/rulebook_scan.py", "tools/stamp_phase.py"}
 def one_signature(src):
     """None when the module has no main() started under `__main__`, else whether it has the one signature and is started without an argv."""
     tree = ast.parse(src)
@@ -291,6 +291,20 @@ other = sorted(k for k, v in shapes.items() if v is False and k not in NOT_YET)
 check("a module's main is main(argv: list[str] | None = None, ...) -> int and __main__ calls it with no argv", not other, other)
 stale = sorted(k for k in NOT_YET if shapes.get(k) is not False)
 check("... and NOT_YET names only modules that still differ (take a converted or removed one off)", not stale, stale)
+
+# ---- the top-level tools/ need only a checkout; a tool that imports the server or its passes needs an instance and belongs in the package
+TOOLS_NOT_YET = {"decision_time_report.py", "freeze.py", "move_item.py"}       # operate a live instance: still to move into stackshot/tools
+TOOLS_GATE = {"tool_text.py"}                                                  # a repo gate that loads the server from the checkout to read its tool texts
+def instance_imports(src):
+    names = []
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, ast.Import): names += [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module: names += [n.module] + [f"{n.module}.{a.name}" for a in n.names]
+    return any(x.split(".")[:2] in (["stackshot", "service"], ["stackshot", "web"]) for x in names)
+
+importing = {p.name for p in (ROOT / "tools").glob("*.py") if instance_imports(p.read_text(encoding="utf-8"))}
+check("no top-level tool imports stackshot.service or stackshot.web, beyond the named ones", not importing - TOOLS_NOT_YET - TOOLS_GATE, sorted(importing - TOOLS_NOT_YET - TOOLS_GATE))
+check("... and the named ones still do (take a moved one off)", not (TOOLS_NOT_YET | TOOLS_GATE) - importing, sorted((TOOLS_NOT_YET | TOOLS_GATE) - importing))
 
 print(("ok" if not fails else "FAILED") + f": package layout scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)
