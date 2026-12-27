@@ -80,7 +80,9 @@ def work():
         if args[0] in ("info", "convert") and "-U" not in args and opened.exists() and opened.read_text() != "shut off":
             print('Failed to get shared "write" lock', file=sys.stderr); return 1
         if args[0] == "info": print(os.environ.get("FAKE_DISK") or '{"format": "%s"}' % ("qcow2" if "-f" in args else "raw"))
-        elif args[0] == "convert": shutil.copyfile(args[-2], args[-1])
+        elif args[0] == "convert":
+            shutil.copyfile(args[-2], args[-1])
+            if "-c" in args and os.environ.get("FAKE_OPEN"): os.chmod(args[-1], 0o666)
         elif args[0] == "create": pathlib.Path(args[-2]).write_text("blank")
         elif args[0] == "compare": return 0 if pathlib.Path(args[-2]).read_bytes() == pathlib.Path(args[-1]).read_bytes() else 1
     elif name == "genisoimage": pathlib.Path(args[args.index("-output") + 1]).write_text("iso")
@@ -147,8 +149,19 @@ SECRET = "SECRET-MUST-NOT-BE-COPIED"
 CREDS = (".claude/.credentials.json", ".claude.json", ".claude-second/.credentials.json", ".claude/backups/.claude.json.backup.1", ".config/stackshot/client.token",
          ".config/stackshot/agent-keys/worker.key", ".config/stackshot/voyage.env", ".config/gh/hosts.yml", ".config/gws/token_cache/a.json", ".ssh/id_ed25519",
          ".netrc", "work/client.token", ".config/stackshot/portal-token", ".config/stackshot/notifications-token",
-         ".config/stackshot/client-tokens/laptop.token", ".config/stackshot/render-cookie", ".config/stackshot/render-cookie.dev", ".cache/stackshot/gh-token")
-MINE = (".config/stackshot/stackshot.toml", ".config/gh/config.yml", ".ssh/known_hosts", "work/notes.txt", "work/slides.key", "work/.env", "work/a b\nc", ".claude/history.jsonl")
+         ".config/stackshot/client-tokens/laptop.token", ".config/stackshot/render-cookie", ".config/stackshot/render-cookie.dev", ".cache/stackshot/gh-token",
+         ".config/stackshot/github-tokens.json", ".config/stackshot/clients.json", ".config/stackshot/keys.json", ".config/stackshot/keys-pending.json",
+         ".config/stackshot/keys-members.json", ".config/stackshot/anchor-hub/env", ".config/stackshot/anchor-hub/google/a@example.com.json",
+         ".config/stackshot/portal/client.json", ".config/stackshot/a-later-file.json", ".config/stackshot/a-later-folder/deep/file",
+         ".config/stackshot/boards/b/secrets/oauth.env", ".config/stackshot/boards/b/secrets/brain.env", ".config/stackshot/boards/b/secrets/brain.token",
+         ".config/stackshot/boards/b/secrets/brain-db.password", ".config/stackshot/boards/b/secrets/frontdoor.token",
+         ".config/stackshot/boards/b/secrets/frontdoor-verify.key", ".config/stackshot/boards/b/secrets/client-tokens/laptop.token",
+         ".config/stackshot/boards/b/secrets/a-later-file", ".config/stackshot/boards/b/gbrain/.gbrain/config.json", ".gbrain/config.json",
+         "brain/.gbrain-owner.json", ".cache/stackshot/a-later-file")
+MINE = (".config/stackshot/stackshot.toml", ".config/gh/config.yml", ".ssh/known_hosts", "work/notes.txt", "work/slides.key", "work/.env", "work/a b\nc", ".claude/history.jsonl",
+        ".config/stackshot/stackshot.toml.bak", ".config/stackshot/client.url", ".config/stackshot/locales/ko.json", ".config/stackshot/boards/b/stackshot.toml",
+        ".config/stackshot/boards/b/data/board-data/next-id", ".config/stackshot/boards/b/pages/projects/page.md", ".cache/stackshot/test-venv/pyvenv.cfg",
+        "work/repo/.config/stackshot/example.json")
 
 
 def filesystem(path, files, links=(), label="stackshot-home", uuid="11111111-2222-3333-4444-555555555555", deleted=False):
@@ -227,7 +240,9 @@ for what, kwargs, said in (("with another label", {"label": "other"}, "no filesy
                            ("with a credential folder that is a link", {"links": [(".config/gws", "../work")]}, "is a link"),
                            ("whose .config is a link", {"links": [(".config", "work")], "files": {"work/notes.txt": "x"}}, "is a link"),
                            ("with agent-keys as a link", {"links": [("x/agent-keys", "../work")]}, "is a link"),
-                           ("with client-tokens as a link", {"links": [(".config/stackshot/client-tokens", "../../work")]}, "is a link")):
+                           ("with client-tokens as a link", {"links": [(".config/stackshot/client-tokens", "../../work")]}, "is a link"),
+                           ("with a folder of the settings folder as a link", {"links": [(".config/stackshot/anchor-hub", "../../work")]}, "is a link"),
+                           ("with a board's secrets folder as a link", {"links": [(".config/stackshot/boards/b/secrets", "../../../../work")]}, "is a link")):
     kwargs.setdefault("files", {"work/notes.txt": "x"})
     filesystem(data, **kwargs)
     no_backup(what, said)
@@ -240,6 +255,9 @@ data.write_bytes(made)
 for to in (tmp / "open/copy", tmp / "open/deeper/copy"):
     rc, out = disk(h, "backup", "alice", "--to", str(to), "--apply")
     check(f"no backup below a folder that others can write ({to.parent.name})", rc == 1 and "no one else can write" in out and not to.exists() and "Traceback" not in out, out)
+
+# a destination that ignores chown and chmod holds a copy that `restore` would refuse (FAKE_OPEN: the copy's disk is made writable by all)
+no_backup("to a destination where the copy stays writable by others", "no one else can write", FAKE_OPEN="1")
 
 # 4. the backup
 first = copies / "first"
@@ -273,6 +291,11 @@ rc, out = disk(h, "backup", "alice", "--to", str(copies / "swapped"), "--apply")
 check("a disk in the folder that is not the one this VM had is not backed up as its", rc == 1 and "see whose disk it is" in out and not (copies / "swapped").exists()
       and (vm(h) / "data.id").read_text().strip() == m["disk_id"], out)
 
+
+rc, out = disk(h, "restore", "alice", "--from", str(first), "--apply")
+restored = {n: e2("debugfs", "-R", f'stat "alice/{n}"', data)[1] for n in CREDS}
+check("... a restore of it brings none of them back", rc == 0 and not any(restored.values()), (rc, out, [n for n, said in restored.items() if said]))
+(vm(h) / "data-before-restore-1.qcow2").unlink()      # the later restores count from one
 
 # 5. refusals of a restore: the data disk is as it was after each
 filesystem(data, {"work/today.txt": "written since the backup"})

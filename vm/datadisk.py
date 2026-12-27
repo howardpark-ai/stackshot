@@ -23,7 +23,14 @@ CREDENTIALS = (
     ".config/stackshot/*.token", ".config/stackshot/*.key", ".config/stackshot/*.password", ".config/stackshot/*.env", ".config/stackshot/*secret*",
     ".config/gh/hosts.yml", ".config/gws/*", ".config/gcloud/*", ".config/rclone/rclone.conf", ".codex/auth.json",
     ".aws/credentials", ".git-credentials", ".netrc", ".ssh/id_*",
+    ".config/stackshot/boards/*/secrets/*",     # a board's own secrets folder, whole
+    ".gbrain/config.json*", ".gbrain-owner.json",                               # gbrain's: a database address, API keys, a token
 )
+# stackshot's settings folder is its secrets folder too ([paths] secrets), so what is directly in it is left out, a folder of it whole,
+# unless named here; its cache folder keeps no file of its own. Both are those of an account's home folder
+SETTINGS, CACHE = (".config", "stackshot"), (".cache", "stackshot")
+SETTINGS_KEPT = ("*.toml*", "client.url", "plugin.json", "test-launcher", "clean-text-deny", "frontdoor-members.json", "translate-names.json",
+                 "locales", "boards")
 PATTERNS = tuple(pattern.split("/") for pattern in CREDENTIALS)
 ENTRY = re.compile(r"/([0-9]+)/([0-7]{6})/[0-9]+/[0-9]+/([^/]*)/[0-9]*/\n")      # one line of `debugfs ls -p`: inode, mode, name
 
@@ -33,8 +40,18 @@ def matches(parts, want):
 
 
 def credential(path):
-    """the pattern that names the file at `path`, or a folder it is in"""
-    return next((want for end in range(1, len(path) + 1) for want in PATTERNS if len(want) <= end and matches(path[end - len(want):end], want)), None)
+    """the pattern that names the file at `path` (the account's folder first), or a folder it is in"""
+    named = next((want for end in range(1, len(path) + 1) for want in PATTERNS if len(want) <= end and matches(path[end - len(want):end], want)), None)
+    return named or unlisted(path[1:])
+
+
+def unlisted(under):
+    """the same for stackshot's two folders, where a file is left out unless it is known to hold no secret. Below a folder that is left out
+    the pattern ends in `*`: a link there goes with it, while one that stands in the folder's own place is refused"""
+    folder, rest = under[:2], under[2:]
+    if rest and folder == SETTINGS and not any(fnmatch.fnmatchcase(rest[0], kept) for kept in SETTINGS_KEPT):
+        return [*SETTINGS, rest[0], "*"] if len(rest) > 1 else [*SETTINGS, rest[0]]
+    return [*CACHE, rest[0]] if len(rest) == 1 and folder == CACHE else None
 
 
 def leads_to_credentials(path):
@@ -180,6 +197,7 @@ def backup(host, spec, to, apply):
     print(f"plan: backup {spec.name} to {to}",
           f"{'pause  the guest, read its data disk, let it go on' if running else 'read   the data disk (the guest is off)'}",
           "repair the copy's filesystem (e2fsck), then take out: " + ", ".join(CREDENTIALS),
+          f"       and all in {'/'.join(SETTINGS)}/ but {', '.join(SETTINGS_KEPT)}, and each file directly in {'/'.join(CACHE)}/",
           f"write  {to}/data.qcow2 (the used blocks alone, compressed) and {to}/manifest.json (600)", sep="\n")
     if not apply:
         print("nothing was changed; --apply does it")
@@ -202,6 +220,7 @@ def backup(host, spec, to, apply):
         clean.unlink()
         vm.write_manifest(work, spec, ident, "removed", left_out)
         vm.checked_copy(work, spec.name, spec.account)      # read back before it is called a copy
+        vm.roots_copy(host, work)                           # as `restore` will: a destination may ignore chown and chmod
         vm.write(folder / vm.DISK_ID, ident + "\n", 0o600)
         os.rename(work, to)
         vm.sync_folder(to.parent)
