@@ -91,7 +91,7 @@ item(22, "[home] anchor wait", age=1 * D, needs=["external"], wait_kind="anchor"
 item(23, "[home] party relay", age=2 * D, needs=["external"], wait_kind="relay", wait_event="Acme's reply", ask_by=day(5), mover="team-back",
      chases=[{"at": now - D, "by": "team-back", "note": "mailed"}, {"at": now - 12 * H, "by": "team-back", "note": "mailed again"}], next="Oliver: nothing yet")
 item(24, "[home] basis wait", age=2 * D, hold=True, wake=day(1), wait_basis={"text": "the vendor ships on " + day(2), "wake": day(1), "by": "team-back", "at": now - D}, next="team-back: review the release")
-item(25, "[home] verifying", age=2 * D, state="verifying", proof="the dashboard shows green", end=day(2), needs=["team-back"], next="team-back: check the dashboard")
+item(25, "[home] verifying", age=2 * D, state="verifying", wake=day(2), wait_basis={"text": "the dashboard shows green", "wake": day(2), "by": "team-back", "at": now - D}, needs=["team-back"], next="team-back: check the dashboard")
 item(26, "[home] a wait with no date", age=4 * D, hold=True, next="team-back: someone must look")
 # a Waiting row of each wait kind, with and without a watcher and a then-mover; an anchor wait whose anchor is only scoped to the item (anchors.json, no wait_anchor), and one with none at all
 item(28, "[home] anchor wait, no anchor recorded", age=1 * D, needs=["external"], wait_kind="anchor", wait_event="the vendor answers", mover="team-back", wake=day(6), next="team-back: look again")
@@ -421,7 +421,7 @@ check("Waiting rows: the lines come in order in the markup, the top line, the wh
 check("Waiting: a time wait names the date and his words; then the scheduler watching follows it (no session that picks it up is named)",
       txt(20) == f"Until {b.day_words(day(3))}: “park it until Friday”" and re.sub(r"\s+", " ", rt(20)).startswith("watched by the scheduler") and "team-back" not in rt(20), (txt(20), rt(20)))
 check("Waiting: a wait on a real-world date names its basis (the facts of the old 'Parked on an outside event' block)", f"Until {b.day_words(day(1))}: the vendor ships on {day(2)}" in txt(24), txt(24))
-check("Waiting: a verifying item waits on its end date with the proof named", f"Until {b.day_words(day(2))}: proof: the dashboard shows green" in txt(25), txt(25))
+check("Waiting: a verifying item waits on its date with the basis named", f"Until {b.day_words(day(2))}: the dashboard shows green" in txt(25), txt(25))
 check("Waiting: another item's close names it, the server watches", 'After <a href="/items/a10"' in w(21) and "watched by the server" in rt(21), (w(21), rt(21)))
 check("Waiting: an anchor wait names the anchor and the event and the backstop, the anchor module watches, the step after the wait on its own span", 'On <a href="https://github.com/o/r/pull/9"' in w(22) and ": the PR merges" in txt(22) and f"· backstop {b.day_words(day(9))}" in txt(22)
       and "watched by the anchor module" in rt(22) and parts(22)["step"].startswith('<span class="hnext hafter"><span class="dim">after the wait:</span> deploy it'), (w(22), rt(22)))

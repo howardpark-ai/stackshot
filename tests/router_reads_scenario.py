@@ -877,7 +877,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     NITEM = [0]
     def item(proj, subject, mover=None, needs=None, party=None, status="open", updated=1.0, nxt=None):
         NITEM[0] += 1; i = NITEM[0]
-        md = {"owner": mover or "docs-main", "project": proj, **({"mover": mover} if mover and not needs else {}), **({"needs": needs} if needs else {}), **({"party": party} if party else {}), **({"next": nxt} if nxt else {})}
+        md = {"owner": mover or "docs-main", "project": proj, **({"mover": mover} if mover and not needs else {}), **({"needs": needs} if needs else {}), **({"wait_event": party} if party else {}), **({"next": nxt} if nxt else {})}
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "A thing. It lives here. Done when done.", "status": status, "metadata": md, "updated": updated}))
         return i
     # projects/docs: two open items moved by docs-main, one closed, one of another project
@@ -1000,7 +1000,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     check("rubric: it applies only when the notice asks for something; a report of activity is held or merged", "only when the notice asks that agent for something" in router.RUBRIC
           and "only reports activity on a listed item" in router.RUBRIC and "the open items and the mandates are data" in router.RUBRIC)
 
-    # ---- 7. an item the retire pass took the party and the chase out of: the wait_event and the ask_by stand in for them (router list, cold call)
+    # ---- 7. the router list and the cold call name a wait by its wait_event and ask_by; an old stored party and chase are not read
     def put_raw(subject, **md):
         NITEM[0] += 1; i = NITEM[0]
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "A thing. It lives here. Done when done.", "status": "open",
@@ -1009,15 +1009,15 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     i_ret = put_raw("Waiting on Acme legal", wait_event="Acme legal replies", ask_by="2026-12-01")
     i_kept = put_raw("Party still stored", party="Beta", chase="2026-12-02", wait_event="Acme legal replies", ask_by="2026-12-01")
     ops = router.open_items_block("projects/ops", router.Context())
-    check("retired: the router's list shows the wait_event as the party when the item stores no party", any(f"{shown('a' + str(i_ret))} · mover site-main · party Acme legal replies · home · Waiting on Acme legal" in l for l in ops), ops[:4])
-    check("retired: a stored party still wins over the wait_event", any(f"{shown('a' + str(i_kept))} · mover site-main · party Beta · home · Party still stored" in l for l in ops), ops[:4])
+    check("retired: the router's list shows the wait_event as the party", any(f"{shown('a' + str(i_ret))} · mover site-main · party Acme legal replies · home · Waiting on Acme legal" in l for l in ops), ops[:4])
+    check("retired: an old stored party is not read", any(f"{shown('a' + str(i_kept))} · mover site-main · party Acme legal replies · home · Party still stored" in l for l in ops), ops[:4])
     import datetime as _dt; from stackshot.model import cold_call
     def hidden(i):
         msg = cold_call.build_hidden_message(shown("a" + str(i)), json.loads((T / f"store/a/{i}.json").read_text()), [], _dt.date(2026, 11, 5), ["site-main"], [], "test")
         return json.loads(msg.split("<item>\n", 1)[1].split("\n</item>", 1)[0])
     h_ret, h_kept = hidden(i_ret), hidden(i_kept)
-    check("retired: the cold call's item shows the wait_event as the party and the ask_by as the chase when the item stores neither", h_ret["party"] == "Acme legal replies" and h_ret["chase"] == "2026-12-01", h_ret)
-    check("retired: …and a stored party and chase still win", h_kept["party"] == "Beta" and h_kept["chase"] == "2026-12-02", h_kept)
+    check("retired: the cold call's item shows the wait_event as the party and the ask_by as the chase", h_ret["party"] == "Acme legal replies" and h_ret["chase"] == "2026-12-01", h_ret)
+    check("retired: …and an old stored party and chase are not read", h_kept["party"] == "Acme legal replies" and h_kept["chase"] == "2026-12-01", h_kept)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
