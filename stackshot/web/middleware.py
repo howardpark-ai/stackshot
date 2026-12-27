@@ -240,9 +240,11 @@ class _MembersOnly(_MW):
 
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         token = _scope.CALLER.set(_oauth._who())      # refuses someone who is no member; the name is what service/member_scope.py asks about further down
+        own = _scope.OWN_ONLY.set(_oauth._own_only())
         try:
             return await call_next(context)
         finally:
+            _scope.OWN_ONLY.reset(own)
             _scope.CALLER.reset(token)
 
     async def on_initialize(self, context, call_next):  # type: ignore[override]

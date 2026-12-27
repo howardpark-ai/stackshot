@@ -5,8 +5,7 @@
   banner / with_banner    the one-line notice every web page carries
   standby_hook_server     anchor-hub's whole life on the standby: a port that answers 503
 
-readonly re-exports everything below, so `readonly.banner` and the rest still work. Standard library only; the switch is read
-from readonly.py at the call.
+Standard library and readonly.py only; the switch is read from readonly.py at the call.
 """
 from __future__ import annotations
 
@@ -14,6 +13,8 @@ import html
 import time
 from pathlib import Path
 from typing import Any
+
+from stackshot.core import readonly as _ro
 
 MARKER = ".synced-at"          # the copy job touches <store>/.synced-at after every successful copy; its mtime is "data as of"
 
@@ -55,7 +56,6 @@ def healthz_line(store: Path | str) -> str:
 
 def healthz_json(store: Path | str, commit: str | None = None, version: str | None = None) -> dict[str, Any]:
     """The body of /healthz?format=json: {ok, read_only, data_age_s (null on the live instance's store without a readable mtime), commit, version (the release version, null when unknown)}."""
-    from stackshot.core import readonly as _ro      # at the call, not at load: readonly imports this module at its foot
     return {"ok": True, "read_only": _ro._RO, "data_age_s": data_age(store), "commit": commit, "version": version}
 
 
@@ -69,7 +69,7 @@ def banner(store: Path | str, tz: Any = None) -> str:
         when = "unknown"
     else:
         d = dt.datetime.fromtimestamp(t, tz) if tz is not None else dt.datetime.fromtimestamp(t)
-        # data from another year says which. core/datewords' rule, written out: this module imports the standard library only, so the few modules a deploy check reads stay a self-contained set
+        # data from another year says which. core/datewords' rule, written out: this module imports the standard library and readonly.py only, so the few modules a deploy check reads stay a self-contained set
         year = f" {d.year}" if d.year != dt.datetime.fromtimestamp(time.time(), tz).year else ""
         when = d.strftime("%a %b %-d") + year + d.strftime(", %H:%M ") + (d.tzname() or "")
     return ('<div class="ro-banner" role="status" style="position:relative;z-index:50;margin:0;padding:.3rem .75rem;'

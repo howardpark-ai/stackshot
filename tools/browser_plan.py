@@ -14,7 +14,7 @@ import os, re, sys
 
 COMMON = ("stackshot.example.toml", "tests/_*.py", "tests/run-suite", "pyproject.toml", "uv.lock")
 FILTERS = {
-    "account_pages": ("stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py") + COMMON,      # Runners and Audits at 1280 and 390 px, light and dark: the account title, no board counts or chips, no sideways scroll
+    "account_pages": ("stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py", "tests/runners_graph_check.py") + COMMON,      # Runners and Audits at 1280 and 390 px, light and dark: the account title, no board counts or chips, no sideways scroll
     "all_boards": ("stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py", "tests/item_address_check.py", "tests/header_search_check.py") + COMMON,
     "answer_frame": ("stackshot/**", "tests/answer_frame_check.py") + COMMON,
     "brief": ("stackshot/**", "tests/brief_check.py") + COMMON,
@@ -22,7 +22,7 @@ FILTERS = {
     "explain": ("stackshot/web/**", "shared/**", "tests/explain_check.py") + COMMON,
     "fragment": ("stackshot/web/**", "tests/fragment_check.py") + COMMON,      # the board root and the item page as content-only fragments for a shell (docs/board-ui.md), and the init entry
     "font_slices": ("stackshot/web/**", "fonts/**", "tests/font_slices_check.py") + COMMON,      # which slices of the code font an item page downloads at 390 px, and which face draws it
-    "home_look": ("stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py", "tests/home_step_command_check.py") + COMMON,
+    "home_look": ("stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py", "tests/home_step_command_check.py", "tests/home_step_send_check.py") + COMMON,
     "memo_box_attach": ("stackshot/web/**", "shared/**", "tests/memo_box_attach_check.py") + COMMON,      # the files of a note in a note box, at 1000 and 390 px
     "member_pages": ("stackshot/web/**", "shared/sala-menu.json", "tests/member_pages_check.py") + COMMON,      # home, Closed, a refusal and the left menu as a member of another board than the server's own, at 390 and 1280 px
     "invite_expiry": ("stackshot/web/**", "stackshot/core/**", "tests/invite_expiry_check.py") + COMMON,      # what a person reads at the web sign-in when their invitation has run out, at 390 and 1280 px

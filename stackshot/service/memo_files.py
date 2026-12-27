@@ -39,7 +39,6 @@ NAME_CHARS = 120
 NAME_BYTES = 240                     # a file name is at most 255 bytes on disk
 PENDING_HOURS = 24
 KEEP_DAYS = 30
-PIECE = 1 << 20                      # bytes written at a time
 PARTIAL = "upload.tmp"
 ROOT_NAME = "memo-files"
 PENDING = "pending"
@@ -341,17 +340,6 @@ def path_of(gid: str, item: dict[str, Any], fid: str) -> tuple[Path, dict[str, A
         if p is not None and _inside(p):
             return p, rec
     return None
-
-
-def delete_for(gid: str) -> bool:
-    """Remove every file of item `gid` (its whole folder). → whether there was one."""
-    if not valid_gid(gid):
-        return False
-    d = root() / gid
-    if not d.is_dir() or not _inside(d):
-        return False
-    shutil.rmtree(d, ignore_errors=True)
-    return True
 
 
 def newest(path: Path) -> float:

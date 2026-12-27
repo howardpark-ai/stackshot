@@ -18,7 +18,7 @@ those inside a function body too, and `__import__("stackshot....")` or `importli
   * on an import that CUT lists: the back edge of an import cycle already removed.
 ALLOWED_TODAY is the measured list of what points the wrong way today, keyed by the importing file and the module it imports, each with its count of imported names (`from a import b, c` counts two) and the
 structure change that removes it; an entry whose import is gone must be deleted (or its count lowered), so the list only shrinks. The packages named in
-CONTRIBUTING.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
+docs/layout.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
 A literal relative `import_module(".render", "stackshot.web")` is resolved against its literal package argument.
 It also reads the hook tables web/wiring.py fills (`_x.install(_x.Hooks(field=...))`). A table in DOWN_ONLY_TABLES carries only what its module cannot import: every field reaches web/ or a package outside the layers, never
 service/, the domain or core (those are imported and called). A table is added to the list when its last flat field is gone, and never leaves it.
@@ -53,7 +53,9 @@ ALLOWED_TODAY = {
 }
 
 # Cycles already cut: (file, module it must not import again)
-CUT = (("stackshot/web/runners.py", "stackshot.web.hosted"),)
+CUT = (("stackshot/web/runners.py", "stackshot.web.hosted"),
+       ("stackshot/core/readonly.py", "stackshot.core.readonly_backstop"),
+       ("stackshot/core/readonly.py", "stackshot.core.readonly_standby"))
 
 
 def module_map(root):
@@ -172,7 +174,7 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks")
 def hook_tables(src, mods):
     """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
     tree = ast.parse(src)
@@ -180,7 +182,9 @@ def hook_tables(src, mods):
     # a helper of the wiring that imports a module when a hook runs (`def _x(): from stackshot.audit import y`) reaches that module's area
     helpers = {d.name: {area_of(f"{n.module}.{a.name}", mods) for n in ast.walk(d) if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
                for d in tree.body if isinstance(d, ast.FunctionDef)}
-    areas = lambda v: {a for x in ast.walk(v) if isinstance(x, ast.Name) for a in ([area_of(alias[x.id], mods)] if x.id in alias else helpers.get(x.id, ()))}
+    # a module named by a string (`importlib.import_module(f"stackshot.audit.{name}")`) counts by the package the string opens with
+    named = lambda x: re.findall(r"^stackshot\.(\w+)\.", x.value) if isinstance(x, ast.Constant) and isinstance(x.value, str) else []
+    areas = lambda v: {a for x in ast.walk(v) for a in (([area_of(alias[x.id], mods)] if x.id in alias else helpers.get(x.id, ())) if isinstance(x, ast.Name) else named(x))}
     out = {}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
@@ -193,11 +197,11 @@ def flat_hooks(fields):
     return sorted(k for k, areas in fields.items() if not areas or any(a != "web" and a not in UNLAYERED for a in areas))
 
 fake_wiring = ("from stackshot.service import write as _w\nfrom stackshot.web import page as _p\nfrom stackshot.audit import report as _r\nfrom stackshot.model import rules as _m\n"
-               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1, lazy=lambda: _lazy().f()))\n"
+               "_w.install(_w.Hooks(up=lambda: _p.f(), out=_late_in(_r, 'f'), down=lambda: _m.f(), side=_late_in(_w, 'f'), mixed=lambda: _p.f(_m.X), none=lambda: 1, lazy=lambda: _lazy().f(), text=lambda n: i(f'stackshot.audit.{n}'), low=lambda: i('stackshot.model.rules')))\n"
                "def _lazy():\n    from stackshot.audit import report\n    return report\n")
 ft = hook_tables(fake_wiring, {m: (p, i) for m, (p, i, _) in fake.items()})
 check("the checker finds the hooks of a table that reach down, across, both ways or nowhere, and lets the ones that reach web/ or audit/ be",
-      list(ft) == ["stackshot.service.write"] and flat_hooks(ft["stackshot.service.write"]) == ["down", "mixed", "none", "side"], ft)
+      list(ft) == ["stackshot.service.write"] and flat_hooks(ft["stackshot.service.write"]) == ["down", "low", "mixed", "none", "side"], ft)
 
 # ---- the package
 sources = {}
@@ -239,15 +243,15 @@ check("an import cycle already cut stays cut", not back, back)
 pi = paths_imports(g)
 check("paths.py, the one root module every layer may import, imports nothing of the package but the bare package", not pi, sorted(pi))
 
-# ---- the rulebook and the suite name the same packages: the first principle of CONTRIBUTING.md
-contrib = pathlib.Path(STACK, "CONTRIBUTING.md").read_text(encoding="utf-8")
+# ---- the rulebook and the suite name the same packages: the first principle of docs/layout.md
+contrib = pathlib.Path(STACK, "docs", "layout.md").read_text(encoding="utf-8")
 lines = contrib.split("\n")
 start = next((i for i, l in enumerate(lines) if l.startswith("1. **Four layers")), None)
 end = next((i for i in range(start + 1, len(lines)) if re.match(r"\d+\. \*\*", lines[i])), len(lines)) if start is not None else 0
 named = set(re.findall(r"`(\w+)/`", "\n".join(lines[start:end]))) if start is not None else set()
 want = set(RANK) | set(UNLAYERED)
-check("the packages CONTRIBUTING.md's first principle (its whole paragraph) names are exactly the suite's layers and the packages outside them", start is not None and named == want,
-      f"principle 1 found: {start is not None}; names in CONTRIBUTING but not in the suite: {sorted(named - want)}; in the suite but not named in CONTRIBUTING: {sorted(want - named)}")
+check("the packages docs/layout.md's first principle (its whole paragraph) names are exactly the suite's layers and the packages outside them", start is not None and named == want,
+      f"principle 1 found: {start is not None}; names in the page but not in the suite: {sorted(named - want)}; in the suite but not named in the page: {sorted(want - named)}")
 
 print(("ok" if not fails else "FAILED") + f": layers scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)

@@ -6,7 +6,7 @@ import io
 from stackshot.web.ui.render_css import _ABOX_CSS, _AUDITS_CSS, _BTN_CSS, _CARDS_CSS, _ISTRIP_CSS, _MACH_CSS, _MFILES_CSS, _PORDER_CSS, _RUN_CSS
 from stackshot.web.ui.render_js import _AUDIT_GROUPS, _AUDIT_NOTES, _PANEL_DOCK_PX
 from stackshot.core.theme import CSS as _THEME_CSS
-from stackshot.web.ui.render_chrome import _audit_word, _scoped, _view, _viewer_is_admin
+from stackshot.web.ui.render_chrome import _audit_word, _scoped, _view, _viewer_is_machine_admin
 from stackshot.web.ui import brief_assets as _brief, search as _search, kit as _ui, explain as _xp
 from stackshot.core import config as _cfg, datewords as _datewords, ghbudget as _gb
 from stackshot.waits import dated_wait as _dw, waiting as _wt
@@ -388,7 +388,7 @@ __D2FACE__
     def provision_html(self):
         """HTML: the "Provision needed for …" line under "Need your call (agents)", in the notice style the recycle line had before it became a status line, naming the boxes whose
         puller is behind, "(offline)" after a box that is off (the fleet tool provisions it when it wakes). Nothing while every box is current, and nothing on the page of a member who is no admin."""
-        if not self.provision or not _viewer_is_admin(): return ""
+        if not self.provision or not _viewer_is_machine_admin(): return ""
         hs = ", ".join(f'<b class="r-host">{esc(h)}</b>' + ("" if on else f' <span class="r-off">{esc(_t("panel.offline_paren"))}</span>') for h, on in self.provision)
         return f'<p id="provision" class="rnote" role="status"><span class="r-ico" aria-hidden="true">⟳</span> {_t("panel.provision", hosts=hs)}</p>'
 

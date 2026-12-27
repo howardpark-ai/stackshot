@@ -589,6 +589,13 @@ for k_, t_ in enumerate(["Run the update. Note: git is 'old' here", "Run the ins
 check("12 F4: …a colon that ends the cue clause within eight words counts; farther or past a stop it does not",
       SC.bare_command("Run this: ssh -t box-a 'x'") != "" and SC.bare_command("Run one two three four five six seven eight nine ten: ssh -t box-a 'x'") == "" and SC.bare_command("Run it. Then: ssh -t box-a 'x'") == "", None)
 # F5: only the command is quoted
+check("12 hosts: a command-only line goes inside the step that says it is below, else the worded one before it, else nowhere when there is none",
+      SC.command_hosts(["Sign in and open Settings", "Open the shell and run the command below", "`ls -la`"]) == {2: 1} and SC.command_hosts(["Open the page", "`ls -la`"]) == {1: 0}
+      and SC.command_hosts(["`ls -la`"]) == {}, (SC.command_hosts(["Sign in and open Settings", "Open the shell and run the command below", "`ls -la`"]), SC.command_hosts(["Open the page", "`ls -la`"])))
+for bare_ in ("then `approve`", "`Save`", "then `make`", "`uv sync` then `approve`"):
+    check(f"12 hosts: {bare_!r} has a span with no box, so it stays a line (moved, its words would vanish)", SC.command_hosts(["Open the page", bare_]) == {}, SC.command_hosts(["Open the page", bare_]))
+check("12 hosts: a command stays with the step before it, not a later one that says run", SC.command_hosts(["Restart the sync", "`ls -la`", "Then run the report in the app"]) == {1: 0}, SC.command_hosts(["Restart the sync", "`ls -la`", "Then run the report in the app"]))
+check("12 hosts: a command ahead of every worded line goes into the one after it", SC.command_hosts(["`ls -la`", "Check the list"]) == {0: 1}, SC.command_hosts(["`ls -la`", "Check the list"]))
 check("12 F5: the refusal quotes the command, not the sentence", SC.bare_command("Run cd ~/foo in PowerShell") == "cd ~/foo" and SC.bare_command("Run ssh -t box-a 'ls -la' and say done") == "ssh -t box-a 'ls -la'"
       and SC.bare_command("In PowerShell: sala op reauth box-a --from me --words go, then wait") == "sala op reauth box-a --from me --words go", SC.bare_command("In PowerShell: sala op reauth box-a --from me --words go, then wait"))
 refused_nw("12 F5: …in the step's refusal (it names the command alone)", 133, lambda: upd(133, step="Run cd ~/foo in PowerShell"), "step: it carries a command (`cd ~/foo`)")
