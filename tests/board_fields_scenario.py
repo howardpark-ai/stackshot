@@ -459,6 +459,19 @@ def report(name):
 member_registry(CB); set_record({}, {}); pv.board_set("back", CB, by="cli"); report(CB)
 member_registry("desk-theirs"); report("desk-theirs")
 check("14: a member's unfollowed rename of the session a field keeps: the field reads the stored name", BF.get(BF.BACK) == CB and kept("back") is None and record()["board"]["back"] == CB, (BF.fields(), record()))
+# 15. a refused follow stays refused while the registry reads empty; agent-move asks the fields as every reader does
+C.CFG["client"]["session_links"] = str(reg_dir)
+front_and_back(); registry({PF: CF, PB: "desk-other", PO: "desk-other"})
+before15 = BF.get(BF.BACK); registry({})
+check("15: a follow refused from a registry that read is still refused while the registry reads empty", (before15, BF.get(BF.BACK)) == (CB, CB), BF.fields())
+front_and_back({"desk-listed": BROW}); registry({PF: "desk-listed", PB: CB})
+def move(name):
+    return refused(lambda: pv.agent_move("projects/cosp", name, "projects/hubp", by="cli", dry=True))
+e = move("desk-listed")
+check("15: the front renamed to a name a project lists is not followed, so that listed agent can be moved", BF.get(BF.FRONT) == CF and e is None, e and e.message)
+front_and_back({CF: BROW}); registry({PF: "desk-front", PB: CB})
+e = move(CF)
+check("15: the name the record writes for the front is not moved off the board while the front reads a followed name", BF.get(BF.FRONT) == "desk-front" and e is not None and e.status == 409 and "front" in e.message, e and e.message)
 C.CFG["client"]["session_links"] = ""; SR.reset()
 
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
