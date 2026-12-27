@@ -7,7 +7,7 @@
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach."""
-import argparse, fcntl, ipaddress, json, os, re, secrets, shutil, subprocess, sys, time
+import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, subprocess, sys, time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -651,63 +651,67 @@ def main(argv=None):
             raise Refused("a name is 2 to 32 of a-z, 0-9 and '-', starting with a letter")
         host = Host(a.host_root)
         check_host(host)
-        if a.apply:
-            if str(host.root) == "/" and os.geteuid() != 0:
-                raise Refused("--apply needs root")
-            lock = lock_host(host)           # held until this function returns
-            os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
-        tools = ["virsh", "systemctl"]
-        if a.verb != "remove":
-            tools += ["chmod"]
-        if a.verb in ("create", "rebuild"):
-            tools += ["qemu-img", "genisoimage"]
-        if a.verb == "create":
-            spec, linked = new_spec(host, a)
-            steps = create_plan(host, spec, image_of(a), linked)
-            tools += ["virt-install", "openssl", "nft", "mkfs.ext4"]
-        elif a.verb == "rebuild":
-            spec = load(host, a.name)
-            if not (host.vm(a.name) / "data.qcow2").is_file():
-                raise Refused(f"the data disk is missing ({host.vm(a.name) / 'data.qcow2'}); a rebuild would start the user on an empty /home")
-            steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait)
-        elif a.verb == "adopt":
-            spec, linked = moved_spec(host, a.name)
-            d = host.vm(spec.name)
-            steps = [private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data") if (d / f).is_file())),
-                     *host_plan(host, spec, linked)]
-            tools += ["virt-install", "nft"]
-        else:
-            spec = load(host, a.name)
-            steps = remove_plan(host, spec)
-        print(f"plan: {a.verb} {a.name} (guest {spec.guest}, host port {spec.forward_port}, server {spec.server}:{spec.port})")
-        if a.verb == "remove":
-            print("this deletes both disks, the data disk included")
-        for step in steps:
-            print(step.show())
-        if not a.apply:
-            print("nothing was changed; --apply does it")
-            return 0
-        check_apply(tools)
-        if a.verb in ("create", "adopt") and str(host.root) == "/" and Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
-            raise Refused("IPv4 forwarding is off on this host (docs/user-vm.md)")
-        sys.stdout.flush()
-        started = []
-        try:
-            for step in steps:
-                started.append(step)
-                run_step(step, spec)
-        except (Refused, OSError, KeyboardInterrupt) as e:
-            if a.verb in ("create", "adopt"):
-                print(f"{a.verb} failed: {e}\nremoving what it made", file=sys.stderr)
-                undo(a.verb, host, spec, {s.what[0] for s in started if s.kind == "run"})
-            elif a.verb == "rebuild" and started[-1].kind != "stop":
-                print(f"{a.name} is off and its system disk is not finished; its data disk is as it was. Run the same rebuild again", file=sys.stderr)
-            raise
-        print(f"done: {a.verb} {a.name}")
-        return 0
+        if a.apply and str(host.root) == "/" and os.geteuid() != 0:
+            raise Refused("--apply needs root")
+        with lock_host(host) if a.apply else contextlib.nullcontext():     # held until the command has ended, its undo included
+            return command(host, a)
     except (Refused, OSError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
+
+
+def command(host, a):
+    if a.apply:
+        os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
+    tools = ["virsh", "systemctl"]
+    if a.verb != "remove":
+        tools += ["chmod"]
+    if a.verb in ("create", "rebuild"):
+        tools += ["qemu-img", "genisoimage"]
+    if a.verb == "create":
+        spec, linked = new_spec(host, a)
+        steps = create_plan(host, spec, image_of(a), linked)
+        tools += ["virt-install", "openssl", "nft", "mkfs.ext4"]
+    elif a.verb == "rebuild":
+        spec = load(host, a.name)
+        if not (host.vm(a.name) / "data.qcow2").is_file():
+            raise Refused(f"the data disk is missing ({host.vm(a.name) / 'data.qcow2'}); a rebuild would start the user on an empty /home")
+        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait)
+    elif a.verb == "adopt":
+        spec, linked = moved_spec(host, a.name)
+        d = host.vm(spec.name)
+        steps = [private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data") if (d / f).is_file())),
+                 *host_plan(host, spec, linked)]
+        tools += ["virt-install", "nft"]
+    else:
+        spec = load(host, a.name)
+        steps = remove_plan(host, spec)
+    print(f"plan: {a.verb} {a.name} (guest {spec.guest}, host port {spec.forward_port}, server {spec.server}:{spec.port})")
+    if a.verb == "remove":
+        print("this deletes both disks, the data disk included")
+    for step in steps:
+        print(step.show())
+    if not a.apply:
+        print("nothing was changed; --apply does it")
+        return 0
+    check_apply(tools)
+    if a.verb in ("create", "adopt") and str(host.root) == "/" and Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
+        raise Refused("IPv4 forwarding is off on this host (docs/user-vm.md)")
+    sys.stdout.flush()
+    started = []
+    try:
+        for step in steps:
+            started.append(step)
+            run_step(step, spec)
+    except (Refused, OSError, KeyboardInterrupt) as e:
+        if a.verb in ("create", "adopt"):
+            print(f"{a.verb} failed: {e}\nremoving what it made", file=sys.stderr)
+            undo(a.verb, host, spec, {s.what[0] for s in started if s.kind == "run"})
+        elif a.verb == "rebuild" and started[-1].kind != "stop":
+            print(f"{a.name} is off and its system disk is not finished; its data disk is as it was. Run the same rebuild again", file=sys.stderr)
+        raise
+    print(f"done: {a.verb} {a.name}")
+    return 0
 
 
 if __name__ == "__main__":

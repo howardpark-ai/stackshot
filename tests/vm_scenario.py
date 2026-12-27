@@ -32,12 +32,19 @@ CREATE = os.path.join(STACK, "vm", "create.py")
 # alone) or "@N" (the Nth and every later one). MODE is fail, hang, or either with "late-" before it: the command does its work first
 REAL = {t: shutil.which(t) for t in ("openssl", "chmod")}      # these do their real work
 FAKE = f"#!{sys.executable} -IS\nREAL = {REAL!r}\n" + r'''
-import os, pathlib, sys, time
+import fcntl, os, pathlib, sys, time
 name, args, state = os.path.basename(sys.argv[0]), sys.argv[1:], pathlib.Path(os.environ["FAKE_STATE"])
 with open(state / "calls", "a") as f: f.write(name + " " + " ".join(args) + "\n")
 sub = args[2:3] + [a for a in args[3:] if a[:2] == "--"] if name == "virsh" else args[:1] if name in ("systemctl", "qemu-img") else []
 key, nth = " ".join([name, *sub]), (state / "calls").read_text().count("\n")
 with open(state / "keys", "a") as f: f.write(key + "\n")
+lock = pathlib.Path(os.environ["FAKE_ROOT"]) / "etc/stackshot-vm/lock"
+if os.environ.get("FAKE_PROBE_LOCK"):     # could another command take the host's lock now?
+    with open(lock, "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with open(state / "unlocked", "a") as said: said.write(key + "\n")
+        except BlockingIOError: pass
 mode, _, where = os.environ.get("FAKE_FAULT", "").partition(":")
 hit = where in (name, key, f"={nth}") or where[:1] == "@" and nth >= int(where[1:]) or os.environ.get("FAKE_FAILS") == name
 
@@ -177,7 +184,7 @@ golden = pathlib.Path(SCR) / "vm_plan.golden"
 if os.environ.get("UPDATE_GOLDEN"): golden.write_text(got)
 want = golden.read_text() if golden.is_file() else ""
 check("the plan is the golden copy (UPDATE_GOLDEN=1 rewrites it)", got == want,
-      next((f"line {i + 1}: {a!r} != {b!r}" for i, (a, b) in enumerate(zip(got.splitlines(), want.splitlines())) if a != b), "lengths differ"))
+      next((f"line {i + 1}: {a!r} != {b!r}" for i, (a, b) in enumerate(zip(got.splitlines(), want.splitlines(), strict=False)) if a != b), "lengths differ"))
 
 # 2. refusals
 rc, out = run(host("unmarked", mark=False), *create("alice"), "--apply")
@@ -310,6 +317,25 @@ check("remove without --apply removes nothing", rc == 0 and vm.is_dir(), out)
 rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
 check("remove leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
+
+# the lock is held for as long as the command changes the host: asked from inside every command it starts, an undo's included
+def never_unlocked(what, root, *args, **extra):
+    fake = tmp / f"{root.name}-fake"
+    (fake / "calls").unlink(missing_ok=True)
+    rc, out = run(root, *args, "--apply", FAKE_PROBE_LOCK="1", **extra)
+    free = (fake / "unlocked").read_text() if (fake / "unlocked").exists() else ""
+    check(f"the host's lock is held at every command {what} starts", calls(root) and not free, (rc, free, out))
+
+
+h = host("locked")
+never_unlocked("a failed create", h, *create("alice"), FAKE_FAILS="virt-install")
+never_unlocked("create", h, *create("alice"))
+never_unlocked("rebuild", h, "rebuild", "alice", "--image", str(image))
+never_unlocked("remove", h, "remove", "alice")
+adopted = host("locked-adopt")
+run(h, *create("alice"), "--apply")
+shutil.copytree(h / "var/lib/stackshot-vm", adopted / "var/lib/stackshot-vm")
+never_unlocked("adopt", adopted, "adopt", "alice")
 
 # the same modes with the real qemu-img and mkfs, which make their files by the process's mask
 if shutil.which("qemu-img") and shutil.which("mkfs.ext4"):
@@ -468,7 +494,7 @@ for verb, (start, args) in VERBS.items():
     for n, key in enumerate(keys, 1):
         cases += [(f"{verb}: call {n} (`{key}`) {what}", verb, f"fail:{at}{n}", tmp / "bin") for at, what in (("=", "fails"), ("@", "and every later one fail"))]
 with concurrent.futures.ThreadPoolExecutor(max(4, min(12, os.cpu_count() or 4))) as pool:
-    for (what, *_), bad in zip(cases, pool.map(lambda c: broken(*c[1:]), cases)): check(what, not bad, bad)
+    for (what, *_), bad in zip(cases, pool.map(lambda c: broken(*c[1:]), cases), strict=True): check(what, not bad, bad)
 source = pathlib.Path(CREATE).read_text()
 check("vm/create.py starts commands in one place, which knows a failed one from a hung one", len(re.findall(r"subprocess\.\w+\(|os\.(?:system|popen|exec|spawn)", source)) == 1)
 
