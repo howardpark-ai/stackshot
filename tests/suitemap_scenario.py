@@ -1925,7 +1925,7 @@ check("mergequeue.toml: the queue runs as a chain, its entries keep the queue/ p
 check("mergequeue.toml: no retired group keys (group_max, bisect), and inflight_max, when set, is mq's 1 to 16",
       "group_max" not in mq and "bisect" not in mq and (("inflight_max" not in mq) or (isinstance(mq["inflight_max"], int) and not isinstance(mq["inflight_max"], bool) and 1 <= mq["inflight_max"] <= 16)), mq)
 check("mergequeue.toml: the snapshot-only conflict hook is still there for the chain's build and merge steps (on_conflict, with conflict_paths naming only the generated snapshot)",
-      isinstance(mq.get("on_conflict"), str) and "tool_text.py update" in mq["on_conflict"] and mq.get("conflict_paths") == ["tests/tool_text.snapshot.json"], mq)
+      isinstance(mq.get("on_conflict"), str) and "tool_text.py update" in mq["on_conflict"] and all(p.startswith("tests/tool_text.snapshot/") for p in mq.get("conflict_paths") or [""]), mq)
 got = {k: what_runs(*ev) for k, ev in EVENTS.items()}
 for kind in EVENTS:
     want = expected(kind, mq["suites"] if kind == "a push to a queue branch" else None)

@@ -31,7 +31,7 @@ the store before and after, at now + 1 minute, + 3 days and + 20 days. What is c
 An item acted on is one whose file the tick rewrote or one a tick message names. Deterministic (a fixed sample of the grid) and bounded.
 
     tests/run-suite until_migrate       -> exit 0 / 1"""
-import copy, json, logging, os, pathlib, re, shutil, subprocess, sys, time
+import copy, datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _midnight, _env
@@ -329,10 +329,25 @@ def part_until_migrate():
     check("10 the undo answers moved the same way and leaves the other writer's change", d_["results"][0]["action"] == "moved" and mt(86).get("until") == day(3) and mt(86).get("noted_by_a_writer_without_the_lock") == 2, d_["results"][0]["action"])
 
     # ---- 11. the two History renderers print the same date for a backstop
-    src = {f: pathlib.Path(os.path.join(STACK, f)).read_text() for f in ("stackshot/web/render.py", "stackshot/web/ui/render_item.py")}
-    lines = {f: [l.strip() for l in t.splitlines() if "backstop" in l and "ev.append" in l] for f, t in src.items()}
-    check("11 both renderers print the backstop and wake lines from wait_date_of (an old-form relay's ask_by logs the same line in both)", all(len(v) == 1 and v[0].startswith("w = wait_date_of(v);") for v in lines.values()) and
-          all(any(l.strip().startswith("w = wait_date_of(v);") and ("wake_set" in l or "wake {" in l) for l in t.splitlines()) for t in src.values()), lines)
+    from stackshot.web import render as old_render
+    from stackshot.web.ui import render as new_render
+    def history(prev, then):
+        """The wake and backstop lines each renderer's History gives for an item that went from `prev` to `then`."""
+        lines = []
+        for mod in (old_render, new_render):
+            put(95, **prev); a = raw(95); put(95, **then); b = raw(95)
+            bd = mod.Board(str(T / "store")); row = next(r for r in bd.rows if r["gid"] == "g95")
+            bd.item_versions = lambda r, a=a, b=b: [(now0 - 120, a), (now0 - 60, b)]
+            lines.append([re.sub(r"<[^>]+>", "", h) for _t, _k, h in bd.item_events(row)[0] if "backstop" in h or h.startswith("wake ")])
+        return lines
+    relay = lambda **kw: dict({"needs": [BACK], "wait_kind": "relay"}, **kw)
+    said = lambda lines, words, n: lines[0] == lines[1] and len(lines[0]) == 1 and lines[0][0].startswith(words) and lines[0][0].endswith(old_render.Board(str(T / "store")).when(datetime.date.fromisoformat(day(n))))
+    held = history(relay(hold=True, ask_by=day(3)), relay(hold=True, ask_by=day(5)))
+    loose = history(relay(ask_by=day(3)), relay(ask_by=day(5)))
+    moved = history(relay(hold=True, ask_by=day(3)), relay(hold=True, until=day(3)))
+    check("11 both renderers print the backstop and wake lines from wait_date_of (an old-form relay's ask_by logs the same line in both)",
+          said(held, "wake set to ", 5) and said(loose, "backstop set to ", 5) and moved == [[], []], (held, loose, moved))
+    (T / "store/g/95.json").unlink()
     CFGM["migration"] = False
 
     # ---- 12. an undo sees a later save of a neighbouring wait key; an item edited between the plan and the write, then a crash

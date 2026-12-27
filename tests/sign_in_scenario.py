@@ -2,7 +2,7 @@
 client, no live store, no network.
 
 Covers: a yes for the member marked admin and for no other; an unknown address; an unmarked list; records that cannot be read (503) and the last good copy; the machine token, a session's `sala` key and a sender the key is not;
-bad bodies; the mark in `[[members]]`; the log line of every question; no line anywhere holding an address.
+that the sign-in key's pass opens that question and nothing else (one refusal for each thing another key's pass opens); bad bodies; the mark in `[[members]]`; the log line of every question; no line anywhere holding an address.
 
     tests/run-suite sign_in  -> exit 0 / 1"""
 import contextlib, hashlib, io, json, logging, os, pathlib, re, secrets, sys, time, types
@@ -25,7 +25,8 @@ for d in ("store/a", "fleet", "state/anchors", "brain/projects", "secrets", "tou
 from starlette.testclient import TestClient
 from stackshot.core import config as cfg, frontdoor_files as files, members, registry_snapshot as snapshot
 from stackshot.registry import reader
-from stackshot.service import caller_pass
+from stackshot.service import caller_pass, said_vouch
+from stackshot.fleet import caller_keys
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
 
 fails, ran = [], []
@@ -54,8 +55,8 @@ cfg.CFG["behind_frontdoor"] = {"members_file": str(LIST), "board_name": "alpha"}
 listed("member-b")
 machine_token = secrets.token_urlsafe(32)
 (T / "secrets/clients.json").write_text(json.dumps({"test-box": {"sha256": hashlib.sha256(machine_token.encode()).hexdigest(), "created": "2026-01-01T00:00:00+00:00"}}))
-web, _ = _form_pass.issue("sala-web")
-session, _ = _form_pass.issue("sala")
+web, web_key = _form_pass.issue("sala-web")
+session, session_key = _form_pass.issue("sala")
 client = TestClient(server.mcp.http_app(), base_url="http://127.0.0.1")
 seen = io.StringIO()      # everything written to stderr and stdout while questions are asked: the journal
 
@@ -171,8 +172,43 @@ files.member_records([(ADA, {"boards": ["alpha"], "emails": [BEA, "x", ""], "ali
                       (CY, {"boards": ["alpha"], "emails": [BEA]}), ("m\u00e9@example.org", [])], notes)
 check("warnings about a list keyed by addresses print none", len(notes) >= 6 and not any("@example" in n.lower() for n in notes), notes)
 
+# the sign-in key opens its one question and nothing else: every other thing a pass of another key opens is 403, by the key's own sender and not the call's
+def call(token, method, path, **body):
+    with contextlib.redirect_stderr(seen), contextlib.redirect_stdout(seen):
+        r = client.request(method, path, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, content=json.dumps(body) if body else None)
+    return r.status_code, r.text
+
+
+colors = {k: "#112233" for k in ("bg", "card", "fg", "mut", "line", "ibd", "link", "solid", "onsolid", "labbg", "labfg", "labbd", "disbg", "disfg")}
+for label, method, path, body in (
+        ("answering an item", "POST", "/client/answer", {"key": "1", "choice": "approve", "ref": "x"}),
+        ("adding a note to an item", "POST", "/client/answer", {"key": "1", "note": "a note"}),
+        ("vouching for typed words", "POST", "/client/said-vouch", {"agent": "alpha-main", "text": "go ahead"}),
+        ("reading an item", "GET", "/client/items/1", {}),
+        ("reading a canvas page", "GET", "/client/canvases/1", {}),
+        ("listing the saved colors", "GET", "/client/colors/combos", {}),
+        ("saving colors", "POST", "/client/colors/combos", {"name": "Dusk", "values": colors}),
+        ("deleting saved colors", "POST", "/client/colors/combos/delete", {"id": "00000000"}),
+        ("adding an agent", "POST", "/client/project-agent", {"project": "projects/alpha", "name": "alpha-extra"}),
+        ("renaming an agent", "POST", "/client/project-agent-rename", {"project": "projects/alpha", "old": "alpha-main", "new": "alpha-lead"}),
+        ("moving an agent", "POST", "/client/project-agent-move", {"project": "projects/alpha", "name": "alpha-main", "to_project": "projects/beta"}),
+        ("removing an agent", "POST", "/client/project-agent-retire", {"project": "projects/alpha", "name": "alpha-main"}),
+        ("marking the For you list seen", "POST", "/client/for-you/seen", {"id": "all"})):
+    status, text = call(web, method, path, **({"sender": "sala-web", **body} if method == "POST" else {}))
+    check(f"the sign-in key: {label} is refused", status == 403 and caller_pass.SIGN_IN_ONLY in text, (status, text[:300]))
+check("... and no color was saved", not (T / "state/color-combos.json").exists())
+check("... and neither check a service makes takes it for the form's key or sala's", not caller_pass.form_pass_ok(web_key, "sala-web") and not said_vouch.sala_key(web_key)
+      and caller_pass.form_pass_ok(session_key, "sala-web") and said_vouch.sala_key(session_key))
+for label, token, method, path, body in (("the sala key", session, "GET", "/client/items/1", {}), ("the sala key", session, "GET", "/client/canvases/1", {}),
+                                         ("the sala key", session, "POST", "/client/colors/combos", {"sender": "sala-web", "name": "Dusk", "values": colors}),
+                                         ("the machine token", machine_token, "GET", "/client/items/1", {}), ("the machine token", machine_token, "GET", "/client/canvases/1", {})):
+    status, text = call(token, method, path, **body)
+    check(f"{label} is not narrowed: {method} {path}", status in (200, 404), (status, text[:300]))
+grants = caller_keys.grants("sala-web")
+check("the approver is told the sign-in key asks that and nothing else", len(grants) == 1 and "may sign in" in grants[0] and "nothing else" in grants[0], grants)
+
 ask_line = caller_pass._ask_line("0123456789abcdef", "sala-web")
-check("the approval question says what the web server's key may ask", "who may sign in and names" in ask_line and len(ask_line) <= caller_pass.ASK_MAX, ask_line)
+check("the approval question says what the web server's key may ask", "can only ask whether an address may sign in" in ask_line and len(ask_line) <= caller_pass.ASK_MAX, ask_line)
 check("another key's question does not", "may sign in" not in caller_pass._ask_line("0123456789abcdef", "sala"))
 
 LIST.write_text(json.dumps({BEA: {"boards": ["alpha"], "emails": [BEA], "admin": True}}), encoding="utf-8")
