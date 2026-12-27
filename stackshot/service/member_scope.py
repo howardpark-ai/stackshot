@@ -116,6 +116,14 @@ def restricted(who: str) -> bool:
         return False
     if OWN_ONLY.get() and who == CALLER.get():      # the caller of this call only: what it asks about another name is answered as ever
         return True
+    return held_member(who)
+
+
+def held_member(who: str) -> bool:
+    """Whether `who` is a member who is no admin of the instance. `restricted` without the hold on a connection (`OWN_ONLY`): an admin on a held connection is kept to the board's own, and is no member here,
+    so their message, their notice passed on and the links they had stay theirs."""
+    if not who or who == SERVER:
+        return False
     if who.startswith(MACHINE):
         member = _token_member(who.removeprefix(MACHINE))
         if member is None:

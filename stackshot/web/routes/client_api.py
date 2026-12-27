@@ -234,7 +234,7 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     who = _scope.MACHINE + machine
     if all(_scope.may_hold(who, k.strip()) for k in keys if isinstance(k, str) and k.strip()):
         return None
-    return 403, {"error": "keys = sessions of your own or of this board"}
+    return 403, {"error": "keys = sessions of your own"}
 
 
 @dataclass(frozen=True)
@@ -440,6 +440,8 @@ def _message(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}), **({"reply_to": body["reply_to"]} if isinstance(body.get("reply_to"), str) and body["reply_to"] else {}))
     except ToolError as e:
         _messaging.count_client_call(to, text, sender, e, token=tok)          # its refusal is logged here, as the tool's is
+        if getattr(e, "kind", "") == "member-no-message":      # answered 400 as every refused message, so no 403 writes this line
+            _reach.log_client_refusal(_scope.MACHINE + machine, "post", "message")
         return 400, {"error": str(e)}
     except BaseException:
         _messaging.end_client_call(tok)

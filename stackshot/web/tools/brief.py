@@ -153,7 +153,7 @@ def _stackshot_brief_body() -> str:
     head = ""
     if md.exists():
         text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who))      # the web's board.md for the same person
-        if _scope.restricted(who):
+        if _scope.held_member(who):
             text = _admin.without_session_links(text)
         j = text.find("\n## Your move")          # the head: counts, Machines, Anchor hub, the Task board index; the items follow in full
         head = text[:j].rstrip() if j > 0 else text[:8000]

@@ -20,6 +20,11 @@ from stackshot.web.ui.render_state import after_open, clean_anchor_entries, due_
 from stackshot.web.ui.render_parts import NO_AGENT, _AFLAG, _BOARD_MENTION, _KIND_ORDER, _MSKIP
 
 
+def _links() -> bool:
+    """Whether what is drawn now may link a session's view (member_scope.opens_sessions; board_home.links_open for a reader no viewer names)."""
+    return _board_home.links_open() or _scope.opens_sessions(_board_home.viewer())
+
+
 class LookupMixin:
     """Names and lookups: Board's methods, moved here unchanged (render.py)."""
     # ---------------- the model ----------------
@@ -35,7 +40,7 @@ class LookupMixin:
     def sess_of(self, owner, owner_name=""):
         """`_sess_row`, without the session's address for a viewer who may open no session (member_scope.opens_sessions)."""
         x = self._sess_row(owner, owner_name)
-        return {**x, "url": ""} if x and x.get("url") and not _scope.opens_sessions(_board_home.viewer()) else x
+        return {**x, "url": ""} if x and x.get("url") and not _links() else x
     def _sess_row(self, owner, owner_name=""):
         """Resolve an item's owner (session id, or a legacy name) to {id, kind, name, url, machine}."""
         o = str(owner or "")
@@ -66,7 +71,7 @@ class LookupMixin:
     # tab, which the installed app's click handler (_APP_HEAD) leaves outside the app window.
     def sess_href(self, name) -> str:
         """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane and the page's viewer may open it (member_scope.opens_sessions), else ""."""
-        return LookupMixin._pane_href(self, name) if _scope.opens_sessions(_board_home.viewer()) else ""
+        return LookupMixin._pane_href(self, name) if _links() else ""
     def _pane_href(self, name) -> str:
         """sess_href before the viewer is asked about: the same for everyone, so what the Board keeps (`_mention_rx`) is built on it."""
         tpl, n = str(_cfg.get("client", "session_view") or ""), str(name or "")

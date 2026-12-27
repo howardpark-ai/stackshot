@@ -23,7 +23,7 @@ from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _sign
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.ui import search as _ui_search
-from stackshot.web.board_home import _board_home_drop, use_viewer as _use_viewer
+from stackshot.web.board_home import _board_home_drop, use_links_open as _use_links_open, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import brief as _tool_brief
@@ -109,6 +109,16 @@ def _request_viewer(request) -> str:
     except Exception as e:  # noqa: BLE001  — a viewer that cannot be worked out reads the shared page, never a refused one
         print(f"home viewer not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
+
+
+def _links_for(request) -> bool:
+    """Whether this request is signed in as an admin of the instance whom its home viewer does not say so of (no viewer on a write, or an admin who is no member of this board): their session links stay."""
+    try:
+        email = _signin._ui_email(request)
+        return bool(email) and not _scope.restricted(email) and not _scope.opens_sessions(_request_viewer(request))
+    except Exception as e:  # noqa: BLE001  (an admin who cannot be told reads the names alone)
+        print(f"session links not opened: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
 
 
 def _refused_page(request, missing: bool = False):
@@ -313,7 +323,7 @@ def _custom_route_ro(path, methods, **kw):
                 cookie = _app_root.begin(request, grant)
                 tok = _i18n.set_current(_request_lang(request))      # the page handler draws in the person's language (i18n.current)
                 try:
-                    with _use_viewer(_request_viewer(request)):      # …and the home as the signed-in member's (board_home.viewer)
+                    with _use_viewer(_request_viewer(request)), _use_links_open(_links_for(request)):      # …and the home as the signed-in member's (board_home.viewer)
                         resp = await fn(request)
                         await _log_member_403(request, route, resp)
                 finally:
@@ -329,7 +339,7 @@ def _custom_route_ro(path, methods, **kw):
                 return PlainTextResponse("this page reads GitHub and the other machines; on a read-only standby copy (STACKSHOT_READ_ONLY) it is on the live board.", status_code=503, headers={"Cache-Control": "no-store"})
             tok = _i18n.set_current(_request_lang(request))
             try:
-                with _use_viewer(_request_viewer(request)):
+                with _use_viewer(_request_viewer(request)), _use_links_open(_links_for(request)):
                     resp = await fn(request)
                     await _log_member_403(request, route, resp)
             finally:

@@ -40,7 +40,7 @@ from stackshot.web import app_root_session as _app_root_session
 from stackshot.web.routes import sessions_proxy as _sessions_proxy
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATHS, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
-from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
+from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, links_open as _links_open, use_links_open as _use_links_open, use_viewer as _use_viewer, viewer as _viewer
 from stackshot.core import timing as _timing
 
 
@@ -320,12 +320,12 @@ def _board_home_kick() -> None:
     started = False
     try:
         now = time.time()
-        lang, who = _i18n.current(), _viewer()
+        lang, who, links = _i18n.current(), _viewer(), _links_open()
         slot = _board_home_slot(lang, who)
         if (slot["html"] is None or now - slot["at"] > _BOARD_HOME_TTL_S or slot.get("sig") != _home_sig()) and now - slot["failed"] >= _BOARD_FAIL_BACKOFF_S:
             def run() -> None:
                 try:
-                    with _i18n.use(lang), _use_viewer(who):       # a new thread has no request language or viewer: the draw is the one asked for
+                    with _i18n.use(lang), _use_viewer(who), _use_links_open(links):       # a new thread has no request language or viewer: the draw is the one asked for
                         _board_home_draw_locked()
                 finally:
                     _BOARD_HOME_LOCK.release()
@@ -475,7 +475,7 @@ def _home_stream(request: Request):
         else:
             async def kick():
                 _board_home_kick()
-            await _live.shared(("home-draw", _i18n.current(), _viewer()), 60.0, kick)
+            await _live.shared(("home-draw", _i18n.current(), _viewer(), _links_open()), 60.0, kick)
         ts, v = _board_home_stamp(), _board_home_version()
         key, extra = await panel_state(request)
         return (v or ts, key), {**({"ts": ts, "v": v} if ts is not None else {}), **extra}

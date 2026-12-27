@@ -35,7 +35,7 @@ def check(name, cond, got=None):
 
 
 from stackshot.core import members as _members
-from stackshot.web import server, member_reach as _reach, sala_owner as _sala
+from stackshot.web import app_root_session as _app_root, board_home as _board_home, server, member_reach as _reach, sala_owner as _sala
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.routes import client_api as _client
 from stackshot.web.ui import render_lookup as _lookup
@@ -113,6 +113,11 @@ for verb in ("handover", "repoint"):
         status, out = _client._client_post("birchbox", verb, {"to": "some-pane", "text": "a1", "sender": "Birch"})
     check(f"member's machine: {verb} is refused, with one log line", status == 403 and err.getvalue().count("member refused:") == 1, (status, out, err.getvalue()))
 
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    status, out = _client._client_post("birchbox", "message", {"to": "some-pane", "text": "the fixture build is green", "sender": "Birch"})
+check("member's machine: message is refused, with one log line", status == 400 and "reaches no session" in out["error"] and err.getvalue().count("member refused:") == 1, (status, out, err.getvalue()))
+
 # a member's key pass on a verb no pass opens, and the sala app's cookie on a route not listed: each refusal leaves its line
 real = _caller_pass.pass_machine, _caller_pass.held, _sala.enabled, _sala.verify
 
@@ -169,10 +174,61 @@ check("admin: a message is not refused as a member's", NO_MESSAGE not in text, t
 real_pane_href = _lookup.LookupMixin._pane_href
 _lookup.LookupMixin._pane_href = lambda self, name: "/s/somewhere"
 _Page = _lookup.LookupMixin
+real_viewer = _lookup._board_home.viewer
 for viewer, want in (("Birch", ""), ("Alder", "/s/somewhere"), ("", "")):
     _lookup._board_home.viewer = lambda v=viewer: v
     check(f"a page for {viewer or 'no one'!r} links a session: {bool(want)}", _Page().sess_href("some-pane") == want, _Page().sess_href("some-pane"))
+# a reader no viewer names: the admin keeps the links, a member gets none
+_lookup._board_home.viewer = lambda: ""
+with _board_home.use_links_open(True):
+    check("a draw opened for the instance's admin links a session with no viewer", _Page().sess_href("some-pane") == "/s/somewhere", _Page().sess_href("some-pane"))
+    check("…and is kept apart from the page every member shares", _board_home._board_home_slot("en", "") is not _board_home._BOARD_HOME)
 _lookup.LookupMixin._pane_href = real_pane_href
+_lookup._board_home.viewer = real_viewer
+from starlette.requests import Request
+
+from stackshot.web import app as _app
+
+
+def _asked_by(email, method="GET"):
+    signed[0] = email
+    try:
+        return _app._links_for(Request({"type": "http", "method": method, "path": "/", "headers": [], "query_string": b""}))
+    finally:
+        signed[0] = ""
+
+
+check("the admin's write keeps the links though a write has no viewer", _asked_by(ADMIN, "POST"))
+check("a member's request opens none, on a read or a write", not _asked_by(MEMBER) and not _asked_by(MEMBER, "POST") and not _asked_by(""))
+
+# the search by the sala app's cookie, which makes no session: its reader alone says whether names are links
+drawn = []
+from stackshot.web.routes import search_json as _search_route
+
+real = _app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed
+_signin._ui_open, _signin._auth_mode = (lambda: False), (lambda: "google")
+_search_route._own = lambda q, limit: drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
+_search_route._members.listed = lambda who: True
+for who, want in ((ADMIN, True), (MEMBER, False)):
+    async def _owner(_request, v=who):
+        return v
+    _app_root.owner_of = _owner
+    drawn.clear()
+    signed[0] = ""
+    asyncio.run(_search_route.search_json(Request({"type": "http", "method": "GET", "path": "/search.json", "headers": [], "query_string": b"q=build"})))
+    check(f"/search.json by the app's cookie for {who}: links {want}", drawn == [want], drawn)
+_app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed = real
+
+# ---------------------------------------------------------------- a held connection of the instance's admin is no member
+_own_only, _oauth._own_only = _oauth._own_only, lambda: True
+for tool, args in (("message", {"to": "some-pane", "text": "the fixture build is green", "sender": "Alder"}), ("route", {"notice": "m1", "ruling": "passed", "to": "some-pane", "sender": "Alder"})):
+    ok, text = call(ADMIN, tool, **args)
+    check(f"admin on a held connection: {tool} is not refused as a member's", NO_MESSAGE not in text and "a member passes no notice" not in text, text)
+    ok, text = call(MEMBER, tool, **{**args, "sender": "Birch"})
+    check(f"member on a held connection: {tool} is refused as a member's", not ok and (NO_MESSAGE in text or "a member passes no notice" in text), text)
+ok, text = call(ADMIN, "message", to="some-pane", text="the fixture build is green", sender="Alder")
+check("admin on a held connection: a message stays with this board's own sessions", not ok and "not a session of this board" in text, text)
+_oauth._own_only = _own_only
 line = "- some-pane · [open](<https://example.org/s/x>) · busy"
 check("the text of board.md for a member keeps the name and drops the link", _admin.without_session_links(line) == "- some-pane · busy", _admin.without_session_links(line))
 

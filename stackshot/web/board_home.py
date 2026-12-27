@@ -36,12 +36,32 @@ def use_viewer(name: str) -> Iterator[None]:
         _VIEWER.reset(tok)
 
 
+_LINKS: contextvars.ContextVar[bool] = contextvars.ContextVar("stackshot_home_links", default=False)
+
+
+def links_open() -> bool:
+    """Whether the request's reader is known to be an admin of the instance where `viewer()` does not say so (a search by the sala app's cookie, a write, an admin who is no member of this board)."""
+    return _LINKS.get()
+
+
+@contextlib.contextmanager
+def use_links_open(on: bool) -> Iterator[None]:
+    """`links_open` for the code run inside: what is drawn there may link a session's view."""
+    tok = _LINKS.set(bool(on))
+    try:
+        yield
+    finally:
+        _LINKS.reset(tok)
+
+
 def _new_slot() -> dict[str, Any]:
     return {"at": 0.0, "html": None, "gen": 0, "drawn": 0, "failed": 0.0}
 
 
 def _board_home_slot(lang: str = "en", who: str = "") -> dict[str, Any]:
     """The kept home of `lang` for the viewer `who`: with no viewer _BOARD_HOME for English, else the language's own; a viewer's own slot otherwise (all made on first use)."""
+    if not who and _LINKS.get():      # drawn with session links: never in the slot the page every member shares is read from
+        who = "\0admin"
     if not who and lang == "en":
         return _BOARD_HOME
     with _BOARD_GEN_LOCK:
