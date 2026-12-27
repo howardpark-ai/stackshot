@@ -2873,6 +2873,78 @@ class SuiteRun:
                        f"{('FAILED' if bad else 'passed') + ('' if held else ' (expired: counts as a normal suite)')} |" for n, q, held, bad in self.listed)])
 
 
+MAX_JOBS = 6   # `run -j`: the most suites at once, whatever is asked, so that a run stays well under a 16 GiB memory limit
+
+
+def run_parallel(args, jobs):
+    """`run -j`: each suite is a `run` of that suite alone in a process of its own, so its time limit, its rerun and its quarantine
+    are the serial run's. Up to `jobs` go at once, then every *_check (it starts a real server, most a browser too) one at a time.
+    A suite's output is held in a file and printed whole when it ends. A signal is passed to each running process and no further suite starts.
+    Returns (exit code, {suite: report entry})."""
+    phases = [([n for n in args.suites if not n.endswith("_check")], jobs), ([n for n in args.suites if n.endswith("_check")], 1)]
+    running, done, failed, stopped = {}, {}, [], []
+
+    def pass_on(sig, _frame):
+        stopped.append(sig)
+        for p in list(running):
+            p.send_signal(sig)
+
+    def start(name, folder):
+        out = tempfile.TemporaryFile()
+        report = os.path.join(folder, f"{len(done) + len(running)}.json")
+        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", "-T", str(args.timeout), "--report", report, name],
+                             stdout=out, stderr=subprocess.STDOUT, process_group=0)
+        running[p] = (name, out, report, time.monotonic())
+        if stopped:   # the signal came while this one was starting
+            p.send_signal(stopped[0])
+
+    def finish(p):
+        name, out, report, t0 = running.pop(p)
+        secs = time.monotonic() - t0
+        with out:
+            out.seek(0)
+            sys.stdout.flush()
+            shutil.copyfileobj(out, sys.stdout.buffer)
+        try:
+            with open(report) as f:
+                entry = json.load(f)["suites"][name]
+        except (OSError, ValueError, KeyError):   # it ended before it could say how its suite went
+            entry = {"ok": False, "seconds": round(secs, 1)}
+        done[name] = entry
+        if p.returncode != 0:
+            failed.append(name)
+            said = "FAILED"
+        else:
+            said = "failed, quarantined" if entry.get("failed") else "passed on the rerun (flaky)" if entry.get("flaky") else "passed"
+        print(f"== {name}: {said} in {secs:.1f}s", flush=True)
+
+    t0 = time.monotonic()
+    old = {s: signal.signal(s, pass_on) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        with tempfile.TemporaryDirectory(prefix="run-j-") as folder:
+            held = os.open(folder, os.O_RDONLY)
+            fcntl.flock(held, fcntl.LOCK_SH)   # systemd-tmpfiles leaves a locked folder alone
+            try:
+                for names, width in phases:
+                    names = list(names)
+                    while running or (names and not stopped):
+                        while names and len(running) < width and not stopped:
+                            start(names.pop(0), folder)
+                        time.sleep(0.05)
+                        for p in [p for p in running if p.poll() is not None]:
+                            finish(p)
+            finally:
+                os.close(held)
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+    if stopped:
+        print(f"== stopped by {signal.Signals(stopped[0]).name}; {len(args.suites) - len(done)} suite(s) did not run", flush=True)
+        return 128 + stopped[0], done
+    print(f"== {len(done)} suite(s), {jobs} at a time, in {time.monotonic() - t0:.1f}s: " + (f"{len(failed)} FAILED: {' '.join(failed)}" if failed else "all passed"), flush=True)
+    return (1 if failed else 0), done
+
+
 def run(args):
     if no_suites(args):
         return 2
@@ -2889,13 +2961,21 @@ def run(args):
         root = os.path.dirname(HERE)   # typed as `python3 tests/suitemap.py run`, or sent so by the launcher: go on in the test environment
         os.environ.setdefault("UV_PROJECT_ENVIRONMENT", os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "stackshot", "test-venv"))   # tests/run-suite's
         os.execvp("uv", ["uv", "run", "--locked", "--project", root, "--only-group", "tests", "python", *sys.argv])
-    state = SuiteRun(args.timeout, quarantine)
-    rc = _pytest_suites.run_named(state, args.suites, ROOT)
-    if rc not in (0, 1):   # a cancel, or pytest itself broke: the suites did not all run, so no report
-        return 130 if rc == 2 else rc
-    state.summarize()
+    jobs = min(args.jobs, MAX_JOBS, os.cpu_count() or 1)
+    args.timeout = args.timeout or (1800 if args.jobs > 1 else 600)
+    if jobs > 1 and len(args.suites) > 1:
+        rc, done = run_parallel(args, jobs)
+        if rc > 1:   # a cancel
+            return rc
+    else:
+        state = SuiteRun(args.timeout, quarantine)
+        rc = _pytest_suites.run_named(state, args.suites, ROOT)
+        if rc not in (0, 1):   # a cancel, or pytest itself broke: the suites did not all run, so no report
+            return 130 if rc == 2 else rc
+        state.summarize()
+        done = state.done
     if args.report:   # written after the last suite, so a run that was cut short leaves no report: the check that reads it then fails
-        out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": state.done}
+        out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": done}
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w") as f:
             json.dump(out, f, separators=(",", ":"))
@@ -4490,7 +4570,8 @@ def main():
     sub.add_parser("list")
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
     p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
-    p.add_argument("-T", "--timeout", type=int, default=600); p.add_argument("--report"); p.add_argument("suites", nargs="*")
+    p.add_argument("-T", "--timeout", type=int, help="seconds a suite may take (default 600; with -j 1800, as a suite is slower beside others)"); p.add_argument("--report"); p.add_argument("suites", nargs="*")
+    p.add_argument("-j", "--jobs", type=int, default=1, help=f"run this many suites at once (default 1; never more than {MAX_JOBS} or the CPU count). Each suite's output is printed whole when it ends, with its result and time; every *_check runs one at a time after the others")
     p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--runs", type=int, default=0, help="balance by the median of the times the newest N merge-queue runs measured (needs gh and a token; a failure plans by the map)"); p.add_argument("--runs-dir", help="the same, from a folder holding one folder of run reports a run"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
