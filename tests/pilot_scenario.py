@@ -18,21 +18,13 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="pilottest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
 toml = toml.replace('pattern_review = "off"', 'pattern_review = "shadow"', 1)      # this suite reads the findings log, which only a pattern review other than off keeps
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml   # a lane record in the temp dir (the example has none)
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml   # and a limit watch
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
 toml, n = re.subn(r"(?m)^tell_owner = true", "tell_owner = false", toml); assert n == 1   # the owner's notice of another session's change has its own section at the end; the checks before it count pushes without it
 toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1   # [model] guards off: this suite is about the notices, its ~280 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the notices, its writes replace next wholesale (a step that leaves next unmarked reads as dropped); the checklist has its own suite: checklist
 toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1      # the anchors here are Gmail and Drive: the hub delivers those only to a personal board
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")   # the session and machine state is a fixture under fleet/
+_env.write(tmp, toml, prefixes=True, require_marks=False, rulebook=False, rules=False)   # never the host's sala store (session links off); the fixtures' subjects; this suite is about the notices, its writes replace next wholesale (a step that leaves next unmarked reads as dropped); the checklist has its own suite: checklist; the session and machine state is a fixture under fleet/
 S, A, B, X = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "sala"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text(json.dumps({S: {"name": "work-osprey", "machine": "a", "url": "", "seen": "x"}, A: {"name": "work-osprey-main", "machine": "a", "url": "", "seen": "x"},
@@ -854,7 +846,7 @@ check("item rows: nothing expands inline on the project page or the board: no de
       and "It lives here" not in _ns_a and '<li class="irow hrow" id="task-a-60" data-st="you">' in _ns_a)
 # the home page's folds: only Your move open, every other fold closed, each with its own key (the defaults are Your move open, every other fold closed; a stored choice wins, tests/fold_memory_scenario.py)
 _top = re.findall(r'<section id="([a-z-]+)"><details class="fold" data-fold="([a-z-]+)"( open)?><summary><h2[ >]', qh)
-check("top sections: Your move and Queued for release are open by default, Agents at work and Waiting closed, each keyed by its own id; Machines and the Anchor hub sit in the panel; For you is hidden (ui_render._SHOW_FOR_YOU)",
+check("top sections: Your move and Queued for release are open by default, Agents at work and Waiting closed, each keyed by its own id; Machines and the Anchor hub sit in the panel; there is no For you section",
       all(a == b for a, b, _o in _top) and [(a, o) for a, _b, o in _top if a not in ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")] == [("your-move", " open"), ("agents-at-work", ""), ("queued-release", " open"), ("waiting-list", "")]
       and "for-you" not in {a for a, _b, _o in _top} and len({b for _a, b, _o in _top}) == len(_top), _top)
 check("top sections: the side panel's sections render open (Machines, Runners, Anchor hub when there are receivers, Audit, and Projects), each keyed by its own id; the main column's fold state is as in the board item",

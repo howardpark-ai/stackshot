@@ -30,6 +30,7 @@ from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import recheck_lines as _lines
 from stackshot.service import translate_spend as _spend
+from stackshot.model.item import is_completed, meta_of
 
 DEFAULT_MODEL = "global.anthropic.claude-sonnet-5-6"
 SENDER = "stackshot line check"
@@ -86,8 +87,8 @@ def on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any]) -> No
     """writes.save calls it with the stored version before and the one saved: a close, or an open item's new subject."""
     if not before or _cstore.is_test(item):
         return
-    if item.get("status") == "completed":
-        if before.get("status") != "completed":
+    if is_completed(item):
+        if not is_completed(before):
             _note("close", gid=gid)
     elif str(before.get("subject") or "").strip() != str(item.get("subject") or "").strip():
         _note("renamed", gid=gid, old=str(before.get("subject") or "").strip())
@@ -230,9 +231,9 @@ def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     matches: Any
     if kind in ("close", "renamed"):
         item = _loaded(gid)
-        if item is None or (item.get("status") == "completed") != (kind == "close"):
+        if item is None or (is_completed(item)) != (kind == "close"):
             return "", []
-        meta, shown, subject, skip = item.get("metadata") or {}, _gh.shown(gid), _lines.cut(item.get("subject"), 200), gid
+        meta, shown, subject, skip = meta_of(item), _gh.shown(gid), _lines.cut(item.get("subject"), 200), gid
         if kind == "close":
             how = _lines.cut(meta.get("outcome_text") or meta.get("reason"), 500)
             change = f'{shown} "{subject}" was closed ({meta.get("outcome") or "no outcome"}).' + (f" How it ended: {how}" if how else "")
@@ -267,7 +268,7 @@ def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     for other, item in _items():
         if other == skip:
             continue
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         project = str(meta.get("project") or "")
         found += [{"location": f"item:{other}:{field}", "where": f"{_gh.shown(other)}, {field}", "project": project, "gid": other, "line": line}
                   for field, line in _lines.item_lines(item.get("description"), meta.get("next")) if matches(line, project, other)]

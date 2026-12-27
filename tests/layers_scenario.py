@@ -54,6 +54,7 @@ ALLOWED_TODAY = {
 
 # Cycles already cut: (file, module it must not import again)
 CUT = (("stackshot/web/runners.py", "stackshot.web.hosted"),
+       ("stackshot/web/ui/hosted.py", "stackshot.web.ui.runners"),
        ("stackshot/core/readonly.py", "stackshot.core.readonly_backstop"),
        ("stackshot/core/readonly.py", "stackshot.core.readonly_standby"),
        ("stackshot/web/all_boards_view.py", "stackshot.web.ui.render"),

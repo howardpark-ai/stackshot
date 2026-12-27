@@ -115,10 +115,9 @@ SVC.post("box-far", good({"home-peer": ag("busy", "turn", subs=many)}))
 check("1 subagents beyond the cap per agent are dropped, not refused", len(loaded()["agents"]["home-peer"]["subagents"]) == SVC.SUBAGENTS_MAX)
 SVC.post("box-far", good({"home-stew": ag("idle", "shell")}))
 keep = stored()
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try: st, out = SVC.post("box-far", good({"x": ag()}))
-finally: _ro.is_read_only = ro
+finally: _ro._reload_for_test(False)
 check("1 a read-only standby copy answers 503 and stores nothing", st == 503 and stored() == keep, (st, out))
 real_replace = os.replace
 def boom(*a, **k): raise OSError("disk full")

@@ -40,7 +40,7 @@ It checks that the code under test is this checkout's, the config and its paths 
 ## Drive
 
 ```sh
-tests/run-suite verify_app_check item answer pages        # any of them, in this order; `all` is the three
+tests/run-suite verify_app_check item answer pages        # any of them, in this order; `all` is the three, and so is no argument
 tests/run-suite verify_app_check --journey <file.py>      # a file that defines journey(app)
 ```
 
@@ -99,6 +99,6 @@ The run cleans up itself, pass or fail: it stops its server and removes its scra
 
 ## Helpers
 
-`tests/verify_app_check.py` is the whole harness, run only through `tests/run-suite verify_app_check ...`. Its name ends `_check`, so it is a manual check that CI does not run. It builds on the front door suite's `setup` and `serve`.
+`tests/verify_app_check.py` is the whole harness, run only through `tests/run-suite verify_app_check ...`. CI runs every journey through `tests/verify_app_scenario.py` (the suite `verify_app`), so a journey that fails fails the pull request. It builds on the front door suite's `setup` and `serve`.
 
 When a journey changes, change its feature file in the same pull request.
