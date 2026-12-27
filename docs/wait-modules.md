@@ -13,6 +13,7 @@ sender, then the fleet's builder asked to recover it); a mover whose pane had no
 Two orders, two records (`metadata.handoff` and the stall pass's entry), and an item could be on both. With `[ladder] enabled = true` there is one record per item (the stall pass's entry,
 `<state>/stall.json`, which carries who brought the item to the ladder in `via`) and one order:
 
+```text
     rung 0  ask      the mover is sent the notice again (a hand-off's own notice for an untaken hand-off, the stall notice for a silent pane; a front agent only gets the History line, except the new mover of a peer hand-off in a front-only project, which gets the notice again)
     rung 1  look     `LOOK` (30) minutes after the ask, and only then, the pane is looked at: a pane with no turn running is sent the notice again; a pane with a turn running is left alone. A background
                      agent's pane is never looked at (it is nearly always busy or showing a background shell): it is sent the notice again, unless a step status of the item in progress, changed within 90
@@ -23,6 +24,7 @@ Two orders, two records (`metadata.handoff` and the stall pass's entry), and an 
     rung 2  cold     `minutes` (10) later, still no turn and no write: one `claude -p` call names who takes it, or closes the item (it never asks the owner); a peer hand-off's item skips it and goes on to rung 3
     rung 3  builder  `minutes` later (at once when the cold call named no taker): the project's builder; when none can take it, ONE message asks the fleet's builder to recover the session (a front-only project, one with no builder, asks its -main agent instead: `_recovery_target` in `service/pane_recovery.py`). The
                      item stays with its mover and is not put to the owner
+```
 
 What brings an item to the ladder is still two audits, and they stay apart: the hand-off audit (an untaken hand-off past `handoff_minutes`, a turn that ended with no write, a gone pane, two failed
 pushes) enters it with `via` = "handoff", and the stall pass (a pane with no turn running for `[stall] minutes`) with `via` = "stall". An untaken hand-off to a session is the hand-off audit's
@@ -50,6 +52,8 @@ the write goes through, the fix is a line in History (`stall.note`, shown as "st
 item, never writes an ask, and never changes an item the owner moves (needs decision, the owner as mover).
 
 The fixes (each a key of FIXES):
+
+```text
   wake_park     a wake that is the whole of the mover's wait is parked: hold=true with a wait_basis made from the step's own words (the write: service/wait_fixes `_date_only_wait`; the ten-minute filing
                 pass: service/wait_fixes `_wake_park`, through audit_run.Env.wake_park)
   front_mover   mover or then set to a front agent by another session is set to the project's builder instead (service/gates.py `fix_front_mover`); with no builder the write is refused as before, except a `mover` or `then` set to a live front agent of the item's own front-only project by a session some project page lists (a mover's target is told by a notice, a then's by the answer or the wake); and a value that a live front agent of the item's own project sets to a sibling front agent of it with the owner's words in `said` is kept as sent and told (a mover's target by the hand-off notice)
@@ -63,6 +67,7 @@ The fixes (each a key of FIXES):
                 audit_run.Env.dated_step_park). A write that ends the wait (clear_wait, clear_hold, clear_wake, until none) records the moment in `metadata.fix_declined` and it is parked no more; no message is sent
   settled_pick  not a write: the readers that take words for a wait on the owner (board_report's mislabeled-state check, the server's hold note) skip a quoted span and a pick he already made
                 (`settled_out`), so a past answer quoted in a wait is no wait on him
+```
 
 A mover who disagrees sends that fix back and the server leaves the field alone: for wait_end `clear_after`, `clear_wait` or `step_proof=none` on what the server set records the line's token in
 `metadata.fix_declined` and the pass leaves that line alone; for wake_park `clear_hold=true` on the item the server parked records the wake in `metadata.fix_declined`,
@@ -85,6 +90,7 @@ A list of ask words always misses some ("awaits your merge", "Take X", a fact he
 is turned around: **only what clearly reads as a status report is held back; everything else is delivered.** A text is a
 report only when ALL of these hold, and `report_doubt` names the first that does not:
 
+```text
   1. no `?` anywhere (a URL's included) and no fenced block; a code span only when it is an id, sha, path or short command;
   2. no word of trouble, waiting, asking, deciding or negation (TROUBLE: fail, broke, rolled back, cost, $, blocked, wait*, await*, pending, need*, must,
      should, require*, review*, ready, approve*, decid*, confirm*, please, option, not, -n't, no longer, yet, still, never, nothing (but not "nothing changed", "nothing else to say"),
@@ -100,6 +106,7 @@ report only when ALL of these hold, and `report_doubt` names the first that does
      Two words are status only in one form, because in another they are trouble: "taken" only as a sentence of its own ("Taken." is the claim of an
      item; "the port is taken" is a problem) and "stopped" only in the passive ("the watch is stopped"; "the runner stopped" is a crash). The words of
      trouble, negation, asking and planning above still stop it.
+```
 
 Anything else is delivered, and so is a failure in the check (the caller's). Stdlib only.
 
@@ -111,6 +118,7 @@ A waiting item names what it waits on (model.py: wait_kind time | item | anchor 
 half lives here: the readings (which items the watchers own, which are due, on what cause), the text of each arrival, the relay's fixed ask and its options, the chases, the
 reading of the owner's answer to those asks, the date he gives. The server (server.py, the `_watch_*` functions) reads and writes the items, sends the messages and calls these.
 
+```text
   The watchers act ONLY on an item with a stored wait_kind. Every other item keeps today's wake pass and `after` release
   until the step 4 migration, so no item is moved by two mechanisms (`watches` is the gate those read). That pass reads an ask_by only beside a relay or event kind, so a waiting item whose one date is an
   ask_by with no wait_kind is woken by nothing (`nothing_wakes`): the audit reports it (wait_end.py) and the brief lists it.
@@ -129,6 +137,7 @@ reading of the owner's answer to those asks, the date he gives. The server (serv
   Chases (a relay or anchor wait): a follow-up an older item logged is only read (no call logs one now). With two on the item, the wait's next end (the ask-by day or the
   backstop) brings the item to the owner as the "stop waiting?" question (Q_DROP, the same three choices) instead of the usual arrival. Reading taken: "after two chases with no reply"
   is judged when the wait comes due, since only then has the last chase had its time to be answered.
+```
 
 [model] pause = true holds every transition here (and the wake pass beside them); when it turns false the due ones fire in one pass, one message per recipient.
 
@@ -141,6 +150,7 @@ When a project's last agent is retired (or any session that moves an open item g
 minute pass) and the audit run reports (audit_run.orphan_stage). Pure functions of items and the registry: no server import, no clock, no write, so the same call gives the same
 answer twice and a second run finds nothing left to do.
 
+```text
   agents_of(entry)                         a registry page's agents as (name, kind) pairs, closest first: its -main (kind "main"), its other front agents ("front"), its background agents, builder first
                                            ("back"); a page with a name line and no front agent has that one session as its front agent
   pick(project, reg, live, ...)            → Pick(name, reason, tier) | None: the closest LIVE session for an item of `project`, by closeness, the first that is live:
@@ -156,6 +166,7 @@ answer twice and a second run finds nothing left to do.
                                            `pick` decides that once (`front_only`, default: judged from `reg`; the server passes the roster-first anchors.front_only) and the server sends by Pick.told, never by asking again
   orphans(items, derive, gone)             the open items whose session of record is gone: an alive item's mover, a waiting item's post-wake mover; never an item a human moves
   plan(items, reg, derive, gone, ...)      orphans(), each with its pick: a row {gid, project, state, from, gone, to, reason, why} with `to` "" when nothing is live
+```
 
 A session of record is "gone" when `gone(name)` answers a reason (the server's dead-pane rule); an item whose mover cannot be named at all is an orphan when its project has no live agent.
 The owner (a human) is never a session of record to move: an item he moves, or waits on him, is left alone, and neither is a name that is no session (handoff.is_session_name: the server's, the cold call's, a script's label).
@@ -171,6 +182,7 @@ on another open item and finds the rings. It is pure: functions of dicts and str
 
 What counts as a link (`reads`):
 
+```text
   after   an id the item's `after` names, and an item line of its list of waits that has not arrived (the two sources the write test walks, wait_list.item_ids) when the list is mode `all`; a parked item's
           `until` with an `after` is the same `after` link, the date is only its backstop. A list in mode `any` is no link at all, whatever its lines: it ends when ANY line arrives, so it always has another
           way out (a time, an anchor, another item) and is no wait that none of the items can break. (The simpler of the two rules: one test of the mode, no weighing of which lines could arrive.)
@@ -178,6 +190,7 @@ What counts as a link (`reads`):
           result on board#N", "when done, tell board#N") because it only asks a mover to state the wait; a ring told to two movers and told again must be a wait for certain, so this reader keeps only the
           clauses where the item is the thing waited for, and skips an ambiguous one (a ring missed is cheaper than a false alarm that is told again and again). A wait the server later turns into an `after`
           (the wait-end rule) is the same link under its other name, so it keeps its place in the ring and its age
+```
 
 A link counts only between two OPEN items. A link to a closed item or to an id no item has ends nothing and loops nothing (the target closed: the wait is over; no such item: nothing to wait for), and a step that
 names its own item is no wait. An item that names itself in `after` is a ring of one.
@@ -197,6 +210,7 @@ A step is done (ticked by its proof, or marked by hand) and the next open step o
 a ticked step goes to the item's mover; the session named on the next step is told by this module. This module decides; the item is written and the session told by the server
 (`proofs.handover` (service/proofs.py), called by `proofs.proof_item` and by `update` when it marks a step done), and the audit reads the record it leaves (`audit_checks.check_step_handover`).
 
+```text
   next_open(meta, keeper)                      (text, opener) of the first open step that is not a bare sub-step: the step whose session is next
   peer_opener(row, item_project, front_only)   is the step's opener a live front agent of the item's own project in a front-only project: the one front agent a hand-over, the write check and the audit's reword treat as a session
   open_before(steps, i)                        is a step open before position i of the checklist: only then can a hand-over carry the item to the step at i
@@ -205,14 +219,19 @@ a ticked step goes to the item's mover; the session named on the next step is to
   skip_reason(meta, mover, same, label, owner)   why the hand-over leaves an item alone: on hold, a decision wait, needs naming another session (the server and the audit share it)
   fresh(before, after)                         the record after a write when it is new or changed: the History's `step hand-over: …` line
   handled(meta, h, kind)                       was the step with hash `h` handed over (kind "moved") or fallen back on (kind "fallback") already?
+```
 
 The first open step decides, in the checklist's order: several open steps are several sessions' turns, each handed over in its turn when the one before is done. The rules, in this order:
+
+```text
   - no open step, a step that names no one, or one that names the item's mover: nothing to do;
   - the owner (his step is his; the system never moves an item to him), a front agent or a retired session (the front-step rule of front_step.py moves its step on, and no item notice wakes a front agent),
     a name that is no session of the fleet: nothing is moved. One front agent is a session here: a live front agent of the item's own project when that project is front-only (peer_opener: the pair
     `mover=` already allows, and a hand-off notice is exempt from the front gate), so the step hands the item to it like to any other session;
   - a session that is down or unknown (no pane, its last turn ended in an error): the item stays with its mover, who is told the step and why ("fallback"); the step is never lost;
   - otherwise the mover becomes that session ("move").
+```
+
 Idempotent: a step already handed over (kind "moved") is not handled again, and one that fell back is told once; it is handled again only when the session can be reached.
 Pure functions of strings and metadata: no server import.
 
@@ -225,6 +244,7 @@ next is dated for that day or later ("Mon Mar 2nd after the 09:00 run", "after 2
 
 The rule, deterministic and conservative (a doubt keeps the item doing):
 
+```text
   * the item is open, its state is doing (stored, or read from its fields when none is stored: a wake and a mover with no stored state read as doing), it is not on hold and its mover is a session;
   * it has a readable wake, more than [waiting] dated_wait_min_hours (1) ahead of now;
   * it has at least one open step, and every open step names a date (states.named_dates: "Mon Mar 2nd", "Mar 2", "2099-03-02") that is a later calendar day than today and not before the day of
@@ -233,6 +253,7 @@ The rule, deterministic and conservative (a doubt keeps the item doing):
     by, due, before, deadline, closed, since, on, ended, finished, done, eta or target is a deadline or a reference, never a wait, and neither is one followed by deadline or due, or one after a
     comma, colon or dash behind other text ("deadline: Mar 3", "land the PR, Mar 3 at the latest", "Mar 3 - draft the notes"). A step with several waiting dates counts by its earliest. A step with no such date means the agent can act now: the item stays doing. A bare sub-bullet (a line with no `<name>:` opener) is part of
     the step above it, as the checklist draws it. A time of day in a step is not read: the day decides.
+```
 
 A doing item whose wake stands on a stated real-world reason (metadata.wait_basis, read for that very wake: `waiting.basis_of`) and is still ahead is a wait whether or not it is on hold (`basis_wait`): the basis
 names what the item waits for, so the board lists it as waiting until the wake with that text as the reason, and nothing is read from its steps. A wake with no wait_basis and no until is a backstop and the item stays active. Once the wake has passed
@@ -251,6 +272,8 @@ Items stored before the until writers carry a wait in the old fields: `wake`, `a
 imply one. This pass gives a stored item the form the writers would give the same wait today, through their own `fold` (until_write.py), and nothing else: it is not a second mapping.
 
 What a stored item gets (`plan_for`; the server's `one` refuses any item whose reading would change):
+
+```text
   wake (+ hold)        until = the wake, the hold flag gone (a wait on the date alone, or the stored kind time); its stamp (hold_set: who set the hold, and when) stays on the item; a hold that waits on an anchor scoped to the item or on a pane recycle keeps its flag
   ask_by, wait_kind    until = the ask-by day (a relay), or the earlier of ask_by and wake (an anchor, item or event wait); the kind stays
   ask_by / wake beside an after link with no kind    until = the date, wait_kind = item (as create and update store it)
@@ -261,6 +284,8 @@ What a stored item gets (`plan_for`; the server's `one` refuses any item whose r
                        As until the watchers act on it. A date already past is NOT migrated (it would wake the item on the next tick): it is listed as "already due" for a person to re-save with the date meant;
                        a future one is migrated and listed as "newly watched", with the day it wakes and how it was read before (never watched, or only a notice). An item with a wake and a hold is not in
                        this class: the old wake pass released it at the date, as the watchers do.
+```
+
 A rewritten item also gets one History line (metadata.stall.log, shown as "stackshot: ..."), which says the wait was rewritten as until; no other key changes (the other keys of `stall` stay; a `stall` that is not an object with a plain log is left alone and the item gets no line), no clock moves, nobody is told.
 A hold + wake whose release differs from the old wake pass's (release_differs) is migrated and listed with the reason; an item whose reading would change, its model conflicts included, is refused.
 
@@ -275,6 +300,8 @@ An item can wait on several things at once, of any kind (time, anchor, item, rel
 until) and nothing here reads it. Mixed groups such as A and (B or C) are not supported.
 
 The stored shape (a contract):
+
+```text
   wait_kind   "list" (the sixth kind)
   wait_mode   "all" | "any"
   until       the backstop day (required): the one date of the item, in the stored `until` format (YYYY-MM-DD or YYYY-MM-DDTHH:MM)
@@ -285,6 +312,7 @@ The stored shape (a contract):
                 relay   event (what the owner relays, text)
                 event   event (a fleet event spec: event_waits.py)
               and, set by the server only, "arrived": {"at": <epoch seconds>, "what": <short text>}
+```
 
 A list that does not hold (fewer than two lines or more than eight, an unknown kind, a missing field, a mode that is not all or any, no backstop day) is not a list: `valid` is false, `lines` is
 empty and the item reads as it would without it. Every caller goes through this module; nothing else reads `waits` by hand.
