@@ -415,9 +415,29 @@ jobs:
             if ! uv lock --script "$f" --check; then echo "stale lock: $f.lock (run: uv lock --script $f)"; fail=1; fi
           done
           exit $fail
-      # THE LINT RATCHET (tools/lint_ratchet.py): fails on a ruff finding HEAD^1 does not have. HEAD^1 is the base tip of a pull request's merge commit and the base of a merge-queue group.
+      # THE LINT RATCHET (tools/lint_ratchet.py): fails on a ruff finding the base commit does not have. The base by run: a pull request, HEAD^1 (the base tip of its merge
+      # commit); a merge-queue entry, the queue's base; a push to main, the tip before the push (all its commits count); a push to queue/** and a manual run, origin's main
+      # (a manual run on main compares main with itself: nothing is new). `--refmap=` writes no origin/main, which the selection below would take as its base.
       - name: no new lint finding
-        run: uv run --locked --only-group tests python tools/lint_ratchet.py check --base HEAD^1
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT:$REF" in
+            pull_request:*) want= ;;
+            merge_group:*) want=$QUEUE_BASE ;;
+            push:refs/heads/main) want=$BEFORE ;;
+            *) want=refs/heads/main ;;
+          esac
+          base=HEAD^1
+          if [ "$EVENT" != pull_request ]; then
+            deep=; if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deep=--unshallow; fi
+            git fetch --no-tags $deep --refmap= origin "${want:?no base commit for this run}" "$(git rev-parse HEAD)"
+            base=$(git rev-parse FETCH_HEAD)
+          fi
+          uv run --locked --only-group tests python tools/lint_ratchet.py check --base "$base"
       # The newest map, which the refresh saved to main's cache (a pull request and an entry read main's cache: a cache saved on a merge-queue ref is not readable from anywhere else): the one the selection steps below pick by.
       - name: the suite map
         uses: actions/cache/restore@v4
