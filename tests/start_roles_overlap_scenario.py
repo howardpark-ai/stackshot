@@ -12,7 +12,7 @@ Fixture data, no network, no real sala, no server socket. `_roles_sync_safe` is 
                  (and the hand-off repair still runs in the start, before the wake pass), and a pass that raises does not stop the other; the first draw is called there too
 
     tests/run-suite start_roles_overlap        → exit 0 / 1"""
-import json, os, pathlib, sys, threading, time
+import json, os, pathlib, re, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="startroles-"); T = pathlib.Path(tmp)
@@ -163,9 +163,41 @@ check("5: the project-id stamp has run before the roles step begins (check 1 hol
       "stamp" in names and "roles begin" in names and names.index("stamp") < names.index("roles begin"), events)
 r = at("runner start")
 check("5: a roles step that outlasts the passes has ended when the runner starts", stopped and r is not None and r[2] == "done", events)
-full = open(f"{STACK}/stackshot/web/server.py").read()
-check("6: the sala read begins in the run of the file itself, after the port is taken and before the app build, and not on a standby copy",
-      full.index("_LISTEN = _take_port()") < full.index("_anchors.sala_rows_later()") < full.index("mcp = _wiring.build()") and "if not _ro.is_read_only():\n        # The one slow read" in full)
+# the sala read's place in a run of the file itself: the file runs as the program in a child, with the read and the app build swapped for notes of what had happened by then; the build ends the child
+PROGRAM = """
+import faulthandler, json, runpy, socket, sys
+faulthandler.dump_traceback_later(60, exit=True)
+stack = sys.argv[1]; sys.path.insert(0, stack)
+from stackshot.anchors import anchors
+from stackshot.core import config
+from stackshot.web import wiring
+seen = []
+def port_held():
+    s = config.CFG["server"]
+    with socket.socket() as probe:
+        try: probe.bind((s["host"], int(s["port"])))
+        except OSError: return True
+        return False
+def sala_read(*a, **k):
+    seen.append(["sala read", port_held()])
+    return lambda: None
+def app_build():
+    seen.append(["app build", port_held()]); print("SEEN " + json.dumps(seen)); sys.exit(0)
+anchors.sala_rows_later, wiring.build = sala_read, app_build
+runpy.run_path(stack + "/stackshot/web/server.py", run_name="__main__")
+"""
+def run_program(**env):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    text, n = re.subn(r'(?m)^(\[server\]\n(?:(?!\[).*\n)*?port = )\d+', rf'\g<1>{port}', (T / "stackshot.toml").read_text(encoding="utf-8")); assert n == 1, "port"
+    (T / "program.toml").write_text(text, encoding="utf-8")
+    done = subprocess.run([sys.executable, "-c", PROGRAM, STACK], env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/program.toml", **env}, capture_output=True, text=True, timeout=300)
+    line = next((l for l in done.stdout.splitlines() if l.startswith("SEEN ")), None)
+    return json.loads(line[5:]) if line else (done.returncode, done.stderr[-600:])
+got = run_program()
+check("6: the sala read begins in the run of the file itself, after the port is taken and before the app build", got == [["sala read", True], ["app build", True]], got)
+got = run_program(STACKSHOT_READ_ONLY="1")
+check("6: …and not on a standby copy", got == [["app build", True]], got)
 
 print(f"start_roles_overlap: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

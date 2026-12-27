@@ -869,7 +869,8 @@ def part_item_brief():
 
     # ================================================================ 4. the tool text
     import inspect
-    check("4 text: the create tool takes brief and the update tool takes brief and clear_brief", "brief: Annotated" in inspect.getsource(_wt_create) and "brief: Annotated" in inspect.getsource(_wt_update) and "clear_brief" in inspect.getsource(_wt_update))
+    create_args, update_args = (inspect.signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update))
+    check("4 text: the create tool takes brief and the update tool takes brief and clear_brief", "brief" in create_args and {"brief", "clear_brief"} <= set(update_args), (list(create_args), list(update_args)))
 
     # ================================================================ 5. the refusal: a session's write that puts a decision carries its brief
     from stackshot.service import writes as _writes
