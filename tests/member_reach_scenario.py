@@ -137,6 +137,11 @@ with TestClient(mcp.http_app()) as web:
         with contextlib.redirect_stderr(err):
             got = web.request(method, path, headers=headers)
         check(f"member: {method} {path} by key pass or app cookie is refused, with one log line", got.status_code == 403 and err.getvalue().count("member refused:") == 1 and line in err.getvalue(), (got.status_code, got.text, err.getvalue()))
+    for path, line in (("/client/search?q=x", "GET /client/{what}"), ("/client/items/1/files/1/a", "GET /client/items/{key}/files/{id}/{name}")):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            got = web.get(path, headers={"Authorization": "Bearer fixture-pass"})
+        check(f"member: GET {path} by key pass is refused, with one log line", got.status_code == 401 and err.getvalue().count("member refused:") == 1 and line in err.getvalue(), (got.status_code, got.text, err.getvalue()))
 _caller_pass.pass_machine, _caller_pass.held, _sala.enabled, _sala.verify = real
 
 caller = [""]
@@ -218,6 +223,42 @@ for who, want in ((ADMIN, True), (MEMBER, False)):
     asyncio.run(_search_route.search_json(Request({"type": "http", "method": "GET", "path": "/search.json", "headers": [], "query_string": b"q=build"})))
     check(f"/search.json by the app's cookie for {who}: links {want}", drawn == [want], drawn)
 _app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed = real
+
+# the front door's home rows: the admin's are drawn with links, a member's without
+from stackshot.web import home_rows as _rows
+from stackshot.web.routes import door_home as _door_route
+
+drawn.clear()
+real_rows = _door_route.member_of, _rows.read
+_rows.read = lambda *a, **k: drawn.append(_board_home.links_open()) or {}
+for name, want in (("Alder", True), ("Birch", False)):
+    async def _asked(_mcp, _request, v=name):
+        return v, None
+    _door_route.member_of = _asked
+    drawn.clear()
+    asyncio.run(_door_route.make(mcp)(Request({"type": "http", "method": "GET", "path": "/frontdoor/home-rows", "headers": [], "query_string": b""})))
+    check(f"the front door's home rows for {name}: links {want}", drawn == [want], drawn)
+_door_route.member_of, _rows.read = real_rows
+
+# rows kept for a reader with links are never another reader's
+real_draw, _rows._draw = _rows._draw, lambda *a: {"links": _board_home.links_open()}
+_rows.clear()
+got = []
+for on in (True, False, True):
+    with _board_home.use_links_open(on):
+        got.append(_rows.read("")["links"])
+check("the home rows drawn with links are kept apart from the rows without", got == [True, False, True], got)
+_rows._draw = real_draw
+_rows.clear()
+
+# the web's board.md: a member reads each agent's name with no link
+(T / "board.md").write_text("# Board\n\n## Your move\n\n- some-pane · [open](<https://example.org/s/x>) · busy\n", encoding="utf-8")
+with TestClient(mcp.http_app()) as web:
+    for who, want in ((ADMIN, True), (MEMBER, False)):
+        signed[0] = who
+        got = web.get("/board.md")
+        check(f"the web's board.md for {who}: session link {want}", got.status_code == 200 and "some-pane" in got.text and ("https://example.org/s/x" in got.text) == want, (got.status_code, got.text))
+    signed[0] = ""
 
 # ---------------------------------------------------------------- a held connection of the instance's admin is no member
 _own_only, _oauth._own_only = _oauth._own_only, lambda: True

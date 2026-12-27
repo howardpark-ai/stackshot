@@ -298,7 +298,12 @@ async def _member_refusal(request, route: str):
 
 
 async def _log_member_403(request, route: str, resp) -> None:
-    """The log line of a 403 a route's own guard gave a member who is no admin of the instance. The client API's one-segment route writes its own (web/routes/client_api.py)."""
+    """The log line of a 403 a route's own guard gave a member who is no admin of the instance. The client API's one-segment route writes its own (web/routes/client_api.py).
+    A `GET /client/...` that takes a machine's token alone answers a member's key pass 401: that refusal leaves its line here."""
+    if resp.status_code == 401 and request.method == "GET" and route.startswith("/client/"):
+        if (pm := _caller_pass.pass_machine(request.headers.get("authorization", ""))) and _caller_pass.held(pm):
+            print(f"member refused: GET {route}", file=sys.stderr, flush=True)
+        return
     if resp.status_code == 403 and route != "/client/{what}" and await _held_request(request):
         print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
 
