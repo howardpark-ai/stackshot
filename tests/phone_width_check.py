@@ -1955,7 +1955,7 @@ with sync_playwright() as p:
     for label, mode, name, want in (("403 (not signed in)", "403", "Refused", "sign in to the board to use the saved colors"), ("409 (the list is full)", "full", "Refused", "the list is full, delete one"),
                                     ("400 (a name over 40 characters, the route's text)", "ok", "x" * 41, bad_text), ("503 (the file cannot be read)", "503", "Refused", "Saved combinations are not available right now."),
                                     ("a network that is down", "abort", "Refused", "offline")):
-        ct_mode["m"] = mode; keep = pg.evaluate(CT_STATE); pg.evaluate("([id, v]) => { document.getElementById(id).value = v; }", ["ct-name", name]); pg.click("#ct-save"); ct_until(pg, lambda: want is not None and want in ct_note()); note = ct_note()
+        ct_mode["m"] = mode; keep = pg.evaluate(CT_STATE); pg.evaluate("([id, v]) => { document.getElementById(id).value = v; }", ["ct-name", name]); pg.click("#ct-save"); ct_until(pg, lambda w=want: w is not None and w in ct_note()); note = ct_note()
         check(f"colors: a save refused by {label} shows the message ({want!r}) and the applied look and stored key are as they were", want is not None and want in note and pg.evaluate(CT_STATE) == keep and _cc.listing() == [], (note, want))
     ct_mode["m"] = "403"; pg.click("#ct-reset"); pg.click("#ct-btn"); pg.click("#ct-btn"); ct_until(pg, lambda: "sign in to the board" in ct_note() and ct_cnt() == "")
     check("colors: a list that cannot be read (403 on opening) says so in the panel; the rest of the panel works", "sign in to the board" in pg.inner_text("#ct-n-saved") and pg.text_content("#ct-cnt") == "" and pg.evaluate(CT_RECT, "#ct-reset") is not None, pg.inner_text("#ct-n-saved"))
