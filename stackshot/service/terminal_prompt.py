@@ -39,7 +39,7 @@ from stackshot.service import telling as _telling
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.service.items import open_items
-from stackshot.model.item import is_open, meta_of
+from stackshot.model.item import meta_of
 
 
 # ----------------------------------------------------------------------------- a pane waiting in its terminal (client.py post terminal-prompt)
