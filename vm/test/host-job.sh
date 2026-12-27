@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The job for vm/test/testvm.sh that plays the VM host: libvirt is installed in the throwaway VM, vm/create.py makes two small
-# guests there, and the job checks what they reach, a reboot of the host, a rebuild of a system disk and the removal.
+# guests there, and the job checks what they reach, a reboot of the host, a rebuild of a system disk, rebuilds that must be refused,
+# the files' modes, a move by `adopt`, the removal, and creates and removals that fail or are killed.
 # Its `verify` step (a held or imported VM of a passed run) makes the two guests again, checks what they reach and removes them.
 # Every address it uses is a stand-in made here. It changes the machine it runs on, so it refuses to run outside the test VM.
 #
@@ -69,7 +70,7 @@ wait_guest() {
 
 # in guest 2 a listener, so "the second guest refused" is not an empty port
 peer_listener() { G $TWO 'sudo systemctl is-active -q peer || sudo systemd-run --quiet --unit=peer python3 -m http.server 8000 --directory /var/empty'; sleep 2; }
-front_listener() { G $ONE 'sudo systemctl is-active -q front || sudo systemd-run --quiet --unit=front --uid=$ACC python3 -m http.server 8443 --directory /var/empty'; sleep 2; }
+front_listener() { G $ONE "sudo systemctl is-active -q front || sudo systemd-run --quiet --unit=front --uid=$ACC python3 -m http.server 8443 --directory /var/empty"; sleep 2; }
 
 # the host over IPv6 link-local. libvirt turns IPv6 off on a bridge whose network has no IPv6 address, so it is turned on for
 # this check, and the address has to answer with the rules gone before a refusal under them says anything
@@ -159,7 +160,8 @@ args=(--image "$IMAGE" --server "$SERVER:8443" --server-name server.test --maint
 make_guests() {
     local vm start=$SECONDS
     for vm in one two; do
-        "${CREATE[@]}" create "$vm" "${args[@]}" --apply >"$WORK/create-$vm.log" 2>&1 && pass "create $vm" || { fail "create $vm"; tail -20 "$WORK/create-$vm.log"; finish; }
+        local account=(); [ "$vm" != one ] || account=(--account "$ACC")
+        "${CREATE[@]}" create "$vm" "${args[@]}" "${account[@]}" --apply >"$WORK/create-$vm.log" 2>&1 && pass "create $vm" || { fail "create $vm"; tail -20 "$WORK/create-$vm.log"; finish; }
     done
     refusal "in use" "a name in use is refused" "${CREATE[@]}" create one "${args[@]}"
     wait_guest $ONE
@@ -177,6 +179,85 @@ remove_guests() {
     snapshot "$WORK/after"
     # the drop-in folders are the command's own and go with it; anything else that differs is left over
     if diff "$WORK/before" "$WORK/after"; then pass "remove leaves the host as before (domains, networks, rules, links, units, disks)"; else fail "remove leaves the host as before"; fi
+}
+
+# the disks and the keys are root's alone on the host; libvirt hands a running guest's disks to its own account
+private_files() {
+    local when=$1 d=/var/lib/stackshot-vm/one f
+    expect ok "$when: control, an ordinary account reads a file that is for it" runuser -u nobody -- head -c1 /etc/hostname
+    for f in os.qcow2 data.qcow2 seed.iso tls.key relay.key user-data vm.json; do
+        expect ok "$when: $f is there, mode 600" test "$(stat -c %a "$d/$f")" = 600
+        expect 1 "$when: an ordinary account cannot read $f" runuser -u nobody -- head -c1 "$d/$f"
+    done
+    for f in tls.key relay.key user-data vm.json; do expect ok "$when: $f is root's" test "$(stat -c %U "$d/$f")" = root; done
+}
+
+# a rebuild that must not go ahead: the guest stays as it was, its system disk with it
+refused_rebuilds() {
+    nft delete table inet ssvm_one
+    refusal "is not loaded" "rebuild with the rules flushed is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
+    systemctl restart stackshot-vm-one-firewall.service
+    wait_guest $ONE
+    expect ok "a guest is paused, so that it cannot shut down" virsh -c qemu:///system suspend one
+    refusal "nothing was rebuilt" "rebuild of a guest that does not stop is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --shutdown-wait 10 --apply
+    expect ok "the paused guest goes on" virsh -c qemu:///system resume one
+    wait_guest $ONE
+    expect ok "after the refused rebuilds: the system disk is the same one" G $ONE 'test -e /var/lib/maint/on-the-system-disk'
+}
+
+# as docs/user-vm.md moves a VM to another host; here the host it arrives on is the one it left, which holds nothing of it by then
+move_and_adopt() {
+    local n
+    virsh -c qemu:///system shutdown one >/dev/null
+    for n in $(seq 90); do virsh -c qemu:///system list --name | grep -qx one || break; sleep 2; done
+    expect ok "before the move: the guest is off" test "$(virsh -c qemu:///system domstate one)" = "shut off"
+    expect ok "a stopped guest's disks are root's" test "$(stat -c %U /var/lib/stackshot-vm/one/os.qcow2 /var/lib/stackshot-vm/one/data.qcow2 | sort -u)" = root
+    expect ok "the folder is archived" sh -c "umask 077 && tar --sparse -C /var/lib/stackshot-vm -cpf $WORK/one.tar one"
+    expect ok "removed where it was" "${CREATE[@]}" remove one --apply
+    install -d -m 755 /var/lib/stackshot-vm
+    expect ok "the folder is unpacked" tar --sparse -C /var/lib/stackshot-vm -xpf "$WORK/one.tar"
+    rm -f "$WORK/one.tar"
+    "${CREATE[@]}" adopt one --apply >"$WORK/adopt.log" 2>&1 && pass "adopt" || { fail "adopt"; tail -20 "$WORK/adopt.log"; }
+    wait_guest $ONE
+    marker "after adopt: the marker in /home is there, still the account's"
+}
+
+# shim TOOL MATCH THEN: a TOOL on the path that does its work and then, where its arguments hold MATCH, THEN
+shim() {
+    rm -rf /var/tmp/host-job/shim; mkdir -p "$WORK/shim"
+    printf '#!/bin/sh\n%s "$@"; code=$?\ncase "$*" in *%s*) %s;; esac\nexit $code\n' "$(command -v "$1")" "'$2'" "$3" >"$WORK/shim/$1"
+    chmod +x "$WORK/shim/$1"
+}
+
+# a create that fails or is killed part way leaves the host as it was
+undone() {
+    local what=$1 says=$2 code=${3:-1} out got=0
+    out=$(env PATH="$WORK/shim:$PATH" "${CREATE[@]}" create one "${args[@]}" --account "$ACC" --apply 2>&1) || got=$?
+    if [ $got = "$code" ] && grep -qF -- "$says" <<<"$out"; then pass "$what: the create ends with its reason"; else fail "$what: the create ends with its reason (exit $got)"; tail -5 <<<"$out"; fi
+    snapshot "$WORK/undone"
+    if diff "$WORK/before" "$WORK/undone"; then pass "$what: the host is as before"; else fail "$what: the host is as before"; fi
+}
+
+failures() {
+    shim virt-install "" 'exit 1';                       undone "virt-install failing after it made the guest" "create failed"
+    shim virsh net-start 'exit 1';                       undone "net-start failing" "create failed"
+    shim virt-install "" 'kill -TERM $PPID; exec sleep 30'; undone "SIGTERM with the guest running" "killed by SIGTERM"
+    shim virsh net-start 'kill -HUP $PPID; exec sleep 30';  undone "SIGHUP with the network up" "killed by SIGHUP"
+    shim mkfs.ext4 "" 'kill -INT $PPID; exec sleep 30';     undone "Ctrl-C at the data disk" "create failed" 130
+    "${CREATE[@]}" create one "${args[@]}" --account "$ACC" --apply >"$WORK/create-again.log" 2>&1 && pass "create after the failures" || { fail "create after the failures"; tail -20 "$WORK/create-again.log"; }
+    shim virsh destroy 'exit 1'
+    # the command did its work and said it failed: the host is asked, and the removal goes on
+    expect ok "remove goes on past a destroy that worked and said it failed" env PATH="$WORK/shim:$PATH" "${CREATE[@]}" remove one --apply
+    snapshot "$WORK/undone"
+    if diff "$WORK/before" "$WORK/undone"; then pass "... and leaves the host as before"; else fail "... and leaves the host as before"; fi
+}
+
+# the names --account refuses cover every account and group a guest of this image holds
+reserved() {
+    G $TWO '{ getent passwd; getent group; } | cut -d: -f1' >"$WORK/names"
+    expect ok "the guest's account names were read" grep -qx root "$WORK/names"
+    if python3 -c 'import runpy, sys; m = runpy.run_path(sys.argv[1]); left = sorted({n for n in open(sys.argv[2]).read().split() if n != "member" and n not in m["RESERVED"] and not n.startswith(("systemd-", "_"))}); print("\n".join(left)); sys.exit(bool(left))' \
+        "$REPO/vm/create.py" "$WORK/names"; then pass "every account and group of the image is a refused name"; else fail "every account and group of the image is a refused name"; fi
 }
 
 finish() {
@@ -265,5 +346,15 @@ marker "after rebuild: the marker in /home survived, still the account's"
 expect ok "after rebuild: the unsynced write survived" G $ONE "sudo grep -qx late ~$ACC/unsynced"
 matrix "after rebuild"
 
+expect ok "the second guest's account is the default" G $TWO 'id -u member | grep -qx 2000'
+expect ok "the first guest's account is $ACC, with the same fixed uid" G $ONE "id -u $ACC | grep -qx 2000"
+reserved
+private_files "running"
+refused_rebuilds
+move_and_adopt
+peer_listener
+matrix "after adopt"
+
 remove_guests
+failures
 finish
