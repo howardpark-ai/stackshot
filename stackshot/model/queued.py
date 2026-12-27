@@ -53,7 +53,7 @@ def _num(gid: str) -> int:
 
 def candidate(gid: str, item: dict[str, Any], mover: str, now: float) -> tuple[str, str, str, float]:
     """(gid, mover, project, activity time) of an on-agent item. The time is its `last_activity` record (0 when it has none), never later than `now`."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     return gid, str(mover or ""), str(meta.get("project") or ""), min(_la.at(item, now), now)
 
 
