@@ -3,9 +3,11 @@
 What this page covers: projects whose pages live in a second notes brain: routing of new pages, reads and writes, failing open, secrets and thin clients. Back to the [README](../README.md).
 
 Some projects' pages can live in a second notes brain. The instance reaches it the same two ways as the first: a separate local git copy
-(kept in sync by another process; stackshot only reads it) and the gbrain CLI with its own home folder and sign-in. Each `[[brains]]` entry
+(kept in sync by another process; stackshot only reads it, but for `page_upstream`'s fetch into a ref of its own) and the gbrain CLI with its own home folder and sign-in. Each `[[brains]]` entry
 in `stackshot.toml` names one (`stackshot.example.toml` documents the keys). `stackshot/projects/brains.py` resolves a page key to its brain: the first entry
 whose `slugs` list the key (or a page above it) or whose `prefixes` it starts with; every other key is in the default brain, `paths.brain`.
+A `slugs` entry is a page key, or a bare slug read in the first `[pages]` dir; a prefix is a plain string prefix of the page key.
+The entries are read at each use (`config.get`), so a reload applies them.
 
 **Where a new page starts.** `slugs` and `prefixes` name pages that already live in a second brain, so a page created later under a similar
 name would start in the default brain. Two optional keys on an entry say where an absent page starts:
@@ -20,7 +22,7 @@ name would start in the default brain. Two optional keys on an entry say where a
 - `keep = ["beta-old"]`: fragments; a page key that contains one of them stays in the default brain, even when a `new_prefixes` entry
   matches. `keep` wins over `new_prefixes` and has no effect without it.
 
-A page that already exists is routed exactly as before: `new_prefixes` never moves a page, so a page of the default brain that matches a
+A page seen in the entry's own copy is found there. A page that already exists is routed exactly as before: `new_prefixes` never moves a page, so a page of the default brain that matches a
 prefix stays where it is. A bad value (not a list of strings, an empty or non-string item, a `new_prefixes` entry without a `/` or not
 ending in `-` or `/`) is named by `config.notes` at the start and on a reload and is ignored.
 

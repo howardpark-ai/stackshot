@@ -923,6 +923,21 @@ check("16 home.copyables: the same decision (the item page's step field and the 
       _home16.copyables(f"Paste `{URL16}` into the console") == ("Paste the value below into the console", [URL16]) and _home16.copyables("click the client named `sala gate`") == ("click the client named `sala gate`", [])
       and _home16.copyables("run `git a b` then `git c d`") == ("run command 1 below then command 2 below", ["git a b", "git c d"]), _home16.copyables(f"Paste `{URL16}` into the console"))
 _w16 = lambda kind, n, total: f"<{kind}{n}/{total}>"
+# the particle after a box phrase follows the phrase, not the value it replaced
+def _k(x): return "".join(chr(int(c, 16)) if len(c) == 4 else c for c in x.split("."))
+def _box(kind, n, total): return _k("C544.B798. .AC12") + ("" if total == 1 else f" {n}")     # "the value below", numbered when there are two
+U1, U2 = "`https://x.example/a`", "`https://x.example/b`"
+for _was, _now in (("B97C", "C744"), ("AC00", "C774"), ("B294", "C740"), ("C640", "ACFC"), ("B85C", "C73C.B85C")):
+    _got = SC.split_spans(U1 + _k(_was) + " ok", words=_box)[0]
+    check(f"particle: {_was} after the phrase becomes {_now}", _got == _box("", 1, 1) + _k(_now) + " ok", _got)
+_got = SC.split_spans(U1 + _k("ACFC") + " " + U2 + _k("C744") + " ok", words=_box)[0]
+check("particle: a digit is read by its Korean sound (1 takes gwa, 2 takes reul)", _got == _box("", 1, 2) + _k("ACFC") + " " + _box("", 2, 2) + _k("B97C") + " ok", _got)
+from stackshot.model import josa as _josa
+_got = _josa.replace("X" + _k("B97C") + " Y" + _k("C744") + " ok", [(0, 1, _box("", 1, 2)), (3, 4, _box("", 2, 2))])
+check("particle: replace fits the particle after each of several spans", _got == _box("", 1, 2) + _k("C744") + " " + _box("", 2, 2) + _k("B97C") + " ok", _got)
+_got = SC.split_spans(U1 + _k("C774.C5D0.C694"), words=_box)[0]
+check("particle: a particle inside bold closing marks is fitted, and a word that starts like one is not", SC.split_spans("**" + U1 + "**" + _k("B97C") + " " + U2 + _k("AC00.B055") , words=_box)[0].startswith("**" + _box("", 1, 2) + "**" + _k("C744")), SC.split_spans("**" + U1 + "**" + _k("B97C"), words=_box)[0])
+check("particle: a copula after the phrase is left alone", _got == _box("", 1, 1) + _k("C774.C5D0.C694"), _got)
 check("16 span: a page hands split_spans its own box words (kind, n, total); the default stays English; a line of boxes alone is still dropped with them, whatever they say",
       SC.split_spans("run `git a b`, then paste `https://x.example/a`", words=_w16) == ("run <command1/2>, then paste <value2/2>", ["git a b", "https://x.example/a"])
       and SC.split_spans("paste `a1b2c3`", words=_w16)[0] == "paste <value1/1>" and SC.split_spans("`git a` and `git c`", words=_w16) == ("", ["git a", "git c"])

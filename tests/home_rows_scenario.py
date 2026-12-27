@@ -470,6 +470,17 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     a, b = overlapping(between=_rows.clear)
     check("4 a read begun after clear() does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
     check("4 and the newer draw is the copy kept", read("", "en") is b and len(drawn) == 2, drawn)
+    from stackshot.web.board_home import _board_home_drop
+    _board_home_drop()
+    c = read("", "en")
+    check("4 the drop of the kept home (a write) drops the kept rows too", c is not b and len(drawn) == 3, (drawn, b, c))
+    a, b = overlapping(between=_board_home_drop)
+    check("4 a read begun after the drop does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
+    import ast, inspect
+    from stackshot.web import board_home as _bh
+    back = [n for n in ast.walk(ast.parse(inspect.getsource(_bh))) if (isinstance(n, ast.ImportFrom) and (n.module or "").startswith("stackshot"))
+            or (isinstance(n, ast.Import) and any(a.name.startswith("stackshot") for a in n.names))]
+    check("4 board_home imports no module of the package: web/live imports it, so an import back is a cycle", not back, [ast.unparse(n) for n in back])
     fail_first.append(True)
     a, b = overlapping()
     check("4 a failed draw fails the read that waited for it too, without a second draw", a == b == "draw failed" and len(drawn) == 1, (drawn, a, b))
@@ -593,4 +604,120 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "home_rows", [("home_groups", part_home_groups, []), ("home_look_rules", part_home_look_rules, []), ("home_rows_lang", part_home_rows_lang, [])])
+def part_home_rows_redraw():
+    """A draw of the home rows after a write reuses what cannot have changed and nothing else (home_rows.read, md_inline, translate.commentary).
+
+  1  the fleet's session names are read once a draw, not once a row, and again on the next draw
+  2  an unchanged line is not parsed again, and its translation not checked again, on the next draw
+  3  a write to one item redraws its row; the other rows are unchanged
+  4  a translation stored after a draw shows on the next one
+  5  each setting a kept line depends on (the board's own host, its canvas address, the mockup hosts) changes what the same text draws
+  6  link labels are in the reader's language, whoever drew the line first, and follow an edit of the catalog file
+
+    tests/run-suite home_rows      -> exit 0 / 1"""
+    import json, os, re, sys, pathlib, time
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance, _env
+    sys.path.insert(0, STACK)
+    tmp = _scratch.mkdtemp(prefix="home-rows-redraw-"); T = pathlib.Path(tmp)
+    _env.write(tmp, _instance.apply(_instance.base_toml()), prefixes=True, person=True, rulebook=False)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
+    now = time.time()
+    S1 = "00000000-0000-4000-8000-000000000001"
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+    (T / "fleet/a/sessions.json").write_text(json.dumps({S1: {"name": "home-front", "machine": "a", "seen": now, "url": ""}}))
+    (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
+    (T / "store/next-id").write_text("900")
+    def item(i, line):
+        meta = {"owner": S1, "mover": "Oliver", "needs": ["decision"], "ask": f"Decide: {line} \u00b7 Recommend: yes \u00b7 Stakes: low \u00b7 By: Fri", "next": f"gone-pane: looked at it\nOliver: {line}"}
+        (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"row {i}", "description": "A fixture item.", "status": "open", "updated": now - 60, "stateChanged": now - 60,
+                                                        "confirmed": now - 60, "metadata": meta}))
+    for i in (1, 2, 3): item(i, f"answer **question {i}**")
+
+    ran, fails = [], []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond:
+            fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+
+    from stackshot.core import config as _cfg, instance as _inst
+    from stackshot.model import actor_names
+    from stackshot.service import translate
+    from stackshot.web import home_rows as _rows, i18n as _i18n
+    from stackshot.web.ui import render_text as RT
+
+    reads = []
+    real_names = actor_names._fleet_names_read
+    actor_names._fleet_names_read = lambda: (reads.append(1), real_names())[1]
+    parsed = []
+    md = RT._md()
+    real_inline = md.renderInline
+    md.renderInline = lambda text, *a: (parsed.append(text), real_inline(text, *a))[1]
+
+    def draw(lang="en"):
+        _rows.clear(); reads.clear(); parsed.clear()
+        with _i18n.use(lang):
+            d = _rows.read("")
+        return {re.search(r'id="task-([^"]+)"', h).group(1): h for h in d["lists"]["your-move"]}
+
+    first = draw()
+    check("0 the three rows are drawn, and drawing them parses their lines", sorted(first) == ["a-1", "a-2", "a-3"] and any("question 1" in t for t in parsed), (sorted(first), parsed))
+    check("1 the session names are read once a draw", len(reads) == 1, len(reads))
+
+    second = draw()
+    check("1 and again on the next draw: nothing is kept across draws", len(reads) == 1, len(reads))
+    check("2 an unchanged line is not parsed again", parsed == [] and second == first, parsed)
+
+    item(2, "answer **another question**")
+    third = draw()
+    check("3 the written item's row shows the new words", "<strong>another question</strong>" in third["a-2"] and "question 2" not in third["a-2"], third["a-2"])
+    check("3 the other rows are as they were", (third["a-1"], third["a-3"]) == (first["a-1"], first["a-3"]))
+    check("3 only the new words were parsed", parsed and all("another question" in t for t in parsed), parsed)
+
+    before = draw("ko")
+    seen = translate.commentary.cache_info() if hasattr(translate.commentary, "cache_info") else None
+    KO = chr(0xC9C8) + chr(0xBB38)      # "question" in Korean, by code point: no file of the repository holds a Hangul letter
+    src = "answer **question 1**"
+    d = translate.cache_dir(); d.mkdir(parents=True, exist_ok=True)
+    (d / "a1.json").write_text(json.dumps({"strings": {translate.key(src): f"**{KO} 1**"}, "tries": {}, "parked": {}}), encoding="utf-8")
+    after = draw("ko")
+    check("4 a translation stored after a draw shows on the next one", f"<strong>{KO} 1</strong>" in after["a-1"] and KO not in before["a-1"], after["a-1"])
+    once = translate.commentary.cache_info() if seen is not None else None
+    draw("ko")
+    check("2 a translation already checked is not checked again", once is not None and translate.commentary.cache_info().misses == once.misses and translate.commentary.cache_info().hits > once.hits,
+          (once, seen))
+
+    text = "see https://board.example.test/guide and https://shots.example.test/mockup/7 and https://board.example.test/canvas/3"
+    plain = RT.md_inline(text)
+    check("5 by default every link is another site's", plain.count('target="_blank"') == 3 and ">mockup</a>" not in plain and "> mockup" not in plain and "mockup" not in re.sub(r'href="[^"]*"', "", plain), plain)
+    _cfg.CFG.setdefault("instance", {})["board_url"] = "https://board.example.test"
+    own = RT.md_inline(text)
+    check("5 the board's own host: its links open in the same tab", own.count('target="_blank"') == 1, own)
+    _cfg.CFG.setdefault("client", {})["mockup_hosts"] = ["shots.example.test"]
+    mock = RT.md_inline(text)
+    check("5 a mockup host: its page is labelled a mockup", re.sub(r'href="[^"]*"', "", mock).count("mockup") == 1, mock)
+    _inst.BOARD_URL = "https://board.example.test"
+    canvas = RT.md_inline(text)
+    check("5 the board's canvas address: its page is labelled a mockup too", re.sub(r'href="[^"]*"', "", canvas).count("mockup") == 2, canvas)
+
+    loc = T / "locale"; loc.mkdir()
+    def catalog(mark):
+        (loc / "ko.json").write_text(json.dumps({"link.releases": mark + " {repo}", "link.google_doc": mark + " doc"}), encoding="utf-8")
+    catalog("second")
+    _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(loc)
+    def drawn(line, lang):
+        with _i18n.use(lang):
+            return RT.md_inline(line), real_inline(line)      # the kept line, and a fresh parse of the same text
+    for order in (("en", "ko"), ("ko", "en")):
+        line = f"{order[0]} first: https://github.com/acme/widgets/releases and [a label](https://example.test/a) and https://docs.google.com/document/d/1"
+        got = [drawn(line, lang) for lang in order]
+        check(f"6 a line drawn in {order[0]} then {order[1]} reads in each reader's language", all(kept == fresh for kept, fresh in got) and got[0][0] != got[1][0], got)
+    catalog("edited words")
+    kept, fresh = drawn(line, "ko")
+    check("6 an edited catalog file changes what a kept line says", kept == fresh and "edited words widgets" in kept, (kept, fresh))
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "home_rows", [("home_groups", part_home_groups, []), ("home_look_rules", part_home_look_rules, []), ("home_rows_lang", part_home_rows_lang, []), ("home_rows_redraw", part_home_rows_redraw, [])])
