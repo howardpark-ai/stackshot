@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from stackshot.anchors import anchor_sweep as _sw
 from stackshot.anchors import anchors as _anc
+from stackshot.core import atomic as _atomic
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import xlock as _xlock
@@ -90,9 +91,7 @@ def marker() -> str:
 
 def _write_file(path: Any, text: str) -> None:
     os.makedirs(path.parent, exist_ok=True)
-    tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, text, tmp=path.with_name("." + path.name + ".tmp"))
 
 
 def _mark(day: str) -> None:

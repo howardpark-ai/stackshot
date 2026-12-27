@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.anchors import merge_log as _ml
+from stackshot.core import atomic as _atomic
 from stackshot.core import config as _cfg
 
 # The hub's event types (core.GH_TYPES) that are activity, and the kind each is filed as.
@@ -238,9 +239,7 @@ def save_offset(offset: int) -> bool:
     try:
         p = offset_path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"offset": int(offset)}) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps({"offset": int(offset)}) + "\n", tmp=p.with_suffix(".tmp"))
         return True
     except Exception:  # noqa: BLE001
         return False
