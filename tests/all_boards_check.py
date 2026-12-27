@@ -23,6 +23,10 @@ and the answer's post, from a loopback server of its own, which records every ad
     panel, on that item's board; a Control- or Shift-click stays the browser's;
   - the light and dark grounds differ, and there is no script error.
 
+The time is nearly all the page's own waits, so the parts that share no state (SHARDS: the page at each width and ground; the shell's cards and chips, and its panel, at each width; the canvas lines) each run in a
+process of this script (`all_boards_check.py <shard>`: its own temporary folder, server and browser), JOBS of them at a time. The run with no argument makes the checks that need no browser, prints what each shard
+printed, sums their counts and compares their grounds; a shard that fails, or ends without its result line, fails the run.
+
     tests/run-suite all_boards_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     ALL_BOARDS_SHOTS=<folder> also saves a screenshot of each page there, and the page itself (all.html, and shot.html with the tokens filled in, for a screenshot with no server)."""
@@ -72,6 +76,9 @@ from stackshot.service import landed as _ldsvc
 _ldsvc.record("a7", now - 2 * D, "done", by="alpha-build", project="projects/alpha")      # an agent's close he has not cleared: the Closed review's New section draws a row for it, this board's and (copied) the other's
 
 fails = []; ran = []
+SHARD = sys.argv[1] if len(sys.argv) > 1 else ""
+JOBS = 4
+SHARDS = [f"{part}-light-{width}" for part in ("panel", "nav", "page") for width in (390, 1280)] + ["page-dark-390", "page-dark-1280", "canvas"]      # the long ones first: they are started in this order
 
 
 LOGO_LOADED = "() => { const i = document.querySelector('header.top img.logo'); return !!i && i.complete && i.naturalWidth > 0 }"      # a logo that did not load is a broken-image icon: complete, with no width
@@ -109,8 +116,6 @@ _mb._own = lambda name: name in OWN      # this check's server is the board "mai
 _mb.enabled = _mbl.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
 page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS), "ada@example.invalid")      # the app puts the signed-in person's address in on the way out (app.py _board_menu)
 page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
-check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
-check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
 def shell_page(path, query):
     """The page of a shell view as the server draws it for the scope the query names: `/` and `/closed`, every board (no `board=`) or the named subset, in the file's order."""
     from urllib.parse import parse_qs
@@ -129,12 +134,35 @@ def search_page(query):
     return _mb.with_account(_view.item_links(html, "main", _ui.PREFIX), "ada@example.invalid")
 
 
-SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
-if SHOTS_DIR:
-    SHOTS_DIR.mkdir(parents=True, exist_ok=True)
-    (SHOTS_DIR / "all.html").write_text(page, encoding="utf-8")
-    (SHOTS_DIR / "shot.html").write_text(page.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
-    (SHOTS_DIR / "scope.html").write_text(page_one.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
+def run_shard(name):
+    r = subprocess.run([sys.executable, os.path.abspath(__file__), name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    said, mark, tail = r.stdout.rpartition("\nRESULT ")
+    return name, r.returncode, said if mark else r.stdout, json.loads(tail) if mark else None
+
+
+if not SHARD:
+    check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
+    check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
+    SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
+    if SHOTS_DIR:
+        SHOTS_DIR.mkdir(parents=True, exist_ok=True)
+        (SHOTS_DIR / "all.html").write_text(page, encoding="utf-8")
+        (SHOTS_DIR / "shot.html").write_text(page.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
+        (SHOTS_DIR / "scope.html").write_text(page_one.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
+    from concurrent.futures import ThreadPoolExecutor
+    total, failed, grounds = len(ran), len(fails), {}
+    with ThreadPoolExecutor(JOBS) as pool:
+        for name, rc, said, res in pool.map(run_shard, SHARDS):
+            if said.strip(): print(said.strip("\n"), flush=True)
+            if res is None or rc != bool(res["failed"]):
+                failed += 1; print(f"FAIL shard {name} did not finish: exit {rc}", flush=True)
+            if res is not None:
+                total += res["ran"]; failed += res["failed"]
+                for scheme, seen in res["grounds"].items(): grounds.setdefault(scheme, set()).update(seen)
+    total += 1
+    if not (grounds.get("light") and grounds.get("dark") and not grounds["light"] & grounds["dark"]):
+        failed += 1; print(f"FAIL the page's ground differs between light and dark: {grounds}", flush=True)
+    print(("ok" if not failed else "FAILED") + f": all-boards check, {total} checks" + (f", {failed} failed" if failed else "")); sys.stdout.flush(); os._exit(1 if failed else 0)
 
 # the server the browser opens: the page, the token routes of this board and of the other, the answer's post
 import http.server, threading
@@ -237,16 +265,24 @@ SHELL = r"""window.__shell = []; document.addEventListener('click', e => { if (e
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
+
+def finish():
+    """a shard's end: its counts and the grounds it saw, on the last line, for the run that started it"""
+    print("\nRESULT " + json.dumps({"ran": len(ran), "failed": len(fails), "grounds": {k: sorted(v) for k, v in grounds.items()}}), flush=True); os._exit(1 if fails else 0)
+
+
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     try: br = p.chromium.launch()
     except Exception as e:
         print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
-    for scheme in ("light", "dark"):
-        for width, phone in ((390, True), (1280, False)):
-            tag = f"{width} px, {scheme}"
-            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []; pg.add_init_script(PAD_INIT); pg.add_init_script(SHELL)
-            pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); ASKED.clear(); pg.goto(URL); pg.wait_for_timeout(500)
+    if SHARD != "canvas":
+        part, scheme, width = SHARD.split("-"); width = int(width); phone = width == 390
+        tag = f"{width} px, {scheme}"
+        ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []; pg.add_init_script(PAD_INIT); pg.add_init_script(SHELL)
+        pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
+        if part == "page":
+            ASKED.clear(); pg.goto(URL); pg.wait_for_timeout(500)
             g = pg.evaluate(GEOM)
             check(f"{tag}: the page does not scroll sideways", g["sw"] <= g["vw"] + 0.5, (g["sw"], g["vw"]))
             check(f"{tag}: every row, section, header card and chip lies inside the window", not g["outside"], g["outside"][:5])
@@ -453,7 +489,8 @@ with sync_playwright() as p:
             check(f"{tag}: /?board=main's logo beside the site title loads (no broken-image icon)", pg.evaluate(LOGO_LOADED))
             if SHOTS:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"scope-{width}-{scheme}.png"), full_page=True)
-            if scheme == "light":
+        else:
+            if part == "nav":
                 # one shell, one address per view: the Closed card is plain /closed for all of the boards and keeps a subset in the query as `/` does; a chip changes the selection and never the view, on every view of the shell
                 for start, card_want in (("", "/closed"), ("?board=main", "/closed?board=main"), ("?board=main,barn", "/closed?board=main,barn")):
                     pg.goto(URL + start); pg.wait_for_timeout(200)
@@ -492,6 +529,7 @@ with sync_playwright() as p:
                             now_ = pg.evaluate("() => ({path: location.pathname, search: location.search, cur: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(a => a.textContent.trim())})")
                             want_search = "" if i == 0 else "?board=" + chips[i]["label"]
                             check(f"{tag}: on `{here}{start}` a tap on the chip `{chips[i]['label'][:12]}` stays on `{here}` with {want_search or 'no selection (all)'} and marks that chip", now_["path"] == here and now_["search"] == want_search and len(now_["cur"]) == 1 and now_["cur"][0] == chips[i]["label"], now_)
+            if part == "panel":
                 # the Closed review opens an item's brief in the side panel, in place, like the home: the title of a row of New and of Last 14 days, this board's (a link of its own tab) and another's, opens the panel
                 # beside the SAME list, the path stays /closed, the query keeps its board selection and only adds `item`, the chips (which one is marked) and the lists never change; Back and Escape close it on that page
                 CHIPS = "() => [...document.querySelectorAll('nav.bchips a.bchip')].map(a => a.textContent.trim() + '|' + (a.getAttribute('aria-current') || ''))"
@@ -546,8 +584,8 @@ with sync_playwright() as p:
                 st = pg.evaluate(SEEN)
                 check(f"{tag}: a Control-click on a Closed row's title leaves the panel shut and the page at /closed", not st["shown"] and st["path"] == "/closed" and st["item"] is None, st)
                 for extra in ctx.pages[1:]: extra.close()
-            check(f"{tag}: no script error", not errs, errs)
-            ctx.close()
+        check(f"{tag}: no script error" + ("" if part == "page" else f" ({part})"), not errs, errs)
+        ctx.close(); br.close(); finish()
 
     # the canvas line of a decision's row. Another board's rows go through `_rows.checked` before they are placed, as web/all_boards.py does with that board's answer
     d = json.loads((T / "store/a/2.json").read_text()); d["metadata"]["canvas"] = 1
@@ -596,5 +634,4 @@ with sync_playwright() as p:
             opens(where, "barn", pg.locator(".askcanvas a >> visible=true"))
         ctx.close()
     br.close()
-check("the page's ground differs between light and dark", grounds.get("light") and grounds.get("dark") and not grounds["light"] & grounds["dark"], grounds)
-print(("ok" if not fails else "FAILED") + f": all-boards check, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
+finish()
