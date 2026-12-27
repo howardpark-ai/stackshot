@@ -598,6 +598,8 @@ DEPLOY = ('#!/bin/sh\n[ "${1:-}" != --restarts-for ] || exec bash ' + shlex.quot
           'if [ -L /proc/$$/fd/7 ]; then echo open > "$RT_DIR/fd7"; else echo closed > "$RT_DIR/fd7"; fi\n'   # the lock as every deploy saw it, in order
           'if [ -L /proc/$$/fd/9 ]; then echo open > "$RT_DIR/fd9"; else echo closed > "$RT_DIR/fd9"; fi\n'
           '[ -z "${RT_TRACE:-}" ] || { echo "start $RT_DIR" >> "$RT_TRACE"; python3 -c "import time; time.sleep(1)"; echo "end $RT_DIR" >> "$RT_TRACE"; }\n'
+          'echo "${DEPLOY_RESULT_FILE:-none}" >> "$RT_DIR/result_files"\n'
+          '[ -z "${RT_RESULT:-}" ] || [ -z "${DEPLOY_RESULT_FILE:-}" ] || { mkdir -p "${DEPLOY_RESULT_FILE%/*}" && printf "%b" "$RT_RESULT" > "$DEPLOY_RESULT_FILE"; }\n'   # RT_RESULT: what deploy.sh puts in the file release.sh names
           'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n[ -z "${RT_CHANGED:-}" ] || echo "changed: $RT_CHANGED"\n'
           'echo "$*" >> "$RT_DIR/deploy_args"\necho "${SALA_DEPLOY_LOCK_WAIT:-unset} ${SALA_RELEASE_RUN:-unset}" >> "$RT_DIR/deploy_env"\n'   # how each deploy was called, and two of [deploy] env's names as it saw them
           '[ -z "${DEPLOY_ROLLBACK:-}" ] || [ -n "${RT_ROLLBACK_NOOP:-}" ] || { rm -f "$RT_DIR/moved"; [ -n "${RT_ROLLBACK_FAIL:-}" ] || echo "${RT_ROLLED_HEAD:-${DEPLOY_TO:-}}" > "$RT_DIR/rolled_to"; }\n'   # a rollback puts the checkout back, at the commit it was given (RT_ROLLED_HEAD: that commit's full name); RT_ROLLBACK_NOOP: it exits 0 and moves nothing
@@ -986,7 +988,7 @@ def matrix_rollup(*later):   # run 100 was cancelled before its matrix expanded;
                        check_run("main shard plan", at="13:16:55"), *later])
 def red(s): return [m for m in s["msgs"] if "FAILED" in m]
 def ssh_all(s): return (s["dir"] / "ssh.log").read_text().splitlines() if (s["dir"] / "ssh.log").exists() else []   # every ssh the release made
-def ssh_calls(s): return [l for l in ssh_all(s) if "deploy.sh" in l]   # the deploys and rollbacks
+def ssh_calls(s): return [re.sub(r'DEPLOY_RESULT_FILE="\$\(python3 stackshot/core/config\.py state releases 2>/dev/null\)/deploy-result\.\d+-\d+" ', "", l) for l in ssh_all(s) if "deploy.sh" in l]   # the deploys and rollbacks, without the random name of the result file
 def records(s): return [l for l in ssh_all(s) if "last-good" in l]     # the copies of the last-good record
 def written(s): return [m.group(1) for l in records(s) for m in [re.search(r'printf "%s\\n" ([0-9a-f]+) >', l)] if m]   # the commit each copy asked the server box to write
 def not_copied(s): return [m for m in s["msgs"] if "was NOT copied" in m]
