@@ -11,8 +11,11 @@ pages under `/sessions/` (routes/sessions_proxy.py) are another route with anoth
 The machine's pages are its owner's to change, so they are served from an address of their own, never from the board's: a script in them holds no board sign-in. Every request for such an
 address is answered here (`install`), and no board page, API or MCP route is served on it.
 
-Tickets and shell sessions live in this process's memory: a ticket is good once and for TICKET_SECONDS, a session for SESSION_SECONDS; signing out of the board ends the person's sessions, and so
-does a restart. An open socket or answer is closed when its session ends, the record changes or the account is removed.
+Tickets and shell sessions live in this process's memory: a ticket is good once and for TICKET_SECONDS, a session for SESSION_SECONDS and never longer than the board sign-in it was opened with, which is
+asked again on every use (`_signed_in`). A sign-in that ends, by a sign-out or by another person's in its place (`signin.SIGNED_OUT`), ends all sessions of its person at once, and so does a restart. An open
+socket or answer is closed with its session, and within RECHECK_SECONDS when the sign-in runs out, the record changes or the account is removed.
+
+Each session and socket opened and each refusal is a line of the access log (`_log`), with whose shell it is and who asked, never a ticket, a session or a cookie.
 
 To the machine go two headers it trusts, `X-Forwarded-User` and `X-Stackshot-Proxy-Key` (that machine's own key), with `X-Forwarded-Prefix: /shell`; the browser's cookie, authorization and any
 identity or key header it sent never go, and the certificate must be the record's `cert_file`.
@@ -28,7 +31,7 @@ import ssl
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -38,6 +41,7 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.websockets import WebSocket
 
+from stackshot.core import access_log as _access
 from stackshot.core import behind_door_members as _door_members
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
@@ -68,15 +72,16 @@ _DROP_ANSWER = _sp._DROP_ANSWER | {"clear-site-data", "strict-transport-security
 @dataclass(frozen=True)
 class Grant:
     who: str
-    origin: str      # the shell address it is good for, "" on the board's own page
-    sub: str
-    issued: Any      # when the board sign-in behind it was made: a removal is measured against it
+    origin: str      # the shell address it is good for
     until: float
+    signin: str = field(repr=False)      # the board cookie it was opened with: the sign-in it lasts no longer than
+    gone: asyncio.Event = field(default_factory=asyncio.Event, repr=False, compare=False)      # set when its sign-in ended: what it holds open closes at once
 
 
 _lock = threading.Lock()
 _tickets: dict[str, Grant] = {}
 _sessions: dict[str, Grant] = {}
+_ended: dict[tuple[str, float], float] = {}      # (address, issue time) of each sign-in that ended before its time -> when it runs out: its cookie, sent again, opens no shell
 
 
 def _now() -> float:
@@ -101,12 +106,16 @@ def _find(store: dict[str, Grant], token: str, take: bool = False) -> Grant | No
     return grant if grant and grant.until > _now() else None
 
 
-def signed_out(address: str) -> None:
-    """End every ticket and shell session of `address` (every sign-out of the board)."""
+def signed_out(cookie: dict[str, Any]) -> None:
+    """A sign-in of the board ended (`cookie`: its payload): end every ticket and shell session of its person, and let that sign-in open no other."""
+    who = str(cookie.get("email") or "")
     with _lock:
+        for key in [k for k, until in _ended.items() if until <= _now()]:
+            del _ended[key]
+        _ended[(who, cookie.get("iat") or 0)] = float(cookie.get("exp") or 0)
         for store in (_tickets, _sessions):
-            for token in [t for t, g in store.items() if g.who == address]:
-                del store[token]
+            for token in [t for t, g in store.items() if g.who == who]:
+                store.pop(token).gone.set()
 
 
 def _off() -> bool:
@@ -119,15 +128,42 @@ def has_shell(address: str) -> bool:
     return bool(address) and not _off() and address in _conf.table().vms
 
 
+def _signed_in(who: str, signin: str) -> bool:
+    """Whether the board cookie `signin` is still a sign-in of `who`: signed with the present key, not run out, and not ended by a sign-out or by another person's sign-in."""
+    email, _sub, issued = _signin._ui_account_of(signin)
+    return email == who and (who, issued or 0) not in _ended
+
+
 def _stands(grant: Grant) -> bool | None:
-    """Whether the account behind `grant` still has access; None when that cannot be told now."""
+    """Whether the sign-in and the account behind `grant` still give access; None when that cannot be told now."""
+    if not _signed_in(grant.who, grant.signin):
+        return False
+    _email, sub, issued = _signin._ui_account_of(grant.signin)
     failed = _door_members.failed_reads
-    holds = _invites.session_standing(grant.who, grant.sub, grant.issued)
+    holds = _invites.session_standing(grant.who, sub, issued)
     if not holds:
         return holds
     if _members.person_of_email(grant.who) or _door_members.listed(grant.who):
         return True
     return None if _door_members.failed_reads != failed else False
+
+
+def _why_not(grant: Grant | None, vm: _conf.VM, none: str) -> str:
+    """Why this ticket or session does not open the shell of `vm`, "" when it does; `none`: the word for one that is not there."""
+    if grant is None:
+        return none
+    if grant.who != vm.address or grant.origin != vm.origin:
+        return "not_theirs"
+    stands = _stands(grant)
+    return "" if stands else "cannot_check" if stands is None else "no_access" if _signed_in(grant.who, grant.signin) else "sign_in_ended"
+
+
+def _log(event: str, reason: str = "", *, account: str = "", actor: str = "") -> None:
+    """The access log's line for what was opened, or for a refusal when there is a `reason`. `account`: whose shell; `actor`: who asked, where that is known. No ticket, session or cookie is ever handed in."""
+    if reason:
+        _access.refusal(event, reason=reason, account=account, actor=actor, board=_signin._board())
+    else:
+        _access.event(event, account=account, actor=actor, board=_signin._board())
 
 
 def _text(status: int, text: str) -> Response:
@@ -149,25 +185,30 @@ async def shell(request: Request) -> Response:
     """`GET /shell` on the board's address."""
     if _off() or request.scope.get("board_own_address"):
         return _text(404, "not found")
-    who = _signin._ui_signed_address(request)
-    if not who:
+    who, signin = _signin._ui_signed_address(request), request.cookies.get(_signin._UI_COOKIE, "")
+
+    def refuse(reason: str, status: int, text: str) -> Response:
+        _log("shell_open", reason, account=who, actor=who)
+        return _text(status, text)
+    if not who or not _signed_in(who, signin):
         if not _signin._ui_is_navigation(request):
-            return _text(401, "signed out: open the board in the browser to sign in again")
+            return refuse("signed_out", 401, "signed out: open the board in the browser to sign in again")
         return RedirectResponse("/ui/login?next=%2Fshell", status_code=302, headers=_NO_STORE)
     try:
-        read_only_cookie = bool(request.scope.get(_render.MARK) or json.loads(_signin._ui_unsign(request.cookies.get(_signin._UI_COOKIE, ""))).get("ro"))
+        read_only_cookie = bool(request.scope.get(_render.MARK) or json.loads(_signin._ui_unsign(signin)).get("ro"))
     except Exception:  # noqa: BLE001
         read_only_cookie = True
     if read_only_cookie or not _signin._ui_opened_as_page(request):
-        return _text(403, "forbidden")
-    _email, sub, issued = _signin._ui_cookie_account(request)
-    grant = Grant(who, "", sub, issued, _now() + TICKET_SECONDS)
+        return refuse("read_only_cookie" if read_only_cookie else "not_a_page", 403, "forbidden")
     vm = _conf.table().vms.get(who)
-    if vm is None or _stands(grant) is not True:
-        return _text(404, "not found")
+    if vm is None:
+        return refuse("no_machine", 404, "not found")
+    grant = Grant(who, vm.origin, _now() + TICKET_SECONDS, signin)
+    if why := _why_not(grant, vm, ""):
+        return refuse(why, 404, "not found")
     if _ro.is_read_only():
-        return _text(503, _ro.REFUSAL)
-    ticket = _put(_tickets, Grant(who, vm.origin, sub, issued, grant.until))
+        return refuse("standby", 503, _ro.REFUSAL)
+    ticket = _put(_tickets, grant)
     return _page(f'<form method="post" action="{html.escape(vm.origin + ENTER)}"><input type="hidden" name="ticket" value="{ticket}">'
                  f"<button>{html.escape(_label())}</button></form><script>document.forms[0].submit()</script>")
 
@@ -193,13 +234,11 @@ def _record(conn: HTTPConnection) -> _conf.VM | None:
     return next((vm for vm in _conf.table().vms.values() if vm.web_host == host), None)
 
 
-def _session(conn: HTTPConnection, vm: _conf.VM) -> tuple[str, Grant] | None:
-    """(token, session) when the request's cookie is a live session of this address's own person, else None."""
+def _session(conn: HTTPConnection, vm: _conf.VM) -> tuple[str, Grant | None, str]:
+    """(token, session, "") when the request's cookie is a live session of this address's own person, else (token, the session it is of or None, why it is refused)."""
     token = conn.cookies.get(COOKIE, "")
     grant = _find(_sessions, token)
-    if grant is None or grant.who != vm.address or grant.origin != vm.origin or _stands(grant) is not True:
-        return None
-    return token, grant
+    return token, grant, _why_not(grant, vm, "no_session")
 
 
 def _signed_out_answer(conn: Request) -> Response:
@@ -211,24 +250,28 @@ def _signed_out_answer(conn: Request) -> Response:
 
 async def _enter(request: Request, vm: _conf.VM) -> Response:
     """Turn the one-time ticket the board's page posts into this address's session cookie. Only a form of the board's own page is taken, so nobody can be signed in here by another page's link."""
+    def refuse(reason: str, status: int, text: str, actor: str = "") -> Response:
+        _log("shell_open", reason, account=vm.address, actor=actor)
+        return _text(status, text)
     if request.method != "POST":
-        return _text(405, "method not allowed")
+        return refuse("method", 405, "method not allowed")
     if _from(request) not in _board_origins():
-        return _text(403, "cross-origin request refused")
+        return refuse("cross_origin", 403, "cross-origin request refused")
     body = b""
     async for part in request.stream():
         body += part
         if len(body) > MAX_TICKET_BODY:
-            return _text(413, "request too large")
+            return refuse("too_large", 413, "request too large")
     token = parse_qs(body.decode("latin-1")).get("ticket", [""])[0]
     grant = _find(_tickets, token, take=True)
-    if grant is None or grant.who != vm.address or grant.origin != vm.origin or _stands(grant) is not True:
-        return _text(403, "forbidden")
-    sid = _put(_sessions, Grant(grant.who, grant.origin, grant.sub, grant.issued, _now() + SESSION_SECONDS))
+    why = _why_not(grant, vm, "bad_ticket")
+    if grant is None or why:
+        return refuse(why, 403, "forbidden", grant.who if grant else "")
+    sid = _put(_sessions, Grant(grant.who, grant.origin, _now() + SESSION_SECONDS, grant.signin))
     # a page of this address that goes on by itself, not a redirect: a redirect keeps the board's page as the one asking (`Sec-Fetch-Site` not same-origin), so a front page that redirects would be refused
     answer = _page(f'<meta http-equiv="refresh" content="0;url={PREFIX}/"><p><a href="{PREFIX}/">{html.escape(_label())}</a></p>')
     answer.set_cookie(COOKIE, sid, max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="lax")
-    print("user_shell: a shell session was opened", file=sys.stderr, flush=True)
+    _log("shell_open", account=vm.address, actor=grant.who)
     return answer
 
 
@@ -271,8 +314,8 @@ def _context(vm: _conf.VM) -> ssl.SSLContext | None:
 class _Open:
     """An open socket or answer: it lasts while its session, its record and its account do (`_sp._while_it_stands` reads `removed`)."""
 
-    def __init__(self, token: str, vm: _conf.VM) -> None:
-        self.token, self.vm = token, vm
+    def __init__(self, token: str, grant: Grant, vm: _conf.VM) -> None:
+        self.token, self.grant, self.vm = token, grant, vm
 
     def stands(self) -> bool:
         grant = _find(_sessions, self.token)
@@ -280,9 +323,12 @@ class _Open:
 
     async def removed(self, what: str) -> None:
         while True:
-            await asyncio.sleep(RECHECK_SECONDS)
             try:
-                if self.stands():
+                await asyncio.wait_for(self.grant.gone.wait(), RECHECK_SECONDS)
+            except TimeoutError:
+                pass
+            try:
+                if not self.grant.gone.is_set() and self.stands():
                     continue
             except Exception as e:  # noqa: BLE001  (no answer about the session)
                 print(f"user_shell: could not check {what} ({e.__class__.__name__}), which stays open", file=sys.stderr, flush=True)
@@ -296,19 +342,22 @@ def _upstream_headers(conn: HTTPConnection, who: str, key: str) -> dict[str, str
     return {_sp.USER_HEADER: who, _sp.KEY_HEADER: key, _sp.PREFIX_HEADER: PREFIX, **dict(_sp.forwarded_for(conn))}
 
 
-async def _pass_on(request: Request, vm: _conf.VM, token: str, path: str) -> Response:
+async def _pass_on(request: Request, vm: _conf.VM, token: str, grant: Grant, path: str) -> Response:
+    def refuse(reason: str, status: int, text: str) -> Response:
+        _log("shell_request", reason, account=vm.address, actor=grant.who)
+        return _text(status, text)
     key, context = _key(vm), _context(vm)
     if not key or context is None or not vm.address.isprintable():
-        return _text(403, "forbidden")
+        return refuse("bad_record", 403, "forbidden")
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
-        return _text(413, "request too large")
+        return refuse("too_large", 413, "request too large")
     body = b""
     if request.method in _sp.BODY_METHODS:
         async for part in request.stream():
             body += part
             if len(body) > MAX_BODY:
-                return _text(413, "request too large")
+                return refuse("too_large", 413, "request too large")
     headers = {k: v for k, v in ((n, request.headers.get(n)) for n in _sp.FORWARD) if v}
     headers.update(_upstream_headers(request, vm.address, key))
     headers["host"] = vm.host
@@ -345,7 +394,7 @@ async def _pass_on(request: Request, vm: _conf.VM, token: str, path: str) -> Res
         await resp.aclose()
         answer: Response = Response(status_code=resp.status_code, headers=out)
     else:
-        answer = _upstream.Relayed(resp, _sp._while_it_stands(chunks(), _Open(token, vm)), status_code=resp.status_code, headers=out)
+        answer = _upstream.Relayed(resp, _sp._while_it_stands(chunks(), _Open(token, grant, vm)), status_code=resp.status_code, headers=out)
     answer.headers.append("x-frame-options", "SAMEORIGIN")
     answer.headers.append("content-security-policy", "frame-ancestors 'self'")      # beside whatever policy the machine sent: the browser holds to both
     return answer
@@ -353,51 +402,63 @@ async def _pass_on(request: Request, vm: _conf.VM, token: str, path: str) -> Res
 
 async def _http(request: Request) -> Response:
     """Every HTTP request for a shell address."""
+    vm, actor = _record(request), ""
+
+    def refuse(reason: str, status: int, text: str) -> Response:
+        _log("shell_request", reason, account=vm.address if vm else "", actor=actor)
+        return _text(status, text)
     if _off():
         return _text(404, "not found")
     if _ro.is_read_only():
-        return _text(503, _ro.REFUSAL)
+        return refuse("standby", 503, _ro.REFUSAL)
     path = request.url.path
     if path in ("/", PREFIX):
         return RedirectResponse(PREFIX + "/", status_code=302, headers=_NO_STORE)
-    vm = _record(request)
     if vm is None or not path.startswith(PREFIX + "/"):
         return _text(404, "not found")
     if path == ENTER:
         return await _enter(request, vm)
-    found = _session(request, vm)
-    if found is None:
+    token, grant, why = _session(request, vm)
+    actor = grant.who if grant else ""
+    if grant is None or why:
+        _log("shell_request", why, account=vm.address, actor=actor)
         return _signed_out_answer(request)
     # another site's page, a sibling shell address included, opens nothing but the front page
     opening = request.method in ("GET", "HEAD") and path == PREFIX + "/" and not request.url.query
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") and not opening:
-        return _text(403, "cross-origin request refused")
+        return refuse("cross_origin", 403, "cross-origin request refused")
     if request.method not in _sp.METHODS:
-        return _text(405, "method not allowed")
+        return refuse("method", 405, "method not allowed")
     if (request.method not in ("GET", "HEAD") or request.headers.get("origin")) and _from(request) != vm.origin:
-        return _text(403, "cross-origin request refused")
+        return refuse("cross_origin", 403, "cross-origin request refused")
     upstream = _sp._upstream_path(request, PREFIX)
     if upstream is None:
-        return _text(404, "not found")
-    return await _pass_on(request, vm, found[0], upstream)
+        return refuse("bad_path", 404, "not found")
+    return await _pass_on(request, vm, token, grant, upstream)
 
 
 async def _socket(ws: WebSocket) -> None:
     """Every WebSocket for a shell address: checked whole before it is accepted and before the machine is contacted."""
-    async def refuse() -> None:
-        await ws.close(code=_sp.WS_CLOSE_POLICY)
-    if _off() or _ro.is_read_only():
-        return await refuse()
     vm = _record(ws)
-    if vm is None or _from(ws) != vm.origin:
-        return await refuse()
-    found = _session(ws, vm)
+    if vm is None or _off():
+        return await ws.close(code=_sp.WS_CLOSE_POLICY)
+
+    async def refuse(reason: str, actor: str = "") -> None:
+        _log("shell_socket", reason, account=vm.address, actor=actor)
+        await ws.close(code=_sp.WS_CLOSE_POLICY)
+    if _ro.is_read_only():
+        return await refuse("standby")
+    if _from(ws) != vm.origin:
+        return await refuse("cross_origin")
+    token, grant, why = _session(ws, vm)
+    if grant is None or why:
+        return await refuse(why, grant.who if grant else "")
     path = _sp._upstream_path(ws, PREFIX)
-    if found is None or path is None:
-        return await refuse()
+    if path is None:
+        return await refuse("bad_path", grant.who)
     key, context = _key(vm), _context(vm)
     if not key or context is None or not vm.address.isprintable():
-        return await refuse()
+        return await refuse("bad_record", grant.who)
     import websockets.asyncio.client as _wsc
     import websockets.exceptions as _wse
     query = ("?" + ws.url.query) if ws.url.query else ""
@@ -410,6 +471,7 @@ async def _socket(ws: WebSocket) -> None:
         print(f"user_shell: a machine did not take the socket ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return await ws.close(code=1011)
     await ws.accept(subprotocol=up.subprotocol)
+    _log("shell_socket", account=vm.address, actor=grant.who)
     last = time.monotonic()
     closing = {"code": 1000}
 
@@ -441,7 +503,7 @@ async def _socket(ws: WebSocket) -> None:
             await asyncio.sleep(left)
 
     tasks = [asyncio.ensure_future(f()) for f in (to_machine, to_browser, idle)]
-    tasks.append(gone := asyncio.ensure_future(_Open(found[0], vm).removed("a terminal socket")))
+    tasks.append(gone := asyncio.ensure_future(_Open(token, grant, vm).removed("a terminal socket")))
     cancelled: BaseException | None = None
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

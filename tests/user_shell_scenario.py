@@ -479,12 +479,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     def streamed(change):
         """Whether a streamed answer reached the machine's own end after `change()`, None when it never began."""
         got = {}
-        t = threading.Thread(target=lambda: got.update(text=c.get(BEA_AT + "/shell/live/stream", headers={"cookie": f"{_shell.COOKIE}={mine}"}).text))
+        t = threading.Thread(target=lambda: got.update(r=c.get(BEA_AT + "/shell/live/stream", headers={"cookie": f"{_shell.COOKIE}={mine}"})))
         begun.clear(); t.start()
         started = begun.wait(10)
         change()
         t.join(30)
-        return "its own end" in got["text"] if started and "part" in got.get("text", "") else None
+        return "its own end" in got["r"].text if started and "r" in got and got["r"].status_code == 200 else None
 
     _cfg.CFG["user_vms"] = records()
     check("a streamed answer that nothing ends reaches the machine's own end", streamed(lambda: None) is True)

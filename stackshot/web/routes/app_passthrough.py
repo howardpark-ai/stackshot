@@ -13,7 +13,8 @@ board does is carry the call over (web/sala_relay.py: the key header is the rela
   * a per-address limit (nonce and google 10 a minute each, update calls 30 a minute together): the 11th call is a 429 with Retry-After, counted before anything is sent. The address is the
     connection's, as uvicorn gives it (`request.client`), and goes to the listener as X-Forwarded-For;
   * sign-out also deletes the board's own session cookie, so one tap signs the app out of both. It does so whatever sala answered: leaving the board's session standing after a failed sign-out
-    would be the worse mistake.
+    would be the worse mistake;
+  * a sign-in that succeeds (sala set its cookie) over the board session of another person ends that session, as a sign-in to the board does: one browser is never two people.
 With no `[sala_app]` table every path here is a 404 and nothing is sent. The routes are always registered, so a change of the table needs no restart.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ from starlette.responses import PlainTextResponse, Response
 
 from stackshot.core import sala_app_config as _conf
 from stackshot.service.caller_pass import RateLimit, _source
+from stackshot.web import sala_owner as _sala
 from stackshot.web import sala_relay as _relay
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import sessions_proxy as _sp
@@ -37,18 +39,19 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 @dataclass(frozen=True)
 class Door:
-    """One passed-through address: the methods it takes, the path asked of the listener, the limit it counts against and whether it also ends the board's own session."""
+    """One passed-through address: the methods it takes, the path asked of the listener, the limit it counts against, whether it also ends the board's own session, and whether a good answer signs somebody in."""
     methods: frozenset[str]
     upstream: str
     bucket: str
     ends_board_session: bool = False
+    signs_in: bool = False
 
 
 FAMILIES = frozenset({"app-signin", "app-update"})      # the first path segments this module owns (also reserved in core/board_names.py)
 TABLE: dict[str, Door] = {
     "/app-signin/nonce": Door(frozenset({"POST"}), "/app-signin/nonce", "nonce"),
-    "/app-signin/google": Door(frozenset({"POST"}), "/app-signin/google", "google"),
-    "/app-signin/pickup": Door(frozenset({"POST"}), "/app-signin/pickup", "pickup"),
+    "/app-signin/google": Door(frozenset({"POST"}), "/app-signin/google", "google", signs_in=True),
+    "/app-signin/pickup": Door(frozenset({"POST"}), "/app-signin/pickup", "pickup", signs_in=True),
     "/app-signin/signout": Door(frozenset({"GET", "HEAD"}), "/app-signin/signout", "", ends_board_session=True),
     "/app-update/latest": Door(frozenset({"GET", "HEAD"}), "/app-update/latest", "update"),
     "/app-update/apk": Door(frozenset({"GET", "HEAD"}), "/app-update/apk", "update"),
@@ -78,6 +81,16 @@ def door_of(request: Request, table: dict[str, Door] | None = None) -> Door | No
     return door
 
 
+async def _someone_else(request: Request, answer: Response) -> bool:
+    """Whether `answer` signs the app in while the request's board session is not that person's, as far as sala says who it is."""
+    ours = _signin._ui_signed_once(request).get("email")
+    given = [v.split(b";", 1)[0].partition(b"=")[2].decode("latin-1") for k, v in answer.raw_headers if k.lower() == b"set-cookie" and v.startswith(SALA_COOKIE.encode() + b"=")]
+    if not ours or not given or not given[-1]:
+        return False
+    verdict = await _sala.verify(given[-1] if given[-1].isascii() else "")
+    return verdict.kind != "ok" or verdict.email != ours
+
+
 async def passthrough(request: Request) -> Response:
     s = _conf.settings()
     door = door_of(request)
@@ -91,9 +104,8 @@ async def passthrough(request: Request) -> Response:
             return _text(429, "too many calls; try again later", {"Retry-After": str(int(wait) + 1)})
     route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=_sp.forwarded_for(request))
     answer = await _relay.relay(request, door.upstream, route, replace(s, max_body_bytes=min(s.max_body_bytes, POST_BODY_CAP)))
-    if door.ends_board_session:
-        _signin._ui_tell_signed_out(request)
-        answer.delete_cookie(_signin._UI_COOKIE, path="/")
+    if door.ends_board_session or (door.signs_in and await _someone_else(request, answer)):
+        _signin._ui_end_session(request, answer)
     return answer
 
 

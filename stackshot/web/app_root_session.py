@@ -64,7 +64,7 @@ def _asked(request, path: str | None = None) -> bool:
         return False
     if _signin._ui_open() or _signin._auth_mode() == "off" or not _sala.enabled():
         return False
-    return bool(_sala.cookie_of(request)) and not _signin._ui_email(request)      # no sala cookie (the main host's case), or a valid board session of any address: nothing to do
+    return bool(_sala.cookie_of(request)) and not _signin._ui_signed_address(request)      # no sala cookie (the main host's case), or a valid board session of any address, a member of this board or not: nothing to do
 
 
 @_timing.timed("auth")
@@ -113,7 +113,7 @@ def begin(request, grant: Grant | None) -> str:
     if grant is None:
         return ""
     scratch = Response()
-    _signin._ui_set_session(scratch, grant.email, secs=grant.seconds, fixed=True)
+    _signin._ui_set_session(scratch, grant.email, secs=grant.seconds, fixed=True, request=request)
     text = scratch.headers.get("set-cookie") or ""
     jar = SimpleCookie()
     jar.load(text)
