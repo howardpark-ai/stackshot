@@ -19,6 +19,7 @@ import sys
 from typing import Any, Callable
 
 from stackshot.core import boards as _boards
+from stackshot.core import proc as _proc
 
 TIMEOUT = 2 * 3600.0      # one board's run: the ceiling audit.py's running record also uses
 # the scans the unit runs after the audit, once for each board (name, `audit.py` verb and flags, seconds a scan may take): the rulebook scan once a week, the weekly count and daily analysis of refused writes, the daily count of hook catches.
@@ -45,7 +46,7 @@ def _child(board: Any) -> tuple[list[str], dict[str, str]]:
 def _run_one(board: Any) -> tuple[int | None, str]:
     cmd, env = _child(board)
     try:
-        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+        p = _proc.run(cmd, env=env, text=True, timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         return None, f"no answer in {int(TIMEOUT)} seconds"
     except OSError as e:
@@ -59,7 +60,7 @@ def _scan_one(board: Any, scan: tuple[str, list[str], float]) -> tuple[int | Non
     env = _child(board)[1]
     cmd = [sys.executable, "-m", "stackshot.audit.audit", *verb]
     try:
-        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=limit, check=False)
+        p = _proc.run(cmd, env=env, text=True, timeout=limit, check=False)
     except subprocess.TimeoutExpired:
         return None, f"no answer in {int(limit)} seconds"
     except OSError as e:

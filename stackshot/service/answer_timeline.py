@@ -51,12 +51,12 @@ _LOCK = threading.Lock()
 
 def enabled() -> bool:
     """[answer_timeline] enabled (default false): only a true switches the line on."""
-    return _cfg.get("answer_timeline", "enabled", default=False) is True
+    return _cfg.ANSWER_TIMELINE_ENABLED.value()
 
 
 def second_brain() -> bool:
     """[answer_timeline] second_brain (default false): only a true also writes the plain decision line on a page of a non-default brain, a brain marked `shared` included (that one is the exception to the mark; `enabled` must be on too)."""
-    return _cfg.get("answer_timeline", "second_brain", default=False) is True
+    return _cfg.ANSWER_TIMELINE_SECOND_BRAIN.value()
 
 
 def state_path() -> Path:

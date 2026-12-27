@@ -35,7 +35,7 @@ whose `started` is two hours old or more is a crashed run, not a running one: it
                               It then runs the daily analysis (refusals and retries of every tool's calls, 24 hours and 7 days, tokens, the kinds that repeat with a hint each), once per day, to the same place; `refusals daily` runs that alone.
     audit.py catches [--dry-run] [--force] [--day DATE]  the daily count of a hook's catches (tools/catch_report.py): yesterday, per source, beside the day before, with the panes and senders caught most, sent once to
                               [catch_report] to (default [audit] summary_to) as a message that asks nothing; [catch_report] enabled gates it, --dry-run only prints. The timer's unit runs it after the run. No model, no tokens.
-    audit.py crossings [--dry-run] [--force] [--day DATE]  the daily line of cross-board requests and board-rule refusals (tools/crossing_report.py): yesterday, over every board's access log, sent once to
+    audit.py crossings [--dry-run] [--force] [--day DATE]  the daily line of cross-board requests, requests that could not be filed, and board-rule refusals (tools/crossing_report.py): yesterday, over every board's access log, sent once to
                               [crossing_report] to (default [audit] summary_to) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
     audit.py next-check [--line|--json]   the open items that break the Next rules N1 to N7 (tools/next_report.py): read only, the
                               audit agent lists each as a finding of the category `next rules`. Closed items are left as they are. No model, no tokens.
@@ -76,6 +76,7 @@ REGISTRY_ENV = "STACKSHOT_AUDIT_REGISTRY"      # "1" in the environment of a run
 HERE = _paths.ROOT
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
+from stackshot.core import proc as _proc  # noqa: E402
 
 FINDINGS_LOG = "findings-log.jsonl"   # <audit state>/findings-log.jsonl: audit_run.log_findings appends to it, audit_overview reads it
 RUNNING_MAX = 2 * 3600            # s: an unfinished record older than this is a crashed run
@@ -217,8 +218,8 @@ def _push(agent: str, text: str) -> tuple[bool, str]:
     """One line to the agent through push.py (the message source, as the wake pass sends). → (delivered, push.py's answer:
     its last stdout line, and its last stderr line when there is one)."""
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", "stackshot audit", agent, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", "stackshot audit", agent, text], text=True, timeout=110,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         out = (r.stdout.strip().splitlines() or [""])[-1]
         err = (r.stderr.strip().splitlines() or [""])[-1]
     except subprocess.TimeoutExpired:
