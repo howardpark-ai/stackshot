@@ -38,7 +38,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
-from stackshot.service.items import readable_rows
+from stackshot.service.items import open_items
 from stackshot.model.item import is_open, meta_of
 
 
@@ -117,8 +117,8 @@ def _terminal_bullets(*lines: str) -> str:
 
 def _terminal_open_items(session: str) -> list[str]:
     """The ids of the open items marked as `session`'s terminal prompt (read through the store's cached reader, so a file not written since is not read again)."""
-    marked = ((gid, it, str((meta_of(it)).get("terminal_prompt") or "")) for gid, _p, it in readable_rows(open_only=True))
-    return [gid for gid, it, mark in marked if is_open(it) and mark and _terminal_same(mark, session)]
+    marked = ((gid, str((meta_of(it)).get("terminal_prompt") or "")) for gid, _p, it in open_items())
+    return [gid for gid, mark in marked if mark and _terminal_same(mark, session)]
 
 
 def _filed_here(found: list[str], machine: str) -> list[str]:

@@ -30,7 +30,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
-from stackshot.service.items import readable_rows
+from stackshot.service.items import open_items
 from stackshot.model.item import is_open, meta_of
 
 
@@ -79,7 +79,7 @@ def _jobgap_mark(timer: str, code: str) -> str:
 
 def _jobgap_open_items(mark: str) -> list[str]:
     """The ids of the open items marked as this (timer, code)'s gap (read through the store's cached reader, so a file not written since is not read again)."""
-    return [gid for gid, _p, it in readable_rows(open_only=True) if is_open(it) and str((meta_of(it)).get("job_gap") or "") == mark]
+    return [gid for gid, _p, it in open_items() if str((meta_of(it)).get("job_gap") or "") == mark]
 
 
 def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

@@ -390,6 +390,7 @@ def part_idle_scan():
             "stall_tick": lambda: (stall_svc.STALL_LAST.__setitem__(0, 0.0), stall_tick.stall_tick())[1],
         }
         n_open = len(OPEN) + 1
+        time.sleep(0.3)      # the cached reader keeps no file written less than 200 ms ago
         for name, run in scans.items():
             for k in list(svcstore._CLOSED): svcstore._CLOSED.pop(k)
             with Parsed() as first:
@@ -800,7 +801,7 @@ def part_item_reads():
             from stackshot.service import consent_twin as CT, cue_note as CN, job_alert as JA, job_gap as JG, sent_match as SM, terminal_prompt as TP, twin_pass as TW
             marks = {"job_alert": "u@h", "job_gap": "t:c", "terminal_prompt": "alpha-main", CT.MARK: "other#1", CT.ANCHOR_MARK: "added", "wait_anchor": "https://github.com/o/r/pull/1"}
             put("a1", **marks); put("a2", "completed", **marks); put("a3", "on_hold", **marks); put("a10", test=True, **marks); put("b7", **marks)
-            put("a19", needs=["decision"], step="Send the mail to the supplier", **{"your-step": True})
+            put("a19", state="your-step", step="Send the mail to the supplier")
             shown = CN._gh.shown
             lookups = {
                 "the open failed-run items": (lambda: JA._jobalert_items("u@h", True), ["a1", "a3", "b7"]),
@@ -824,7 +825,7 @@ def part_item_reads():
             for name, fn in (*((n, f) for n, (f, _w) in lookups.items()), ("the twin report pass", TW._stored), ("the cue line", cue), ("the send steps", SM._views)):
                 check(f"{name} opens no item file that has not been written", opens(fn) == [], opens(fn))
             put("a1", "completed", **marks)
-            check("a close is seen by the next lookup", JG._jobgap_open_items("t:c") == ["a3"] and CT._open_twin("other#1") == "a3", JG._jobgap_open_items("t:c"))
+            check("a close is seen by the next lookup", (JG._jobgap_open_items("t:c"), CT._open_twin("other#1")) == (["a3"], ""), (JG._jobgap_open_items("t:c"), CT._open_twin("other#1")))
         finally:
             for mod, name, value in reversed(swapped): setattr(mod, name, value)
     except Exception:

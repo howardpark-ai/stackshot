@@ -57,6 +57,7 @@ from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.service.items import readable_rows
+from stackshot.service.store import _legacy_hold
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_open as item_is_open, meta_of
 
@@ -113,7 +114,12 @@ def _jobalert_mark(unit: str, host: str) -> str:
 
 def _jobalert_items(mark: str, is_open: bool) -> list[str]:
     """The ids of the items marked as this (unit, host)'s failed run, the open ones or the others (read through the store's cached reader, so a file not written since is not read again). The key is the item's own: it survives a restart."""
-    return [gid for gid, _p, it in readable_rows(open_only=is_open) if item_is_open(it) == is_open and str((meta_of(it)).get("job_alert") or "") == mark]
+    out = []
+    for gid, _p, it in readable_rows(open_only=is_open):
+        _legacy_hold(it)                         # the retired status of a hold is an open item
+        if item_is_open(it) == is_open and str((meta_of(it)).get("job_alert") or "") == mark:
+            out.append(gid)
+    return out
 
 
 def _jobalert_open_items(mark: str) -> list[str]:
