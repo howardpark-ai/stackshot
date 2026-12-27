@@ -2,7 +2,7 @@
 
 A notice for the owner (a close with his words on it, a decision asked of him, a due date within a day) used
 to reach him as a `[for <owner>]` message to a front agent, which cost that agent a turn and him a place in a chat. It is now a
-row in this list: the board's "For you" section shows it newest first, and `client.py get for-you` returns it as JSON for
+row in this list: `client.py get for-you` returns it newest first as JSON for
 the fleet tool's items sheet. A message a session sends on purpose with the mark (asking for a decision or a go-ahead) is not touched.
 
 What is stored, in one small JSON file in the state dir (<state>/for-you.json), written atomically by service/foryou.py (which owns the file, its lock and the clock):

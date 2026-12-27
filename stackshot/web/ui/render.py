@@ -15,7 +15,7 @@ from stackshot.web.ui import canvas as _ui_canvas   # the item's canvases, drawn
 from stackshot.web.ui.render_css import (_ISTRIP_CSS, _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _ABOX_CSS, _MFILES_CSS, _CARDS_CSS,
     _MACH_CSS, _AUDITS_CSS, _RUN_CSS)   # the page CSS constants (render_css.py), under the names this module always had
 from stackshot.web.ui.render_js import (_THEME_KEY, _THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS, _STAMP_JS, _COPY_JS,
-    _SAID_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _FORYOU_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
+    _SAID_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
     _PANEL_DOCK_PX, _AUDIT_GROUPS, _AUDIT_NOTES)   # the page scripts and head blocks (render_js.py), under the names this module always had
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
 from stackshot.web.ui.render_text import (split_outside, next_steps, sentences, nested_html, _sent, when_words, age_words, link_label, m_link, anchor_key, dur, ago,
@@ -84,7 +84,6 @@ from stackshot.web import uiprefs as _up   # the signed-in person's panel order 
 from stackshot.web import wait_words as _ww   # the server's own wait question and its buttons, drawn in the reader's language
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web.i18n import t as _t
-from stackshot.service import foryou as _fy  # the For you list's file: rows for what the owner should see, newest first (service/foryou.py)
 from stackshot.service import machines_panel as _mpanel  # the Machines panel's rows from the machine list a fleet manager posts, only while one is paired (service/machines_panel.py)
 from stackshot.service import landed as _ldsvc  # the Landed list's file: the closes of agents that the owner did not make, and which he has cleared (service/landed.py)
 from stackshot.notify import landed as _ld  # the Landed list's rules: its outcomes, its keys and how long a record is kept (notify/landed.py)
@@ -108,16 +107,11 @@ from stackshot.web.ui.render_parts import (_AGE_LABEL, LIST_ORDER, fleet_names, 
     question_ref, _ref_field, _cards_html, row_scripts, _VOLATILE, _fp, _blk_fp, _num_ok, _run_stale_s, NO_AGENT, WATCH, HISTORY_CAP, HIST_NEXT_CLIP, _SENT_KEYS, _SENT,
     _SENT_SHARED)   # the shared tables and helpers (render_parts.py), under the names this module always had
 from stackshot.web.ui.render_lookup import LookupMixin   # the board's names and small lookups: the movers and sessions, the mentions and the Markdown lines, a project's labels and anchors, the History's tags
-from stackshot.web.ui.render_item import ItemMixin   # the item page: its History and log, the answer, files, For you and Sent blocks, the owner and mover rows, the page itself and its wait and more blocks
+from stackshot.web.ui.render_item import ItemMixin   # the item page: its History and log, the answer, files, Sent blocks, the owner and mover rows, the page itself and its wait and more blocks
 from stackshot.web.ui.render_brief import BriefMixin   # the brief and board.md text, the page's stylesheet, the audit line and the machine notes
 from stackshot.web.ui.render_home import HomeMixin   # the home page's lists and rows: the decision, step, ask, wait and draft rows, the counts, the Closed and Landed pages
 from stackshot.web.ui.render_panel import PanelMixin   # the project page's parts, Projects, the audits, the page header and the summary panel's blocks
 _OWNER = _members.first().name   # whom a Next line addresses with "<owner>:"
-# The board page does not show the For you section: it is hidden until its redesign, because as it stands it is nearly unusable.
-# Display only: the rows are still recorded
-# (notify/foryou.py, for-you.json), the server's routes and `client.py get for-you` are unchanged, and for_you_html() / _FORYOU_JS stay below. True brings
-# the section back, in the page, the in-place block set and the seen script. Read only where the board page is assembled (Board.html / _page).
-_SHOW_FOR_YOU = False
 
 
 
@@ -320,11 +314,11 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         # The home page on the item model: every open item is in exactly one of four lists, Your move, On agent, Queued for release and Waiting, under their counts
         # where the state tiles were; the Task board (project index) moved to the Projects page and Completed to the Landed page. The tiles, "Need your call (agents)" (its audit and
         # provision lines stay, as a status block), the Needs your call, On others and On agent sections and the "Parked on an outside event" block are gone: the rows they
-        # held are in the lists (a wait that stands on a real-world date is a Waiting row with its basis). For you was already hidden (_SHOW_FOR_YOU).
+        # held are in the lists (a wait that stands on a real-world date is a Waiting row with its basis).
         lists = self.home_lists()
         status = self.provision_html()      # the "Provision needed" note; the daily audit's line moved into the side panel's Audit section, kept current by _AUDIT_JS
         # the page's top-level blocks, in order (the in-place update swaps these one by one; see _LIVE_JS)
-        BL = {"counts": self.home_counts(lists), "status": f'<div id="status">{status}</div>', "for-you": self.for_you_html() if _SHOW_FOR_YOU else "",
+        BL = {"counts": self.home_counts(lists), "status": f'<div id="status">{status}</div>',
               "your-move": self.home_section("your-move", _ui.title(_ui.YOUR_MOVE), lists[_home.YOUR_MOVE], _home.YOUR_MOVE, _t("home.empty.your_move")),
               "agents-at-work": self.home_section("agents-at-work", _ui.title(_ui.AGENT), lists[_home.AGENTS], _home.AGENTS, _t("home.empty.agents")),
               "queued-release": self.home_section("queued-release", _ui.title(_ui.RELEASE), lists[RELEASE_LIST], RELEASE_LIST, _t("home.empty.release")),
@@ -346,7 +340,6 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><meta name="stackshot-rendered" content="{ts}"><meta name="stackshot-shell" content="{shell}"><meta name="stackshot-blocks" content="{blocks}"><title>{esc(TITLE)}</title><link rel="icon" href="{icon_href('favicon.svg')}" type="image/svg+xml">{_font_link}{_THEME_HEAD}{_FOLD_HEAD}{_APP_HEAD}{_brief.HEAD}<style>{css}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}
 {self.page_header(counts=BL["counts"], h1=True, conn=conn, rstamp=rstamp)}
 {BL["status"]}
-{BL["for-you"]}
 {BL["your-move"]}
 {BL["agents-at-work"]}
 {BL["queued-release"]}
@@ -386,7 +379,6 @@ var t=c.querySelector('[data-ts]');if(t&&v.ts){{t.setAttribute('data-ts',v.ts);t
 var y=c.querySelector('.rtype');if(y&&v.type)y.textContent=v.type}});tick()}}
 rcv();document.addEventListener('stackshot:live',function(e){{rap(e.detail.rcv)}});document.addEventListener('stackshot:swapped',function(){{tick();rcv()}});}})();
 {_AUDIT_JS}
-{_FORYOU_JS if _SHOW_FOR_YOU else ''}
 {_LIVE_JS}
 </script>
 {_THEME_JS}
