@@ -2,7 +2,7 @@
 is a database read). Only the role words that name the person ask, when a row needs them.
 
 Fixture data, no live store, no network, no server socket.    tests/run-suite pages_import_owner        → exit 0 / 1"""
-import os, sys, pathlib
+import os, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
