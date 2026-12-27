@@ -616,6 +616,9 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
             rel = str(path.relative_to(web))
             if not ok and (rel, fn) not in WHY and (rel, "") not in WHY: found.append((rel, node.lineno, node.value[:60]))
     for f in sorted(web.rglob("*.py")): scan(f)
+    for f in sorted(web.rglob("*.js")):      # the page scripts kept as files (web/ui/static/): no syntax tree, so line by line, comment lines aside
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if BARE.search(line) and not line.lstrip().startswith("//"): found.append((str(f.relative_to(web)), n, line.strip()[:60]))
     check("no file under stackshot/web/ writes a bare /items/ outside under() (a place that is right has its reason in WHY here)", found == [], found)
     check("the grep finds what it should: an under() and a reason in this tree", sum(1 for f in web.rglob("*.py") for _ in re.finditer(r'under\(_gh\.item_(?:path|page)\(', f.read_text(encoding="utf-8"))) >= 5)   # the pages' addresses come from the one builder (ghsync.item_page), under the prefix
 
