@@ -878,6 +878,9 @@ df = tmp / "dfbin" / "df"
 df.write_text(f"#!{sys.executable}\nimport os, sys\nfree = os.environ.get('FAKE_FREE_' + ('BACKING' if sys.argv[-1] == '/srv/drive' else 'TMP'), '')\n"
               "if not free: sys.exit(1)\nprint('Filesystem 1024-blocks Used Available Capacity Mounted')\nprint('d 1 1', int(free) * 1048576, '1% /')\n")
 df.chmod(0o755)
+# the kernel's release says whether this is WSL, and under WSL the mount table says which paths are Windows drives
+for f, text in (("uname", 'echo "${FAKE_RELEASE:-6.8.0-generic}"'), ("findmnt", "printf '%s\\n' \"${FAKE_MOUNTS:-}\"")):
+    (tmp / "dfbin" / f).write_text(f"#!/bin/sh\n{text}\n"); (tmp / "dfbin" / f).chmod(0o755)
 
 
 RUNS = tmp / "runs"; RUNS.mkdir()      # the script counts the runs in this folder, not the ones up on the machine under test
@@ -912,6 +915,22 @@ rc, out = preflight("100", "500", TESTVM_RESERVE_GIB="100")
 check("test VM: the reserve can be set", rc == 77 and "124 GiB is needed" in out, out)
 rc, out = preflight("500", "500", TESTVM_MEM="lots")
 check("test VM: a size that is not one is refused", rc == 77 and "memory size" in out, out)
+
+# under WSL: /mnt/c need not be the C: drive, so the drive is found in the mount table. A backslash shows there as \x5c
+WSL = {"FAKE_RELEASE": "6.6.0-microsoft-standard-WSL2", "FAKE_MOUNTS": "\n".join((
+    "/ ext4 /dev/sdd", "/usr/lib/wsl/drivers 9p drivers", "/srv/other 9p D:\\x5c", "/srv/drive 9p C:\\x5c"))}
+rc, out = preflight("500", "1", TESTVM_BACKING="", **WSL)
+check("test VM under WSL: the mount of the C: drive is found and its free space checked", rc == 77 and "/srv/drive has 1 GiB free" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="", **{**WSL, "FAKE_MOUNTS": "/ ext4 /dev/sdd\n/srv/drive drvfs C:"})
+check("... also where it is mounted as drvfs", rc == 0 and "/srv/drive" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="/mnt/c", **WSL)
+check("test VM under WSL: a path that is not a drive mount is refused", rc == 77 and "/mnt/c is not the mount point of a Windows drive" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="/srv/drive", **{**WSL, "FAKE_MOUNTS": WSL["FAKE_MOUNTS"] + "\n/srv/drive tmpfs none"})
+check("... and so is a drive mount with another filesystem mounted over it", rc == 77 and "not the mount point" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="/srv/other", **WSL)
+check("test VM under WSL: another drive can be named", rc == 0 and "/srv/other" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="", **{**WSL, "FAKE_MOUNTS": "/ ext4 /dev/sdd\n/srv/other 9p D:\\x5c"})
+check("test VM under WSL: with no mount of the C: drive the run is refused", rc == 77 and "no mount of the C: drive" in out, (rc, out))
 
 # an import is checked before anything is written: the operator's key, the sums, the sizes in the definition
 export = tmp / "export"; export.mkdir()
