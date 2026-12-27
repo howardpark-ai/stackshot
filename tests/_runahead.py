@@ -28,7 +28,7 @@ STATEFUL_KW = {"reuse", "lockhook", "side"}   # a call with one of these continu
 READERS = {"check", "len", "any", "all", "sorted", "set", "list", "tuple", "dict", "sum", "str", "int", "oct", "repr", "min", "max", "range", "enumerate", "zip", "isinstance", "bool", "abs",
            # the suites' own readers of a result (each only reads the folder of the result it is given)
            "gl", "at_gh", "at_has", "regen_calls", "red", "lock_views", "enqueues", "deletes", "refchecks", "merges", "plain_merges", "lock_free", "at", "recycled", "pick_reads",
-           "prlog", "glog", "handed", "started_args", "pr_reads", "run_lists", "fetches", "gh_checks", "wait_", "paused_group", "polls_over", "QF"}
+           "check_run", "matrix_rollup", "prlog", "glog", "handed", "started_args", "pr_reads", "run_lists", "fetches", "gh_checks", "wait_", "paused_group", "polls_over", "QF"}
 READER_ATTRS = {"startswith", "endswith", "count", "index", "split", "splitlines", "rstrip", "lstrip", "strip", "join", "replace", "exists", "is_dir", "is_file", "read_text", "read_bytes",
                 "stat", "glob", "iterdir", "joinpath", "isdigit", "get", "search", "match", "lower", "upper", "format", "keys", "values", "items", "partition"}
 READER_DOTTED = {"re.search", "re.match", "re.findall", "os.path.exists", "os.path.join", "os.path.isdir", "_scratch.mkdtemp", "json.dumps", "json.loads", "pathlib.Path", "_h.without_coverage"}
@@ -98,7 +98,7 @@ def _inert(st):
 
 
 class RunAhead:
-    def __init__(self, run, workers, ahead=8):
+    def __init__(self, run, workers, ahead=32):   # well past the workers: the suite reads results in order, so one long scenario must not leave the other threads idle
         self.run, self.ahead = run, ahead
         self.lock, self.tl = threading.Lock(), threading.local()
         self.futs = {}      # key of a call -> the started runs of it, oldest first

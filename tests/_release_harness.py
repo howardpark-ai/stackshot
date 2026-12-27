@@ -811,7 +811,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if hold is not None:
         (d / "releases").mkdir(exist_ok=True); held = open(d / "releases/deploy.lock", "w"); fcntl.flock(held, fcntl.LOCK_EX)
         if hold == "until-waiting":   # never a fixed time: a slow start (a measured run under strace) would reach the lock after it was let go
-            def unhold(logs=(d / "releases" / f"pr-{pr}.log",), end=time.time() + 60):
+            def unhold(logs=(d / "releases" / f"pr-{pr}.log", d / "releases" / f"group-{pr}.log"), end=time.time() + 60):   # a group release writes its wait to the lead's group log
                 while time.time() < end and not any("another release holds the deploy lock; waiting" in (l.read_text() if l.exists() else "") for l in logs): time.sleep(0.05)
                 time.sleep(0.3)
                 if lockhook: lockhook(d)

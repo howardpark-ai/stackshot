@@ -175,7 +175,7 @@ check("PR checks: no salamander on PATH: the GitHub read every cycle, nothing el
       s["rc"] == 0 and s["deployed"] and s["sleeps"] == ["20"] and pr_reads(s) == 2 and not s["sal"] and "ci-runs file" not in s["log"], (s["rc"], s["sleeps"], s["gh"], s["sal"]))
 s = scenario("pr-wait-poller-off", merge="ok", salamander="running", checks="pending,pass", extra={"RELEASE_CIRUNS_MAX_AGE": "0"})
 check("RELEASE_CIRUNS_MAX_AGE=0: the poller is never asked, the GitHub read every cycle", s["rc"] == 0 and pr_reads(s) == 2 and not s["sal"], (s["gh"], s["sal"]))
-s = scenario("pr-wait-poller-dated", merge="ok", salamander="running", checks="pending,pass", extra={"RELEASE_CIRUNS_MAX_AGE": "30"})
+s = scenario("pr-wait-poller-dated", merge="ok", salamander="running,completed", checks="pending,pass", extra={"RELEASE_CIRUNS_MAX_AGE": "30"})
 check("RELEASE_CIRUNS_MAX_AGE is the --max-age handed to salamander", s["sal"] and s["sal"][0] == SAL_ARGS.replace("--max-age 120", "--max-age 30"), s["sal"][:1])
 
 # main's wait, the old path (3b): sequence of the stub's answers is the PR wait's first (one call), then one per look at main's run
