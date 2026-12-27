@@ -2,7 +2,7 @@
 """tools/tool_text.py — the tool-text gates (the owner's rule: a tool's text changes in the same release as the tool).
 
 What a session learns a stackshot tool from is its name, its parameters, its description and the fixed labels of the lines it returns. This file keeps
-that text in one committed snapshot, tests/tool_text.snapshot.json, and holds three gates over it:
+that text in one committed snapshot, the folder tests/tool_text.snapshot/ (one file per tool, stackshot/web/snapshot_dir.py), and holds three gates over it:
 
     python3 tools/tool_text.py dump                    print the live text (what the server registers, as a snapshot)
     python3 tools/tool_text.py check                   exit 1, with a readable diff, when the live text differs from the snapshot; exit 2 when it cannot run
@@ -13,7 +13,7 @@ that text in one committed snapshot, tests/tool_text.snapshot.json, and holds th
     python3 tools/tool_text.py summary [--base REV]    the line the brief will carry for the change from REV (default origin/main) to the working copy
     python3 tools/tool_text.py record                  the server's own release mark by hand (whatschanged.record): normally the server's start does it
 
-The snapshot (a JSON, sorted keys, whitespace normalised): for the connector its `instructions` and its resources; for every tool the server registers its
+The snapshot (JSON files, sorted keys, whitespace normalised): for the connector its `instructions` and its resources; for every tool the server registers its
 `description` as served, its `parameters` (type, required, default, description, by name), and, for get, brief, create, update, message and complete,
 the `labels` of the lines it returns.
 
@@ -50,7 +50,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-SNAPSHOT_REL = "tests/tool_text.snapshot.json"
+SNAPSHOT_REL = "tests/tool_text.snapshot"
+OLD_SNAPSHOT_REL = SNAPSHOT_REL + ".json"      # the one file a revision from before the split holds
 SNAPSHOT = ROOT / SNAPSHOT_REL
 FORMAT = 1
 REFRESH = "python3 tools/tool_text.py update"
@@ -307,15 +308,36 @@ def live_snapshot() -> dict[str, Any]:
     return {"format": FORMAT, "instructions": norm(server.mcp.instructions), "resources": res, "tools": tools}
 
 
+def snapshot_dir() -> Any:
+    """stackshot/web/snapshot_dir.py, imported when asked for: `check` must still answer "cannot run" from a copy of this file alone."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from stackshot.web import snapshot_dir as module   # noqa: PLC0415
+    return module
+
+
 def render(snap: dict[str, Any]) -> str:
-    return json.dumps(snap, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    return snapshot_dir().render(snap)
 
 
 def stored(path: Path = SNAPSHOT) -> dict[str, Any] | None:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return snapshot_dir().read(path)
     except (OSError, ValueError):
         return None
+
+
+def snapshot_at(root: Path, rev: str) -> Any:
+    """The snapshot of revision `rev` (the folder, else the one file of before the split): None when it has neither; the files' own texts when they do not parse."""
+    listed = (git(root, "ls-tree", "--name-only", rev, "--", SNAPSHOT_REL + "/") or "").split("\n")
+    texts = {f.rsplit("/", 1)[-1]: git(root, "show", f"{rev}:{f}") or "" for f in listed if f.endswith(".json")}
+    try:
+        if texts:
+            return snapshot_dir().join(texts)
+        old = git(root, "show", f"{rev}:{OLD_SNAPSHOT_REL}")
+        return None if old is None else json.loads(old)
+    except ValueError:
+        return texts or old
 
 
 # ---------------------------------------------------------------- the readable diff
@@ -377,12 +399,20 @@ def diff_lines(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
 def check_report(live: dict[str, Any], kept: dict[str, Any] | None) -> list[str]:
     """[] when the snapshot is the live text; else what to read and the command that refreshes it."""
     if kept is None:
-        return [f"{SNAPSHOT_REL} is missing or not JSON.", f"Create it:  {REFRESH}"]
+        return [f"{SNAPSHOT_REL}/ is missing or not JSON.", f"Create it:  {REFRESH}"]
     if kept == live and render(kept) == render(live):
         return []
-    return ["The tools' text differs from tests/tool_text.snapshot.json (a tool's text changes in the same release as the tool):", ""] + diff_lines(kept, live) + [
+    return ["The tools' text differs from tests/tool_text.snapshot/ (a tool's text changes in the same release as the tool):", ""] + diff_lines(kept, live) + [
         "", "If the change is meant (it is what the PR is for), refresh the snapshot and commit it with the change:", f"    {REFRESH}",
         "If it is not, the tool's code or text moved by accident."]
+
+
+def check_path(live: dict[str, Any], path: Path) -> list[str]:
+    """check_report of the snapshot at `path`; a folder must also hold exactly the files, byte for byte, that `update` writes."""
+    rep = check_report(live, stored(path))
+    if not rep and path.is_dir() and snapshot_dir().files(path) != snapshot_dir().parts(live):
+        rep = [f"{SNAPSHOT_REL}/ holds the live text in other bytes than its generator writes.", f"Refresh it:  {REFRESH}"]
+    return rep
 
 
 # ---------------------------------------------------------------- the touched-tool check
@@ -465,7 +495,7 @@ def changed_since(root: Path, base: str, head: str, exact: bool = False) -> tupl
 
 def touched(root: Path, base: str, head: str, body: str, exact: bool = False) -> tuple[int, list[str]]:
     mb, changed = changed_since(root, base, head, exact)
-    snap_b, snap_h = git(root, "show", f"{mb}:{SNAPSHOT_REL}"), git(root, "show", f"{head}:{SNAPSHOT_REL}")
+    snap_b, snap_h = snapshot_at(root, mb), snapshot_at(root, head)
     if not changed:
         return 0, ["tool-text: this change touches no tool function and no output helper."]
     if snap_b != snap_h:
@@ -475,7 +505,7 @@ def touched(root: Path, base: str, head: str, body: str, exact: bool = False) ->
     if m and real_reason(m.group(1)):
         return 0, [f"tool-text: {len(changed)} tool function(s) or output helper(s) changed with the snapshot unchanged, declared by the PR body:",
                    f"    tool-text: unchanged: {m.group(1)}"] + [f"  {c}" for c in changed]
-    out = ["tool-text: a tool function or an output helper changed its body and tests/tool_text.snapshot.json did not change with it.", ""]
+    out = ["tool-text: a tool function or an output helper changed its body and tests/tool_text.snapshot/ did not change with it.", ""]
     if placeholder:
         out += ["The PR body has a `tool-text: unchanged:` line, but its reason is still the template's placeholder; write the reason itself.", ""]
     return 1, out + ["Changed:"] + [f"  {c}" for c in changed] + ["",
@@ -514,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("dump")
     for c in ("check", "update"):
-        sub.add_parser(c).add_argument("--snapshot", type=Path, default=SNAPSHOT, help=f"the file to compare with or write (default {SNAPSHOT_REL})")
+        sub.add_parser(c).add_argument("--snapshot", type=Path, default=SNAPSHOT, help=f"the folder to compare with or write (default {SNAPSHOT_REL})")
     t = sub.add_parser("touched")
     t.add_argument("--base", required=True)
     t.add_argument("--head", required=True)
@@ -533,7 +563,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(ROOT))
     if a.cmd == "summary":
         from stackshot.web import whatschanged   # noqa: PLC0415
-        old = json.loads(git(ROOT, "show", f"{a.base}:{SNAPSHOT_REL}") or "{}")
+        old = snapshot_at(ROOT, a.base) or {}
         print(whatschanged.summarize(old, stored() or {}) or "(no change in the tools' text)")
         return 0
     if a.cmd == "record":
@@ -552,10 +582,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "dump":
         sys.stdout.write(render(live))
     elif a.cmd == "update":
-        a.snapshot.write_text(render(live), encoding="utf-8")
+        snapshot_dir().write(a.snapshot, live)
         print(f"wrote {a.snapshot}: {len(live['tools'])} tools")
     else:
-        rep = check_report(live, stored(a.snapshot))
+        rep = check_path(live, a.snapshot)
         print("\n".join(rep) if rep else f"ok: {a.snapshot} is the live text ({len(live['tools'])} tools)")
         rc = 1 if rep else 0
     sys.stdout.flush()

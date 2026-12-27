@@ -262,7 +262,8 @@ check("needs: a user-facing agent is still refused there", "is a user-facing age
 form = _wt_text._MODEL_FORM
 check("tool text: mover and then say a front agent is named only by itself and another session's write is refused", "the front agent (the one session" in form and "only by itself" in form and "gets the project's builder instead" in form and "then=<front agent> from another session is refused while the board's `back` field is set, else gets the builder the same way" in form, form[:800])
 
-snap = json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))
+from stackshot.web import snapshot_dir
+snap = snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))
 snap_s = json.dumps(snap)
 check("tool text: the mover and then parameters of create and update carry the fix (snapshot)", snap_s.count("from another session that sets mover=<front agent> gets the project's builder instead") >= 2
       and snap_s.count("from another session that sets then=<front agent> gets the project's builder instead") >= 2, snap_s[:300])
@@ -270,8 +271,9 @@ check("tool text: the mover and then parameters of create and update carry the f
 check("tool text: the old name post_wake_mover is gone, and mover carries the front-agent rule", "post_wake_mover" not in form and "the front agent (the one session" in form, form[:200])
 check("tool text: update's own hand-over sentence says a front agent is not told and the builder is used", "an update from another session that sets mover or then to a front agent gets the project's builder instead" in _wt_update._UPDATE_DESC, _wt_update._UPDATE_DESC[:200])
 
+from stackshot.web import snapshot_dir
 check("tool text: the snapshot of create and update has no post_wake_mover parameter",
-      "post_wake_mover" not in json.dumps(json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))))
+      "post_wake_mover" not in json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))))
 
 _cdecl = _wt_create._CREATE_DESC
 check("tool text: create's own description says another session's front-agent mover or then gets the builder",

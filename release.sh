@@ -451,7 +451,7 @@ session_need() {
     case "$1" in
         client/hooks/session-start.sh)
             printf 'recycle\tthe SessionStart hook: what it prints enters a session once, at its start' ;;
-        tests/tool_text.snapshot.json)
+        tests/tool_text.snapshot/*)
             printf 'notice\tthe tools'"'"' text: a session learned the tools when it connected, and a recycle does not deliver a change (claude.ai refreshes its tool list within about a day)' ;;
         stackshot/model/next_rules.py|stackshot/model/model_guards.py|stackshot/model/owner_steps.py|stackshot/model/bullet_text.py)
             printf 'notice\ta write rule the server enforces on a session'"'"'s writes, read fresh at each write' ;;

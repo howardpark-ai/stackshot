@@ -98,7 +98,7 @@ allow = [
     # tools/refusal_report.py: two keys of its hint table are the message tool's refusal kinds as the call log stores them (service/messaging.py), each the whole string.
     "=message: unmarked-not-for-owner",
     "=message: question-from-owner",
-    # tests/tool_text.snapshot.json is the tool text rendered on the example config, where the instance's person is the placeholder "the owner". Each phrase is a sentence of the tools' text as it renders, where "the owner" stands for the person the board is for.
+    # tests/tool_text.snapshot/ is the tool text rendered on the example config, where the instance's person is the placeholder "the owner". Each phrase is a sentence of the tools' text as it renders, where "the owner" stands for the person the board is for.
     "`the owner:`",
     "`- the owner: …`",
     "\"the owner to …\"",
@@ -290,7 +290,7 @@ use = "`subject_faults` refuses a long or cut subject; `fit_subject` says a serv
 allow = []
 
 [[scan]]
-files = ["*.py", "anchorhub/*.py", "tests/tool_text.snapshot.json"]
+files = ["*.py", "anchorhub/*.py", "tests/tool_text.snapshot/*.json"]
 skip_keys = ["name", "type"]
 
 [[scan]]

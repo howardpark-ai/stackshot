@@ -108,14 +108,14 @@ terms, scans = rt.load(pathlib.Path(SCR, "retired_terms.toml"))
 byname = {t.retired: t for t in terms}
 check("the live list names owner (mover), keeper of record (mover, then, created by) and steward (the router), each with its replacement", {"owner", "keeper of record", "steward"} <= set(byname) and "mover" in byname["owner"].use and "created by" in byname["keeper of record"].use and "router" in byname["steward"].use, [(t.retired, t.use) for t in terms])
 scanned = " ".join(f for sc in scans for f in sc.get("files", []))
-check("the live scan reads the tools' text snapshot, the root scripts' strings, the package's modules (stackshot/**/*.py) and the guides (docs/*.md)", "tests/tool_text.snapshot.json" in scanned and "*.py" in scanned and "stackshot/**/*.py" in scanned and "docs/*.md" in scanned, scanned)
+check("the live scan reads the tools' text snapshot, the root scripts' strings, the package's modules (stackshot/**/*.py) and the guides (docs/*.md)", "tests/tool_text.snapshot/*.json" in scanned and "*.py" in scanned and "stackshot/**/*.py" in scanned and "docs/*.md" in scanned, scanned)
 planted = T / "plant"; planted.mkdir()
 for f in ("pages.py", "client.py", "server.py", "whatschanged.py"):
     (planted / f).write_text('LINE = "hello steward"\n')
-(planted / "tests").mkdir(); (planted / "tests" / "tool_text.snapshot.json").write_text(json.dumps({"tools": {"create": {"description": "the steward"}}}, indent=2) + "\n")
+(planted / "tests" / "tool_text.snapshot").mkdir(parents=True); (planted / "tests" / "tool_text.snapshot" / "create.json").write_text(json.dumps({"tools": {"create": {"description": "the steward"}}}, indent=2) + "\n")
 planted_hits = rt.lint(planted, pathlib.Path(SCR, "retired_terms.toml"))
 check("the live list, run on a tree that plants a retired word in pages.py, client.py, server.py, whatschanged.py and the snapshot, finds all five",
-      sorted(h.file for h in planted_hits) == ["client.py", "pages.py", "server.py", "tests/tool_text.snapshot.json", "whatschanged.py"], [str(h) for h in planted_hits])
+      sorted(h.file for h in planted_hits) == ["client.py", "pages.py", "server.py", "tests/tool_text.snapshot/create.json", "whatschanged.py"], [str(h) for h in planted_hits])
 
 # the paths the REAL repository keeps its text in: a fixture that plants into a path the repository lacks passes while the real scan has a gap, so every planted
 # file here is a path that exists in the repository (asserted), and the live list must reach it
@@ -129,7 +129,7 @@ for rel in REAL:
         got = rt.lint(real_plant, pathlib.Path(SCR, "retired_terms.toml"))
         check(f"the live list finds \"{phrase}\" planted in {rel} (the real path), and only that", len(got) == 1 and got[0].file == rel and got[0].line == 1, [str(h) for h in got])
 # `owner` is skipped in docs/*.md only: the same retired sense planted in a code path of the real repository is a hit (a skip_terms leaking to a code scan, or onto the package scan, would pass it)
-for rel in ("stackshot/web/server.py", "stackshot/cli.py", "stackshot/tools/migrate_model.py", "server.py", "pages.py", "tests/tool_text.snapshot.json", "client/hooks/project-page.sh"):
+for rel in ("stackshot/web/server.py", "stackshot/cli.py", "stackshot/tools/migrate_model.py", "server.py", "pages.py", "tests/tool_text.snapshot/create.json", "client/hooks/project-page.sh"):
     own = T / ("owner-" + rel.replace("/", "_")); (own / rel).parent.mkdir(parents=True)
     (own / rel).write_text(json.dumps({"tools": {"create": {"description": "the item waits on an owner step here"}}}, indent=2) + "\n" if rel.endswith(".json") else 'LINE = "the item waits on an owner step here"\nOK = "a stuck item is a failed wait"\n')
     got = rt.lint(own, pathlib.Path(SCR, "retired_terms.toml"))
@@ -155,10 +155,10 @@ check("the live list names the step form's three retired Send phrases, each with
 for word in STEP_SEND_TERMS:
     plant = T / ("plant-step-" + str(STEP_SEND_TERMS.index(word))); plant.mkdir()
     (plant / "server.py").write_text(f'LINE = "a close drops it, and {word} again"\nOK = "a close drops it, and so does his Done or Send note on the step"\n')
-    (plant / "tests").mkdir(); (plant / "tests" / "tool_text.snapshot.json").write_text(json.dumps({"tools": {"create": {"description": f"text with {word} inside"}}}, indent=2) + "\n")
+    (plant / "tests" / "tool_text.snapshot").mkdir(parents=True); (plant / "tests" / "tool_text.snapshot" / "create.json").write_text(json.dumps({"tools": {"create": {"description": f"text with {word} inside"}}}, indent=2) + "\n")
     got = rt.lint(plant, pathlib.Path(SCR, "retired_terms.toml"))
     check(f"retired: \"{word}\" in a string of server.py and in the tool-text snapshot is a hit (two, one per file), and the two-button wording beside it is not",
-          sorted((h.file, h.term) for h in got) == [("server.py", word), ("tests/tool_text.snapshot.json", word)], [str(h) for h in got])
+          sorted((h.file, h.term) for h in got) == [("server.py", word), ("tests/tool_text.snapshot/create.json", word)], [str(h) for h in got])
 
 # a dated wait is "parked", never "on hold": the live list names the old phrases and says "parked" for each; the allowed uses are the guard's pattern label and the GitHub label's name
 PARK_TERMS = ("on hold", "released from hold", "back from hold", "a hold names what it waits for", "New holds")
@@ -167,10 +167,10 @@ check("the live list names the retired on-hold phrases, each saying what to writ
 for word in PARK_TERMS:
     plant = T / ("plant-park-" + str(PARK_TERMS.index(word))); plant.mkdir()
     (plant / "server.py").write_text(f'LINE = "an item is {word} until Friday"\nOK = "the item is parked until Friday, and a held note waits for its next turn"\n')
-    (plant / "tests").mkdir(); (plant / "tests" / "tool_text.snapshot.json").write_text(json.dumps({"tools": {"get": {"description": f"text with {word} inside"}}}, indent=2) + "\n")
+    (plant / "tests" / "tool_text.snapshot").mkdir(parents=True); (plant / "tests" / "tool_text.snapshot" / "create.json").write_text(json.dumps({"tools": {"get": {"description": f"text with {word} inside"}}}, indent=2) + "\n")
     got = rt.lint(plant, pathlib.Path(SCR, "retired_terms.toml"))
     check(f"retired: \"{word}\" in a string of server.py and in the tool-text snapshot is a hit (two, one per file), and the parked wording beside it is not",
-          sorted((h.file, h.term) for h in got) == [("server.py", word), ("tests/tool_text.snapshot.json", word)], [str(h) for h in got])
+          sorted((h.file, h.term) for h in got) == [("server.py", word), ("tests/tool_text.snapshot/create.json", word)], [str(h) for h in got])
 plant = T / "plant-park-allow"; plant.mkdir()
 (plant / "server.py").write_text('LABEL = ("\\"on hold\\" in next", 1)\nDOC = "the mirror puts no label on it (`on hold` included)"\nBAD = "the item stays on hold"\n')
 got = rt.lint(plant, pathlib.Path(SCR, "retired_terms.toml"))

@@ -903,11 +903,11 @@ check("pick: a file loaded at the session's start picks a recycle, over nothing:
       and "sessions: recycle (from client/hooks/session-start.sh)" in s["msgs"][0] and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["log"], s["msgs"]))
 check("pick: the log lists each changed file with its need", all(t in s["log"] for t in ("recycle  client/hooks/session-start.sh", "nothing  docs/windows.md", "nothing  server.py")), s["log"])
 # a PR that needs a recycle and also a notice does both: a recycle does not deliver a notice's change (the tools' text, the write rules)
-s = scenario("pick-mixed", merge="ok", pickfiles="server.py,stackshot/model/next_rules.py,client/hooks/session-start.sh,tests/tool_text.snapshot.json", notice="notify --all")
+s = scenario("pick-mixed", merge="ok", pickfiles="server.py,stackshot/model/next_rules.py,client/hooks/session-start.sh,tests/tool_text.snapshot/create.json", notice="notify --all")
 check("pick: files that need a recycle and a notice do both: recycle-due on the PR, and [fleet] notice_cmd run with the notice files only, green",
       s["rc"] == 0 and recycled(s) and s["notice"][0] == "--all" and len(s["notice"]) == 2 and s["notice"][1].startswith("release: stackshot PR #23: a change \u2014 ")
-      and "stackshot/model/next_rules.py, tests/tool_text.snapshot.json" in s["notice"][1] and "session-start.sh" not in s["notice"][1] and "a recycle does not deliver it" in s["notice"][1]
-      and "session pick: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py, tests/tool_text.snapshot.json)" in s["log"]
+      and "stackshot/model/next_rules.py, tests/tool_text.snapshot/create.json" in s["notice"][1] and "session-start.sh" not in s["notice"][1] and "a recycle does not deliver it" in s["notice"][1]
+      and "session pick: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py, tests/tool_text.snapshot/create.json)" in s["log"]
       and "sessions: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py" in s["msgs"][0]
       and "notice: sent" in s["msgs"][0] and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["notice"], s["log"], s["msgs"]))
 check("pick: the log lists the notice file and the recycle file with their needs", all(t in s["log"] for t in ("recycle  client/hooks/session-start.sh", "notice   stackshot/model/next_rules.py", "nothing  server.py")), s["log"])
@@ -948,8 +948,8 @@ check("pick: a rules-text file picks a notice: [fleet] notice_cmd runs with one 
       s["rc"] == 0 and not recycled(s) and s["notice"][0] == "--all" and len(s["notice"]) == 2 and s["notice"][1].startswith("release: stackshot PR #23: a change \u2014 stackshot PR #23 is live at ")
       and "stackshot/model/next_rules.py, audit_rubric.txt" in s["notice"][1] and "\n" not in s["notice"][1]
       and "session pick: notice (from stackshot/model/next_rules.py, audit_rubric.txt)" in s["log"] and "notice: sent" in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["notice"], s["log"], s["msgs"]))
-s = scenario("pick-tool-text", merge="ok", pickfiles="server.py,tests/tool_text.snapshot.json", notice="notify")
-check("pick: a change to the tools' text is a notice, never a recycle", s["rc"] == 0 and not recycled(s) and len(s["notice"]) == 1 and "session pick: notice (from tests/tool_text.snapshot.json)" in s["log"], (s["log"], s["notice"]))
+s = scenario("pick-tool-text", merge="ok", pickfiles="server.py,tests/tool_text.snapshot/create.json", notice="notify")
+check("pick: a change to the tools' text is a notice, never a recycle", s["rc"] == 0 and not recycled(s) and len(s["notice"]) == 1 and "session pick: notice (from tests/tool_text.snapshot/create.json)" in s["log"], (s["log"], s["notice"]))
 s = scenario("pick-notice-unset", merge="ok", pickfiles="audit_rubric.txt")
 check("pick: a notice with no [fleet] notice_cmd set logs that none is set and does not fail the release (still green)",
       s["rc"] == 0 and s["deployed"] and "notice: none sent, no [fleet] notice_cmd is set" in s["log"] and not s["notice"]
