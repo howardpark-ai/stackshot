@@ -437,7 +437,11 @@ jobs:
             git fetch --no-tags $deep --refmap= origin "${want:?no base commit for this run}" "$(git rev-parse HEAD)"
             base=$(git rev-parse FETCH_HEAD)
           fi
+          echo "RATCHET_BASE=$base" >> "${GITHUB_ENV:-/dev/null}"   # the type ratchet's step compares with the same commit
           uv run --locked --only-group tests python tools/lint_ratchet.py check --base "$base"
+      # THE TYPE RATCHET (tools/type_ratchet.py): fails on a pyright error in stackshot/model that the base commit does not have.
+      - name: no new type error
+        run: uv run --locked --only-group tests python tools/type_ratchet.py check --base "$RATCHET_BASE"
       # The newest map, which the refresh saved to main's cache (a pull request and an entry read main's cache: a cache saved on a merge-queue ref is not readable from anywhere else): the one the selection steps below pick by.
       - name: the suite map
         uses: actions/cache/restore@v4

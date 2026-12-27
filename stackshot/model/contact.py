@@ -92,7 +92,7 @@ def plan(item: dict[str, Any], *, creator_front: bool, main: str, alive: Callabl
     `creator_front`: the item's creator is a front agent; `main`: the item's project's -main agent ("" when none); `alive(contact)`: the stored contact is still a front agent."""
     if not is_open(item):
         return "", RULE_CLOSED
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     have = str(meta.get(KEY) or "").strip()
     if have and alive(have):
         return "", RULE_HAS
