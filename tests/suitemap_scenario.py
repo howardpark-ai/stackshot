@@ -1623,9 +1623,8 @@ if use_strace:
     check("measure: failing measured again keeps the same carry (the commit of the clean measurement, not of the unclean map)", e4.get("ok") is False and e4.get("carry") == e3.get("carry"), (r.stderr[-400:], e4))
     git("checkout", "-q", "main")
 
-    # a suite that reads every .py file of tests/ is still picked for a new one after `measure --prev` kept its reads past a change that adds a suite file or a *_check.py
-    # (rules 3 and 4: neither reaches a reader). Judged by the map's commit alone, the kept reads lacked that file, so the next helper picked no reader, and the audit
-    # against a map made that way reported no miss
+    # a suite that reads every .py file of tests/ is reached by a new suite file or *_check.py, so `measure --prev` traces it again, and the next new .py file of
+    # tests/ still picks it by the new map
     git("checkout", "-q", "-B", "globs", base)
     write("tests/g_scenario.py", '''
         import glob, os
@@ -1644,8 +1643,8 @@ if use_strace:
         G1 = T / f"g1-{kind}.json"
         r = tool("measure", "--prev", str(G0), "--map", str(G1), "-T", "120", "g", "z")
         g1 = suites_of(G1).get("g", {})
-        check(f"measure --prev: past a change that adds a {kind} file, g keeps its reads, which lack that file, with the `globs` judged when it was traced",
-              r.returncode == 0 and g1.get("traced") == g0.get("traced") and added not in g1.get("whole", [added]) and g1.get("globs") == g0.get("globs") and "tests" in g1.get("globs", []),
+        check(f"measure --prev: a change that adds a {kind} file reaches g, which is traced again: its reads hold that file",
+              r.returncode == 0 and added in g1.get("whole", []) and "tests" in g1.get("globs", []),
               (r.returncode, r.stderr[-800:], g1))
         write("tests/n_helper.py", "N = 1\n"); h2 = commit(f"a helper after the new {kind} file")
         r = tool("select", "--map", str(G1), "--to", h2)
