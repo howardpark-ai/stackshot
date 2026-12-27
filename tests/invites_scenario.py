@@ -283,12 +283,11 @@ def part_file():
     REAL_MEMBERS.unlink()
     check("file: a missing one is refused, not made", isinstance(raised(invites.register, "new@example.com", "alice", S), invites.InviteError) and not REAL_MEMBERS.exists())
     reset_members()
-    real_ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try:
         check("file: the read-only standby changes nothing", isinstance(raised(invites.register, "new@example.com", "alice", S), invites.InviteError) and "new@example.com" not in members())
     finally:
-        _ro.is_read_only = real_ro
+        _ro._reload_for_test(False)
     check("standby: the invite tool is one the standby refuses", "invite" in _middleware._RO_WRITE_TOOLS)
 
     # two changes at once both land
@@ -380,12 +379,11 @@ def part_admit():
     for label, verified in (("false", False), ("the text false", "false"), ("missing", None), ("1", 1), ("yes", "yes")):
         check(f"admit: verified {label} is refused and records nothing", invites.admit("new@example.com", "111", verified) == "unverified" and pin() == "", pin())
     check("admit: no account id is refused and records nothing", invites.admit("new@example.com", "", True) == "unreadable" and invites.admit("new@example.com", 111, True) == "unreadable" and pin() == "")
-    real_ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try:
         check("admit: a first sign-in that cannot be recorded is not let in", invites.admit("new@example.com", "111", True) == "unrecorded" and pin() == "")
     finally:
-        _ro.is_read_only = real_ro
+        _ro._reload_for_test(False)
     check("admit: the first verified sign-in records the account, Google's text true included", invites.admit(" New@Example.com ", "111", "true") == "" and pin() == "111", pin())
     ino = os.stat(REAL_MEMBERS).st_ino
     check("admit: the same account is let in, with nothing written", invites.admit("new@example.com", "111", True) == "" and os.stat(REAL_MEMBERS).st_ino == ino)
@@ -486,12 +484,11 @@ def part_expiry():
     check("expiry: a day that cannot be read ends nothing", invites.admit(new, "111", True) == "")
     since.unlink()
     reset_members({new: {"boards": ["main"], "emails": [new], "invited": {"google_sub": ""}}})
-    real_ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try:
         check("expiry: a read-only copy writes no day and ends nothing", invites.live_since() is None and not since.exists())
     finally:
-        _ro.is_read_only = real_ro
+        _ro._reload_for_test(False)
 
     # an admin's tool: the date in the reply, the waiting list, and nothing written by listing
     reset_members()

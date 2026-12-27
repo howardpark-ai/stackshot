@@ -1776,13 +1776,12 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         check("…and shown with that name", "Answered by Pat &lt;b&gt;, " in frame("a16")[0].text)
 
         # ---- 12. a read-only standby copy
-        real_ro = _ro.is_read_only
-        _ro.is_read_only = lambda: True
+        _ro._reload_for_test(True)
         try:
             res = get("/items/a1/answer-frame")
             check("on a standby copy the frame page keeps its headers under the banner", res.status_code == 200 and framing(res) == FRAMED and res.headers.get("cache-control") == "no-store" and 'id="aframe"' in res.text, (res.status_code, dict(res.headers)))
         finally:
-            _ro.is_read_only = real_ro
+            _ro._reload_for_test(False)
         uiprefs.set_frame_origins(EMAIL, []); uiprefs.set_frame_origins(EMAIL2, [])
         r = get("/items/a1/answer-frame")
         check("the person's list emptied again (read live): the page is gone", r.status_code == 404 and framing(r) == OURS and "zebraword" not in r.text, (r.status_code, framing(r)))
