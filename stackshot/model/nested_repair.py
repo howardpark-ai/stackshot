@@ -70,7 +70,7 @@ def _runs(meta: dict[str, Any], keeper: str) -> list[tuple[int, list[tuple[str, 
     group = {k for k in meta.get("step_lines") or [] if isinstance(k, str)} if str(meta.get("step") or "").strip() else set()
     if not group:
         return []
-    proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
+    proofs = sp if isinstance(sp := meta.get("step_proof"), dict) else {}
     rec = _steps.key(meta.get(_os.KEY)) if _steps.clean(meta.get(_os.KEY)) else ""
 
     def fit(e: str) -> bool:

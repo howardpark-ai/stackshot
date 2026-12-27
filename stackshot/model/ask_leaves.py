@@ -183,7 +183,7 @@ def depends_on(ask: str) -> list[str]:
     return list(dict.fromkeys(c.group(1) for m in hits for c in _CITE_RX.finditer(m.group("a"))))
 
 
-def dropped_deps(ask: str, lookup: Callable[..., tuple | None], ask_at: float | None = None) -> list[tuple[str, float, str]]:
+def dropped_deps(ask: str, lookup: Callable[..., tuple[Any, ...] | None], ask_at: float | None = None) -> list[tuple[str, float, str]]:
     """The items the ask waits on (`depends_on`) that were closed as DROPPED AFTER the ask was written (`ask_at`, the epoch of its record): [(number, closed epoch, how it ended in words)]. None known
     ask time: nothing is found (a drop cannot be compared with a write nobody dated, and an ask written about a dependency that was already dropped is the fallout of it). `lookup(number)` → (status,
     outcome, closed epoch[, label]) of an item, a superseded one followed to the end of its replacement chain; None when it cannot be read (then it is left out)."""
@@ -209,7 +209,7 @@ def notes_since(meta: dict[str, Any], since: float, member: str) -> list[dict[st
     """The comments and step notes of `member` (the one the ask is asked of) made after `since` (an epoch), oldest first: [{ts, kind, text}]. Their answers to a decision are no notes (they closed the
     ask). On a board of several members another member's note is none of these (member_gates.said_by)."""
     out = []
-    for a in meta.get("answers") if isinstance(meta.get("answers"), list) else []:
+    for a in answers if isinstance(answers := meta.get("answers"), list) else []:
         if isinstance(a, dict) and a.get("kind") in ("comment", "step-reply") and float(a.get("ts") or 0) > since and str(a.get("text") or "").strip() and _mgates.said_by(a, member):
             out.append({"ts": float(a["ts"]), "kind": a["kind"], "text": " ".join(str(a["text"]).split())})
     return sorted(out, key=lambda x: x["ts"])
