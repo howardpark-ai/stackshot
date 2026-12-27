@@ -408,7 +408,7 @@ would read differently with the name in its place keeps the line and is listed.
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     sent = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": sent.append((gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg_.CFG.setdefault("model", {})
@@ -1070,7 +1070,7 @@ from stackshot.web.tools import anchors as _wa, route as _wr, update as _wu, cre
 from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
 OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
