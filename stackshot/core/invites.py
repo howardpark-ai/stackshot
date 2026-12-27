@@ -577,6 +577,17 @@ def session_standing(email: str, sub: str, issued: Any = None) -> bool | None:
     return not held or (bool(sub) and all(_pin_of(v) == sub and sub not in _former(v) for v in held))
 
 
+def agent_member_in(path: str, member: str, issued: float) -> bool:
+    """Whether the member `member` (a key of the members of `path`) is in, for an agent key marked as theirs and issued at `issued` (epoch seconds): where the board wrote their entry as an invitation, an account has
+    joined with it, and the key is newer than its cut-off (a removal, or a return from one, ends what was made before). False for a member with no entry, and when the members cannot be read."""
+    try:
+        held = [v for k, v in _document(path).pairs if k.strip() == member]
+    except _files.FileError as e:
+        _log._tell(str(e))
+        return False
+    return bool(held) and all(not isinstance(v, dict) or KEY not in v or (bool(_pin_of(v)) and not _over([v], issued)) for v in held)
+
+
 # ------------------------------------------------------------------------------------------------ registering and removing
 
 def pending(s: Settings) -> list[tuple[str, datetime.datetime | None]]:

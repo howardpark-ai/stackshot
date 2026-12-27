@@ -261,9 +261,6 @@ function agAll(){[].forEach.call(document.querySelectorAll('.abox textarea'),ag)
 document.addEventListener('input',function(e){var t=e.target;if(t&&t.matches&&t.matches('.abox textarea'))ag(t)});
 document.addEventListener('reset',function(){setTimeout(agAll,0)});var agR=0;window.addEventListener('resize',function(){if(agR)return;agR=requestAnimationFrame(function(){agR=0;agAll()})});
 agAll();document.addEventListener('stackshot:swapped',agAll);document.addEventListener('stackshot:inserted',agAll);window.addEventListener('pageshow',agAll)})();"""
-# The For you list's "seen": the form is a plain POST to /for-you/seen that works without script; with script the page
-# sends it as a fetch and drops the row (or every row, for "mark all seen") without leaving the board, and the count with it. One listener on
-# the document, because the in-place update swaps the section's markup. A fetch that fails falls back to the plain form.
 # The answer forms on Your move rows. The board is one static page for every viewer, so a row's form carries no token and is drawn hidden; this script asks
 # GET /answer-tokens for the tokens of the forms on the page (the item page's own token, one per item, for the signed-in viewer) and shows each form it gets one for. A viewer
 # with no token (not signed in, a failed fetch, a script off) keeps the row's "Open to answer" link to the item page. The in-place update swaps the lists: the forms are drawn again
@@ -310,17 +307,6 @@ if(np){np.style.cssText='position:sticky;top:calc(var(--hdr,0px) + 8px);z-index:
 var u=0;['wheel','touchstart','keydown','pointerdown'].forEach(function(n){window.addEventListener(n,function(){u=1},{once:true,passive:true})});
 window.addEventListener('load',function(){if(!u&&Math.abs(window.scrollY-Y)>2)window.scrollTo(0,Y)})}
 if(window.history&&history.replaceState)history.replaceState(null,'',location.pathname+pageScope('?board=')+location.hash)})()})();"""
-_FORYOU_JS = r"""(function(){document.addEventListener('submit',function(ev){var f=ev.target;
-if(!f||!f.matches||!f.matches('form.fy-seen')||!window.fetch||!window.URLSearchParams||ev.submitter===undefined)return;
-ev.preventDefault();var b=f.querySelector('button');if(b){b.disabled=true;b.setAttribute('aria-busy','true')}
-fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),credentials:'same-origin',redirect:'manual'}).then(function(r){
-if(!(r.ok||r.type==='opaqueredirect'))throw 0;var S=document.getElementById('for-you');if(!S)return;
-var all=f.classList.contains('fy-all'),li=f.closest('li.fy-row');
-if(all)S.querySelectorAll('li.fy-row').forEach(function(x){x.remove()});else if(li)li.remove();
-var n=S.querySelectorAll('li.fy-row').length,c=S.querySelector('h2 .count');if(c)c.textContent=String(n);
-if(n<2){var a=S.querySelector('form.fy-all');if(a)a.remove()}
-if(!n){var u=S.querySelector('ul.fy-list');if(u){var p=document.createElement('p');p.className='empty fy-empty';p.textContent='nothing new for you';u.replaceWith(p)}}
-}).catch(function(){if(b){b.disabled=false;b.removeAttribute('aria-busy')}f.submit()})},true)})();"""
 # The Landed page's script. Clear, Clear all and Undo ask the server (POST /landed/clear, /landed/unclear with Accept: application/json) without leaving the page: a cleared line stays where it is, dimmed, its Clear
 # replaced by an Undo that stays until the page is reloaded (a reload draws only what the server holds uncleared); Clear all leaves every line it cleared with its own Undo. The counts on the page follow; the home Landed count is
 # the server's (it republishes after each change, and an open home page picks that up). Without JavaScript the forms post as they always did (303 back to the page). The new state is drawn at once, before the reply (no pending word, no ring, so the button never changes width); a failed request puts the rows back and shows the .lerr line. Nothing here inserts HTML: text goes in with
