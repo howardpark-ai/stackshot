@@ -220,6 +220,20 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
     r, got, _ = req("POST", "/sessions/api/push/subscribe", GOOD, headers={"origin": "https://evil.example.invalid"}, content=b"{}")
     check("a cross-site POST is 403", r.status_code == 403 and not got, (r.status_code, got))
 
+    # ------------------------------------------------------------ the app's sign-in code is asked for by a browser's sign-in alone
+    fixed = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600, "fix": 1}))      # the session the board makes for the app's cookie (web/app_root_session.py)
+    for p in ("/sessions/app-signin/start", "/sessions/app-signin/start/", "/sessions/app-signin/start?c=x&s=y", "/sessions/app%2Dsignin/%73tart", "/sessions/%61pp-signin/start"):
+        for method in ("GET", "HEAD"):
+            for label, cookie, ui in (("the sala cookie", GOOD, None), ("the session made for the sala cookie", None, fixed), ("that session beside the sala cookie", GOOD, fixed), ("a forged board cookie and the sala cookie", GOOD, FORGED_UI)):
+                clear()
+                r, got, _ = req(method, p, cookie, ui=ui)
+                check(f"{method} {p} with {label}: 403, nothing reaches the manager", r.status_code == 403 and not got, (r.status_code, got))
+        for label, cookie in (("alone", None), ("beside the sala cookie", GOOD)):
+            r, got, _ = req("GET", p, cookie, ui=COOKIE[ADA])
+            check(f"GET {p} with a browser's sign-in {label} is passed on", r.status_code == 200 and len(got) == 1, (r.status_code, got))
+    r, got, _ = req("GET", "/sessions/api/sessions", ui=fixed)
+    check("the session made for the sala cookie still reaches the other addresses", r.status_code == 200 and len(got) == 1, (r.status_code, got))
+
     # ------------------------------------------------------------ who does not
     clear()
     r, got, ver = req("GET", "/sessions/", "ck-unknown-" + "z" * 20)
