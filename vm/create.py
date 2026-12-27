@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it, or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--no-keys] [--apply]
     vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
     vm/create.py remove  NAME [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
@@ -87,6 +87,7 @@ class Spec:
     forward_port: int
     dns: list
     account: str
+    keys: bool = True      # False: the guest and the VM's folder get no certificate, TLS key or relay key; a record without it has them
 
     @property
     def subnet(self): return ipaddress.ip_network(f"10.231.{self.index}.0/24")
@@ -232,7 +233,7 @@ def user_data(spec, cert, key, relay_key):
     def secret(path, content, mode):
         return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"root:{spec.account}", "permissions": mode, "defer": True}
 
-    files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")]
+    files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")] if spec.keys else []
     if spec.server_name:
         files.append({"path": "/etc/hosts", "content": f"{spec.server} {spec.server_name}\n", "append": True})
     data = {
@@ -490,7 +491,7 @@ def run_step(step, spec):
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
     elif step.kind == "seed":
-        read = lambda f: (path / f).read_text()
+        read = lambda f: (path / f).read_text() if spec.keys else ""
         write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key")), 0o600)
     elif step.kind == "delete":
         if path.is_dir():
@@ -593,13 +594,18 @@ def data_disk_steps(spec, directory):
     ]
 
 
+def record_of(spec):
+    """vm.json: `keys` is written only when it is False, so a VM with keys has the record it always had"""
+    return {name: value for name, value in asdict(spec).items() if name != "keys" or not value}
+
+
 def create_plan(host, spec, image, linked):
     d = host.vm(spec.name)
     return [
         Step("dir", host.state, mode=0o755),                        # set outright: a root shell's umask could shut the hypervisor out
         Step("dir", d, mode=0o711),                                  # the hypervisor's user walks through it, and lists nothing
-        Step("write", host.record(spec.name), json.dumps(asdict(spec), indent=1) + "\n", 0o600),
-        Step("keys", d),
+        Step("write", host.record(spec.name), json.dumps(record_of(spec), indent=1) + "\n", 0o600),
+        *([Step("keys", d)] if spec.keys else []),
         *disk_steps(spec, d, image),
         *data_disk_steps(spec, d),
         *host_plan(host, spec, linked),
@@ -759,7 +765,7 @@ def new_spec(host, a):
     forward = a.port or FORWARD_BASE + index
     if forward in {s.forward_port for s in others}:
         raise Refused(f"port {forward} is forwarded to another VM")
-    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account)
+    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account, not a.no_keys)
     linked = linked_subnets()
     if any(n.overlaps(spec.subnet) for n in linked):
         raise Refused(f"the host is already on a network that overlaps {spec.subnet}; choose another --index")
@@ -802,7 +808,8 @@ def moved_spec(host, name):
     if here:
         raise Refused(f"{name} is on this host already: {here}")
     not_written_over(host, name)
-    missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.crt", "tls.key", "relay.key") if not (host.vm(name) / f).is_file()]
+    keys = ("tls.crt", "tls.key", "relay.key") if spec.keys else ()
+    missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", *keys) if not (host.vm(name) / f).is_file()]
     if missing:
         raise Refused(f"not in {host.vm(name)}: {', '.join(missing)}")
     for f, kind in (("os.qcow2", "qcow2"), ("data.qcow2", "qcow2"), ("seed.iso", "raw")):
@@ -839,6 +846,7 @@ def parser():
     c.add_argument("--server-name", help="a host name the guest resolves to the server's address")
     c.add_argument("--maint-key", required=True, help="the operator's SSH public key, for the maintenance account")
     c.add_argument("--account", default=ACCOUNT, help=f"the guest's user that runs everything ({ACCOUNT}); rebuild and adopt keep it")
+    c.add_argument("--no-keys", action="store_true", help="make no certificate, TLS key or relay key, for a VM that serves no listener; rebuild and adopt keep it")
     c.add_argument("--cpus", type=int, default=2)
     c.add_argument("--memory", type=int, default=4096, help="MiB")
     c.add_argument("--os-disk", type=int, default=20, help="GiB")

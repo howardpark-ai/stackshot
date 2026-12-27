@@ -38,6 +38,7 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `maint` takes the operator's SSH key and has sudo.
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
+  `create --no-keys` makes neither, on the host or in the guest, for a VM that serves no listener; `rebuild` and `adopt` keep that.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
 
 ## A stopped VM's disks

@@ -377,6 +377,37 @@ rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
 check("remove leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
 
+# a VM made with --no-keys gets no key or certificate, on the host or in its seed, through create, rebuild and adopt
+h = host("keyless")
+rc, out = run(h, *create("alice"), "--no-keys", "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+
+
+def keyless(when):
+    there = sorted(p.name for p in vm.iterdir() if p.name in ("tls.crt", "tls.key", "relay.key"))
+    given = [f["path"] for f in json.loads((vm / "user-data").read_text().split("\n", 1)[1])["write_files"]]
+    check(f"--no-keys, after {when}: no key file in the VM's folder and none written into the guest",
+          not there and not [p for p in given if p.startswith("/etc/stackshot-vm/")], (there, given))
+
+
+check("create --no-keys succeeds and makes no key with openssl", rc == 0 and not [c for c in calls(h) if c.startswith("openssl")], out)
+keyless("create")
+check("... and records it", json.loads((vm / "vm.json").read_text())["keys"] is False)
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("--no-keys: rebuild succeeds", rc == 0, out)
+keyless("rebuild")
+moved = host("keyless-moved")
+shutil.copytree(vm, moved / "var/lib/stackshot-vm/alice")
+(moved / "var/lib/stackshot-vm").chmod(0o755); (moved / "var/lib/stackshot-vm/alice").chmod(0o711)
+rc, out = run(moved, "adopt", "alice", "--apply")
+check("--no-keys: a folder with no key files is adopted", rc == 0, out)
+h = host("keyed")
+rc, out = run(h, *create("alice"), "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+given = [f["path"] for f in json.loads((vm / "user-data").read_text().split("\n", 1)[1])["write_files"]]
+check("without --no-keys the guest gets its certificate and both keys, and the record is as it always was",
+      rc == 0 and given[:3] == [f"/etc/stackshot-vm/{f}" for f in ("tls.crt", "tls.key", "relay.key")] and "keys" not in json.loads((vm / "vm.json").read_text()), (out, given))
+
 # the folders that hold several VMs' files, and the state folder, go only if this command made them
 theirs = host("theirs")
 for d in ("var/lib/stackshot-vm", "etc/libvirt/hooks/qemu.d", "etc/systemd/system/libvirtd.service.d", "etc/systemd/system/virtqemud.service.d"):
