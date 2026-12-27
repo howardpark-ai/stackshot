@@ -6,7 +6,7 @@ one, its user unit and its log, are on the box release.sh runs on. With [release
     release.sh --run    `beat`, in the background: one entry now and one every --every s, `ssh <host> '... release_running.py put <n>'` with the entry on standard input
     release.sh's exit   `end`: the same call once, the entry marked ended
 
-An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log}. On the server box it is the file
+An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log, "events": the end of the events file beside it (pr-<n>.events.jsonl, "" with none)}. On the server box it is the file
 <state>/releases/running/pr-<n>, with one more key the server box adds as it stores it, "first": when this box first saw the release (epoch seconds, its clock; started() lists them):
   - one file a release, so no release writes over another's;
   - it counts for EXPIRE_S after it was written there, by that box's clock, so a release that died without a word holds nothing for long;
@@ -33,9 +33,11 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -44,24 +46,32 @@ from stackshot.core import config as _cfg
 EXPIRE_S = 300.0       # an entry counts this long after it was written. release.sh sends one every 60 s and a send is cut at 20 s, so a running release drops out only after three or more in a row were lost
 TAIL_BYTES = 8192      # of the release log's end an entry carries (audit/busy_hold.py reads the stage from its last lines)
 ENTRY_MAX = 128 * 1024 # characters `put` reads at most: more than any entry (the tail, every byte of it escaped, fits)
+STORED_MAX = 2 * 1024 * 1024      # bytes of a stored entry read at most: more than `put` stores (ENTRY_MAX characters, each escaped as twelve at most)
 CONNECT_S = 10         # ssh's connect timeout
 _NAME = re.compile(r"pr-(\d+)")
+
+
+def tail_of(path: "str | Path", limit: int = TAIL_BYTES) -> "tuple[float, str] | None":
+    """(when it was last written, its last `limit` bytes) of a regular file, None when there is none or it cannot be read. It never holds its caller, a release that ends or a web request: the open does not wait (a FIFO nobody writes to),
+    only a regular file is read (a device has no end) and no more than `limit` bytes of it."""
+    try:
+        with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NONBLOCK)) as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                return None
+            f.seek(max(0, st.st_size - limit))
+            return st.st_mtime, (f.read(limit) or b"").decode("utf-8", errors="replace")
+    except OSError:
+        return None
 
 
 # ---------------------------------------------------------------- the sending box
 
 def entry(log: str, ended: bool = False) -> str:
     """The entry for the release whose log is `log`, as it stands now."""
-    age, tail = None, ""
-    try:
-        with open(log, "rb") as f:
-            size = f.seek(0, 2)
-            f.seek(max(0, size - TAIL_BYTES))
-            tail = f.read().decode("utf-8", errors="replace")
-            age = max(0.0, time.time() - os.fstat(f.fileno()).st_mtime)
-    except OSError:
-        pass       # a log that cannot be read: the release still runs, the server learns nothing of its log
-    return json.dumps({"stamp": time.time_ns(), "ended": ended, "age": age, "tail": tail})
+    said = tail_of(log)       # None: the release still runs, the server learns nothing of its log
+    events = tail_of(log.removesuffix(".log") + ".events.jsonl")
+    return json.dumps({"stamp": time.time_ns(), "ended": ended, "age": max(0.0, time.time() - said[0]) if said else None, "tail": said[1] if said else "", "events": events[1] if events else ""})
 
 
 def command(n: int, limit: float) -> str:
@@ -70,11 +80,18 @@ def command(n: int, limit: float) -> str:
 
 
 def send(host: str, n: int, log: str, *, ended: bool, limit: float) -> str:
-    """One entry to the server box. "" when that box stored it, else why not. Never longer than `limit` seconds."""
+    """One entry to the server box. "" when that box stored it, else why not. Never longer than `limit` seconds, the making of the entry included."""
     argv = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={CONNECT_S}", host, command(n, limit)]
+    end = time.monotonic() + limit
+    made: "list[str]" = []
+    maker = threading.Thread(target=lambda: made.append(entry(log, ended)), daemon=True)      # a thread, so that a read the disk holds is left behind and not waited for
+    maker.start()
+    maker.join(limit)
+    if not made:
+        return f"its log and events could not be read within {limit:g} s"
     with tempfile.TemporaryFile() as said:      # a file, not a pipe: a process ssh leaves behind that holds the output open (a connection master) never makes a send that was answered look unanswered
         try:
-            rc = subprocess.run(argv, input=entry(log, ended).encode("utf-8"), stdout=said, stderr=said, timeout=limit).returncode
+            rc = subprocess.run(argv, input=made[0].encode("utf-8"), stdout=said, stderr=said, timeout=max(0.0, end - time.monotonic())).returncode
         except subprocess.TimeoutExpired:
             return f"no answer within {limit:g} s"
         except OSError as e:
@@ -117,7 +134,7 @@ def parse(raw: str) -> "dict | None":
     """The entry `raw` holds, None when it is not one (a send that was cut off, another version's shape)."""
     try:
         e = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not (isinstance(e, dict) and type(e.get("stamp")) is int and isinstance(e.get("ended"), bool) and isinstance(e.get("tail"), str)):
         return None
@@ -129,14 +146,11 @@ def parse(raw: str) -> "dict | None":
 
 def _counting(p: Path, now: float) -> "tuple[float, dict] | None":
     """(when it was written, the entry) of a stored entry that still counts, None when there is none, it has expired or it cannot be read."""
-    try:
-        written = p.stat().st_mtime
-        if now - written >= EXPIRE_S:
-            return None
-        e = parse(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    got = tail_of(p, STORED_MAX)
+    if got is None or now - got[0] >= EXPIRE_S:
         return None
-    return None if e is None else (written, e)
+    e = parse(got[1])
+    return None if e is None else (got[0], e)
 
 
 def _first(old: "tuple[float, dict] | None") -> float:
@@ -193,6 +207,18 @@ def running() -> "dict[int, tuple[float, str] | None]":
         written, e = got
         out[int(m.group(1))] = None if e["age"] is None else (written - e["age"], e["tail"])
     return out
+
+
+def events(n: int) -> "str | None":
+    """The end of the events of the release of PR `n` another box says is running: None when no such release is told, "" when its entry carries none (a release engine without events)."""
+    try:
+        got = _counting(read_folder() / f"pr-{int(n)}", time.time())
+    except Exception:  # noqa: BLE001  — as running(): no folder, nothing is told
+        return None
+    if got is None or got[1]["ended"] or got[1]["age"] is None:
+        return None
+    said = got[1].get("events")
+    return said if isinstance(said, str) else ""
 
 
 def started() -> "dict[int, float]":

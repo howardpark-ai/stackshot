@@ -28,6 +28,7 @@ from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import wait_list_write as _wlw
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open, meta_of
 
 
 _STALE_WAIT_NOTE_MAX = 5
@@ -134,9 +135,9 @@ def _stale_wait_notes(item_was: dict[str, Any], item: dict[str, Any], keeper: st
     board#N its wait_anchor or wait_event named) and no longer names, then every open next line that defers on one of them in words (model_guards.deferral_refs, the matcher of the
     next_defers guard) → one `(note: next line N still waits on board#X, …)` line each, at most five and then a count; N is the line's position in the checklist (the one done= and reword= take).
     No refusal: the write has gone through, and the writer fixes the lines in the same turn. "" when nothing was cleared or no line is stale."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
-    old, new = item_was.get("metadata") or {}, item.get("metadata") or {}
+    old, new = meta_of(item_was), meta_of(item)
     ids = lambda m_: {str(x) for x in (m_.get("after") or []) if str(x).strip()}
     refs = lambda m_: _wait_refs(m_, ("wait_anchor", "wait_event"))
     gone = (ids(old) | refs(old)) - (ids(new) | refs(new))      # an item that moves from one store of the wait to the other is still waited on

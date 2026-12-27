@@ -31,6 +31,8 @@ from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, meta_of
+from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
 STATES = ("doing", "your-call", "your-step", "outside", "blocked", "parked", "verifying")
 CARRY = {"doing": (), "your-call": (), "your-step": ("step",), "outside": ("party", "chase"),
@@ -50,7 +52,6 @@ STANDS_ON = {"doing": ("needs", "next"), "your-call": ("needs", "ask"), "your-st
              "blocked": ("after",), "parked": ("wake", "hold", "wait_basis"), "verifying": ("needs",)}    # the fields a stored state stands on besides its own carry fields: a write that touches none of them cannot unseat it
 LEGACY_STATES = {"queued": "doing"}        # a stored state no longer written: it loads as the state shown (a builder starts every item handed to it, so there is no waiting-in-line state any more)
 DROP_ON_CLOSE = ("state", *CARRY_FIELDS)
-_KINDS = ("decision", "external")
 _DATE_RX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -68,8 +69,8 @@ def step_text(v: Any) -> str:
             out.append(s)
             if s.strip() and set(s.strip()) == {fence[0]} and len(s.strip()) >= len(fence):
                 fence = ""
-        elif _forms.FENCE_RX.match(s):
-            fence = _forms.FENCE_RX.match(s).group(1)
+        elif opened := _forms.FENCE_RX.match(s):
+            fence = opened.group(1)
             out.append(s)
         elif s.strip():
             lead = s[:len(s) - len(s.lstrip())]
@@ -92,8 +93,8 @@ def step_problem(v: Any) -> str:
         if fence:
             if ln.strip() and set(ln.strip()) == {fence[0]} and len(ln.strip()) >= len(fence):
                 fence = ""
-        elif _forms.FENCE_RX.match(ln):
-            fence = _forms.FENCE_RX.match(ln).group(1)
+        elif opened := _forms.FENCE_RX.match(ln):
+            fence = opened.group(1)
         elif len(ln) > STEP_LINE_MAX:
             return f"step at most {STEP_LINE_MAX} characters on a line outside a fenced block (a line of {len(ln)}; put a long command in a ``` block)"
     return ""
@@ -117,9 +118,9 @@ def kinds_of(m: dict[str, Any]) -> list[str]:
 
 def stored(item: dict[str, Any]) -> str:
     """The state stored on an open item, "" when it has none (or a value that is not a state)."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return ""
-    v = (item.get("metadata") or {}).get("state")
+    v = (meta_of(item)).get("state")
     v = LEGACY_STATES.get(v, v) if isinstance(v, str) else v
     return v if isinstance(v, str) and v in STATES else ""
 
@@ -138,9 +139,9 @@ def derive(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | N
       after names an item that is still open    → blocked   (after_open(item) → the open ones; without it, any after link counts)
       otherwise                                 → doing
     `item` is an item dict (status, metadata)."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return ""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     kinds = kinds_of(m)
     if "decision" in kinds:
         return "your-call"
@@ -159,7 +160,7 @@ def derive(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | N
 
 def of(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> tuple[str, bool]:
     """(state, derived?) of an item: the stored state, else the derived one. ("", False) for a closed item."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return "", False
     s = stored(item)
     return (s, False) if s else (derive(item, after_open), True)
@@ -173,7 +174,7 @@ def words(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | No
 
 def carry_of(item: dict[str, Any]) -> dict[str, str]:
     """The carry fields a stored state holds, {field: text}."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     return {k: carry_text(k, m[k]) for k in CARRY.get(stored(item), ()) if carry_text(k, m.get(k))}
 
 

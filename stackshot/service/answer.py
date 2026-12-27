@@ -62,6 +62,7 @@ from stackshot.waits import held as _held
 from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import watchers as _watch
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 _NO_CALL = ("No decision is taken. Answer the question on the item (rewrite its description, saying it answers the question), then put the decision back (needs=decision with its ask): "
             "after that rewrite the same ask line is accepted at once.")      # ends the line that takes a question of his, asked in place of a call, to a session that acts on it
@@ -125,7 +126,7 @@ def _record_told(gid: str, rec: dict[str, Any], ids: list[str]) -> None:
         return
     try:
         it = _svcstore._load(gid)
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         recs = [dict(a) if isinstance(a, dict) else a for a in (meta.get("answers") or [])]
         mine = next((a for a in reversed(recs) if isinstance(a, dict) and a.get("ts") == rec.get("ts")), None)
         if mine is None:
@@ -186,7 +187,7 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
     line for a session that only keeps up (_tell_aside) do not.
     `said` (with it no `then`): the line in place of the ones above, for an answer on a step more than one member has a part in (_shared_line); `also` is the session that takes the item once the members are through, told that line as the then-mover is.
     → the session ids told: one the front gate archived is left out, so its next write is still told his answer."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     owner, project = _telling.holder(item), str(meta.get("project") or "")
     verb = "answered" if rec.get("kind") == "decision" else "asked a question on" if rec.get("question") else "commented on"
     asked = bool(rec.get("question") and rec.get("ask"))      # a question in place of his call: the line for a session that acts on it says what to do (a comment keeps no ask)
@@ -268,7 +269,7 @@ def _mail_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: str
     """The notice after the server ticked his send step on a mail he sent (`_answer` with via "mail"): a plain line to each session that now has the item, in its own words (the server did it, from a mail: it is not his
     answer and not his note), and only to a background agent. A front agent is told nothing: the board shows the step ticked, and a front turn is for what he must do. A session whose role cannot be read counts as front. `stays`: the member the
     item passed to for their own step (a board of several members), which every line then names. → the session ids told."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     project = str(meta.get("project") or "")
     url = _item_url(gid) or _telling.notice_link(gid)
     step = _states.clean(rec.get("step"))
@@ -340,7 +341,7 @@ def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str =
     send of the same thing by the same person is a no-op: the same text, or the same pick with the same note that a decision just recorded, among the item's latest answers within ten minutes (a double click). `by` is the person who wrote it (the first person when none is named): it is kept on the comment and is the save's author. `files` (service/memo_files.records) go with the comment and move from pending to the item once it is saved.
     → `code`, the notice the page shows (it says the note was kept). `mark`: what the caller read of the words and keeps on the record (a question's mark). The caller holds the item and answer locks."""
     now = time.time()
-    meta = dict(item.get("metadata") or {})
+    meta = dict(meta_of(item))
     text = f"({why}: {pick}) {note}" if why and pick else note
     def _ts(a: dict[str, Any]) -> float:
         try:
@@ -403,9 +404,9 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if about_key and act == "answer" and not choice:
             act = "comment"      # words with no button are his note there: the question stays put, since no session could put it back
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
-        if item.get("status") != "open":
+        if not is_open(item):
             return _keep_note(gid, item, text, "closednote", choice, "the item is closed", by=who, files=recs) if text else "closed"      # a note on a closed item is kept as his comment
-        meta = dict(item.get("metadata") or {})
+        meta = dict(meta_of(item))
         if via != "mail" and _consent_step.asking(meta) and choice in _consent_step.LABELS:      # the member's answer to the consent step of an item that waits (model/consent_step.py): no decision is stored, the wait stays
             return _consent_answer(gid, item, meta, choice, text, who)
         if via == "mail":               # the server's tick: checked again here, under the lock, against the step it was asked about; anything else dropped, nothing written
@@ -616,7 +617,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if notes:
             prior_rec = _answers()._answers_load().get(gid)
             notes = not prior_rec or "answer_was" in prior_rec      # a call or a step of his still waiting on its mover is not taken over by a note beside it
-        if via != "mail" and (kind in ("decision", "step-reply") or notes) and not ticked and not parked and eff["do"] != "wait" and item.get("status") == "open":   # a park is acted on here, and so is a wait put back; any other decision waits for a session's write
+        if via != "mail" and (kind in ("decision", "step-reply") or notes) and not ticked and not parked and eff["do"] != "wait" and is_open(item):   # a park is acted on here, and so is a wait put back; any other decision waits for a session's write
             st = _answers()._answers_load()
             if not (_mgates.partial(rec) and sender and gid in st and st[gid].get("by") != sender):      # another member's part takes the place of no answer that still waits: that one escalates
                 st[gid] = {"ts": now, "owner": _session_id(_telling.holder(item)), "project": str(meta.get("project") or ""),
@@ -666,9 +667,9 @@ def _answer_escalate(now: float | None = None) -> list[str]:
                 it = _svcstore._load(gid)
             except ToolError:
                 continue
-            if it.get("status") != "open":
+            if not is_open(it):
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             owner, project = _telling.holder(it), str(e.get("project") or meta.get("project") or "")
             at = _hooks().when_words(dt.datetime.fromtimestamp(float(e.get("ts") or now), _hooks().zone()))
             who = e.get("by") or _model.item_person(meta).name

@@ -40,6 +40,7 @@ from stackshot.waits import mover_state as _mover_state
 from stackshot.waits import park_step as _park_step
 from stackshot.waits import stall as _stall
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open
 
 
 STALL_LAST = [0.0]
@@ -261,7 +262,7 @@ def stall_resend(gid: str, who: str, now: float, minutes: float, lines: list[tup
     """Step 1: the notice goes to the mover once more (batched per recipient by the tick)."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(stall_mover(gid, item), who):
+        if not is_open(item) or not _handoff.ho_same(stall_mover(gid, item), who):
             return ""
         meta = item.setdefault("metadata", {})
         # review: no item notice wakes a front agent (see _rekeyed, and _handoff.handoff_exec, which skips them via front_keeper). For a front mover this step is the History line
@@ -288,7 +289,7 @@ def stall_cold(gid: str, who: str, now: float, minutes: float, cut: bool = True)
         return stall_builder(gid, who, now, minutes)
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(stall_mover(gid, item), who):
+        if not is_open(item) or not _handoff.ho_same(stall_mover(gid, item), who):
             return ""
         _hcold.HO_COLD_THREADS[:] = [t for t in _hcold.HO_COLD_THREADS if t.is_alive()]
         if _hcold.HO_COLD_THREADS:
@@ -310,7 +311,7 @@ def stall_builder(gid: str, who: str, now: float, minutes: float) -> str:
     (anchors.front_only: no builder), the project's -main agent (`_recovery_target`)."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(stall_mover(gid, item), who):
+        if not is_open(item) or not _handoff.ho_same(stall_mover(gid, item), who):
             return ""
         r = stall_record(item, who, now)
         why = f"{_session_label(who)} had no turn running for {minutes:g} min and nothing was written to it"

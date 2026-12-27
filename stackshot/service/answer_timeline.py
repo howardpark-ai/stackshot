@@ -38,6 +38,7 @@ from stackshot.model import title_label as _tl
 from stackshot.projects import brains as _brains
 from stackshot.core import atomic as _atomic
 from stackshot.core import statefile as _statefile
+from stackshot.model.item import meta_of
 
 CUT = 300               # characters of his words on the line
 RETRY_S = 300.0         # seconds between two tries of a line that did not go
@@ -120,7 +121,7 @@ def note(gid: str, item: dict[str, Any], rec: dict[str, Any], choice: str = "") 
             return False
         if is_test(item) and IO[0] is None:
             return False        # a test item writes nothing to a real page
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         page = _item_project.key_of(meta)
         if not page:
             return False

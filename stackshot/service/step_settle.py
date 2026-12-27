@@ -29,6 +29,7 @@ from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.service import gates as _gates
 from stackshot.service.store import _load
+from stackshot.model.item import is_open, meta_of
 
 NONE_WORDS = ("none", "clear", "-")      # what the write parameters read as "no value" (needs, step, mover, agent)
 SETTLED = "his-step-settled"
@@ -108,9 +109,9 @@ def settle(exc: "_gates.HisStepRefusal", kw: dict[str, Any]) -> "tuple[dict[str,
         item = _load(gid)
     except Exception:  # noqa: BLE001 — an item that cannot be read is no item to settle
         return None
-    if item.get("status") != "open":
+    if not is_open(item):
         return None
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     settled = clears_needs(kw) and hands_to_agent(kw, str(meta.get("project") or "")) and not withdraw and not kw.get("done") and not kw.get("dropped")
     if not (settled or withdraw):
         return None

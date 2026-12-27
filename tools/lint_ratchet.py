@@ -61,7 +61,7 @@ def renames(root: Path, base: str) -> dict[str, str]:
     return moved
 
 
-def base_counts(root: Path, base: str) -> Counter:
+def base_counts(root: Path, base: str, find=findings) -> Counter:
     """the counts of the base commit's files under the tree's pyproject.toml, renamed files under their new names."""
     extra = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("ruff", {}).get("extend-include", [])
     paths = [p for p in run(root, "git", "ls-tree", "-r", "-z", "--name-only", base).split("\0") if p.endswith(LINTED) or any(fnmatch(p, g) for g in extra)]
@@ -73,15 +73,16 @@ def base_counts(root: Path, base: str) -> Counter:
             with tarfile.open(tar) as t:
                 t.extractall(tree, filter="data")
         (tree / "pyproject.toml").write_bytes((root / "pyproject.toml").read_bytes())
-        before = counts(findings(tree))
+        before = counts(find(tree))
     moved = renames(root, base)
     return Counter({(moved.get(file, file), code): n for (file, code), n in before.items()})
 
 
-def check(root: Path, ref: str) -> int:
+def check(root: Path, ref: str, find=findings, name: str = "lint ratchet") -> int:
+    """the ratchet over what `find` reports of a tree; tools/type_ratchet.py passes its own."""
     base = run(root, "git", "merge-base", ref, "HEAD").strip()
-    before = base_counts(root, base)
-    found = findings(root)
+    before = base_counts(root, base, find)
+    found = find(root)
     now = counts(found)
     over = sorted(key for key, n in now.items() if n > before[key])
     for key in over:
@@ -90,9 +91,9 @@ def check(root: Path, ref: str) -> int:
                 print(f"{f['file']}:{f['line']}: {f['code']} {f['message']}")
         print(f"  {key[0]}: {key[1]} {before[key]} on the base, {now[key]} here")
     if over:
-        print(f"lint ratchet: {len(over)} file/rule pair(s) have more findings than {base[:12]}. Fix the new finding.")
+        print(f"{name}: {len(over)} file/rule pair(s) have more findings than {base[:12]}. Fix the new finding.")
         return 1
-    print(f"lint ratchet: no new finding ({sum(now.values())} here, {sum(before.values())} on {base[:12]})")
+    print(f"{name}: no new finding ({sum(now.values())} here, {sum(before.values())} on {base[:12]})")
     return 0
 
 

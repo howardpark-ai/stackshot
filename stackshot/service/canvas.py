@@ -262,7 +262,7 @@ def too_large(length: Any) -> str:
 
 def import_on() -> bool:
     """[canvas] import (default false): only a true written as TOML's true turns it on."""
-    return _cfg.get("canvas", "import", default=False) is True
+    return _cfg.CANVAS_IMPORT.value()
 
 
 def _whole(v: Any, name: str) -> int:
