@@ -70,20 +70,13 @@ def _fixture(prefix, dirs, transcripts=False, marks_off=False, owner=None):
     transcripts: the transcripts roots point into the folder; marks_off: require_marks = false; owner: a named owner (instead of "the owner")."""
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
     if owner is not None:
         toml = _instance.set_person(toml, owner)      # a named owner, so `<owner> to …` is a form the model reads (with no [instance] owner the name is not one of the owner's names)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     if transcripts:
         toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
     if marks_off:
         toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in dirs: (T / d).mkdir(parents=True)
     return tmp, T
 
@@ -341,7 +334,7 @@ def part_marks():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told: list = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     telling.tell_check_closed = lambda gid, item, label: []
     def close(i, outcome="done", sup="", **kw):
         return _update_svc._update(f"board#{i}", status="completed", outcome=outcome, reason="it ended", description=NEW, superseded_by=sup, sender="home-front", **kw)

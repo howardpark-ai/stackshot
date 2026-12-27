@@ -31,15 +31,8 @@ get and the wire `list` all read it, and derive (the guards, the router) is unch
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="wakebasis-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -283,16 +276,8 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="wakebg-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/demo", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     F_A, B_A, F_B, F_C, B_C, SOLO, F_G, B_G = "home-delta-main", "home-delta-build", "home-echo-main", "home-foxtrot-main", "home-foxtrot-watch", "home-loner", "home-golf-main", "home-golf-build"
     NAMES = (F_A, B_A, F_B, F_C, B_C, SOLO, F_G, B_G)
@@ -339,7 +324,7 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     NOTES: list[tuple[str, str]] = []                      # the History line of every save the server makes on its own (writes.save's note)
     _save = writes.save
     def _spy(gid, item_, *a, **kw):

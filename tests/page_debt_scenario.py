@@ -24,16 +24,9 @@ import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pagedebttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
 S, A, B, X, G = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333",
                  "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555")
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "sala", "brain/projects"): (T / d).mkdir(parents=True)
@@ -105,6 +98,7 @@ def check(name, cond, got=None):
 
 os.environ.update(ANTHROPIC_API_KEY="[masked secret]", ANTHROPIC_AUTH_TOKEN="tok-test", ANTHROPIC_BASE_URL="http://invalid.test", ANTHROPIC_FOO="x", CLAUDE_CODE_USE_BEDROCK="1", ANTHROPIC_CUSTOM_HEADERS="x-test: 1", CLAUDE_CODE_ENTRYPOINT="cli")
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import page_debt; from stackshot.projects import pages as _pg
+from stackshot.core import lines as _jl
 _ct_changed_since = _pg.ct_changed_since       # the real one: section 9 patches it
 from stackshot.web import server
 from stackshot.web.routes import client_api as _rt_client
@@ -202,7 +196,7 @@ check("shadow log, alpha: the proposal, that it applies, the items, the call", d
 check("shadow log, gamma: an old_text that is not on the page would fall back, with the reason", dl["projects/gamma"]["result"] == "would_fall_back" and dl["projects/gamma"]["applies"] is False and "occurs 0 times" in dl["projects/gamma"]["why"], dl["projects/gamma"])
 after = (brain("projects/alpha"), brain("projects/gamma"), json.dumps(_pdebts._owed_load(), sort_keys=True), routing_bytes(), len(wait_push(len(pushes()))))
 check("shadow changed nothing: the pages, the debts, the routing log and the messages are as they were", before[:2] == after[:2] and before[2] == after[2] and before[3] == after[3] and before[4] == after[4], (before[2], after[2]))
-cr = [c for c in router._read(router.calls_path()) if c.get("kind") == "page_debt"]
+cr = [c for c in _jl.records(router.calls_path()) if c.get("kind") == "page_debt"]
 check("each call is a line in calls.jsonl (kind page_debt, with usage and cost)", len(cr) == 2 and all(c["status"] == "ok" and c["usage"]["input_tokens"] == 1500 and c["cost_usd"] == 0.0123 for c in cr), cr)
 check("a second pass for the same run calls nothing", pdebt_svc.page_debt_pass(now=DAY(5, 30), run=RUN1) == {"pages": 0} and len(calls()) == 2)
 out = pdebt_svc.page_debt_pass(now=DAY(20, 0), run=RUN2)

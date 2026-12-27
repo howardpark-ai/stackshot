@@ -24,16 +24,7 @@ import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="crossboardrequest-"); T = pathlib.Path(tmp)      # locked while the run lasts, removed when it ends, pass or fail
 for k in ("STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone="UTC")
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x", "boards/side-board/store", "boards/side-board/state"): (T / d).mkdir(parents=True)
 
 # this board: a front agent, its back session, another agent, and the keeper of the stand-in page. The other board: one agent.
@@ -253,7 +244,10 @@ fresh()
 _request_item.REFUSED_FROM = NOW - datetime.timedelta(days=1)
 fresh(); board(back="")
 refused = msg("desk-front", ASK, auth="visitor@example.com")
-check("10 a sender the caller may not use is refused and nothing is filed", "you send under your own name" in refused and not requests() and nobody(), refused)
+check("10 a member's send is refused and nothing is filed", "a member's message reaches no session" in refused and not requests() and nobody(), refused)
+fresh(); board(back="")
+refused = msg("desk-front", ASK, sender="")
+check("10 a send refused for its sender files nothing", "sender is required" in refused and not requests() and nobody(), refused)
 fresh(); board(back="")
 first = msg("desk-front", ASK)
 again = msg("desk-front", ASK)

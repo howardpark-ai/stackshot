@@ -34,16 +34,9 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watchtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # the checklist has its own suite
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # the checklist has its own suite
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-nobody")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -90,7 +83,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
     hrs = lambda n: time.strftime("%Y-%m-%d %H:%M", time.gmtime(now0 + n * 3600 + ZONE_OFFSET))      # an expected_by n hours after the suite started (a time of day)
     FUT = day(5)
@@ -280,16 +273,9 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watcherstest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), keywords=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the waits' watchers, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about the waits' watchers, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -347,7 +333,6 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
-    from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
@@ -355,7 +340,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 56 * DAY, "seen": {}, "reported": []}))
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -1336,16 +1321,8 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watchdeliv-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "fleet/a", "state/demo", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     F_B, B_B, SOLO = "home-echo-main", "home-echo-build", "home-loner"
     NAMES = (F_B, B_B, SOLO)

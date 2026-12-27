@@ -1,71 +1,10 @@
 #!/usr/bin/env python3
 """tools/release_speed_report.py - the weekly release-speed report: how long each stage of a pull request's way to live takes. Makes no model call.
 
-It reads the release logs `release.sh` keeps (`<state>/releases/pr-<N>.log`, lines that start with an ISO UTC time) and, from GitHub, the
-merged pull requests and the pull-request check runs of the window. Run it weekly from the machine that has the release logs:
-
     python3 tools/release_speed_report.py [--github OWNER/REPO] [--repo NAME] [--logs DIR] [--days N]
                                           [--config FILE] [--state-dir DIR] [--dry-run] [--json] [--no-open] [--client PROGRAM]
 
-The window is the last 7 days (`--days`), a rolling one: a pull request counts when its release reached `done:` (live) inside it. The stages, in
-minutes, each with its count (n), median, p90 and worst (a stage a log or GitHub cannot give for a pull request leaves that pull request out of
-that stage only; the worst pull request is named):
-
-  open -> final push       the PR's creation to the final head's push: that commit's committer time, else the first check run start on the
-                           head (a PR opened early and pushed to for hours shows here, not as slow CI)
-  final push -> checks green  the final head's push to the moment its last required check run turned green: GitHub's runs (one run of each
-                           workflow on the head, all green: the latest finish time), else the log's `checks pass`. This is the stage that
-                           says how fast CI is. A workflow that GitHub starts again on the same head (the body check runs again on every PR
-                           title or body edit) does not move it later: when a workflow's first run on the head was green, its later runs on
-                           that head are not read; when it was not, the latest run decides
-  open -> checks green     the two above in one: the PR's creation to the moment its last required check run turned green on the final head
-  checks green -> queued   to the log's `enqueued` line of the release that went live: the hand-off to the release and any failed earlier
-                           attempt of it are in this stage
-  queued -> merged         `enqueued` to `merged` (the merge queue's own tests)
-  merged -> live           `merged` to `done:` (the deploy and its health check)
-  live -> main's check     `done:` to the log's `main's tests passed|pass` line (it does not block the release)
-  open -> live             the PR's creation to `done:`: the number the first flag watches
-
-A value below zero (a clock or a log out of order) is dropped from its stage and counted in a note.
-
-Same-commit flakes, counted in the window, once each:
-  * merge queue   an entry removed because the merge group failed its checks, whose head was later merged by the queue unchanged (the log);
-  * PR runs       a workflow that failed on a head and later succeeded on the same head (GitHub's pull-request runs; a re-run of one run
-                  shows only its last attempt there and is not seen);
-  * main's run    a release whose log says the main run `failed only when measured, then passed plainly (flaky?)`, once per release.
-
-Flags. Two keys, read from a small TOML file, `--config FILE` or `${XDG_CONFIG_HOME:-~/.config}/stackshot/release-speed.toml`; keys at the top
-apply to every repository, a table named after the repository (`[stackshot]`) overrides them for it:
-
-    max_open_to_live_median_minutes   default 60: flagged when the open -> live median is above it
-    max_same_commit_flakes            default 4: flagged when the count is above it (5 or more)
-
-plus `item_project` and `item_mover`, strings, where a flag's item goes and, when pinned, who moves it (left out, the board takes the mover from the project's page); an optional `item_board`, read the same way, names the board
-the item is filed on and is passed to the client as `--board`; leave it out and the client takes the board from the project (the board roster), so no list of projects and boards is kept here. A mistyped key warns on stderr (`warning: unknown key`);
-a limit that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a negative), a file that is not UTF-8 text, a pipe or a device in place of
-a file and one nested too deep are config problems, exit 2. A flag is a `FLAG: <which>` line at the end of the report and in the state file, and it
-opens ONE item for the repository through the client's `post item-open` route (the same call, the same debt and the same rules as the test-trim
-report's: no flag, no call; the call is made once and never retried; a failed call is owed again to the next weekly run, `open_pending`). The marker
-is `release_speed:<repo>/<median|flakes>`: the same flags give the same marker, so an item still open is answered, not filed again. `--no-open` (and
-`--dry-run`) prints what would be sent and calls nothing; `--client PROGRAM` names another client program.
-
-After the stages, the report prints the decision-to-live figure per repository (tools/decision_time_report.py, over the server's last 14 days): the item store is on the server's machine, so the
-report reads the server's record (`client.py get decision-time`) and computes none of it. The token must be a site admin's or an operations token: where `~/.config/stackshot/jobs/stackshot.toml`
-exists, the read runs with it (STACKSHOT_CONFIG), so with that folder's jobs-only sign-in, else with this machine's token. A read that fails is a `note:` line.
-
-State file: `${XDG_STATE_HOME:-~/.local/state}/stackshot/release-speed/<repo>.json` (--state-dir replaces the folder), written atomically; it is
-what the next run compares with (the open -> live median and the flake count of the previous run). A previous record that cannot be used is started
-over from with a one-line note. A window with no release in it leaves the previous record as it was, with one exception: an owed item that is paid in
-such a run is removed from it (`open_pending`). --dry-run prints the report and writes nothing; --json prints the record instead of the text.
-`--now ISO` sets the clock, for tests.
-
-GitHub is asked for: the merged pull requests of the window, in day-long slices of 40 a call (GitHub refuses a bigger page with the commits nested in it; a slice
-that fills its page is halved) and the pull-request runs of the window in day-long slices of 100 a
-page (about 10 to 40 calls for a week; a slice GitHub cuts at 1000 is halved). With no `gh`, no login or an answer that cannot be read, the stages
-that need GitHub are left out with a note, the flake count is the log's alone, and the status is 4. A run's stages are only what that run measured.
-When the pull request list itself cannot be read, the last measured open -> live median is kept apart in the record, `open_to_live_kept`
-({"median", "generated": when it was measured}): only a later "since the previous run" line uses it, saying it is from an earlier run and when; it
-raises no flag and goes into no item. When the list is read and only the runs cannot be, the run's own numbers stand and nothing is kept.
+The stages, the flakes, the flags, the state file and what GitHub is asked for: docs/report-tools.md.
 
 Exit status: 0 the report was made (a flag included, and its item opened or answered, or not sent for --no-open), 1 the state folder or file cannot
 be written, 2 a usage, config or logs-folder problem, 3 the report was made but the item was not opened, 4 the report was made but there was
@@ -73,11 +12,14 @@ nothing to report (no release in the window) or GitHub could not be read (3 wins
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime as dt
+import errno
 import json
 import math
 import os
 import re
+import stat
 import statistics
 import subprocess
 import sys
@@ -107,6 +49,8 @@ FAILED = re.compile(r"(PR #\d+ )?FAILED at ")
 QUEUE_FAIL = re.compile(r"FAILED at merge queue: removed from the merge queue: the merge group failed")
 ENQ_HEAD = re.compile(r"enqueued: the merge queue accepted the head ([0-9a-f]+)")
 MAIN_FLAKY = re.compile(r"main's run: .*failed only when measured, then passed plainly")
+EVENTS_MAX = 4 * 1024 * 1024      # bytes read at most of an events file, from its end: about a thousand releases of one pull request
+SAME_START_S = 5       # the start line of the log and the start event are written one after the other
 RUNS_PAGE = 100
 RUNS_CAP = 1000            # GitHub returns at most this many results of one query
 PRS_PAGE = 40              # pull requests per `gh pr list` call: with the 100 commits and 100 authors nested in each it stays under GitHub's 500,000-node limit
@@ -119,10 +63,33 @@ def parse_stamp(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
 
 
-def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
-    """the releases in one pr-<N>.log: [{"pr", "start", "events": [(time, text)]}], one per `release of PR #N starts` line, of the repository `slug`"""
-    segs: list[dict] = []
-    cur = None
+def log_kinds(msg: str) -> list[tuple[str, str]]:
+    """what one line of the log says, as the events name it: (kind, argument)"""
+    out = []
+    head = ENQ_HEAD.match(msg)
+    for kind, hit in (("checks_pass", CHECKS_PASS.match(msg)), ("enqueued", ENQUEUED.match(msg)), ("merged", MERGED.match(msg)), ("queue_merged", msg.startswith("merged by the merge queue as ")),
+                      ("done", DONE.match(msg)), ("main_pass", MAIN_PASS.match(msg)), ("failed", FAILED.match(msg)), ("queue_failed", QUEUE_FAIL.match(msg)), ("main_flaky", MAIN_FLAKY.match(msg))):
+        if hit:
+            out.append((kind, head.group(1) if kind == "enqueued" and head else ""))
+    return out
+
+
+def event_kinds(event: str, sha: str, detail: str) -> list[tuple[str, str]]:
+    if event in ("checks_pass", "merged", "done", "main_pass"):
+        return [(event, "")]
+    if event == "enqueued":
+        return [(event, sha[:7])]
+    if event == "queue_merged":
+        return [("merged", ""), (event, "")]
+    if event == "failed":
+        return [(event, "")] + ([("queue_failed", "")] if detail.startswith("merge queue: removed from the merge queue: the merge group failed") else [])
+    if event == "main_note" and "failed only when measured, then passed plainly" in detail:
+        return [("main_flaky", "")]
+    return []
+
+
+def log_lines(path: str, notes: list[str]):
+    """(time, start slug or False, [(kind, argument)]) of each stamped line"""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -134,48 +101,105 @@ def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
                 except ValueError:
                     continue
                 s = START.match(m.group(2))
-                if s:
-                    cur = {"pr": int(s.group(1).split()[0][1:]), "start": ts, "events": [], "slug": s.group(2)}
-                    segs.append(cur)
-                if cur is not None:
-                    cur["events"].append((ts, m.group(2)))
+                yield ts, (s.group(2) or None) if s else False, log_kinds(m.group(2))
     except OSError as e:
         notes.append(f"the log {path} cannot be read: {e.strerror or e}")
-        return []
+
+
+def events_text(path: str) -> str:
+    """the end of the events file; the open does not wait and only a regular file is read, so neither a FIFO nor a device there holds the report"""
+    with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NONBLOCK)) as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, "not a regular file")
+        f.seek(max(0, st.st_size - EVENTS_MAX))
+        return (f.read(EVENTS_MAX) or b"").decode("utf-8", errors="replace")
+
+
+def event_lines(path: str, notes: list[str]):
+    """as log_lines, of the events file; none when there is no file, and a line that does not read is passed over"""
+    try:
+        text = events_text(path)
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        notes.append(f"the events {path} cannot be read: {e.strerror or e}")
+        return
+    for line in text.split("\n"):
+        try:
+            e = json.loads(line)
+            ts, event, sha, detail = parse_stamp(e["ts"]), str(e["event"]), str(e["sha"]), str(e["detail"])
+        except (ValueError, TypeError, KeyError, RecursionError):
+            continue
+        yield ts, (detail or None) if event == "start" else False, event_kinds(event, sha, detail)
+
+
+def segments(lines) -> list[dict]:
+    segs: list[dict] = []
+    for ts, slug, kinds in lines:
+        if slug is not False:
+            segs.append({"start": ts, "events": [], "slug": slug})
+        if segs:
+            segs[-1]["events"] += [(ts, k, a) for k, a in kinds]
+    return segs
+
+
+def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
+    """the releases of one PR, of the repository `slug`: [{"start", "slug", "events": [(time, kind, argument)]}], one per start. `path` is its pr-<N>.log; the events file beside it is read with it, and
+    an event stands in place of what the log's words say at that moment"""
+    segs = segments(log_lines(path, notes))
+    said = list(event_lines(path.removesuffix(".log") + ".events.jsonl", notes))
+    near = dt.timedelta(seconds=SAME_START_S)
+    for ts, began, _ in said:                     # a release starts where the log or the events say so: either may have lost the line
+        if began is False:
+            continue
+        same = next((s for s in segs if abs(s["start"] - ts) <= near), None)
+        if same is None:
+            segs.append({"start": ts, "events": [], "slug": began})
+        else:
+            same["slug"] = began or same["slug"]
+    segs.sort(key=lambda s: s["start"])
+    told: list[list] = [[] for _ in segs]
+    for ts, _, kinds in said:                     # by time, so a release whose start event was lost does not give its events to the one before it
+        i = bisect.bisect_right([s["start"] for s in segs], ts + near) - 1
+        if i >= 0:
+            told[i] += [(ts, k, a) for k, a in kinds]
+    for s, new in zip(segs, told, strict=True):   # an event stands in place of the log line beside it; a line with no event beside it stays
+        lost = [x for x in s["events"] if not any(x[1] == k and abs(x[0] - t) <= near for t, k, _ in new)]
+        s["events"] = sorted(new + lost, key=lambda x: x[0])
     return [s for s in segs if slug is None or s["slug"] is None or s["slug"] == slug]
 
 
-def first(events: list, pat: re.Pattern, after: dt.datetime | None = None):
-    for ts, msg in events:
-        if (after is None or ts >= after) and pat.match(msg):
+def first(events: list, kind: str, after: dt.datetime | None = None):
+    for ts, k, _ in events:
+        if (after is None or ts >= after) and k == kind:
             return ts
     return None
 
 
 def analyse(seg: dict) -> dict:
-    """the milestones of one release, None for the one its log does not have"""
+    """the milestones of one release, None for the one it does not have"""
     ev = seg["events"]
-    enq = first(ev, ENQUEUED)
-    merged = first(ev, MERGED)
-    done = first(ev, DONE)
+    enq = first(ev, "enqueued")
+    merged = first(ev, "merged")
+    done = first(ev, "done")
     stop = enq or merged or done
-    checks = [ts for ts, msg in ev if CHECKS_PASS.match(msg) and (stop is None or ts <= stop)]
+    checks = [ts for ts, k, _ in ev if k == "checks_pass" and (stop is None or ts <= stop)]
     return {"start": seg["start"], "checks_pass": checks[-1] if checks else None, "enqueued": enq, "merged": merged, "done": done,
-            "main_pass": first(ev, MAIN_PASS, done) if done else None}
+            "main_pass": first(ev, "main_pass", done) if done else None}
 
 
 def queue_flakes(events: list) -> int:
     """entries the merge queue removed because the group failed, whose head was merged by the queue later unchanged, over all releases of one PR"""
     cur = None
     heads: list[tuple[str, str]] = []
-    for _ts, msg in events:
-        m = ENQ_HEAD.match(msg)
-        if m:
-            cur = m.group(1)
-        elif cur and QUEUE_FAIL.match(msg):
+    for _ts, kind, arg in events:
+        if kind == "enqueued" and arg:
+            cur = arg
+        elif cur and kind == "queue_failed":
             heads.append((cur, "fail"))
             cur = None
-        elif cur and msg.startswith("merged by the merge queue as "):
+        elif cur and kind == "queue_merged":
             heads.append((cur, "ok"))
             cur = None
     return len({h for i, (h, o) in enumerate(heads) if o == "fail" and any(h2 == h and o2 == "ok" for h2, o2 in heads[i + 1:])})
@@ -191,7 +215,7 @@ def collect(logdir: str, slug: str | None, lo: dt.datetime, hi: dt.datetime, not
     for name in names:
         segs = read_segments(os.path.join(logdir, name), slug, notes)
         pr = int(name[3:-4])
-        mine = [s for s in segs if any(lo <= ts <= hi for ts, _ in s["events"][:1]) or any(lo <= ts <= hi and DONE.match(m) for ts, m in s["events"])]
+        mine = [s for s in segs if lo <= s["start"] <= hi or any(lo <= ts <= hi and k == "done" for ts, k, _ in s["events"])]
         if not mine:
             continue
         live = None
@@ -199,9 +223,9 @@ def collect(logdir: str, slug: str | None, lo: dt.datetime, hi: dt.datetime, not
             m = analyse(s)
             if m["done"] is not None and lo <= m["done"] <= hi:
                 live = m
-            if any(FAILED.match(msg) for _ts, msg in s["events"]) and lo <= s["start"] <= hi:
+            if first(s["events"], "failed") and lo <= s["start"] <= hi:
                 out["failed_attempts"] += 1
-            if lo <= s["start"] <= hi and any(MAIN_FLAKY.match(msg) for _ts, msg in s["events"]):
+            if lo <= s["start"] <= hi and first(s["events"], "main_flaky"):
                 out["main_flakes"] += 1
         out["queue_flakes"] += queue_flakes([e for s in mine for e in s["events"] if lo <= e[0] <= hi])
         if live is not None:

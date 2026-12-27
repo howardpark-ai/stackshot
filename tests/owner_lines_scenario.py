@@ -168,15 +168,8 @@ Covers:
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="ownrows-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('session_view = ""', 'session_view = "https://sala.example.org/#s={name}"', 1); assert "sala.example.org" in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True, rulebook=False)
     for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     ZONE = datetime.timezone(datetime.timedelta(hours=4))
     NOW = datetime.datetime(2026, 10, 27, 10, 0, tzinfo=ZONE)
@@ -317,20 +310,12 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
  10  mutant: with the check removed the writes of 7 to 9 are accepted
 
     tests/run-suite owner_lines        -> exit 0 / 1"""
-    import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
+    import contextlib, datetime, io, json, os, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="ownerahead-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))   # never the host's fleet store; never the host's transcripts
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     MAIN, SIDE, BUILD, REVIEW = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review"
     ECHO, PEER, OTHER = "home-echo-main", "home-echo-desk", "home-golf-main"      # echo: a front-only project of two front agents; golf: another front-only project
@@ -370,10 +355,9 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     def refusal(fn):
@@ -529,20 +513,12 @@ def part_dated_step_park():
   5  a write that ends the wait is not fought: clear_wait leaves the moment alone, in the write and in the pass
   6  the pass only reads the moments of an open item whose step is on his move with no wait: a kept wait is left as it is
 """
-    import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
+    import contextlib, datetime, io, json, os, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="ownerahead-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))   # never the host's fleet store; never the host's transcripts
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     MAIN, SIDE, BUILD, REVIEW = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review"
     ECHO, PEER, OTHER = "home-echo-main", "home-echo-desk", "home-golf-main"      # echo: a front-only project of two front agents; golf: another front-only project
@@ -582,10 +558,9 @@ def part_dated_step_park():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     def refusal(fn):
@@ -727,20 +702,12 @@ def part_second_open_step():
      already open, or the step the server makes) are written
 
     tests/run-suite owner_lines        -> exit 0 / 1"""
-    import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
+    import contextlib, datetime, io, json, os, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="ownerdup-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))   # never the host's fleet store; never the host's transcripts
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     MAIN, SIDE, BUILD, REVIEW = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review"
     ECHO, PEER, OTHER = "home-echo-main", "home-echo-desk", "home-golf-main"      # echo: a front-only project of two front agents; golf: another front-only project
@@ -780,10 +747,9 @@ def part_second_open_step():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     NOTE = "is already"

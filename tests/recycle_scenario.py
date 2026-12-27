@@ -73,11 +73,10 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.auth import oauth as _oauth
-from stackshot.service import telling
 _env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, owner, note)))
 owed = lambda: json.dumps(_web_page_debts._owed_load())
 
 # ---- 1. setting, showing, refusing, clearing
@@ -530,12 +529,12 @@ rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
 rel_recycle = re.sub(r"(?s)# --- the live check after a release \(begin.*?# --- the live check after a release \(end\) ---", "", rel)   # the live check files a board item of its own (item-open --subject) when the site fails: that is not the recycle
 check("release.sh parses", subprocess.run(["bash", "-n", os.path.join(STACK, "release.sh")]).returncode == 0)
 check("release.sh --recycle: recycle-due --pr for the PR, then the fleet tool's idle recycle as the fallback, never a new item; no tool named in it",
-      'client.py recycle-due --pr "$url"' in rel and "elif idle_recycle " in rel and "recycle-due projects" not in rel and "--subject" not in rel_recycle and not re.search(r"\bsala\b", rel))   # the fleet tool; `salamander ci-runs` is the CI-run reader, another tool
-_fn = re.search(r"(?ms)^idle_recycle\(\) \{.*?^\}", rel).group(0)
+      '"$ENGINE/stackshot/fleet/client.py" recycle-due --pr "$url"' in rel and "elif idle_recycle " in rel and "recycle-due projects" not in rel and "--subject" not in rel_recycle and not re.search(r"\bsala\b", rel))   # the fleet tool; `salamander ci-runs` is the CI-run reader, another tool
+_fn = re.search(r"(?m)^engine_py\(\) .*$", rel).group(0) + "\n" + re.search(r"(?ms)^idle_recycle\(\) \{.*?^\}", rel).group(0)   # it reads the config through engine_py, run here on the checkout
 _fake = T / "fake-fleet"; _fake.write_text(f'#!/bin/sh\nprintf "%s|" "$@" > "{tmp}/fake-fleet.args"\n'); _fake.chmod(0o755)
 def _idle(cfg):
     r = subprocess.run(["bash", "-c", _fn + '\nidle_recycle "release: stackshot PR #16: a title" && echo asked || echo none'], cwd=STACK, capture_output=True, text=True,
-                       env={**os.environ, "STACKSHOT_CONFIG": str(cfg), "PATH": "/usr/local/bin:/usr/bin:/bin"})
+                       env={**os.environ, "CODE": STACK, "STACKSHOT_CONFIG": str(cfg), "PATH": "/usr/local/bin:/usr/bin:/bin"})
     return r.stdout.strip()
 check("release.sh's idle request with [fleet] recycle_when_idle unset: nothing run", _idle(T / "unset.toml") == "none" and not (T / "fake-fleet.args").exists())
 check("…with a command whose program is not installed (sala absent from PATH): nothing run, no error", _idle(T / "stackshot.toml") == "none")

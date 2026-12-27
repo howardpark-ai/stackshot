@@ -634,7 +634,7 @@ def part_terminal_prompt():
     create_says = ""
     try: _wt_create.stackshot_create(subject="[home] Kill the run?", description="- Goal: A thing", project="projects/alpha", owner="home-sparrow-main", next="Oliver: kill it and rotate the credentials")
     except ToolError as e: create_says = str(e)
-    check("…while the create tool refuses the same words (the exemption is that route's only)", "uses \"" in create_says and not getattr(writes.QUESTION, "on", False), create_says[:200])
+    check("…while the create tool refuses the same words (the exemption is that route's only)", "uses \"" in create_says and not writes.question(), create_says[:200])
     tp("clear", "home-sparrow-builder", None)
     LONG = "Should I " + " ".join(f"word{i}" for i in range(1, 40)) + " end?"
     LONG = LONG[:200]

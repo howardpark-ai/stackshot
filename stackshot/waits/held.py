@@ -58,7 +58,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.lines import MSG_MAX, newline_lines
+from stackshot.core.lines import MSG_MAX, records
 from stackshot.core import atomic as _atomic
 from stackshot.core.text import one_line as _one_line
 
@@ -141,18 +141,7 @@ class _locked:
 
 
 def _read(path: Path) -> list[dict[str, Any]]:
-    out = []
-    try:
-        for ln in newline_lines(path.read_text(encoding="utf-8")):
-            try:
-                d = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(d, dict) and d.get("text"):
-                out.append(d)
-    except OSError:
-        pass
-    return out
+    return [d for d in records(path) if d.get("text")]
 
 
 def _write(path: Path, rows: list[dict[str, Any]]) -> None:

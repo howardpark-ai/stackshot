@@ -35,9 +35,9 @@ helper itself is run twice on a branch that main already got ahead of (the secon
     STUB_TOOL_TEXT = '''import json, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-SNAP = ROOT / "tests/tool_text.snapshot.json"
+SNAP = ROOT / "tests/tool_text.snapshot/all.json"
 def live(): return json.dumps({p.stem: p.read_text().strip() for p in sorted((ROOT / "tools_src").glob("*.txt"))}, indent=1, sort_keys=True) + "\\n"
-if sys.argv[1] == "update": SNAP.write_text(live())
+if sys.argv[1] == "update": SNAP.parent.mkdir(parents=True, exist_ok=True); SNAP.write_text(live())
 elif sys.argv[1] == "check": sys.exit(0 if SNAP.read_text() == live() else 1)
 '''
 
@@ -128,10 +128,10 @@ elif sys.argv[1] == "check": sys.exit(0 if SNAP.read_text() == live() else 1)
 
         # ---- (c) the snapshot alone still mends
         wd = world("snap", lambda wc: put(wc, "tools_src/b.txt", "b1\n"), lambda wc: put(wc, "tools_src/c.txt", "c1\n"))
-        check("(c) the setup conflicts on the snapshot alone", conflicts_plainly(wd, "snap-trial") == ["tests/tool_text.snapshot.json"])
+        check("(c) the setup conflicts on the snapshot alone", conflicts_plainly(wd, "snap-trial") == ["tests/tool_text.snapshot/all.json"])
         r = helper(wd)
         check("(c) mended; the message keeps its old words for the snapshot", verdict_ok(r, wd) and g(wd["origin"], "log", "-1", "--format=%s", tip(wd)) == "Merge main into agent/topic; regenerate the tool-text snapshot", (r.stdout, r.stderr))
-        check("(c) the snapshot holds both sides' text", json.loads(show(wd, tip(wd), "tests/tool_text.snapshot.json")) == {"a": "a0", "b": "b1", "c": "c1"})
+        check("(c) the snapshot holds both sides' text", json.loads(show(wd, tip(wd), "tests/tool_text.snapshot/all.json")) == {"a": "a0", "b": "b1", "c": "c1"})
 
         # ---- (d) the cap: the helper is run again on the pushed head, which holds main already: it declines and pushes nothing (release.sh's RELEASE_REGEN_MAX is tested in release_scenario)
         first = tip(wd); r = helper(wd, head=first)
@@ -147,7 +147,7 @@ elif sys.argv[1] == "check": sys.exit(0 if SNAP.read_text() == live() else 1)
 def part_snapshot_regen():
     """Scenario test for tools/snapshot_regen.py, the helper release.sh calls when a PR conflicts with main.
 
-Two PRs that both change tool text conflict on tests/tool_text.snapshot.json, a generated file, and on nothing else. The helper merges main into the PR head in a temporary
+Two PRs that both change tool text conflict on tests/tool_text.snapshot/all.json, a generated file, and on nothing else. The helper merges main into the PR head in a temporary
 worktree and decides: the conflicted paths are exactly the snapshot -> take main's copy, `tools/tool_text.py update`, `check`, commit the merge, push it to the PR branch (plain
 push); anything else -> decline, push nothing, and release.sh fails as it always did. No GitHub, no network, no real tool_text.py: every case builds a throwaway git world (a bare
 "origin", the PR author's clone, a stub tools/tool_text.py that writes the snapshot from tools_src/*.txt) in a scratch folder, and runs the helper as release.sh does.
@@ -185,14 +185,14 @@ tracked file it must not), REGEN_TEST_HANG=<marker file> (update writes the mark
 import json, os, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-SNAP = ROOT / "tests/tool_text.snapshot.json"
+SNAP = ROOT / "tests/tool_text.snapshot/all.json"
 def live(): return json.dumps({p.stem: p.read_text().strip() for p in sorted((ROOT / "tools_src").glob("*.txt"))}, indent=1, sort_keys=True) + "\n"
 cmd = sys.argv[1] if len(sys.argv) > 1 else ""
 if cmd == "update":
     if os.environ.get("REGEN_TEST_HANG"):
         Path(os.environ["REGEN_TEST_HANG"]).write_text("started"); time.sleep(25)
     if os.environ.get("REGEN_TEST_UPDATE_FAIL"): print("update: cannot import the server", file=sys.stderr); sys.exit(1)
-    SNAP.write_text(live())
+    SNAP.parent.mkdir(parents=True, exist_ok=True); SNAP.write_text(live())
     if os.environ.get("REGEN_TEST_STRAY"): (ROOT / "src/other.py").write_text("stray\n")
 elif cmd == "check":
     if os.environ.get("REGEN_TEST_CHECK_FAIL") or SNAP.read_text() != live(): print("check: the snapshot differs from the live text", file=sys.stderr); sys.exit(1)
@@ -248,16 +248,16 @@ else:
     g(trial, "checkout", "--quiet", "agent/topic")
     g(trial, "merge", "--no-commit", "--no-ff", "origin/main", ok=False)
     check("the setup is a real conflict (a plain merge of main into the PR conflicts, on the snapshot only)",
-          g(trial, "diff", "--name-only", "--diff-filter=U") == "tests/tool_text.snapshot.json", g(trial, "status", "--short"))
+          g(trial, "diff", "--name-only", "--diff-filter=U") == "tests/tool_text.snapshot/all.json", g(trial, "status", "--short"))
     r = regen(wd)
     new = origin_ref(wd, "refs/heads/agent/topic")
     check("a conflict in the snapshot alone: exit 0 and one stdout line, `pushed <sha>`, the sha being the new tip of the PR's branch on origin", r.returncode == 0 and one_line(r) and r.stdout.strip() == f"pushed {new}" and new != wd["head"], (r.returncode, r.stdout, r.stderr))
     parents = g(wd["origin"], "rev-list", "--parents", "-n", "1", new).split()[1:]
     check("the pushed commit is a merge of the PR head and main (that parent order), a plain push on top of the head", parents == [wd["head"], wd["main"]], parents)
     check("the commit message says what it is", g(wd["origin"], "log", "-1", "--format=%s", new) == "Merge main into agent/topic; regenerate the tool-text snapshot", g(wd["origin"], "log", "-1", "--format=%B", new))
-    snap = json.loads(g(wd["origin"], "show", f"{new}:tests/tool_text.snapshot.json"))
+    snap = json.loads(g(wd["origin"], "show", f"{new}:tests/tool_text.snapshot/all.json"))
     check("the snapshot in the merge is regenerated from the merged text: both sides' changes (a1 from the PR, b1 from main), no conflict marker",
-          snap == {"a": "a1", "b": "b1"} and "<<<<<<<" not in g(wd["origin"], "show", f"{new}:tests/tool_text.snapshot.json"), snap)
+          snap == {"a": "a1", "b": "b1"} and "<<<<<<<" not in g(wd["origin"], "show", f"{new}:tests/tool_text.snapshot/all.json"), snap)
     check("the merged tree holds both sides' source text", g(wd["origin"], "show", f"{new}:tools_src/a.txt") == "a1" and g(wd["origin"], "show", f"{new}:tools_src/b.txt") == "b1")
     check("the commit was made with the release identity (the checkout and the box have none of their own here)", g(wd["origin"], "log", "-1", "--format=%an <%ae>", new) == "stackshot release <release@stackshot.invalid>", g(wd["origin"], "log", "-1", "--format=%an <%ae>", new))
     check("origin's main and every other branch are untouched", origin_ref(wd, "refs/heads/main") == wd["main"] and g(wd["origin"], "for-each-ref", "--format=%(refname)").splitlines() == ["refs/heads/agent/topic", "refs/heads/main"])
@@ -269,7 +269,7 @@ else:
     check("the new tip descends from the old head (fast-forward)", subprocess.run(["git", "-C", str(wd["origin"]), "merge-base", "--is-ancestor", wd["head"], new], env=ENV).returncode == 0)
 
     # ---- 2. other paths in the conflict: declined, nothing pushed
-    for nm, kw, expect in (("snap-and-other", dict(pr_other=True, main_other=True), "the conflict is not only generated files: src/other.py, tests/tool_text.snapshot.json"),
+    for nm, kw, expect in (("snap-and-other", dict(pr_other=True, main_other=True), "the conflict is not only generated files: src/other.py, tests/tool_text.snapshot/all.json"),
                            ("other-only", dict(pr_other=True, main_other=True, main_tool=False), None)):
         wd = world(nm, **kw)
         if nm == "other-only":   # main changes src/other.py but not the tool text: the snapshot does not conflict, src/other.py does
@@ -299,7 +299,7 @@ else:
 
     # ---- 5. the regeneration itself goes wrong
     for nm, knob, expect in (("update-fails", "REGEN_TEST_UPDATE_FAIL", "`python3 tools/tool_text.py update` failed: update: cannot import the server"),
-                             ("check-fails", "REGEN_TEST_CHECK_FAIL", "`python3 tools/tool_text.py check` fails on the regenerated tests/tool_text.snapshot.json: check: the snapshot differs from the live text"),
+                             ("check-fails", "REGEN_TEST_CHECK_FAIL", "`python3 tools/tool_text.py check` fails on the regenerated tests/tool_text.snapshot/: check: the snapshot differs from the live text"),
                              ("update-strays", "REGEN_TEST_STRAY", "the generators changed more than the conflicted files: src/other.py")):
         wd = world(nm)
         r = regen(wd, extra={knob: "1"})
@@ -447,14 +447,7 @@ that does not answer, or an answer with no time, never fails the notice: it give
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="mergetimetest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "state/releases", "brain/projects"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-builder", "home-back"), 1)}
     now = time.time()
@@ -513,7 +506,7 @@ that does not answer, or an answer with no time, never fails the notice: it give
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    released_svc._OWN_REPO[:] = [REPO]
+    rlive_svc._OWN_REPO[:] = [REPO]
     rlive_svc.HERE = T / "repo"
     telling.tell_woken = lambda *a, **k: None
     FAKE = FakeGH()

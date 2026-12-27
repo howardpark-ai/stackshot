@@ -121,17 +121,11 @@ KEYF.write_text(KEY + "\n", encoding="utf-8"); os.chmod(KEYF, 0o600)
 
 # ---------------------------------------------------------------- the board's config: a member, the sign-in on (ui_open false), the two tables
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
@@ -291,18 +285,17 @@ st, hs, bd = asgi("GET", "/app-signin/pickup", headers=OWNER + BROWSER)
 check("GET pickup is a 405", st == 405, st)
 
 # ---------------------------------------------------------------- off, and a standby copy
-_ro_was = _ro.is_read_only
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
 st, hs, bd = asgi("GET", START, headers=OWNER + BROWSER); st2, hs2, bd2 = asgi("GET", START, headers=BROWSER)
 check("with no [sala_app] table the start address is a 404 for everyone, and nothing is sent", st == 404 and st2 == 404 and len(seen) == n, (st, st2))
 _cfg.CFG["sala_app"] = saved
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     st, hs, bd, got = call("GET", START + QUERY, headers=OWNER + BROWSER)
     check("a standby copy still passes the sign-in's GET (it writes nothing)", st == 303 and len(got) == 1, (st, len(got)))
 finally:
-    _ro.is_read_only = _ro_was
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- no secret in the log
 log = logbuf.getvalue()

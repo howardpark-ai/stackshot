@@ -63,6 +63,7 @@ def issue(machine: str, member: str, agents: list[str], url: str, bundle: Path) 
     try:
         token_copy = _client.mint(machine, member)
         minted = True
+        _client._log_command_mint(machine)
         records = _client._clients()      # the agents go on the token's record before their keys exist, so `revoke` finds every one
         records[machine]["agents"] = agents
         _client._write_private(_client.CLIENTS, json.dumps(records, indent=1) + "\n")
@@ -89,7 +90,7 @@ def revoke(machine: str) -> list[str] | None:
         return None
     for a in agents:
         _store.revoke(a)
-    _client.revoke(machine)
+    _client.command_revoke(machine)
     return agents
 
 

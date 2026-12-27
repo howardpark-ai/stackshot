@@ -102,7 +102,7 @@ check("client, puller, push and config import with nothing but the standard libr
 STDLIB_ONLY = ("web.publish", "web.render", "waits.stall", "waits.ladder", "waits.server_fixes", "waits.wait_end", "model.member_gates", "model.ask_leaves", "model.ask_read", "model.cold_call",
                "model.migration", "model.next_backfill", "notify.foryou_rows", "tools.board_report", "tools.cap_words", "tools.goal_pass", "tools.next_report", "tools.open_item_text",
                "audit.audit_checks", "audit.audit_run", "audit.busy_hold", "audit.busy_tell", "audit.front_handon", "audit.front_pickup", "audit.front_step", "audit.hand_idle", "audit.hourly", "audit.outside_park",
-               "audit.silence", "audit.wait_loops")
+               "audit.page_agents", "audit.send_recheck", "audit.silence", "audit.wait_loops")
 for key, val in (("repo", str(T / "board")), ("store", str(T / "board/store")), ("markdown", str(T / "board/board.md")), ("state", str(T / "boardstate"))):
     if key == "repo": toml = _instance.apply(_instance.base_toml())
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
@@ -130,6 +130,12 @@ sys.path.insert(0, STACK)
 from stackshot import cli
 progs = [n for n, (m, _) in cli.PROGRAMS.items() if not (ROOT / m.replace(".", "/")).with_suffix(".py").is_file()]
 check("every program of the command line names a module that exists", not progs, progs)
+direct = [f"{u.name}: {l}" for u in sorted((ROOT / "units").glob("*.service.in")) for l in u.read_text().splitlines() if re.match(r"Exec(Start|StartPost|Reload)=.*\s-m\s+stackshot\.", l)]
+check("no unit starts or reloads a module with `-m`: each runs `stackshot <program>`", not direct, direct)
+for prog in ("frontdoor", "signin", "stale-waits", "unit-freshness"):      # an argument none of them takes: the usage line and exit 2, with nothing served, checked or written
+    a = run([str(ROOT / "bin/stackshot"), prog, "no-such-argument"], cwd="/")
+    b = run([sys.executable, "-m", cli.PROGRAMS[prog][0], "no-such-argument"], cwd=str(ROOT))
+    check(f"stackshot {prog} answers a wrong argument as its module does, with exit 2", a == b and a[0] == 2 and "usage:" in a[2], (a, b))
 
 rc, out, err = run([str(ROOT / "bin/stackshot"), "ghmigrate", "-h"], cwd="/")
 check("stackshot <program> -h prints the usage line under the name typed (`stackshot ghmigrate`), not `python3 -m <module>`", rc == 0 and out.startswith("usage: stackshot ghmigrate "), (rc, out[:200], err[-200:]))

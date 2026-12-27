@@ -53,6 +53,10 @@ from stackshot.waits import wait_end as _we
 from stackshot.waits import handover as _hv
 from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
+from stackshot.fleet import sessions_registry as _sr
+from stackshot.service import pane_recovery as _pane_recovery
+from stackshot.service import agents as _agents
 
 
 RELEASED_TOLD = "released_told"     # metadata: the PR keys ("owner/repo#n") this item's mover was told are live: a rerun tells nobody twice
@@ -82,7 +86,7 @@ def step_proof_set(meta: dict[str, Any], steps: list[dict[str, Any]], spec: Any)
         raise ToolError(f"Refused: {e}")
     if entries is None:
         return ""
-    own = _cfg.canon_repo(_hooks().own_repo())
+    own = _cfg.canon_repo(_live._own_repo())
     cur = dict(meta["step_proof"]) if isinstance(meta.get("step_proof"), dict) else {}
     if not entries:
         meta.pop("step_proof", None)
@@ -99,7 +103,7 @@ def step_proof_set(meta: dict[str, Any], steps: list[dict[str, Any]], spec: Any)
             if kind == "none":
                 if cur.pop(k, None) is not None:
                     note += f"\n(step {i + 1} proof: cleared)"
-                    _hooks().wait_end_sent_back(meta, (_we.PR, _we.DELIVERY))      # a proof the server set from the line's words, sent back
+                    _we.sent_back(meta, (_we.PR, _we.DELIVERY))      # a proof the server set from the line's words, sent back
                 continue
             if _steps.is_his(steps[i]["text"], unnamed_is_his=False):
                 raise ToolError(f"Refused: step {i + 1} is {_model.item_name(meta)}'s own step: it is ticked by his answer, never by an event, so it takes no proof")
@@ -163,7 +167,7 @@ def proof_hits(cl: list[dict[str, Any]], opened: list[int], meta: dict[str, Any]
         if explicit.get(_steps.key(cl[i]["text"])) == (kind, key):
             out[i] = True
             continue
-        h = _sp.hits(_sp.text_proofs(cl[i]["text"]), kind, n, key, _hooks().pr_key)
+        h = _sp.hits(_sp.text_proofs(cl[i]["text"]), kind, n, key, _live._pr_key)
         if not h or not (named or any(p.url for p in h) or (all(p.via == "gate" for p in h) and key.rsplit("#", 1)[0] in repos)):
             continue
         out[i] = all(p.pure for p in h)
@@ -175,7 +179,7 @@ def proof_other(text: str, meta: dict[str, Any], kind: str, n: int, key: str) ->
     ek, ekey = step_proofs(meta).get(_steps.key(text), ("", ""))
     if ek and ekey != key:
         return True
-    return _sp.other_pure(_sp.text_proofs(text), kind, n, key, _hooks().pr_key)
+    return _sp.other_pure(_sp.text_proofs(text), kind, n, key, _live._pr_key)
 
 
 PROOF_LOGGED: set[tuple[str, str, str]] = set()
@@ -210,7 +214,7 @@ def handover_kind(name: str, project: str = "") -> str:
         return _hv.OWNER
     try:
         roles = _anc.session_roles()
-        r = roles.get(_hooks().role_name(roles, name)) or {}
+        r = roles.get(_sr._role_name(roles, name)) or {}
         try:
             peer = bool(r and project and _hv.peer_opener(r, project, _anc.front_only))      # front_only is read only for a live front agent of this project: a failed read touches that case alone
         except Exception:  # noqa: BLE001  — the agent keeps the kind it had before peers: a front agent, never moved to
@@ -219,7 +223,7 @@ def handover_kind(name: str, project: str = "") -> str:
             return _hv.SESSION
         if r:
             return _hv.FRONT if r.get("retired") or r.get("role") == "front" else _hv.SESSION
-        return _hv.SESSION if name in _hooks().session_roster() or _session_label(name) in _hooks().session_roster() else _hv.OTHER
+        return _hv.SESSION if name in _agents._session_roster() or _session_label(name) in _agents._session_roster() else _hv.OTHER
     except Exception:  # noqa: BLE001  — a role map that cannot be read names no session to move to
         return _hv.OTHER
 
@@ -227,7 +231,7 @@ def handover_kind(name: str, project: str = "") -> str:
 def handover_down(name: str) -> str:
     """Why this session cannot take an item now ("" when it can): no pane, a retired one, no heartbeat, or a last turn that ended in an error."""
     try:
-        return _handoff.handoff_pane(name) or _hooks().session_down(name, _anc.names(), _sessions_index())
+        return _handoff.handoff_pane(name) or _pane_recovery._session_down(name, _anc.names(), _sessions_index())
     except Exception as e:  # noqa: BLE001
         return f"its pane could not be read ({e.__class__.__name__})"
 
@@ -257,9 +261,9 @@ def _handover_locked(gid: str, now: float, done: list[str], dry: bool, sends: li
     """The body of `handover`, under the item lock; the notices are appended to `sends`, not sent."""
     with _writes.ITEM_LOCK:
         it = _load(gid)
-        if it.get("status") != "open":
+        if not is_open(it):
             return None
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         seen = {**it, "metadata": {**meta, "needs": _canon_needs([*_needs_of(meta), *unnamed])}} if unnamed else it      # the holder and the skip read the item as it would stand with the taken-back names
         mover = _telling.holder(seen)
         row: dict[str, Any] = {"item": gid, "shown": _gh.shown(gid), "action": "none", "to": "", "step": "", "why": "", "told": ""}
@@ -323,8 +327,8 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         else:
             sends.append(run)
     it = _load(gid)
-    meta = dict(it.get("metadata") or {})
-    if it.get("status") != "open":
+    meta = dict(meta_of(it))
+    if not is_open(it):
         return None
     keeper = str(meta.get("owner") or "")
     cl = _steps.view(meta, keeper=keeper)
@@ -335,7 +339,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         return None
     word = _sp.WORD[kind]
     ref = _live.pr_shown(key)
-    tests = " and main's tests passed" if kind == _sp.PR_RELEASED and key.rsplit("#", 1)[0] == _cfg.canon_repo(_hooks().own_repo()) else ""      # only this repository's release is gated on main's full run
+    tests = " and main's tests passed" if kind == _sp.PR_RELEASED and key.rsplit("#", 1)[0] == _cfg.canon_repo(_live._own_repo()) else ""      # only this repository's release is gated on main's full run
     mover = _telling.holder(it)
     row: dict[str, Any] = {"item": gid, "shown": _gh.shown(gid), "subject": _anc.notice_title(it), "mover": _session_label(mover) if mover else "", "kind": kind, "ref": ref}
     why = _live.released_skip(it, meta, mover)
@@ -499,7 +503,7 @@ def proof_gh_save(gh_st: dict[str, Any], seen: set[str]) -> None:
 def proof_named(it: dict[str, Any], cl: list[dict[str, Any]], anchored: set[str]) -> set[str]:
     """The pull requests an item names for a step's words to count: those anchored to it, and those whose URL its description or steps carry (a bare "#n" on any other item may be another repository's)."""
     words = "\n".join([str(it.get("description") or ""), *(s["text"] for s in cl)])
-    return set(anchored) | {k for m in _hooks().pr_url().finditer(words) if (k := _hooks().pr_key(m.group(0)))}
+    return set(anchored) | {k for m in _live._PR_URL.finditer(words) if (k := _live._pr_key(m.group(0)))}
 
 
 def proof_events(cl: list[dict[str, Any]], meta: dict[str, Any], own: str, named: set[str]) -> set[tuple[str, int, str]]:
@@ -516,7 +520,7 @@ def proof_events(cl: list[dict[str, Any]], meta: dict[str, Any], own: str, named
         if ek and "#" in ekey:
             out.add((ek, int(ekey.rsplit("#", 1)[1]), ekey))
         for p in _sp.text_proofs(s["text"]):
-            ks = [f"{own}#{p.n}"] if p.n and own else [_hooks().pr_key(p.url)] if p.url else []
+            ks = [f"{own}#{p.n}"] if p.n and own else [_live._pr_key(p.url)] if p.url else []
             if p.n and p.kind == _sp.PR_RELEASED:      # a bare #n on an item anchored to that number in a [released.repos] repository is that repository's (as `released` reads it)
                 ks += [k for k in sorted(named) if k.endswith(f"#{p.n}") and k.rsplit("#", 1)[0] in foreign and k not in ks]
             for k in ks:
@@ -540,7 +544,7 @@ def sweep_proofs(dry: bool = False, only: set[str] | None = None, tick: bool = F
     "pr" and "kind"]}. `dry` writes and tells nothing (it still reads git and GitHub; `save` says whether the GitHub answers are kept, by default when not `dry`). A pull request released is one whose merge is in
     last-good and in HEAD (read now); one merged is in HEAD, or GitHub says so; one closed without a merge is told to the mover once and ticks nothing; one GitHub cannot read is left. The git facts are read
     only for the pull requests some open step waits on, and kept by commit; the pass of the clock (`tick`) with nothing to wait on reads no git at all."""
-    own = _cfg.canon_repo(_hooks().own_repo())
+    own = _cfg.canon_repo(_live._own_repo())
     anchors = _live.released_anchors()
     todo: list[tuple[str, list[tuple[str, int, str]]]] = []
     for gid, _p in _item_files():      # first what the open steps wait on: files only
@@ -550,7 +554,7 @@ def sweep_proofs(dry: bool = False, only: set[str] | None = None, tick: bool = F
             it = _load_open(gid)
             if it is None:
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             cl = _steps.view(meta, keeper=str(meta.get("owner") or ""))
             ev = sorted(proof_events(cl, meta, own, proof_named(it, cl, anchors.get(gid, set()))))
             if ev:
@@ -651,10 +655,8 @@ def sweep_proofs(dry: bool = False, only: set[str] | None = None, tick: bool = F
 
 def proof_live() -> bool:
     """May the clock act? `[step_proof] live` says so outright (true or false); without it the pass acts once its first dry pass, which only logs what it would do, has been logged."""
-    sec = _cfg.get("step_proof")
-    if isinstance(sec, dict) and "live" in sec:
-        return bool(sec["live"])
-    return bool(proof_state().get("dry_logged"))
+    live = _cfg.STEP_PROOF_LIVE.value()
+    return live if live is not None else bool(proof_state().get("dry_logged"))
 
 
 def proof_tick(now: float | None = None) -> list[str]:
@@ -677,7 +679,6 @@ def proof_tick(now: float | None = None) -> list[str]:
         p.write_text(json.dumps({"at": now, "head": out.get("head"), "good": out.get("good"), "items": out["items"]}, indent=1, default=str) + "\n", encoding="utf-8")
     except Exception as e:  # noqa: BLE001
         print(f"step proof: dry pass not kept: {e}", file=sys.stderr, flush=True)
-    sec = _cfg.get("step_proof")
-    if not (isinstance(sec, dict) and "live" in sec):
+    if _cfg.STEP_PROOF_LIVE.value() is None:
         proof_state_save(dry_logged=now)      # no switch set: this was the first dry pass, the next one acts
     return []

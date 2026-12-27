@@ -144,7 +144,6 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import wakes as wakes_svc, watching as watching_svc
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 from stackshot.tools import migrate_model as MM
 OLIVER = model.item_person().name
@@ -155,7 +154,7 @@ FAIL_PUSH = [False]
 def _tell(gid, owner, note, tag="wake", result=None):
     if result is not None: result.update(ok=not FAIL_PUSH[0], why="push said: failed — session gone" if FAIL_PUSH[0] else "")
     if not FAIL_PUSH[0]: SENT.append((gid, owner, note, tag))
-telling.tell_woken = _tell
+_env.notices(_tell)
 CFG = _cfg.CFG.setdefault("model", {})
 def cfg(**kw):
     for k, v in kw.items(): CFG[k] = v

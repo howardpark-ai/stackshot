@@ -57,11 +57,11 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
+from stackshot.web import snapshot_dir
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 get = lambda i: _wt_get.stackshot_get(f"a{i}")
 GUARDS = _cfg.CFG.setdefault("model", {})
@@ -310,7 +310,7 @@ check("5 apply: sets the canvas, takes the link out, writes only the movable one
 check("5 apply: the mover and the options are as they were, and a second run finds nothing to move", mt(20).get("mover") == "Oliver" and mt(20).get("options") == OPTS and CM.run(dry=False)["counts"]["move"] == 0, mt(20))
 
 # ================================================================ 6. the tool text
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 check("6 text: create and update take canvas, update takes clear_canvas (the snapshot and the functions)", "canvas" in snap["create"]["parameters"] and "canvas" in snap["update"]["parameters"] and "clear_canvas" in snap["update"]["parameters"]
       and "canvas" in inspect.signature(_wt_create.stackshot_create).parameters and "clear_canvas" in inspect.signature(_wt_update.stackshot_update).parameters, None)
 for tool in ("create", "update"):

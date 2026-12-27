@@ -86,7 +86,12 @@ check("a member's sender is replaced by the member's label, so a cloud session n
 out, why = new(MEMBER, description=f"- Goal: the plan is read\n- The plan is at {PAGE}\n- The thread is {THREAD}\n- Done when decided")
 check("a member's description may link a page the board only shows", out.startswith("created ") and PAGE not in urls(), (out, why))
 
-_anc.save({**_anc.load(), "projects/beta": [{"url": PR("legacy", 1), "items": None, "added": 1, "by": MEMBER}]})
+_cfg.CFG["green_pr"] = {"repos": ["acme/listed"]}
+out, why = add(MEMBER, PR("listed", 1))
+check("a member may name a repository listed in [green_pr] repos", not why and PR("listed", 1) in urls(), (out, why))
+del _cfg.CFG["green_pr"]
+
+_anc.save({**_anc.load(), "projects/beta":[{"url": PR("legacy", 1), "items": None, "added": 1, "by": MEMBER}]})
 refused("an anchor a member added gives the member no repository", add(MEMBER, PR("legacy", 2)), PR("legacy", 2))
 
 for who, label in ((OWNER, "the owner"), ("agent:home-front", "an agent of the board"), ("", "a caller with sign-in off")):

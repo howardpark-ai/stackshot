@@ -164,33 +164,21 @@ def leaks(text, written=""):
     return [h for h in HIDDEN if h in rest]
 
 
-# ---------------------------------------------------------------- a member's recipients
+# ---------------------------------------------------------------- a member's message reaches no session
 NOT_OWN = {"another session by name": PRIVATE, "a heartbeat session by name": OTHER, "its transcript id": FOREIGN[PRIVATE], "a heartbeat transcript id": FOREIGN[OTHER],
-           "a transcript id no list holds": LOCAL, "a cloud session id": CLOUD, "a name that is nobody's": "no-such-pane", "a near miss of a name": PRIVATE[:-1]}
+           "a transcript id no list holds": LOCAL, "a cloud session id": CLOUD, "a name that is nobody's": "no-such-pane", "a near miss of a name": PRIVATE[:-1],
+           "an own session by name": BUILDER, "an own session by transcript id": OWN[BUILDER], "a project of the board": "projects/alpha", "a project no agent keeps": "projects/epsilon"}
+NO_MESSAGE = "a member's message reaches no session"
 for label, who, send in (("member", MEMBER, lambda to: tool(MEMBER, "message", to=to, text="the fixture build is green", sender=SAM)),
                          ("member's machine", "machine:sambox", lambda to: direct("machine:sambox", to, sender=SAM)),
                          ("member's agent key", "agent:sam-helper", lambda to: direct("agent:sam-helper", to, sender="sam-helper"))):
-    said = {}
+    said = set()
     for what, to in NOT_OWN.items():
         ok, text, sent = send(to)
-        check(f"{label}: {what} is refused", not ok, text)
+        check(f"{label}: {what} is refused", not ok and NO_MESSAGE in text, text)
         check(f"{label}: {what}: nothing is pushed", not sent, sent)
-        check(f"{label}: {what}: the refusal names no other session", not leaks(text, to), (leaks(text, to), text))
-        said[to] = text.replace(to, "<ref>")
-    check(f"{label}: another session and a name that is nobody's get one refusal", said[PRIVATE] == said["no-such-pane"] and said[FOREIGN[PRIVATE]] == said["no-such-pane"], said)
-    for what, to in (("an own session by name", BUILDER), ("an own session by transcript id", OWN[BUILDER])):
-        ok, text, sent = send(to)
-        check(f"{label}: {what} is delivered", ok and len(sent) == 1, (text, sent))
-
-ok, text, sent = tool(MEMBER, "message", to="projects/alpha", text="the fixture build is green", sender=SAM)
-check("member: a project of the board reaches one of its agents", ok and len(sent) == 1 and sent[0][0] in (*OWN, *OWN.values()), (text, sent))
-ok, text, sent = tool(MEMBER, "message", to="projects/alpha", text="the fixture build is green", sender=FOREIGN[PRIVATE])      # a write's reply ends with a note for a session no roster lists
-check("member: a page reply gives no name for another session's id", PRIVATE not in text, text)
-ok, text, sent = tool(MEMBER, "message", to="projects/epsilon", text="the fixture build is green", sender=SAM)
-check("member: a project no agent of the board keeps is refused, naming no one", not ok and not sent and not leaks(text), (ok, text, sent))
-for sender in (PRIVATE, FOREIGN[PRIVATE]):
-    ok, text, sent = tool(MEMBER, "message", to=BUILDER, text="the fixture build is green", sender=sender)
-    check(f"member: a sender written as {sender[:12]} is not looked up", not leaks(text + json.dumps(sent), sender), (text, sent))
+        said.add(text)
+    check(f"{label}: every recipient gets one refusal", len(said) == 1, said)
 
 # ---------------------------------------------------------------- the admin and the agents, as before
 for who in (OWNER, "agent:helper", "machine:plainbox", "machine:patbox", "server", ""):
@@ -284,12 +272,76 @@ check("member's agent key: another session's transcript is not looked in", right
 ok, text, _sent = tool("agent:helper", "sessions")
 check("an agent key listed as nobody's: sessions lists what it listed", ok and PRIVATE in text, text)
 
-# ---------------------------------------------------------------- a member sends under their own name alone
-for label, who, good in (("member", MEMBER, (SAM, "sam-helper")), ("member's machine", "machine:sambox", (SAM, "sam-helper")), ("member's agent key", AGENT, ("sam-helper", SAM))):
-    for sender in good:
-        ok, text, sent = direct(who, BUILDER, sender=sender)
-        check(f"{label}: sender {sender!r} is delivered", ok and len(sent) == 1, (text, sent))
-    for sender in ("Pat Example", NOTES, PRIVATE, FOREIGN[PRIVATE], "stackshot", "the owner"):
+# ---------------------------------------------------------------- machine information is for who runs the instance
+_keys = {"kit-worker": {"agent": "kit-worker", "sha256": "0" * 64, "member": "Sam Example"}}      # a key that records its member and is listed by no `[[members]]`
+(T / "state/agent-keys.json").write_text(json.dumps({"schema": 1, "keys": _keys}))
+from stackshot.fleet import clients as _fleet_state
+_fleet_state.register("testbox", {"uuid": uid(950), "name": "testbox-pane"})      # the machine has checked in
+(T / "board.md").write_text("# board\n\nhead\n\n## Machines\n\n- testbox: Claude Code 1.0.0\n\n## Needs you\n\n- nothing\n")
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    ok, text, _sent = tool(who, "brief")
+    check(f"{who}: the brief has no Machines section", ok and "## Machines" not in text and "testbox" not in text, text)
+    ok, text, _sent = tool(who, "sessions")
+    check(f"{who}: sessions names no machine", ok and "Machines:" not in text and "testbox" not in text and "1.0.0" not in text, text)
+    item(1, mover=BUILDER)
+ok, text, _sent = tool(OWNER, "anchors", project="projects/alpha", add=["machine:testbox"])
+check("admin: a machine anchor is stored and listed with its state", ok and ("online now" in text or "offline now" in text), text)
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    ok, text, _sent = tool(who, "anchors", project="projects/alpha")
+    check(f"{who}: the anchor list names no machine and no state", ok and "testbox" not in text and "online now" not in text and "offline now" not in text, text)
+    said = [tool(who, "anchors", project="projects/alpha", add=[f"machine:{m}"])[:2] for m in ("testbox", "nobox")]
+    check(f"{who}: a machine anchor is refused alike for a known and an unknown name", not said[0][0] and said[0] == said[1] and "testbox" not in said[0][1], said)
+
+# a wait on a machine coming online: one answer whatever the machine and its state, on an update and on a create
+import contextlib
+from stackshot.service import member_scope as _scope, wait_gates as _wait_gates
+later = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    sender = SAM if who == MEMBER else who.split(":")[1]
+    updates, creates, log = [], [], io.StringIO()
+    for seen in (time.time(), time.time() - 86400):      # online, then offline
+        _fleet_state.checkin("testbox", [], now=seen)
+        for m in ("testbox", "nobox"):
+            with contextlib.redirect_stderr(log):
+                updates.append(tool(who, "update", item_id="a1", sender=sender, wait_kind="event", wait_event=f"box_online {m}", ask_by=later)[:2])
+                creates.append(tool(who, "create", subject="[home] a fixture wait", description="- Goal: x\n- It lives here\n- Done when done", project="projects/alpha", sender=sender,
+                                    wait_kind="event", wait_event=f"box_online {m}", ask_by=later)[:2])
+            item(1, mover=BUILDER)
+    for label, got in (("update", updates), ("create", creates)):
+        check(f"{who}: {label}: a box_online wait is answered alike whatever the machine and its state", len(set(got)) == 1 and not got[0][0] and "runs the instance" in got[0][1] and "checked in" not in got[0][1] and "online now" not in got[0][1], got)
+    check(f"{who}: the refused wait leaves a log line", "box_online refused" in log.getvalue(), log.getvalue()[-600:])
+
+# the reply note on a step that names an offline machine
+_fleet_state.checkin("testbox", [], now=time.time() - 86400)
+noted = {"status": "open", "metadata": {"project": "projects/beta", "next": "home-commons-main: run it on testbox"}}
+for who, told in ((OWNER, True), (MEMBER, False), (AGENT, False), ("agent:kit-worker", False)):
+    token = _scope.CALLER.set(who)
+    try:
+        note = _wait_gates._machine_note("a1", noted)
+    finally:
+        _scope.CALLER.reset(token)
+    check(f"{who}: the offline-machine note is {'given' if told else 'withheld'}", ("testbox" in note) == told, note)
+
+for who in (OWNER, "agent:helper"):
+    ok, text, _sent = tool(who, "brief")
+    check(f"{who}: the brief keeps the Machines section", ok and "## Machines" in text, text)
+    ok, text, _sent = tool(who, "sessions")
+    check(f"{who}: sessions keeps the machines", ok and "Machines:" in text and "testbox" in text, text)
+
+# a page's stored machine anchors: who is asking is the call's caller, not the label a route passes for the write's author
+from stackshot.web.tools import anchors as _anchors_tool
+for caller_, told in (("machine:plainbox", True), ("machine:sambox", False)):
+    held_as = _scope.CALLER.set(caller_)
+    try:
+        listed = _anchors_tool._anchors("projects/alpha", None, None, None, "pane-a (a script on testbox)")
+    finally:
+        _scope.CALLER.reset(held_as)
+    check(f"{caller_}: a route's labelled call {'lists' if told else 'lists no'} machine anchors", ("machine anchors" in listed and ("online now" in listed or "offline now" in listed)) == told, listed)
+
+# ---------------------------------------------------------------- whatever name a member's call sends under
+AGENT_SENDERS = (SAM, "sam-helper", "Pat Example", NOTES, PRIVATE, FOREIGN[PRIVATE], "stackshot", "the owner")
+for label, who in (("member", MEMBER), ("member's machine", "machine:sambox"), ("member's agent key", AGENT)):
+    for sender in AGENT_SENDERS:
         ok, text, sent = direct(who, BUILDER, sender=sender)
         check(f"{label}: sender {sender[:12]!r} is refused", not ok and not sent, (text, sent))
 for who in (OWNER, "agent:helper", "machine:plainbox", "machine:patbox", "server", ""):
@@ -302,8 +354,6 @@ view = (T / "fleet/a/sessions.json").read_text()
 (T / "fleet/a/sessions.json").write_text(json.dumps({**json.loads(view), NAMESAKE: {"name": BUILDER, "machine": "a", "url": "", "seen": "2099-01-01T00:00:00Z"}}))
 ok, text, sent = direct(MEMBER, NAMESAKE, sender=SAM)
 check("member: an unregistered session under an own name is refused by its id", not ok and not sent, (text, sent))
-ok, text, sent = direct(MEMBER, BUILDER, sender=SAM)
-check("member: the own name is delivered beside such a session, and not to it", ok and len(sent) == 1 and NAMESAKE not in json.dumps(sent), (text, sent))
 ok, text, _sent = tool(MEMBER, "sessions")
 check("member: such a session is not listed beside the own one", ok and text.count(f"- {BUILDER} ") == 1, text)
 (T / "fleet/a/sessions.json").write_text(view)
@@ -366,7 +416,7 @@ from stackshot.fleet import clients as _reports
 MINE = uid(907)
 _reports.register("sambox", {"uuid": MINE, "name": "sam-laptop"})
 ok, text, sent = direct("machine:sambox", BUILDER, sender="sam-laptop")
-check("member's machine: a session it reports under its own name is a sender", ok and len(sent) == 1, (text, sent))
+check("member's machine: a session it reports under its own name sends nothing either", not ok and not sent, (text, sent))
 from stackshot.core import roster as _rosters
 from stackshot.projects import roster_read as _roster_read
 THEIRS = "dock-heron-main"      # an agent the roster places on another board, running nowhere the registry or the heartbeat sees
@@ -395,7 +445,7 @@ ok, text, sent = direct("machine:plainbox", BUILDER, sender="Pat Example")
 check("a token with no member sends under any name it reports, as before", ok and len(sent) == 1, (text, sent))
 for sender in ("sam-laptop", MINE):
     ok, text, sent = direct("machine:sambox", BUILDER, sender=sender)
-    check(f"member's machine: its own session still sends as {sender[:12]!r} beside those reports", ok and len(sent) == 1, (text, sent))
+    check(f"member's machine: nor as {sender[:12]!r} beside those reports", not ok and not sent, (text, sent))
 _roster_read.load_roster = _load
 HELPER = uid(920)      # an agent listed as the member's, in the registry and no agent of the board
 registry = (T / "sala/a/session-registry.json").read_text()
@@ -404,7 +454,7 @@ listed["sessions"][HELPER] = row("sam-helper", HELPER)
 (T / "sala/a/session-registry.json").write_text(json.dumps(listed))
 _reports.register("sambox", {"uuid": HELPER, "name": "sam-helper"})
 ok, text, sent = direct("machine:sambox", BUILDER, sender=HELPER)
-check("member's machine: an agent listed as theirs still sends by its id", ok and len(sent) == 1, (text, sent))
+check("member's machine: nor as an agent listed as theirs", not ok and not sent, (text, sent))
 (T / "sala/a/session-registry.json").write_text(registry)
 
 # ---------------------------------------------------------------- a member's machine takes and holds its own sessions' lines alone
@@ -445,7 +495,9 @@ for verb in ("inbox-release", "inbox-hold"):
     check(f"member's machine: a refused {verb} changes no hold", held_keys() == set(THEIR_KEYS), held_keys())
     status, out = post("sambox", verb, keys=["sam-laptop", PRIVATE])
     check(f"member's machine: {verb} naming one other session beside its own is refused whole", status == 403 and held_keys() == set(THEIR_KEYS), (status, out, held_keys()))
-for label, keys in (("its own session", [MINE, "sam-laptop"]), ("the board's own session", [OWN[NOTES], NOTES])):
+status, out = post("sambox", "inbox-hold", keys=[OWN[NOTES], NOTES])
+check("member's machine: holds no inbox of the board's own session", status == 403 and held_keys() == set(THEIR_KEYS), (status, out, held_keys()))
+for label, keys in (("its own session", [MINE, "sam-laptop"]),):
     held_ = post("sambox", "inbox-hold", keys=keys)
     check(f"member's machine: holds the inbox of {label}", held_[0] == 200 and set(keys) <= held_keys(), held_)
     lifted = post("sambox", "inbox-release", keys=keys)
@@ -707,7 +759,7 @@ for verb in ("handover", "anchor-add"):
     status, out = code("patbox", verb, sender=PRIVATE, **SCRIPTS[verb])
     check(f"an admin's token: {verb} under any sender, as before", status == 200, (status, out))
 status, out = code("sambox", "handover", sender=SAM, **SCRIPTS["handover"])
-check("member's machine: a hand-over under their own name is recorded", status == 200, (status, out))
+check("member's machine: a hand-over is refused under their own name too", status == 403, (status, out))
 # what a script names is what the member may name
 status, out = code("sambox", "anchor-add", sender=SAM, project="alpha", add=["https://github.com/example-org/private-repo/pull/2"])
 check("member's machine: an anchor of a repository the board does not have is refused", status in (400, 403) and "private-repo" in json.dumps(out), (status, out))
@@ -736,7 +788,7 @@ finally:
 status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES})
 check("a token with no member repoints as before", status == 200, (status, out))
 status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES})
-check("member's machine: its own session's open items still go to one of the board's", status == 200, (status, out))
+check("member's machine: its own session's open items are repointed to none either", status == 403, (status, out))
 
 mandate = {"project": "projects/alpha", "name": NOTES, "mandate": "keeps the fixture notes tidy", "sender": OWN["home-sparrow-main"]}
 status, out = code("sambox2", "project-agent-mandate", **mandate)
@@ -791,8 +843,7 @@ try:
     status, project, to = filed("sambox", 20, MADE_UP, OUTSIDER)
     check("member's machine: a made-up cloud id is no pane of theirs", status == 403 and len(told) == before, (status, project, to))
     status, project, to = filed("sambox", 21, "sam-laptop", OUTSIDER)
-    check("member's machine: its pane's catch is filed under the pane's project and told to that builder", (status, project, to) == (200, "projects/alpha", BUILDER), (status, project, to))
-    check("member's machine: the word about it does not name the sender", OUTSIDER not in told[-1][1], told[-1][1])
+    check("member's machine: its pane's catch is filed under the pane's project and no one is told", (status, project, to, len(told)) == (200, "projects/alpha", "", before), (status, project, to))
     stored_senders = [json.loads(ln)["sender"] for f in (T / "state/catches").glob("*.jsonl") for ln in f.read_text().splitlines() if '"catch-21"' in ln]
     check("member's machine: nor does the stored line", stored_senders == [""], stored_senders)
     ROLES.pop("sam-laptop")
@@ -1219,7 +1270,7 @@ for apply in (True, False):
     status, out = code("sambox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": apply})
     check(f"member's machine: no repoint from a session that is not its own (apply={apply})", status == 403 and whole() == before, (status, out))
 status, out = code("sambox", "repoint", **{"from": "sam-laptop", "to": NOTES, "apply": True})
-check("member's machine: repoints its own session", status == 200 and meta(1202).get("mover") != "sam-laptop", (status, out, meta(1202)))
+check("member's machine: repoints its own session neither", status == 403 and whole() == before, (status, out, meta(1202)))
 status, out = code("plainbox", "repoint", **{"from": BUILDER, "to": NOTES, "apply": True})
 check("a token with no member repoints any session, as before", status == 200 and meta(1201).get("mover") != BUILDER, (status, out, meta(1201)))
 
@@ -1253,7 +1304,7 @@ git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "-m", "Merge pull r
 MERGE = git("rev-parse", "HEAD")
 (T / "state/releases").mkdir(parents=True, exist_ok=True)
 (T / "state/releases/last-good").write_text(MERGE + "\n")
-_relsvc._OWN_REPO[:], _rlive.HERE = ["example-org/example-repo"], T / "released"
+_rlive._OWN_REPO[:], _rlive.HERE = ["example-org/example-repo"], T / "released"
 item(1207, mover=BUILDER, next=f"{BUILDER}: release PR #41")
 (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": PR, "items": ["a1207"], "added": 1, "by": "t"}]}))
 before = whole()
@@ -1453,7 +1504,8 @@ status, out = code("sambox", "job-ok", unit="fixture-x", host="sambox", time=REC
 check("member's machine: its job-ok ends no other session's wait", status == 200 and waiting(1601) and waiting(1608), (status, out, states(1601, 1608)))
 check("member's machine: its job-ok ends its own session's wait", not waiting(1602) and not waiting(1609), states(1602, 1609))
 waits_on_list(1609, "sam-laptop")
-status, out = code("sambox", "event", kind="recycle")
+status, out = code("sambox", "event", kind="recycle", text="FIXTURE-WORDS", result="FIXTURE-RESULT")
+check("member's machine: an event carries none of its free words", status == 200 and "FIXTURE" not in json.dumps(out), out)
 check("member's machine: its recycle report ends no other session's wait", status == 200 and waiting(1603) and waiting(1608), (status, out, states(1603, 1608)))
 check("member's machine: its recycle report ends its own session's wait", not waiting(1604) and not waiting(1609), states(1604, 1609))
 check("member's machine: its recycle report ends a wait that names this machine", not waiting(1606), states(1606))
@@ -1616,14 +1668,15 @@ def pass_call(label, machine, verb, **body):
     check(f"member's key: {label} is refused and writes nothing", status == 403 and (everything(), (T / "store/project-record.json").read_text()) == before, (status, str(out)[:300]))
 
 
-SAMFORM = key_of("sala-web", SAM)
+SAMFORM = key_of("sala", SAM)
+SAMWEB = key_of("sala-web", SAM)
 pass_call("a new agent on the board's project under the form's label", SAMFORM, "project-agent", project="projects/alpha", name="home-sparrow-passed", role="extra", front=False,
           mandate="does the extra fixture work", sender="sala-web")
 pass_call("renaming the board's agent", SAMFORM, "project-agent-rename", project="projects/alpha", old="home-sparrow-main", new="home-sparrow-chief", sender="sala-web")
 pass_call("retiring the board's agent", SAMFORM, "project-agent-retire", project="projects/alpha", name="home-sparrow-notes", sender="sala-web")
 pass_call("moving the board's agent", SAMFORM, "project-agent-move", project="projects/alpha", name="home-sparrow-builder", to_project=WREN, sender="sala-web")
-pass_call("asking who may sign in", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender="sala-web")
-pass_call("asking who may sign in under the member's name", SAMFORM, "may-sign-in", address=OWNER, door="relay", sender=SAM)
+pass_call("asking who may sign in", SAMWEB, "may-sign-in", address=OWNER, door="relay", sender="sala-web")
+pass_call("asking who may sign in under the member's name", SAMWEB, "may-sign-in", address=OWNER, door="relay", sender=SAM)
 status, out = _client_api._client_foryou_seen(SAMFORM, {"id": "all", "sender": "sala-web"})
 check("member's key: marking the For you list seen is refused", status == 403, (status, out))
 SAMSALA = key_of("sala", SAM)
@@ -1640,7 +1693,7 @@ pub = base64.urlsafe_b64encode(Ed25519PrivateKey.generate().public_key().public_
 _state, fp, _entry = _keys.enroll(pub, "a member's form", "sala-web")
 rc, said = keys_approve(fp[:16], "--member", SAM)
 check("keys approve --member approves a waiting key for the member", rc == 0 and (_keys.approved().get(fp) or {}).get("member") == SAM and fp not in _keys.pending(), (rc, said))
-_tok, PATFORM = _form_pass.issue("sala-web")
+_tok, PATFORM = _form_pass.issue("sala")
 keys_approve(PATFORM.removeprefix("pass:")[:16], "--member", "Pat Example")
 status, out = _client_api._client_foryou_seen(PATFORM, {"id": "all", "sender": "sala-web"})
 check("an admin's key is not held, as before", status == 200, (status, out))
@@ -1659,8 +1712,8 @@ def colors(label, member):
     return asyncio.run(_ui_api._colors_machine(Request(scope), "list")).status_code
 
 
-check("member's key: listing the saved colors is refused", colors("sala-web", SAM) == 403)
-check("an admin's key lists the saved colors, as before", colors("sala-web", "Pat Example") == 200)
+check("member's key: listing the saved colors is refused", colors("sala", SAM) == 403)
+check("an admin's key lists the saved colors, as before", colors("sala", "Pat Example") == 200)
 
 # ---------------------------------------------------------------- a sign-in address typed in capitals is that member's
 SHOUT = key_of("sam-helper", MEMBER.upper())
@@ -1963,6 +2016,47 @@ stored_item = json.loads((T / "store/a/1722.json").read_text())
 ok, text, _sent = tool(MEMBER, "route", notice=again, ruling="merged", sender=SAM)
 settle()
 check("... nor does the member's own ruling release an item of another parked since", ok and held(1722) and held(1721), (text, meta(1721), meta(1722)))
+
+# ---------------------------------------------------------------- the front's written name stays reserved while the board reads its session's new name
+import types
+from stackshot.core import board_fields as _fields, boards as _other_boards
+from stackshot.projects import project_verbs as _front_verbs
+
+OLD, NEW, FRONT_ID = "desk-front-old", "desk-front-new", uid(990)
+REG = T / "sala/a/session-registry.json"
+reg = json.loads(REG.read_text()); reg["sessions"][FRONT_ID] = row(NEW, FRONT_ID); REG.write_text(json.dumps(reg)); sr.reset()
+REC = T / "store/project-record.json"
+rec = json.loads(REC.read_text()); rec["board"] = {"front": OLD}; rec["board_ids"] = {"front": {"id": FRONT_ID, "name": OLD}}; REC.write_text(json.dumps(rec))
+
+
+def refused_old(label):
+    sid = uid(991)
+    check(f"{label}: the front reads its session's new name", _fields.get("front") == NEW, _fields.fields())
+    check(f"{label}: a member's token may not list the written name", _scope.anothers_agent("machine:sambox", OLD.upper()), OLD)
+    check(f"{label}: nor report a session under it", not _scope.may_report("machine:sambox", sid, OLD), OLD)
+    _reports.register("sambox", {"uuid": sid, "name": OLD})
+    check(f"{label}: nor send under it", not _scope.may_send_as("machine:sambox", OLD), OLD)
+
+
+refused_old("a rename the server never wrote")
+check("... while a name nothing holds is still the member's to report", _scope.may_report("machine:sambox", uid(992), "sam-free-name"))
+_held_elsewhere = _other_boards.other_board_of
+_other_boards.other_board_of = lambda name, skip_stores=(): ("far", "projects/far") if name == NEW else _held_elsewhere(name, skip_stores)
+try:
+    _front_verbs.board_agent_rename(OLD, NEW, by="session-rename")
+except _front_verbs.VerbError:
+    pass
+_other_boards.other_board_of = _held_elsewhere
+check("a rename refused because another board holds the new name writes nothing", json.loads(REC.read_text())["board"] == {"front": OLD})
+refused_old("a refused write")
+
+# another board's record writes a front its roster no longer lists
+far = T / "far-store"; far.mkdir()
+(far / "project-record.json").write_text(json.dumps({"projects": {}, "board": {"front": "dock-front-old"}}))
+_listing = _other_boards.listing
+_other_boards.listing = lambda: ([types.SimpleNamespace(main=False, store=far, state=None, config="", name="far")], [])
+check("another board's written front is no member's to report", not _scope.may_report("machine:sambox", uid(993), "Dock-Front-Old"))
+_other_boards.listing = _listing
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

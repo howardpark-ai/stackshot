@@ -1,15 +1,16 @@
 """client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--member <member> [--operations]] [--jobs-only]
+  client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
-                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. --member
+                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port. A name that
+                                has a token is refused unless --rotate, which replaces it (the old file stops working). --member
                                 records whose token it is and --operations that an admin's token is used as the admin's on jobs: without them
                                 the token writes no job (`post job`). --jobs-only makes a token the server
                                 accepts for `post job`, `get jobs` and `get decision-time` and nothing else (a second token, under its own name, beside the machine's). A re-mint keeps neither
-                                --member nor --operations (`stackshot client mint` refuses a rotate that would drop either), and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
+                                --member nor --operations, so a --rotate that would drop either is refused, and a jobs-only name is re-minted only with --jobs-only (`revoke`, then `mint`, to change that).
                                 Nor does --jobs-only replace an ordinary token: `revoke` it first, or pick another name. A name does not start with `-`.
   client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
   client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
@@ -21,10 +22,10 @@ runs on every box.
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
                                 label and the board item raised for it. approve: a pending key becomes trusted, under its sender label and every label that starts with it and a `-`. --member records that a member's machine holds the key (a name no board of the instance knows is refused; on an approved
-                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key with no member can then read every
-                                item and canvas page, see the saved colors, add, rename, move or remove agents, and mark For you rows as seen. A `sala` or `sala-...` key can also answer
-                                your questions as you (Approve included) and record words as typed by you. `sala` and `sala-web` can also change the saved colors, and `sala-web`
-                                can ask who may sign in. `list` and `approve` name what that key can do.
+                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key approved under the sender `sala-web` can only
+                                ask whether an address may sign in and get that member's name. Any other key with no member can then read every item and canvas page, see the saved colors,
+                                add, rename, move or remove agents, and mark For you rows as seen. A `sala` or other `sala-...` key can also answer your questions as you (Approve
+                                included) and record words as typed by you, and `sala` can also change the saved colors. `list` and `approve` name what that key can do.
                                 revoke: delete the key, pending or approved (the passes it traded stop at once); a member it recorded is recorded again when the key enrolls again, unless the output says the member could not be kept. A fingerprint is typed with at
                                 least its first 8 characters, as many as name one key.
   client.py holds [--board <name> | all]   the open parked items that nothing holds now (no open after item, pane recycle, needs=external or
@@ -522,6 +523,9 @@ runs on every box.
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
                                 Exit 0 · 1 refused or not reached.
+  client.py vm-github-tokens [--out <path>]
+                                on the one VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
+                                <secrets>/github-tokens.json). A token lives one hour. On a failure the file is left as it was. Exit 0 written · 1 refused or not reached.
   client.py event --kind recycle|fleet_op [--machine M] [--verb V] [--sessions N] [--result R] [--text "<what happened>"]
                                 a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
                                 wait_event="fleet_op many", until=<backstop day>)). The server turns every open item whose event wait this
@@ -674,19 +678,26 @@ def _clients() -> dict:
     except Exception: return {}
 
 
-def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bool = False) -> str:
-    """A fresh token for `machine` (replacing any earlier one, and its member and operations mark; a jobs-only name stays jobs-only or is refused). → the path of the file that holds it."""
-    machine = machine.strip()
+def _mintable(machine: str, member: str, operations: bool, jobs_only: bool) -> None:
+    """ValueError for a mint that no token on file could make right."""
     if not machine or machine.startswith("-") or not all(c.isalnum() or c in "-_." for c in machine):
         raise ValueError("machine = its fleet name (letters, digits, - _ . ; it does not start with `-`)")
     if operations and not member: raise ValueError("--operations goes with --member")
     d = _clients()
     if not jobs_only and (d.get(machine) or {}).get("jobs_only"):
-        raise ValueError(f"{machine} has a jobs-only token: re-mint it with --jobs-only, or revoke it first")
+        raise ValueError(f"{machine} has a jobs-only token: re-mint it with --rotate --jobs-only, or revoke it first")
     if jobs_only and machine in d and not d[machine].get("jobs_only"):   # it would end that machine's sign-in
         raise ValueError(f"{machine} already holds an ordinary token: revoke it first, or pick another name (as {machine}-jobs)")
     if jobs_only and machine == socket.gethostname():   # it would replace this box's own client.token
         raise ValueError("--jobs-only takes a name of its own, not this box's hostname")
+
+
+def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bool = False) -> str:
+    """A fresh token for `machine` (replacing any earlier one, and its member and operations mark; a jobs-only name stays jobs-only or is refused). → the path of the file that holds it.
+    The two commands reach it through `command_mint`, which refuses a replace nobody asked for."""
+    machine = machine.strip()
+    _mintable(machine, member, operations, jobs_only)
+    d = _clients()
     tok = secrets.token_urlsafe(32)
     d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
                   **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
@@ -698,28 +709,65 @@ def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bo
     return path
 
 
-def setup_mint(name: str, rotate: str, named: str, member: str, operations: str) -> None:
-    """`stackshot client mint` (cli.py cmd_client_mint runs this in a process of its own, so every argument is text; "1" is yes): `mint` behind that command's refusals. `named` is the
-    STACKSHOT_CONFIG prefix of a command it prints. Prints one JSON line: {"refused": <path>} for a name that has a token and no rotate, else {"path", "rotated"}."""
-    name, rotating, marking = name.strip(), rotate == "1", operations == "1"
+class HasToken(ValueError):
+    """A mint of a name that has a token, without --rotate."""
+
+
+def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> None:
+    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a mint. The name only, never a token."""
+    from stackshot.core import access_log, behind_door_settings      # at the call: this module runs on boxes with no server
+    board = behind_door_settings.settings().board
+    if reason:
+        access_log.event("client_access_refused", "refused", actor="cli", board=board, reason=reason, tool="client-mint", detail={"name": name})
+    else:
+        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
+
+
+def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
+    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints."""
+    name = name.strip()
+    try:
+        had = _may_mint(name, rotate, member, operations, jobs_only, named)
+        path = mint(name, member, operations, jobs_only)
+    except ValueError as e:
+        _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
+        raise
+    _log_command_mint(name, rotated=had)
+    return path, had
+
+
+def _may_mint(name: str, rotate: bool, member: str, operations: bool, jobs_only: bool, named: str) -> bool:
+    """Raises `command_mint`'s refusal; → whether the name has a token."""
+    _mintable(name, member, operations, jobs_only)
     path = os.path.join(TOKENS, name + ".token")
-    had = name in _clients() or os.path.isfile(path)
-    if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
-        sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --jobs-only` "
-                 f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
-    if had and not rotating:
-        print(json.dumps({"refused": path})); return
     entry = _clients().get(name, {})
+    had = name in _clients() or os.path.isfile(path)
+    if had and not rotate:
+        raise HasToken(f"{name} already has a token ({path}); minting again would make the copy on that machine stop working. Rerun with --rotate to replace it.")
     whose, marked = entry.get("member", ""), bool(entry.get("operations"))
+    kind = " --jobs-only" if entry.get("jobs_only") else ""    # without it the printed command is refused in turn
     if whose and not member:    # a new token keeps no member unless it is named
-        sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
-    if marked and not marking:    # nor the operations mark unless it is asked for
-        sys.exit(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
-    try: print(json.dumps({"path": mint(name, member, marking), "rotated": had}))
+        raise ValueError(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else "") + kind)
+    if marked and not operations:    # nor the operations mark unless it is asked for
+        raise ValueError(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations{kind} (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
+    return had
+
+
+def setup_mint(name: str, rotate: str, named: str, member: str, operations: str) -> None:
+    """`stackshot client mint` (cli.py cmd_client_mint runs this in a process of its own, so every argument is text; "1" is yes): `command_mint`. Prints one JSON line: {"refused": <why>} for a
+    name that has a token and no rotate, else {"path", "rotated"}."""
+    name = name.strip()
+    if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
+        _log_command_mint(name, "refused")
+        sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --rotate --jobs-only` "
+                 f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
+    try: path, had = command_mint(name, rotate == "1", member, operations == "1", named=named)
+    except HasToken as e: print(json.dumps({"refused": str(e)}))
     except ValueError as e: print(e, file=sys.stderr); sys.exit(1)
+    else: print(json.dumps({"path": path, "rotated": had}))
 
 
-WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--member <member> [--operations]] [--jobs-only]",
+WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]",
                "revoke": "usage: client.py revoke <machine>", "forget": "usage: client.py forget <machine>"}
 
 
@@ -738,6 +786,15 @@ def revoke(machine: str) -> bool:
     try: os.remove(os.path.join(TOKENS, machine + ".token"))
     except FileNotFoundError: pass
     return True
+
+
+def command_revoke(machine: str) -> bool:
+    """`revoke` for a command line (`client.py revoke`, vm/keys.py), with its access log line when there was a token. The name only, never a token."""
+    had = revoke(machine)
+    if had:
+        from stackshot.core import access_log, behind_door_settings      # at the call, as in `_log_command_mint`
+        access_log.event("client_token_revoked", actor="cli", board=behind_door_settings.settings().board, detail={"machine": machine})
+    return had
 
 
 def server_url() -> str:
@@ -952,7 +1009,7 @@ def _activate(name: str, board) -> str:
 _ITEM_FORM = re.compile(r"(?:(?P<name>[a-z][a-z0-9-]*)#)?(?P<letter>[a-z]?)(?P<num>[1-9][0-9]*)|#(?P<hnum>[1-9][0-9]*)")
 SWITCHES = ("--apply", "--back", "--dry-run", "--failed", "--front", "--fyi", "--json", "--ok", "--question", "--test")     # the options that take no value: an argument after any other `--option` is its value
 ID_READS = ("item-record", "answer")     # the reads whose key is an item id (the one place a call names the board by an id)
-NO_BOARD_FLAG = ("register", "seen", "drain", "mint", "revoke", "forget", "list", "keys", "released")     # the hook verbs, the commands of this machine's own secrets, and `released` (it asks every board itself)
+NO_BOARD_FLAG = ("register", "seen", "drain", "mint", "revoke", "forget", "list", "keys", "released", "vm-github-tokens")     # the hook verbs, the commands of this machine's own secrets, and `released` (it asks every board itself)
 
 
 def _split_item(text: str) -> tuple[str, str, str] | None:
@@ -1321,6 +1378,24 @@ def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
                 else f"{d.get('proof') or 'live check passed at ' + opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
         out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
     return out
+
+
+def vm_github_tokens(argv: list[str], timeout: float = 90.0) -> int:
+    """`vm-github-tokens [--out <path>]`: fetch this VM's GitHub tokens (service/vm_github.py) and put them in one file, mode 0600, replaced whole. On any failure the file is left as it was. No token is printed."""
+    usage = "usage: client.py vm-github-tokens [--out <path>]   (default <secrets>/github-tokens.json)"
+    opt = _opts(argv, ("out",), usage)
+    if opt is None: return 1
+    out = os.path.abspath(os.path.expanduser(opt.get("out") or os.path.join(SECRETS, "github-tokens.json")))
+    status, d = post("vm-github-tokens", {}, timeout)
+    tokens = d.get("tokens") if status == 200 and isinstance(d, dict) else None
+    if not isinstance(tokens, dict) or not tokens:
+        why = d.get("error") if isinstance(d, dict) else d if status != 200 else "the answer holds no tokens"
+        print(_one_line(f"stackshot: GitHub tokens not fetched [{status}] {why}", _secret()), file=sys.stderr); return 1
+    try:
+        _write_private(out, json.dumps({"tokens": tokens}))
+    except OSError as e:
+        print(f"stackshot: GitHub tokens not written to {out} ({type(e).__name__})", file=sys.stderr); return 1
+    print(f"GitHub tokens for {', '.join(sorted(tokens))} written to {out}"); return 0
 
 
 def released_one(argv: list[str], timeout: float = 60.0) -> int:
@@ -2675,6 +2750,8 @@ def main(argv: list[str]) -> int:
     if cmd == "released-one":
         try: return released_one(argv[2:])
         except Exception as e: print(json.dumps({"status": 0, "error": f"{type(e).__name__}: {str(e)[:160]}"})); return 0
+    if cmd == "vm-github-tokens":
+        return vm_github_tokens(argv[2:])
     if cmd == "released":
         try: return released(argv[2:])
         except Exception as e: print(f"stackshot: items not settled ({type(e).__name__}: {str(e)[:160]})"); return 1
@@ -2818,13 +2895,14 @@ def main(argv: list[str]) -> int:
     if cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[3 if dashed else 2:]):     # after `--` the first word is the name, `-h` too
         print(WRITE_USAGE[cmd]); return 0
     if cmd == "mint" and len(argv) > 2:
-        rest, member, operations, jobs_only = argv[3:], "", False, False
+        rest, member, operations, jobs_only, rotate = argv[3:], "", False, False, False
         while rest:
-            if rest[0] == "--operations": operations, rest = True, rest[1:]
+            if rest[0] == "--rotate": rotate, rest = True, rest[1:]
+            elif rest[0] == "--operations": operations, rest = True, rest[1:]
             elif rest[0] == "--jobs-only": jobs_only, rest = True, rest[1:]
             elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
             else: print(WRITE_USAGE["mint"]); return 1
-        try: path = mint(argv[2], member, operations, jobs_only)
+        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
     if cmd == "keys":
@@ -2850,7 +2928,7 @@ def main(argv: list[str]) -> int:
             print(str(e), file=sys.stderr); return 1
         print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
-        print("revoked" if revoke(argv[2]) else "no token for that machine"); return 0
+        print("revoked" if command_revoke(argv[2]) else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":

@@ -591,10 +591,12 @@ try:
     svc._CLIENTS = client.CLIENTS
     rc, out, err = cli("mint", "laptop-ann", "--member", "Ann")
     check("mint --member records whose token it is, with no operations mark", rc == 0 and svc._rights("laptop-ann") == ("Ann", False), (rc, out, err))
-    cli("mint", "laptop-ann", "--member", "Ann", "--operations")
+    cli("mint", "laptop-ann", "--rotate", "--member", "Ann", "--operations")
     check("mint --operations records the mark", svc._rights("laptop-ann") == ("Ann", True))
-    cli("mint", "laptop-ann")
-    check("a re-mint with no flags keeps neither", svc._rights("laptop-ann") == ("", False))
+    rc, out, err = cli("mint", "laptop-ann")
+    check("a second mint without --rotate is refused and keeps the record", rc == 1 and "--rotate" in out and svc._rights("laptop-ann") == ("Ann", True), (rc, out, err))
+    rc, out, err = cli("mint", "laptop-ann", "--rotate")
+    check("a --rotate that would drop the member is refused and keeps the record", rc == 1 and "--member" in out and svc._rights("laptop-ann") == ("Ann", True), (rc, out, err))
     for argv in (("--operations",), ("--member",), ("--nope", "x")):
         rc, out, err = cli("mint", "laptop-bo", *argv)
         check(f"mint {' '.join(argv)} is refused and mints nothing", rc == 1 and svc._rights("laptop-bo") == ("", False) and "laptop-bo" not in pathlib.Path(client.CLIENTS).read_text(), (rc, out, err))
@@ -618,7 +620,7 @@ try:
     for argv in ((), ("--member", "Ann", "--operations")):
         rc, out, err = cli("mint", "box-jobs", *argv)
         check(f"a re-mint without --jobs-only is refused and changes nothing ({len(argv)} flags)", rc == 1 and "--jobs-only" in out and (pathlib.Path(client.CLIENTS).read_text(), made.read_text()) == before, (rc, out, err))
-    rc, out, err = cli("mint", "box-jobs", "--member", "Ann", "--jobs-only")
+    rc, out, err = cli("mint", "box-jobs", "--rotate", "--member", "Ann", "--operations", "--jobs-only")
     check("a re-mint with --jobs-only replaces the token and stays jobs-only", rc == 0 and made.read_text() != before[1] and json.loads(pathlib.Path(client.CLIENTS).read_text())["box-jobs"].get("jobs_only") is True, (rc, out, err))
     own = socket.gethostname()
     rc, out, err = cli("mint", own, "--member", "Ann", "--jobs-only")

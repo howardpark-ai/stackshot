@@ -1,9 +1,8 @@
 """member_scope.py: which sessions a caller may name.
 
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
-through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. A message goes to
-no other (service/messaging.py), a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
-it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller also sends only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
+through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message at all (service/messaging.py); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
+it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller writes only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
 `--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
 
@@ -22,6 +21,7 @@ import os
 import sys
 from typing import Any, Callable
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -38,6 +38,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import jobs as _jobs
+from stackshot.model.item import is_open, meta_of
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
@@ -62,6 +63,13 @@ def _runs_instance(p: _members.Person) -> bool:
     if any(_members.is_instance_admin_email(e) for e in p.emails):
         return True
     return not p.emails and p.name.casefold() in _admin_names()
+
+
+def opens_sessions(viewer: str) -> bool:
+    """Whether a page drawn for `viewer` (web/board_home.viewer: the member's name, "" for the shared page) may link a session's view: for the instance's admin alone. "" on a board of one member is that member."""
+    ps = _members.members()
+    p = next((p for p in ps if p.name == viewer), None) if viewer else (ps[0] if len(ps) == 1 else None)
+    return p is not None and _runs_instance(p)
 
 
 def plain(name: Any) -> str:
@@ -110,6 +118,14 @@ def restricted(who: str) -> bool:
         return False
     if OWN_ONLY.get() and who == CALLER.get():      # the caller of this call only: what it asks about another name is answered as ever
         return True
+    return held_member(who)
+
+
+def held_member(who: str) -> bool:
+    """Whether `who` is a member who is no admin of the instance. `restricted` without the hold on a connection (`OWN_ONLY`): an admin on a held connection is kept to the board's own, and is no member here,
+    so their message, their notice passed on and the links they had stay theirs."""
+    if not who or who == SERVER:
+        return False
     if who.startswith(MACHINE):
         member = _token_member(who.removeprefix(MACHINE))
         if member is None:
@@ -229,7 +245,7 @@ def _same(ref: str, name: str) -> bool:
 
 def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     """Whether `name`, in any case, is an agent of this board that is not the member `p`'s: one the record lists or holds pending, or the roster places here. A record entry names the member it
-    belongs to (`member`, written when their machine listed it); an agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
+    belongs to (`member`, written when their machine listed it). The front the board's record writes is one of them too, though the roster lists the name its session has now. An agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
     is theirs. A record or a roster that cannot be read makes every name someone else's."""
     if p is not None and any(_same(name, a) for a in p.agents):
         return False
@@ -239,7 +255,7 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
         roster = _roster_read.load_roster()
         low = {s.casefold() for s in _spellings(name, roster)}
         listed = _records_of(low, entries)
-        if not listed and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
+        if not listed and _bf.stored_front().casefold() not in low and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
             return False
         owner = p is not None and _cfg.board_kind() == "personal" and p == _members.first()
         return p is None or any(_members.person_of(m) != p if (m := str(a.get("member") or "")) else not owner for a in listed or [{}])
@@ -288,9 +304,9 @@ def held_names(strict: bool = False) -> tuple[frozenset[str], frozenset[str]]:
             if strict:
                 raise
             continue
-        if item.get("status") != "open":
+        if not is_open(item):
             continue
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         held = [meta.get("mover"), meta.get("then"), meta.get("contact"), *_nd._needs_of(meta), *_nd._observers_of(meta), *_nd._tell_him_of(meta),
                 *(_st.opener(line) for line, _writer in _nl.resolve(meta, str(meta.get("owner") or "")))]
         refs.update(str(x) for x in held if x)
@@ -360,14 +376,14 @@ def reports_alone(who: str, name: str) -> bool:
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     """Whether the session name `name`, reported for the id `sid`, is someone else's than the member `p`'s: another member's name, label or listed agent, a session the registry
     holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), an
-    agent of this board that is not theirs (`_anothers_agent`), or an agent another board's roster places. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
+    agent of this board that is not theirs (`_anothers_agent`), or an agent another board's roster places or record writes as its front. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
     if (low := name.strip().lower()) != sid.strip().lower() and _clients.UUID.match(low):
         return True
     if any(q is not None and q != p for q in (_members.person_of(name), _members.agent_member(name))):
         return True
     if name.strip().casefold().startswith(_members.MEMBER_LABEL.casefold()):      # a member's own label is taken by name in may_send_as
         return True
-    if _anothers_agent(name, p):
+    if _anothers_agent(name, p) or name.casefold() in _boards.stored_fronts():
         return True
     try:
         roster = _roster_read.load_roster()
@@ -496,8 +512,8 @@ def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
 
 
 def may_hold(who: str, key: str) -> bool:
-    """Whether `who` may hold or release the inbox of the session `key` names: one of this board's own sessions, or one they may send as."""
-    return not restricted(who) or own(key) or may_send_as(who, key)
+    """Whether `who` may hold or release the inbox of the session `key` names: a held one, only of a session they may send as, so of no other session of this board."""
+    return not restricted(who) or may_send_as(who, key)
 
 
 def may_send_as(who: str, sender: str) -> bool:

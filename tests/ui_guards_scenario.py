@@ -98,22 +98,16 @@ PARTS = ("dark_default", "button_set", "rows_background", "orange", "archive_fol
 
 def _setup(prefix, *, owner=False, audit=False, rules=False, board=None, extra_dirs=()):
     """The scratch folder and the instance config of a part: every path inside the scratch folder, the fixtures' timezone and prefixes, the environment the config is read from, the folders every part's store needs. Returns (tmp, T)."""
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     if owner: toml = _instance.set_person(toml)
     if audit: toml, n = re.subn(r'(?m)^(\[audit\]\s*#.*\n)enabled = false', r'\1enabled = true', toml, count=1); assert n == 1      # the Audit card (and its button) is drawn
     if board:
         for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{board}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{board}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     if rules: (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, rulebook=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", *(("secrets",) if rules else ()), *extra_dirs): (T / d).mkdir(parents=True)
     return tmp, T
 

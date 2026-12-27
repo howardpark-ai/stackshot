@@ -52,19 +52,9 @@ def _front_fixture(prefix, NAMES, pages):
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml, n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert n == 1
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, home=True)   # never the host's transcripts
     (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/prompts", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
     now0 = float(int(time.time()))
@@ -561,9 +551,9 @@ def part_handon():
     got11 = tick2(0)
     check("11 with the idle hand-over off the hand-on stands still (it is that pass's own move) and the pick-up has the item", got11 == ([], ["a1"]) and mover_of(1) == "a-main", got11)
     wipe(); put(1, act=120)
-    real_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try: got11 = th(0)
-    finally: _ro.is_read_only = real_ro
+    finally: _ro._reload_for_test(False)
     check("11 a read-only standby copy hands nothing on", got11 == [] and mover_of(1) == "a-main")
     real_paused = handoff_svc.handoff_paused; handoff_svc.handoff_paused = lambda: True
     try: got11 = th(0)
@@ -952,9 +942,9 @@ def part_pickup():
     wipe(); put(1, act=120); _cfg.CFG["audit"]["hourly_line"] = False
     check("13 with the hourly line off the pick-up stands still", tp(0) == [] and sent == [])
     wipe(); put(1, act=120)
-    real_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try: got13 = tp(0)
-    finally: _ro.is_read_only = real_ro
+    finally: _ro._reload_for_test(False)
     check("13 a read-only standby copy starts nothing", got13 == [] and sent == [])
     real_paused = handoff_svc.handoff_paused; handoff_svc.handoff_paused = lambda: True
     try: got13 = tp(0)

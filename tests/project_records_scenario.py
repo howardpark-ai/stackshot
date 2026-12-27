@@ -306,11 +306,13 @@ def part_project_activity():
     check("7a: the docs name the read and the module", "project-activity" in doc["fleet-tool.md"] and "project_activity.py" in doc["fleet-tool.md"] and "project-activity" in doc["client-contract.md"], [k for k, v in doc.items() if "project-activity" not in v])
     src = pathlib.Path(STACK, "stackshot/service/project_activity.py").read_text()
     check("7b: the module only reads: no save, no routing record, no publish, no push, no subprocess", not re.search(r"\b(_writes|save\(|\.record\(|record_auto|publish|subprocess|\.write_text|write_bytes|os\.replace|open\([^)]*[\"']w)", src.split('"""', 2)[2]), re.findall(r"\b(_writes|save\(|\.record\(|record_auto|publish|subprocess|write_text|open\([^)]*[\"']w)", src))
-    _csrc = pathlib.Path(STACK, "stackshot/fleet/client.py").read_text(encoding="utf-8"); usage = _csrc[_csrc.index("  client.py project-activity"):_csrc.index("  client.py recycle-due")]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): rc = client.main(["client.py", "no-such-verb"])      # an unknown verb prints the usage
+    usage = out.getvalue()[out.getvalue().index("  client.py project-activity"):out.getvalue().index("  client.py recycle-due")]
     served = usage + src.split('"""', 2)[1] + (pathlib.Path(STACK, "stackshot/web/routes/client_api.py").read_text().split('what == "project-activity"')[1].split("\n")[0])
     check("7c: the served text names no machine and no fleet tool by product name", not re.search(r"(?i)\bhp-|\bsala\b|salamander|\bboard#\d", served), re.findall(r"(?i)\bhp-\w+|\bsala\b|salamander|board#\d+", served))
     check("7d: the served text has no Hangul", not re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", served))
-    check("7e: the usage says what is counted and what is not, and that a failure is exit 1", all(w in usage for w in ("anchor notice from outside", "front-chat", "a message", "routine event", "Exit 0", "1 and the reason on stderr")), usage[:300])
+    check("7e: the usage says what is counted and what is not, and that a failure is exit 1", rc == 1 and all(w in usage for w in ("anchor notice from outside", "front-chat", "a message", "routine event", "Exit 0", "1 and the reason on stderr")), usage[:300])
 
     print(f"project_activity: {len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
@@ -333,15 +335,9 @@ the order of an agents map surviving a rewrite of the file.
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="prjregtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'          # no second board until the one-board checks make one
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml = _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     NAMES = ("home-sparrow", "home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", "home-zeta", "home-zeta-main", "home-nopage-main", "home-sparrow-x")

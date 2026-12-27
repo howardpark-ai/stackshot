@@ -77,7 +77,6 @@ def part_reload():
 
     from stackshot.core import config; from stackshot.projects import pages; from stackshot.fleet import clients; from stackshot.fleet import fleet; from stackshot.web import server
     from stackshot.web import page_debts as _pdebts
-    from stackshot.waits import waiting as _wt
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
@@ -123,7 +122,7 @@ def part_reload():
     out, log = reload_with(OLDEB)
     check("retired keys: a file that still has [waiting] default_days and agent_hours and [idle] hours loads, they are only listed as changed, and nothing is logged",
           sorted(out) == ["idle.hours", "waiting.agent_hours", "waiting.default_days"] and log == "", (out, log))
-    check("retired keys: …the waiting module reads neither (its defaults hold only the cap, the basis weekday and the dated-wait minimum)", set(_wt.DEFAULTS) == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(_wt.DEFAULTS))
+    check("retired keys: …the waiting module reads neither (its declared keys are only the cap, the basis weekday and the dated-wait minimum)", {s.key for s in config.SETTINGS if s.table == "waiting"} == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(s.key for s in config.SETTINGS if s.table == "waiting"))
     check("retired keys: …config.py check accepts the file too", subprocess.run([sys.executable, os.path.join(STACK, "stackshot/core/config.py"), "check"], capture_output=True, text=True).returncode == 0, None)
     out, log = reload_with(LIVE)
 

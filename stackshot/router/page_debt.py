@@ -46,6 +46,7 @@ from typing import Any
 
 from stackshot.projects import brains as _brains
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record, records
 from stackshot.router import router as _router
 from stackshot.core import atomic as _atomic
 
@@ -117,11 +118,11 @@ def days_path() -> Path:
 
 
 def log(line: dict[str, Any]) -> None:
-    _router._append(log_path(), line)
+    append_record(log_path(), line)
 
 
 def read_log() -> list[dict[str, Any]]:
-    return _router._read(log_path())
+    return records(log_path())
 
 
 def read_days() -> dict[str, str]:
@@ -566,7 +567,7 @@ def call(key: str, items: list[dict[str, Any]], content: str, runner: Any = None
         out["kind"], out["proposal"] = parsed[0], ({"cannot": parsed[1]} if parsed[0] == "cannot" else parsed[1])
         if parsed[0] == "cannot":
             out["why"] = "the call could not propose an edit: " + str(parsed[1])
-    _router._append(_router.calls_path(), {"call": cid, "kind": "page_debt", "ts": time.time(), "project": key, "notices": len(items),
+    append_record(_router.calls_path(), {"call": cid, "kind": "page_debt", "ts": time.time(), "project": key, "notices": len(items),
                                           "duration_s": res.get("duration_s"), "status": status, "exit": res.get("exit"), "model": _router.model(),
                                           "ruled": 1 if parsed else 0, "fallback": 0 if parsed else 1, "usage": res.get("usage") or {},
                                           "cost_usd": res.get("cost_usd"), "api_ms": res.get("api_ms"), "turns": res.get("turns"),

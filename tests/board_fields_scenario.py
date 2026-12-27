@@ -2,10 +2,10 @@
 
 Covers: core/board_fields (parse, the tolerant file read, the cached read); the verb `board-set` (set, clear, the same value again, a dry run, the refusals, the record's other sections kept, the roster file following); the roster's `fields`
 (build_roster, to_json); config_audit's audit_agent, audit_builder and audit_main (a setting still wins, a missing one asks the record, none gives the default); anchors.sole_front through the stored front; a general_<scope> page key
-serving the router's lead step; board_check not calling an empty setting a gap when the record stores it.
+serving the router's lead step; board_check not calling an empty setting a gap when the record stores it; the session id kept beside front and back.
 
     tests/run-suite board_fields        → exit 0 / 1"""
-import json, logging, os, pathlib, re, sys
+import json, logging, os, pathlib, re, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 import _stored_roles
@@ -226,7 +226,7 @@ def set_record(agents, board):
 FA = {"name": FRC, "mandate_line": MAN, "keeper": True}
 def reads9():
     from stackshot.router import router as RT
-    from stackshot.tools import registry_report as rreport, page_agent_report as PAR
+    from stackshot.audit import page_agents as PAR; from stackshot.tools import registry_report as rreport
     ros = pr.roster_build(others={}); reg = anchors.registry(); roles = anchors.file_roles(reg, None, {}, ros)
     pr._roster_sync_safe(); pub = json.loads(ROSTER.read_text(encoding="utf-8"))
     row = reg["projects/cosp"]; cx = RT.Context()
@@ -352,6 +352,127 @@ e = with_settings({("board", "kind"): "shared"}, lambda: refused(lambda: pv.boar
 check("12: board-set front naming the board's back is refused (400)", e is not None and e.status == 400, e and e.message)
 r = with_settings({("board", "kind"): "shared"}, lambda: pv.agent_add("projects/fore", ONE, True, MAN, by="cli"))
 check("12: a shared board may list a second front", pr.agent_is_front(record()["projects"][r["project"]]["agents"][ONE]) if r.get("project") in record()["projects"] else ONE in REC.read_text(), r)
+
+# 13. front and back keep the session's permanent id: a rename with no alias is followed by every reader, a name another session takes over is not
+from stackshot.fleet import front_door as FD, sessions_registry as SR
+reg_dir = T / "links"; (reg_dir / "a").mkdir(parents=True)
+PF, PB, PO = (f"5e550000-0000-4000-8000-0000000000{i:02d}" for i in (1, 2, 3))
+def registry(rows):
+    (reg_dir / "a/session-registry.json").write_text(json.dumps({"schema": 1, "sessions": {i: {"id": i, "name": n, "state": "live", "aliases": [], "transcripts": []} for i, n in rows.items()}}))
+    SR.reset()
+CF, CB = "home-cos", "home-cos-back"
+C.CFG.setdefault("client", {})["session_links"] = str(reg_dir); registry({PF: CF, PB: CB})
+set_record({}, {"front": CF, "back": CB, "front_agent": {"name": CF, "mandate_line": MAN, "keeper": False}})
+def kept(k):
+    return (record().get("board_ids") or {}).get(k)
+
+
+def old_parse(section):      # the field check of a server from before board_ids: any key it does not know makes the whole section read as damaged
+    bad = set(section) - {"front", "back", "audit_agent", "builder", "front_agent"}
+    if bad:
+        raise ValueError(f"board field {sorted(bad)[0]!r}")
+    return section
+
+
+def old_rename(field, new):      # what such a server writes on a rename: the name in `board`, every other top-level key carried through its own read and write
+    with pv.prj.locked():
+        d = pv.prj._read(); d["extra"]["board"][field] = new; pv.prj._write(d)
+
+
+r = pv.board_set("front", CF, by="cli"); pv.board_set("back", CB, by="cli")
+check("13: board-set of the stored name adds the id the record lacked", r["changed"] and kept("front") == {"id": PF, "name": CF} and kept("back") == {"id": PB, "name": CB}, record())
+check("13: a server from before the ids reads the whole section", old_parse(record()["board"]) == {"front": CF, "back": CB, "front_agent": record()["board"]["front_agent"]}, record()["board"])
+check("13: a reader is given names only", set(BF.fields()) == {"front", "back", "front_agent"}, BF.fields())
+check("13: the same name again changes nothing", not pv.board_set("back", CB, by="cli")["changed"])
+was = REC.read_bytes(); registry({PF: "desk-front", PB: "desk-back"})
+check("13: after a rename with no alias and no write, front and back are the new names", (BF.get(BF.FRONT), FD.door_back(), anchors.front_value()) == ("desk-front", "desk-back", "desk-front") and BF.fields()["front_agent"]["name"] == "desk-front" and REC.read_bytes() == was, BF.fields())
+check("13: the roster publishes the new names", pr._bf.read_file(REC) == BF.fields() and BF.read_file(REC)["back"] == "desk-back", BF.read_file(REC))
+for mod in ("stackshot.projects.pages", "stackshot.projects.project_registry"):
+    out = subprocess.run([sys.executable, "-c", f"import {mod}\nfrom stackshot.core import board_fields as b\nprint(b.NAME_OF is not None)"], capture_output=True, text=True, cwd=str(pathlib.Path(BF.__file__).parents[2]))
+    check(f"13: importing {mod} alone lets the fields follow a rename", out.stdout.strip() == "True", out.stdout + out.stderr[-400:])
+C.CFG["client"]["session_links"] = ""; SR.reset(); SR._NAMES.clear()
+check("13: with no registry the stored names stand", (BF.get(BF.FRONT), BF.get(BF.BACK)) == (CF, CB), BF.fields())
+C.CFG["client"]["session_links"] = str(reg_dir); registry({PF: "desk-front", PB: "desk-back", PO: CB})
+check("13: a live session that holds the stored name has the field while it holds it", BF.get(BF.BACK) == CB, BF.fields())
+registry({PF: "desk-front", PB: "desk-back", PO: "other-desk"})
+check("13: a rename of the session that took the old name does not move the field", pv.board_agent_rename(CB, "other-desk", by="session-rename")["board"] == [] and record()["board"]["back"] == CB and BF.get(BF.BACK) == "desk-back", record()["board"])
+registry({PF: "desk-front", PB: "desk-back", PO: CB})
+r = pv.board_agent_rename(CB, "desk-back", by="session-rename")
+check("13: the rename of the field's own session is stored with its id", r["board"] == ["back"] and record()["board"]["back"] == "desk-back" and kept("back") == {"id": PB, "name": "desk-back"}, (r, record()))
+check("13: a repeat of it changes nothing", pv.board_agent_rename(CB, "desk-back", by="session-rename")["board"] == [])
+old_rename("back", "older-desk")
+check("13: after an older server's rename the new code reads that name, not the kept id's", BF.get(BF.BACK) == "older-desk" and kept("back") == {"id": PB, "name": "desk-back"}, (BF.fields(), record()))
+r = pv.board_set("back", "older-desk", by="cli")
+check("13: the next write drops the id that no longer belongs to the name", kept("back") is None and BF.get(BF.BACK) == "older-desk" and r["changed"], record())
+e = refused(lambda: pv.board_set("back", PF, by="cli"))
+check("13: board-set back naming the front by its id is refused (400)", e is not None and e.status == 400, e and e.message)
+pv.board_set("front_agent", ""); pv.board_set("back", "")
+check("13: taking a field off takes its id off", set(record()["board"]) == {"front"} and set(record()["board_ids"]) == {"front"}, record())
+check("13: a damaged board_ids is ignored", BF.current({"front": CF}, "x") == {"front": CF} and BF.current({"front": CF}, {"front": {"name": CF, "id": 3}}) == {"front": CF})
+C.CFG["client"]["session_links"] = ""; SR.reset()
+
+# 14. a stored id is followed only where a rename would be, and a refused follow is logged once
+C.CFG["client"]["session_links"] = str(reg_dir)
+class Lines(logging.Handler):
+    def __init__(self):
+        super().__init__(); self.said = []
+    def emit(self, rec):
+        self.said.append(rec.getMessage())
+def front_and_back(agents=None):
+    registry({PF: CF, PB: CB}); set_record(agents or {}, {})
+    pv.board_set("front", CF, by="cli"); pv.board_set("back", CB, by="cli")
+def refusals_logged(fn):
+    h = Lines(); logging.getLogger("stackshot.core.board_fields").addHandler(h); logging.disable(logging.NOTSET); BF._TOLD.clear()
+    try:
+        fn(); fn()
+    finally:
+        logging.disable(logging.INFO); logging.getLogger("stackshot.core.board_fields").removeHandler(h)
+    return [x for x in h.said if "not followed" in x]
+def door(): return (BF.get(BF.FRONT), BF.get(BF.BACK), FD.door_for(CF))
+
+front_and_back(); registry({PF: CF, PB: CF})
+said = refusals_logged(BF.fields)
+check("14: a back renamed to the front's name is not followed: front and back stay two and the door stays on", door() == (CF, CB, CB), door())
+check("14: …and the refusal is logged once", len(said) == 1, said)
+e = refused(lambda: pv.board_agent_rename(CB, CF, by="session-rename"))
+check("14: …and the server's rename of it is refused, nothing written", e is not None and record()["board"]["back"] == CB, (e, record()["board"]))
+front_and_back(); registry({PB: CF})
+check("14: a back renamed to the front's name is not followed where the registry holds no front session", BF.get(BF.BACK) == CB, BF.fields())
+front_and_back(); registry({PF: CF, PB: "desk-other", PO: "desk-other"})
+said = refusals_logged(BF.fields)
+check("14: a back renamed to another live session's name is not followed: the front's lines stay off that name", door() == (CF, CB, CB), door())
+check("14: …and the refusal is logged once", len(said) == 1, said)
+front_and_back({"desk-listed": BROW}); registry({PF: CF, PB: "desk-listed"})
+check("14: a back renamed to a name a project lists is not followed", BF.get(BF.BACK) == CB, BF.fields())
+front_and_back(); old_rename("back", "older-desk"); old_rename("back", CB); registry({PF: CF, PB: "desk-back", PO: CB})
+check("14: after an older server set another name and the first one again for a new session, the old id is not followed", door() == (CF, CB, CB), door())
+registry({PF: CF, PB: "desk-back-2", PO: CB})
+check("14: …and a later rename of the old session does not move the new one's field", pv.board_agent_rename("desk-back", "desk-back-2", by="session-rename")["board"] == [] and record()["board"]["back"] == CB, record()["board"])
+
+# a member's rename that is not followed (member_scope.as_reported: unfollowed) lets go of the id too
+from stackshot.fleet import clients as CL
+T1 = "7a000000-0000-4000-8000-000000000001"
+def member_registry(name):
+    (reg_dir / "a/session-registry.json").write_text(json.dumps({"schema": 1, "sessions": {PB: {"id": PB, "name": name, "state": "live", "aliases": [], "transcripts": [{"id": T1}]}}})); SR.reset()
+def report(name):
+    CL.register("memberbox", {"uuid": T1, "name": name, "member": True, "unfollowed": True})
+member_registry(CB); set_record({}, {}); pv.board_set("back", CB, by="cli"); report(CB)
+member_registry("desk-theirs"); report("desk-theirs")
+check("14: a member's unfollowed rename of the session a field keeps: the field reads the stored name", BF.get(BF.BACK) == CB and kept("back") is None and record()["board"]["back"] == CB, (BF.fields(), record()))
+# 15. a refused follow stays refused while the registry reads empty; agent-move asks the fields as every reader does
+C.CFG["client"]["session_links"] = str(reg_dir)
+front_and_back(); registry({PF: CF, PB: "desk-other", PO: "desk-other"})
+before15 = BF.get(BF.BACK); registry({})
+check("15: a follow refused from a registry that read is still refused while the registry reads empty", (before15, BF.get(BF.BACK)) == (CB, CB), BF.fields())
+front_and_back({"desk-listed": {**BROW, "role": "lead"}}); registry({PF: "desk-listed", PB: CB})
+def move(name):
+    return refused(lambda: pv.agent_move("projects/cosp", name, "projects/hubp", by="cli", dry=True))
+e = move("desk-listed")
+check("15: the front renamed to a name a project lists is not followed, so that listed agent can be moved", BF.get(BF.FRONT) == CF and e is None, e and e.message)
+front_and_back({CF: {**BROW, "role": "lead"}}); registry({PF: "desk-front", PB: CB})
+e = move(CF)
+check("15: the name the record writes for the front is not moved off the board while the front reads a followed name", BF.get(BF.FRONT) == "desk-front" and e is not None and e.status == 409 and "front" in e.message, e and e.message)
+C.CFG["client"]["session_links"] = ""; SR.reset()
 
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)

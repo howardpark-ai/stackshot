@@ -19,7 +19,8 @@ ROUTES = (("GET", "/client/{what}", "/client/whoami", None), ("GET", "/client/{w
           ("POST", "/client/for-you/seen", "/client/for-you/seen", {}), ("GET", "/client/items/{key}", ITEM_PATH, None),
           ("GET", "/client/canvases/{n}", "/client/canvases/1", None), ("GET", "/client/items/{key}/files/{id}/{name}", ITEM_PATH + "/files/x/y", None),
           ("GET", "/client/colors/combos", "/client/colors/combos", None), ("POST", "/client/colors/combos", "/client/colors/combos", {}),
-          ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}))
+          ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}),
+          ("POST", "/client/vm-github-tokens", "/client/vm-github-tokens", {}))
 
 
 def main():
@@ -53,6 +54,9 @@ def main():
     google = [""]
     signin._ui_http = lambda *a, **k: (200, {"access_token": google[0]})
     signin._ui_client_id = lambda: "board-client"
+    from stackshot.core import config as _cfg
+    # on, for a machine no token below belongs to (off, the route is 404 to everyone): a good token is 403, a bad one 401, and GitHub is never asked
+    _cfg.CFG["vm_github"] = {"machine": "box-vm", "app_dir": str(T / "no-app"), "write": ["acme/site"]}
     app = server.mcp.http_app()
     srv, th, sock, port = serve(app)
     base = f"http://127.0.0.1:{port}"
@@ -217,24 +221,19 @@ def main():
             return routing.record("projects/alpha", kind="anchor", to=to, label="a notice", text="something arrived", anchor=anchor)
 
         ruled = lambda nid: (routing.find(nid)[1].get("ruling"), routing.find(nid)[1].get("ruled_to"))
-        for ruling in ("passed", "archived", "dropped"):
+        NO_PASS = "a member passes no notice"
+        for ruling, to in (("passed", "sparrow"), ("passed", "finch"), ("passed", "bob-desk"), ("passed", ""), ("archived", "sparrow"), ("dropped", "no-such-agent")):
             nid = notice()
-            e = call("token-bob", "route", {"notice": nid, "ruling": ruling, "to": "no-such-agent"})
-            check(f"a member's ruling ({ruling}) to a name the board does not know is refused", isinstance(e, ToolError) and "no-such-agent" in str(e), e)
-            check(f"... and the notice has no ruling ({ruling})", ruled(nid) == (None, None), ruled(nid))
-        nid = notice()
-        r = call("token-bob", "route", {"notice": nid, "ruling": "passed", "to": "sparrow"})
-        check("a member passes a notice to an agent of the project", isinstance(r, str) and ruled(nid) == ("passed", "sparrow"), r)
-        nid = notice()
-        r = call("token-bob", "route", {"notice": nid, "ruling": "passed", "to": "finch"})
-        check("a member passes a notice to another agent of the board", isinstance(r, str) and ruled(nid) == ("passed", "finch"), r)
+            e = call("token-bob", "route", {"notice": nid, "ruling": ruling, **({"to": to} if to else {})})
+            check(f"a member's ruling ({ruling}, to {to or 'nobody'}) is refused", isinstance(e, ToolError) and NO_PASS in str(e), e)
+            check(f"... and the notice has no ruling ({ruling}, {to or 'nobody'})", ruled(nid) == (None, None), ruled(nid))
         nid = notice()
         r = call("token-bob", "route", {"notice": nid, "ruling": "dropped"})
         check("a member drops a notice with no target", isinstance(r, str) and ruled(nid)[0] == "dropped", r)
         nid = notice()
         r = call("token-alice", "route", {"notice": nid, "ruling": "passed", "to": "no-such-agent"})
         check("an admin's ruling takes any target, as before", isinstance(r, str) and ruled(nid) == ("passed", "no-such-agent"), r)
-        e = call("token-bob", "route", {"notice": "zzzzzz", "ruling": "passed", "to": "no-such-agent"})
+        e = call("token-bob", "route", {"notice": "zzzzzz", "ruling": "dropped"})
         check("an unknown notice is still said to be unknown", isinstance(e, ToolError) and "no notice" in str(e), e)
 
         # ---------------------------------------------------------------- a ruling releases what waits on the notice's anchor, so a member rules their own notices alone
@@ -253,7 +252,8 @@ def main():
                 park()
                 nid = notice(to=to, anchor="github:example/repo#5")
                 e = call("token-bob", "route", {"notice": nid, "ruling": ruling, **({"to": "finch"} if ruling == "passed" else {})})
-                check(f"a member's ruling ({ruling}) on a notice {label} is refused", isinstance(e, ToolError) and "session of yours" in str(e) and ruled(nid) == (None, None), (e, ruled(nid)))
+                why = NO_PASS if ruling == "passed" else "session of yours"
+                check(f"a member's ruling ({ruling}) on a notice {label} is refused", isinstance(e, ToolError) and why in str(e) and ruled(nid) == (None, None), (e, ruled(nid)))
                 check(f"... and the held item stays held ({ruling}, {label})", parked())
         park()
         nid = notice(to="sparrow", anchor="github:example/repo#5")

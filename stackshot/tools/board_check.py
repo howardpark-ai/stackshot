@@ -226,7 +226,7 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
             canvases = any((state / "canvas").iterdir())
         except OSError as e:
             bad("[canvas] write", f"{state / 'canvas'} cannot be read ({_why(e)}), so whether it holds canvases is not known", "make the folder readable by the user that runs the board")
-    if canvases and _get(cfg, "canvas", "write") is not True:
+    if canvases and not _config.CANVAS_WRITE.read(_get(cfg, "canvas", "write"), False):
         bad("[canvas] write", f"false while {state / 'canvas'} holds canvases, so the `canvas` tool refuses to save", "set write = true")
     found = installed_units(unit_dir, config)
     for kind, _, tpl in UNITS:

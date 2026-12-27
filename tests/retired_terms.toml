@@ -98,7 +98,7 @@ allow = [
     # tools/refusal_report.py: two keys of its hint table are the message tool's refusal kinds as the call log stores them (service/messaging.py), each the whole string.
     "=message: unmarked-not-for-owner",
     "=message: question-from-owner",
-    # tests/tool_text.snapshot.json is the tool text rendered on the example config, where the instance's person is the placeholder "the owner". Each phrase is a sentence of the tools' text as it renders, where "the owner" stands for the person the board is for.
+    # tests/tool_text.snapshot/ is the tool text rendered on the example config, where the instance's person is the placeholder "the owner". Each phrase is a sentence of the tools' text as it renders, where "the owner" stands for the person the board is for.
     "`the owner:`",
     "`- the owner: …`",
     "\"the owner to …\"",
@@ -209,6 +209,8 @@ allow = [
     "`dropped`, `rank`)",
     # service/tool_access.py ARGS lists every argument of the update tool by its name; `rank` is still accepted there, to be refused with the line above.
     "project rank reason recycle",
+    # docs/item-model.md's table of an item's fields (tools/item_fields.py, from model/schema.py) names the stored key, marked retired.
+    "| `rank` | Any | retired",
 ]
 
 # ---- the subject: the work that closes the item, as a task; the finished outcome is the Goal sentence's. A title that stated the outcome ("X is live") left unclear whether it named a symptom or the end
@@ -290,7 +292,7 @@ use = "`subject_faults` refuses a long or cut subject; `fit_subject` says a serv
 allow = []
 
 [[scan]]
-files = ["*.py", "anchorhub/*.py", "tests/tool_text.snapshot.json"]
+files = ["*.py", "anchorhub/*.py", "tests/tool_text.snapshot/*.json"]
 skip_keys = ["name", "type"]
 
 [[scan]]
@@ -301,6 +303,11 @@ kind = "python"
 # the subpackages such as stackshot/web/server.py and stackshot/web/tools/.
 [[scan]]
 files = ["stackshot/*.py", "stackshot/**/*.py"]
+
+# The page scripts and stylesheets kept as files under the package (web/ui/static/): words a person or a session reads, once string literals of the modules above.
+# Read line by line, comments included.
+[[scan]]
+files = ["stackshot/**/*.js", "stackshot/**/*.css"]
 
 # The tools' text files (stackshot/web/tools/text/*.md): the words a session reads a tool from, which used to be string literals of the tool modules. Read by section,
 # the wrapped lines of one section joined by a space, so the allow phrases of the code's literals apply to them as they did.

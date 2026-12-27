@@ -107,7 +107,7 @@ def start_board(name):
     from stackshot.web.auth import signin as _signin
     from stackshot.service import store as _svcstore, writes as _writes, telling, landed, canvas_write
     _env.no_publish()
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")

@@ -409,7 +409,7 @@ check("the key scan reads both keys of a conditional (the first literal, and the
       and keys_in("_t('a.b', k='x.y' if c else 'z.w')") == {"a.b"} and keys_in("_t(f'a.{n}')") == set() and keys_in("SST('js.a',{b:SST('js.b')})") == {"js.a", "js.b"})
 used = set()
 for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "stackshot/web/ui/render_state.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_parts.py", "stackshot/web/ui/render_lookup.py", "stackshot/web/ui/render_item.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_home.py", "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_js.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/i18n.py", "stackshot/web/uiprefs.py", "stackshot/web/itempage.py", "stackshot/web/routes/join.py", "stackshot/web/tools/invite.py",
-            "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py"):
+            "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py", "stackshot/web/ui/static/brief.js"):
     used |= keys_in(pathlib.Path(STACK, rel).read_text(encoding="utf-8"))
 check("every key a page or a script asks for by its literal name is in the English catalog", not [k for k in used if k not in EN and not any(e.startswith(k) for e in EN)], [k for k in used if k not in EN and not any(e.startswith(k) for e in EN)])
 check("the state words and the panel sections the pages build a key for are all there", all(f"state.{k}" in EN for k in ("you", "agent", "release", "wait", "done", "dropped", "superseded", "closed"))
@@ -601,7 +601,7 @@ check("apply_lang: a page without the script that reads the words gets none (it 
 check("apply_lang: English comes back as it was, and a page already done is not done twice", r2.apply_lang(page, "en") == page and r2.apply_lang(out, "ko") == out)
 check("apply_lang: the script table holds the keys the scripts ask for, in the language", json.loads(re.search(r"window.SSI=(\{.*?\});</script>", out, re.S).group(1))["js.copied"] == MARK("Copied"))
 check("the English table in every page head is the catalog's own (a script never carries a copy of a word)", r2._SST_HEAD.count("window.SSD=") == 1 and json.dumps(i18n.js_table("en")).replace("</", "<\\/") in r2._SST_HEAD)
-_asked = {k for p in pathlib.Path(i18n.__file__).parent.rglob("*.py") for k in re.findall(r"""SST\(\s*['"]([A-Za-z0-9_.]+)['"]\s*[,)]""", p.read_text(encoding="utf-8"))}
+_asked = {k for g in ("*.py", "*.js") for p in pathlib.Path(i18n.__file__).parent.rglob(g) for k in re.findall(r"""SST\(\s*['"]([A-Za-z0-9_.]+)['"]\s*[,)]""", p.read_text(encoding="utf-8"))}
 check("every key a page script asks for by name is in the table a page carries (else the script draws the key itself)", {"js.colors.help", "panel.audit.dash_help"} <= _asked <= set(i18n.js_table("en")), sorted(_asked - set(i18n.js_table("en"))))
 
 # ---- 7. ui.render imported for the first time while a request's language is not English: its module-level words are the English ones
@@ -1098,8 +1098,8 @@ check("…and the age is never a word of any translation (the template's own mar
 # every key the stage added to the table is asked for somewhere (a literal key in the source, or a dict of keys the source reads): none is dead
 _all_keys = list(EN); _block = _all_keys[_all_keys.index("item.unknown") + 1:]
 _src_all = "\n".join(pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "stackshot/web/ui/render_state.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_parts.py", "stackshot/web/ui/render_lookup.py", "stackshot/web/ui/render_item.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_home.py", "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_js.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/itempage.py", "stackshot/cli.py",
-                                                                                      "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py", "stackshot/web/ui/canvas.py",
-                                                                                      "stackshot/web/ui/send_js.py", "stackshot/web/ui/member_menu.py", "stackshot/web/routes/member_menu.py"))
+                                                                                      "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py", "stackshot/web/ui/static/brief.js", "stackshot/web/ui/canvas.py",
+                                                                                      "stackshot/web/ui/static/send.js", "stackshot/web/ui/member_menu.py", "stackshot/web/routes/member_menu.py"))
 _unused = [k for k in _block if k not in used and not re.search(r"""['"]""" + re.escape(k) + r"""['"]""", _src_all)]
 _STAGE_PREFIXES = ("item.log.", "item.when.", "js.answer.", "home.rendered_line", "home.command", "link.mockup_", "link.session_", "item.due_", "item.no_agent", "item.work", "wait.")      # the groups that stage added: each one must still be found after item.unknown, so the scan cannot go quiet by finding no block
 _missing_prefix = [pf for pf in _STAGE_PREFIXES if not any(k.startswith(pf) for k in _block)]

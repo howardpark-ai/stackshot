@@ -73,12 +73,11 @@ from stackshot.service import checks as checks_svc, proofs as proofs_svc, releas
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import watching as watching_svc, event_waits as evwaits_svc
 from stackshot.web.tools import text as _wt_text
-from stackshot.service import telling
 REAL_MERGED_PRS, REAL_GIT_COMMIT = rlive_svc.merged_prs, rlive_svc.git_commit      # before the checks below swap them for tables
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 SENT: list[tuple[str, str, str, str]] = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
 ST = T / "state/waiting.json"
 ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 56 * DAY, "seen": {}, "reported": []}))
 ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving
@@ -92,7 +91,7 @@ cfg(guards=False, watchers=True, pause=False)
 def sent(tag=None): return [x for x in SENT if tag is None or x[3] == tag]
 def reset(): SENT.clear()
 REPO = "example-owner/stackshot"
-released_svc._OWN_REPO[:] = [REPO]
+rlive_svc._OWN_REPO[:] = [REPO]
 PR = lambda n: f"{REPO}#{n}"
 
 # ================================================================ the pure half

@@ -8,6 +8,7 @@ settings asked for, writes `tmp/stackshot.toml` and `tmp/RULES.md`, sets STACKSH
 It makes no folder under `tmp`. It returns the config text as written. Every replacement must match exactly once. It runs before the suite's first `from stackshot` import.
 
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
+    _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
     _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
 
     prefixes=True          prefixes = ["[work] ", "[home] "]
@@ -15,7 +16,9 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
     person=True            _instance.set_person(): the person is named "Oliver"
     require_marks=False    require_marks = false
     rulebook=False         no RULES.md
-    home=True              HOME = tmp/home"""
+    home=True              HOME = tmp/home
+    timezone="UTC"         timezone = "UTC" (the default is "Asia/Dubai"); None leaves the example's line
+    rules=False            the example's `rules` line stays"""
 import os, pathlib, re
 
 import _instance
@@ -34,6 +37,13 @@ def no_publish():
     publish.PUBLISHER = lambda: None
 
 
+def notices(take=lambda *a, **k: None):
+    from stackshot.service import telling
+    was = telling.NOTICE_STAND_IN
+    telling.NOTICE_STAND_IN = take
+    return lambda: setattr(telling, "NOTICE_STAND_IN", was)
+
+
 def sign_in(mode):
     from stackshot.web.auth import signin
     was = signin._auth_mode
@@ -41,12 +51,16 @@ def sign_in(mode):
     return lambda: setattr(signin, "_auth_mode", was)
 
 
-def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False):
+def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False, timezone="Asia/Dubai", rules=True):
     T = pathlib.Path(tmp)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml = _sub(toml, rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"')
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
+                     ("rules", f"{tmp}/RULES.md" if rules else None), ("timezone", "Asia/Dubai")):   # suite_guards reads this pair as the default zone
+        if key == "timezone":
+            val = timezone
+        if val is not None:
+            toml = _sub(toml, rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"')
     if prefixes:
         toml = _sub(toml, r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]')
     if transcripts is not None:

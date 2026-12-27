@@ -196,11 +196,10 @@ keeps from an ask is refused, naming the ask; done and dropped keep their rules 
     from stackshot.web.tools import update as _wt_update
     from stackshot.web.ui import render as ui_render
     from stackshot.service import store as _service_store
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._refuse_if_owing = lambda debtor: None        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -858,11 +857,10 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -1293,10 +1291,10 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/service/terminal_prompt.py:_terminal_open": (1, "marks every open line that is a terminal question"),
         "stackshot/service/released.py:named_prs": (1, "the open steps' text scanned as a bag for references"),
         "stackshot/service/proofs.py:proof_events": (1, "builds a set of (kind, number, key) the open steps wait on"),
-        "stackshot/audit/audit_run.py:already_satisfied": (1, "a test that some step cites an item"),
+        "stackshot/audit/send_recheck.py:already_satisfied": (1, "a test that some step cites an item"),
         "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),
         "stackshot/web/ui/releasing.py:step_prs": (1, "a set of numbers"),
-        "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),
+        "stackshot/audit/page_agents.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
         "stackshot/service/update.py:update_unlocked": (16, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
@@ -1335,7 +1333,6 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/model/owner_steps.py:refuse_done": (5, "indexes the list by the numbers `done` gave, in the order the call gave them, and prints the number the call used"),
         "stackshot/service/wait_fixes.py:_wait_end_fix": (1, "the step at the number the plan holds (its slot), checked against the hash of its text"),
         # not a checklist
-        "stackshot/service/handoff.py:handoff_exec": (1, "`steps` there is the plan of a hand-off run, not a checklist"),
         "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),
         "stackshot/fleet/retired_recipient.py:_sender_session": (1, "`view` there is the session index, not a checklist"),

@@ -344,11 +344,11 @@ board's open items sat red, the band the activity line paints for an age over an
     out2 = AT._red_minutes_tick(now=NOW + 10 * MIN)
     check("10 the tick samples the board's store into its own state file", out2 is not None and json.loads(P.read_text())["days"].get("2026-03-10") == 40.0 and json.loads(P.read_text())["red"] == 2, P.read_text() if P.exists() else "no file")
     check("9 the store's files are byte for byte what they were and nothing was sent", tree(T / "store") == before and sent == [], (sent, tree(T / "store") == before))
-    _ro._RO = True
+    _ro._reload_for_test(True)
     try:
         P.unlink(missing_ok=True); r = AT._red_minutes_tick(now=NOW)
         check("10 a read-only copy samples nothing and writes no file", r is None and not P.exists(), r)
-    finally: _ro._RO = False
+    finally: _ro._reload_for_test(False)
     _cfg.CFG["audit"]["enabled"] = False
     try:
         AT._silence_tick()
@@ -435,19 +435,10 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="foldedopen-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     (T / "home/.claude/sessions").mkdir(parents=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, home=True)
     for d in ("store/g", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
     NAMES = ("home-main", "builder-a", "builder-b")
     U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}

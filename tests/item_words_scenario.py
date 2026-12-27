@@ -26,17 +26,10 @@ tmp = _scratch.mkdtemp(prefix="itemwords-"); T = pathlib.Path(tmp)
 BOARD, EMAIL = "https://board.example.org", "oliver@example.org"
 
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, person=True)
 for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "locale"): (T / d).mkdir(parents=True)
 
 OWNER = "00000000-0000-4000-8000-000000000001"
@@ -107,11 +100,11 @@ from stackshot.web import publish as web_publish, page_debts          # noqa: E4
 from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
 from stackshot.web.auth import signin                                # noqa: E402
 from stackshot.web.ui import item_words                              # noqa: E402
-from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
+from stackshot.service import translate as tr, answer as answer_svc, landed as landed_svc   # noqa: E402
 from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
 _env.no_publish()
 page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []
 
 FAILS = []
@@ -392,6 +385,16 @@ for word in ("[first]", "[changed word]"):
     check(f"box words in a translated step are the catalog's as it stands ({word})", said == ko(f"run {word} now"), said)
 with i18n.use("ko"):
     check("a second draw of the same item does not cut its text again", item_words._index(boxed) is item_words._index(boxed))
+
+# ---- the translated line keeps the boxes of the line it translates: a value he pastes stays a value where the Korean sentence has no word that says so
+VALUE_LINE = "home-here: Enter the name `stackshot box7` in the form"
+item(12, next=VALUE_LINE, steps=[{"text": VALUE_LINE, "status": "open"}])
+plain = lambda system, user, max_tokens: tr.Reply(model(system, user, max_tokens).text.replace("Enter the name ", "").replace(" in the form", ""), 100, 100, "end_turn")      # the translation carries none of the English cue words
+tr.Translator(plain, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL).item("a12", json.loads((T / "store/a/12.json").read_text()))
+valued = {**json.loads((T / "store/a/12.json").read_text()), "gid": "a12"}
+with i18n.use("ko"), item_words.drawing(valued):
+    said, word = item_words.tr("Enter the name the value below in the form"), i18n.t("home.value_below")
+check("a translated step names the value below where the original does, never a command", KO in said and word in said, said)
 
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)

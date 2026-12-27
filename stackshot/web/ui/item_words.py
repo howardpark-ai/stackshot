@@ -56,9 +56,9 @@ def _index(item: dict[str, Any]) -> Mapping[str, str]:
     return _forms(tuple(_cached(item).items()), stepped, _i18n.signature())
 
 
-def _drawn(line: str) -> str:
-    """`line` as a page draws it: its boxed spans out, the words left in their place in the line's own language."""
-    return _sc.split_spans(line, _home.box_words_for(line))[0]
+def _drawn(line: str, source: str = "") -> str:
+    """`line` as a page draws it: its boxed spans out, the words left in their place in the line's own language. `source`: the line that `line` translates, whose boxes it keeps."""
+    return _sc.split_spans(line, _home.box_words_for(line), source)[0]
 
 
 @functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
@@ -84,8 +84,8 @@ def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str], cat
             add(_steps.key(x), _steps.key(y))
             if source in stepped:
                 add(_steps.strip_owner(bx), _steps.strip_owner(by))
-                add(_drawn(_steps.strip_owner(bx)), _drawn(_steps.strip_owner(by)))
-            add(_drawn(bx), _drawn(by))
+                add(_drawn(_steps.strip_owner(bx)), _drawn(_steps.strip_owner(by), _steps.strip_owner(bx)))
+            add(_drawn(bx), _drawn(by, bx))
     return {**pieces, **whole}
 
 

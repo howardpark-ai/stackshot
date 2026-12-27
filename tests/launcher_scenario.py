@@ -26,7 +26,7 @@ def check(name, ok, detail=""):
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="launcher-"))
 R = T / "tree"; (R / "tests").mkdir(parents=True)
-for f in ("run-suite", "_launcher.py", "suitemap.py"):
+for f in ("run-suite", "_launcher.py", "suitemap.py", "_pytest_suites.py"):
     shutil.copy(os.path.join(SCR, f), R / "tests" / f)
 (R / "tests" / "run-suite").chmod(0o755)
 subprocess.run(["git", "init", "-q", "-b", "main", str(R)], check=True)

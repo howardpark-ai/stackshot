@@ -510,7 +510,9 @@ def cmd_setup(a: argparse.Namespace) -> int:
         write_private(secrets / "client.url", f"http://{srv.get('host') or '127.0.0.1'}:{srv.get('port') or port}\n")
         say("  already minted: kept; client.url → the local port")
     else:
-        r = run([sys.executable, _paths.program("fleet", "client"), "mint", host], env=env, quiet=True)
+        entry = clients.get(host) or {}      # --rotate: client.token or its record is gone; what is left is replaced, its member and mark kept
+        kept = (["--member", entry["member"]] if entry.get("member") else []) + (["--operations"] if entry.get("operations") else [])
+        r = run([sys.executable, _paths.program("fleet", "client"), "mint", host, "--rotate", *kept], env=env, quiet=True)
         if r.returncode != 0:
             say((r.stdout + r.stderr).strip()); return 1
         say(f"  {secrets / 'client-tokens' / (host + '.token')} (0600), installed as client.token; client.url → the local port")
@@ -1569,8 +1571,7 @@ def cmd_client_mint(a: argparse.Namespace) -> int:
         sys.stderr.write(r.stderr); return 1
     d = json.loads(r.stdout)
     if "refused" in d:
-        print(f"{a.name} already has a token ({d['refused']}); minting again would make the copy on that machine stop working. "
-              "Rerun with --rotate to replace it.", file=sys.stderr)
+        print(d["refused"], file=sys.stderr)
         return 2
     say(d["path"])
     if d.get("rotated"):
@@ -1624,6 +1625,10 @@ PROGRAMS = {
     "server": ("stackshot.web.server", "the MCP connector and the board (needs the server extra: uv run --extra server stackshot server)"),
     "minute": ("stackshot.web.minute", "the minute set's runner as a process of its own, when [runner] process = \"unit\" (needs the server extra: uv run --extra server stackshot minute)"),
     "requests": ("stackshot.tools.request_summary", "the server's request log: `requests summary` (p50 and p95 per route, the slowest calls, the errors, the starts)"),
+    "frontdoor": ("stackshot.frontdoor.__main__", "the front door: serve, or `frontdoor --check` (needs the server extra; docs/front-door.md)"),
+    "signin": ("stackshot.frontdoor.signin", "the front door's sign-in service: serve, or `signin --check` (needs the server extra; docs/front-door.md, The sign-in service)"),
+    "stale-waits": ("stackshot.audit.stale_waits_boards", "the check for defunct waiting and parked items over every board (needs the server extra; docs/audit.md)"),
+    "unit-freshness": ("stackshot.tools.unit_freshness", "the check that no server unit runs older code than the last release (docs/release.md)"),
     "frontdoor-token": ("stackshot.frontdoor.boardtoken", "copy a board's machine token (its oauth.env; --board NAME for a board made by board-create) into the front door's token file, after a new token (docs/front-door.md)"),
     "page-commit": ("stackshot.web.page_commit", "commit page files a script wrote straight into the brain's tree, as the board's page-written notice does (server box only; needs the server extra; docs/front-door.md, A brain write reaches the board)"),
     "publish": ("stackshot.web.publish", "the stackshot publisher"),
