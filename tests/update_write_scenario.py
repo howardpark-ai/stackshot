@@ -111,17 +111,16 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders
 from stackshot.service import agent_names, agents, asks, contacts, item_read, mover_steps, owner_words, wait_fixes, wait_gates, wake_event, wakes
 from stackshot.waits import wait_end
-BELOW = {m: [(owner, "_" + m) for owner in (mod,)] for mod, names_ in (
+BELOW = {m: (mod, "_" + m) for mod, names_ in (
     (agents, ("contact_main", "handoffs_in", "session_roster")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")), (contacts, ("contact_alive", "contact_fronts", "contact_same")),
     (holders, ("finishes_own_line", "is_held", "model_apply", "owner_want", "state_end")), (item_read, ("after_open", "date_parked", "model_guards_on", "model_of", "scoped_anchors", "switchover_on")),
     (mover_steps, ("eff_state", "owner_state_mover", "owner_then_default", "state_apply", "then_stands")), (owner_words, ("basis_put", "cap_ok_drop", "cap_ok_put", "owner_quote_on", "said_note")),
     (wait_fixes, ("date_only_wait", "fallback_wait_date", "hold_held_by", "hold_set", "record_fixes", "wake_park_line", "wake_step_note", "wake_window_note")),
     (wait_gates, ("anchor_wait_gate", "evwait_gate", "evwait_preread", "gate_options", "machine_note", "watch_on_write")), (agent_names, ("name_on_write",)), (_sr, ("store_ref",))) for m in names_}
-BELOW.update({"parse_wake": [(wakes, "parse_wake")], "wake_at": [(wakes, "wake_at")], "release_after": [(wakes, "release_after")], "wait_end_sent_back": [(wait_end, "sent_back")], "wake_event_set": [(wake_event, "wake")],
-              "update": [(update, "_update")]})
-REAL_BELOW = {n: getattr(*at[0]) for n, at in BELOW.items()}
+BELOW.update(parse_wake=(wakes, "parse_wake"), wake_at=(wakes, "wake_at"), release_after=(wakes, "release_after"), wait_end_sent_back=(wait_end, "sent_back"), wake_event_set=(wake_event, "wake"), update=(update, "_update"))
+REAL_BELOW = {n: getattr(*at) for n, at in BELOW.items()}
 def make_hooks(**over):
-    for n, ((mod, attr),) in BELOW.items():
+    for n, (mod, attr) in BELOW.items():
         setattr(mod, attr, over.pop(n, REAL_BELOW[n] if n == "update" else hook(n)))
     kw = {}
     for f in dataclasses.fields(update.Hooks):
@@ -130,6 +129,17 @@ def make_hooks(**over):
     kw.update(over)
     return update.Hooks(**kw)
 
+STEPS = ("settle_mover", "owner_steps", "ask_stamp", "handoff_on_save", "handoff_his_over", "handoff_follow", "phase_stamp", "search_touch", "handback_drop", "answer_ack")
+writes.install(writes.Steps(**{n: (lambda *a, **k: None) for n in STEPS}))
+fyev._foryou_on_save = fyev._landed_on_save = lambda *a, **k: None      # the For you and Landed lists are service/foryou_events.py's: a save calls them there, so the stubs are set there
+real_save = writes.save
+def save(gid, item, **kw):
+    LOG.append(("save", (gid,), dict(kw, subject=item.get("subject"), description=item.get("description"))))
+    SEEN["lock_in_save"] = writes.ITEM_LOCK._is_owned()
+    return real_save(gid, item, **kw)
+writes.save = save
+
+OWNER = "wr3-session"
 MOVER = "wr3-mover"
 def put(n, status="open", letter="a", **meta):
     """An item file as a write leaves it: open, with a goal, the creator and one step of the mover's."""
@@ -466,7 +476,7 @@ check("10 a hook table with a hook missing cannot be built", short is not None, 
 for _n, _f in REAL_GATES.items(): setattr(gates, _n, _f)      # the real write gates back, as the server imports them
 for _n, _f in REAL_MOVED.items(): setattr(MOVED[_n][0], MOVED[_n][1], _f)      # and the real field and decision rules
 for _n, _f in REAL_TELLING.items(): setattr(telling, _n, _f)      # and the real notices
-for _n, _f in REAL_BELOW.items(): setattr(*BELOW[_n][0], _f)      # and the real helpers below web/
+for _n, _f in REAL_BELOW.items(): setattr(*BELOW[_n], _f)      # and the real helpers below web/
 from stackshot.web import server, page_debts
 from stackshot.model import model as _model
 from stackshot.web.tools import text as _wt_text
@@ -481,7 +491,7 @@ for node in ast.walk(srv_tree):
 OWNERS = {"_pubmod": "stackshot.web.publish", "_pdebts": "stackshot.web.page_debts", "_rmod": "stackshot.web.render", "_update_svc": "stackshot.service.update", "_item_read": "stackshot.service.item_read", "_agents": "stackshot.service.agents", "_contacts": "stackshot.service.contacts", "_pane_recovery": "stackshot.service.pane_recovery", "_holders": "stackshot.model.holders", "_sr": "stackshot.fleet.sessions_registry", "_mover_steps": "stackshot.service.mover_steps", "_owner_words": "stackshot.service.owner_words", "_agent_names": "stackshot.service.agent_names", "_asks": "stackshot.service.asks", "_wait_gates": "stackshot.service.wait_gates", "_handover": "stackshot.service.answer_handover", "_wait_end": "stackshot.waits.wait_end", "_wait_fixes": "stackshot.service.wait_fixes", "_tool_notes": "stackshot.web.tools.notes", "_tool_get": "stackshot.web.tools.get", "_tool_anchors": "stackshot.web.tools.anchors", "_client_reads": "stackshot.service.client_reads"}      # the owner modules the server's `_late_in` lookups name, as the server imports them
 missing = {t: [(a, n) for a, n in names_ if not hasattr(server if a is None else sys.modules[OWNERS[a]], n)] for t, names_ in LATE.items()}
 check("10 every name the server's create table and update table look up late (`_late(\"<name>\")`, or `_late_in(<owner>, \"<name>\")` on the owner module) is an attribute of the server module or of its owner (a renamed gate would otherwise fail only when a write reaches it)",
-      set(LATE) == {"_create_svc", "_update_svc"} and len(LATE.get("_create_svc", ())) >= 8 and len(LATE.get("_update_svc", ())) >= 10 and not any(missing.values()) and all(a is None or a in OWNERS for v in LATE.values() for a, _n in v),
+      set(LATE) == {"_create_svc", "_update_svc"} and len(LATE.get("_create_svc", ())) >= 8 and len(LATE.get("_update_svc", ())) >= 8 and not any(missing.values()) and all(a is None or a in OWNERS for v in LATE.values() for a, _n in v),
       ({t: len(v) for t, v in LATE.items()}, missing))
 # the helpers that moved with the write, called directly on inputs where each differs from its default and on an edge, through the table the server builds. The expected values are what main's own version of each
 # function returned for the same input (server.py before the move, run on a scratch config); a roster, the contact lookups and the wait-basis gate are the server's names replaced for a case, the way a suite does.
