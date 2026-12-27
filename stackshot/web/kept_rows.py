@@ -63,7 +63,7 @@ def put(address: str, board: str, kind: str, may: str, data: dict[str, Any]) -> 
     p, tmp = _path(address, board, kind), ""
     try:
         text = json.dumps({"address": address, "rights": may, "data": data})
-        if p.is_file() and p.read_text(encoding="utf-8") == text:
+        if p.is_file() and p.read_bytes() == text.encode("utf-8"):      # bytes: a damaged file is no match and is written over
             os.utime(p)
             return
         for d in (folder(), p.parent):
@@ -72,7 +72,7 @@ def put(address: str, board: str, kind: str, may: str, data: dict[str, Any]) -> 
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, p)
-    except (OSError, ValueError) as e:
+    except OSError as e:
         log.warning("kept rows not written: %s", type(e).__name__)
     finally:
         if tmp and os.path.exists(tmp):
