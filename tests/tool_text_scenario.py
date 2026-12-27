@@ -120,6 +120,9 @@ def part_gates():
     check("…and exits 1 on a changed copy, printing the diff and the refresh command", r.returncode == 1 and "tool brief:" in r.stdout and "labels gone: zzz:" in r.stdout and "python3 tools/tool_text.py update" in r.stdout, (r.returncode, r.stdout[-600:]))
     r = run("update", "--snapshot", str(bad)); r2 = run("check", "--snapshot", str(bad))
     check("…and `update` rewrites it so that check passes, byte for byte the committed file", r.returncode == 0 and r2.returncode == 0 and sd.files(bad) == raw, (r.stdout, r2.stdout[-200:]))
+    (T / "bad.json").write_text(tt.render(live), encoding="utf-8")
+    r = run("check", "--snapshot", str(bad))
+    check("…and exits 1 when the old one file is left beside the folder, naming the command that removes it", r.returncode == 1 and f"git rm -f {tt.OLD_SNAPSHOT_REL}" in r.stdout, (r.returncode, r.stdout[-600:]))
 
     # ================================================================= 3. the label scan on small sources
     def lab_of(src, fn="f"):

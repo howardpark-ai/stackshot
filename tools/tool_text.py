@@ -408,10 +408,13 @@ def check_report(live: dict[str, Any], kept: dict[str, Any] | None) -> list[str]
 
 
 def check_path(live: dict[str, Any], path: Path) -> list[str]:
-    """check_report of the snapshot at `path`; a folder must also hold exactly the files, byte for byte, that `update` writes."""
+    """check_report of the snapshot at `path`; a folder must also hold exactly the files, byte for byte, that `update` writes, with no old one file beside it."""
     rep = check_report(live, stored(path))
     if not rep and path.is_dir() and snapshot_dir().files(path) != snapshot_dir().parts(live):
         rep = [f"{SNAPSHOT_REL}/ holds the live text in other bytes than its generator writes.", f"Refresh it:  {REFRESH}"]
+    old = path.with_name(path.name + ".json")
+    if path.is_dir() and old.exists():     # a merge can bring it back; nothing reads it beside the folder
+        rep += [f"{OLD_SNAPSHOT_REL} is left beside {SNAPSHOT_REL}/, which replaced it.", f"Remove it:  git rm -f {OLD_SNAPSHOT_REL}"]
     return rep
 
 
