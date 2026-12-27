@@ -47,7 +47,6 @@ from stackshot.waits import handover as _hov   # a finished step handed the item
 from stackshot.waits import quiet as _quiet   # what a front agent was or was not told of an item, one History line each
 from stackshot.web import whatschanged as _wc  # what changed in the tools in the last 7 days: a line in the brief
 from stackshot.core import instance as _inst   # the board's address (the brief renders on a client machine with the standard library alone: no model/ids.py here, which needs fastmcp)
-from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
 from stackshot.projects import projects as _prj   # the project record: an agent registered there whose page line is still owed (with_pending)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -441,11 +440,10 @@ from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
-from stackshot.model.schema import NEEDS_KINDS
-from stackshot.web.ui.state_shared import (receiver_type, num, due_of, sort_key, needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words, observers_of, after_open, is_parked, is_verifying, anchor, is_held,
-    _when_of, wake_of, wait_date_of, wake_key, HOLD_WHY, clean_anchor_entries, hold_whys, HOLD_AT_MAX, hold_set_of, hold_at, hold_by, new_holds, provision_lag, waits_recycle,
-    held_only_for_recycle, answers_of, YESNO_OPTIONS, yesno_options, option_lines, confirmed_at, _FRESH_KEY, freshness, ask_of, _vtime, shown_full, shown, rid_full, _page_key, proj_key, proj_top,
-    NO_OUTCOME, outcome_word, outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
+from stackshot.web.ui.state_shared import (receiver_type as receiver_type, num, due_of, sort_key, needs_of as needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words as state_words, observers_of, after_open, is_parked, is_verifying as is_verifying, anchor, is_held,
+    wake_of, wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, new_holds, provision_lag, waits_recycle,
+    held_only_for_recycle, answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of, _vtime, shown_full, shown, rid_full, proj_key, proj_top,
+    NO_OUTCOME as NO_OUTCOME, outcome_word, outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says

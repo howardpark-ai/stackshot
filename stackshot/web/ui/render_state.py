@@ -1,22 +1,16 @@
 """The item and row state helpers of ui/render.py: the fields an item stores (needs, after, holds, wakes, recycle, asks, options, outcome, freshness), the ids and links a row writes, the receiver and machine alerts.
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. The helpers it shares with web/render.py are in state_shared.py. This module imports render_text and never render.py."""
-import contextlib, os, datetime, re
+import contextlib, datetime, re
 from stackshot.web.i18n import t as _t
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import fleet as _fleet   # whether a machine has a name (machine_columns)
-from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
-from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
 from stackshot.model import consent_step as _cstep
 from stackshot.web import consent_words as _cwords   # the consent step's question and options, drawn for a waiting item (consent_step.py)
-from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model import canvas_field as _cfield   # the canvas of a decision, drawn on one line under its question (canvas_field.py)
 from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
-from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
-from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
-from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui import under
 from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN,   # the ask line, its options
@@ -26,12 +20,11 @@ from pathlib import Path
 from stackshot.web.ui.render_text import age_words, esc
 from stackshot.service import translate as _translate
 from stackshot.web.ui import item_words as _iw
-from stackshot.model.schema import NEEDS_KINDS
 from stackshot.model.item import is_completed, is_open, meta_of
-from stackshot.web.ui.state_shared import (receiver_type, num, due_of, sort_key, needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words, observers_of, after_open, is_parked, is_verifying, anchor, is_held,
-    _when_of, wake_of, wait_date_of, wake_key, HOLD_WHY, clean_anchor_entries, hold_whys, HOLD_AT_MAX, hold_set_of, hold_at, hold_by, new_holds, provision_lag, waits_recycle,
-    held_only_for_recycle, answers_of, YESNO_OPTIONS, yesno_options, option_lines, confirmed_at, _FRESH_KEY, freshness, ask_of, _vtime, shown_full, shown, rid_full, _page_key, proj_key, proj_top,
-    NO_OUTCOME, outcome_word, outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
+from stackshot.web.ui.state_shared import (receiver_type as receiver_type, num as num, due_of as due_of, sort_key as sort_key, needs_of as needs_of, needs_sessions as needs_sessions, needs_kind, shown_ref as shown_ref, same_ref as same_ref, after_of as after_of, state_words as state_words, observers_of as observers_of, after_open as after_open, is_parked as is_parked, is_verifying, anchor as anchor, is_held,
+    wake_of as wake_of, wait_date_of as wait_date_of, wake_key as wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries as clean_anchor_entries, hold_whys as hold_whys, hold_set_of as hold_set_of, hold_at as hold_at, hold_by as hold_by, new_holds as new_holds, provision_lag as provision_lag, waits_recycle,
+    held_only_for_recycle, answers_of as answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness as freshness, ask_of, _vtime as _vtime, shown_full as shown_full, shown, rid_full as rid_full, proj_key as proj_key, proj_top as proj_top,
+    NO_OUTCOME as NO_OUTCOME, outcome_word as outcome_word, outcome_of as outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
 
 
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)

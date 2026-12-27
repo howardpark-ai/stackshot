@@ -86,7 +86,6 @@ def is_held(r):
     its stored flag says; it is in the owner's queue (the server's _is_held, the same rule; its update drops such a flag). A
     wake an item still carries with no hold and no until (a hand-off's backstop, or one stored before until) is no wait and leaves it in its lane."""
     st = str(r.get("status") or "")
-    m = meta_of(r)
     return (st == "on_hold" and needs_kind(r) != "call") or _wt.is_parked(r)        # the retired status on_hold here; the hold flag and a wait on a date alone (an until with no kind, or the kind time) are waiting.is_parked, the one definition
 def _when_of(v):
     v = str(v or "").strip().replace(" ", "T")
