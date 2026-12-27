@@ -27,7 +27,7 @@ from stackshot.web.runners import RunnersError
 from stackshot.web import i18n as _i18n
 
 T0 = float(int(time.time())); CLOCK = [T0]
-R._now = lambda: CLOCK[0]; R2._now = R._now; H2._now = R._now
+_env.clock(lambda: CLOCK[0], "runners")
 def iso(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 R._cfg.CFG.setdefault("runners", {})["switch"] = False       # no CI switch in this setup: no ssh, no files
 
