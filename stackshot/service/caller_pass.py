@@ -70,6 +70,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.model.item import is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 MACHINE_PREFIX = _keys.PASS_MACHINE      # a pass stands in for a machine's name as "pass:<fingerprint>"; a machine name never holds a colon (client.py mint)
 PASS_PREFIX = "ssp_"               # what a pass token starts with, so a bearer is told from a machine token at a glance
@@ -374,7 +375,7 @@ def _settle_waiting() -> None:
 def _decision(it: dict[str, Any]) -> dict[str, Any] | None:
     """The record of the owner's newest decision on an item: another member's decision approves and rejects nothing."""
     ans = _ah._hooks().answers_of(it)
-    return next((x for x in reversed(ans or []) if x.get("kind") != "comment" and _mgates.owners(x)), None)
+    return next((x for x in reversed(ans or []) if x.get("kind") != AnswerKind.COMMENT and _mgates.owners(x)), None)
 
 
 def _decision_of(it: dict[str, Any], since: float = 0.0) -> tuple[str, float] | None:

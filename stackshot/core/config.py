@@ -1061,6 +1061,14 @@ def _int_from_zero(v: Any, default: int) -> int:     # unlike _count: a text is 
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
 
 
+def _plain_text(v: Any, _: str) -> str:     # as written: spaces stay
+    return str(v or "")
+
+
+def _reason_max(v: Any, default: int) -> int:     # 0 and "" are no limit; a text that is no number raises
+    return int((default if v is None else v) or 0)
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1141,6 +1149,16 @@ IDLE_PARK_DAYS = Setting("idle", "park_days", 3, _park_days)
 REGISTRY_SNAPSHOT_MAX_AGE = Setting("registry_snapshot", "max_age_seconds", 3 * 86400.0, _age_seconds)
 MACHINES_PANEL_LATEST_LOOKUPS = Setting("machines_panel", "latest_lookups", True, _as_is)
 MACHINES_PANEL_PACKAGES: Setting[Any] = Setting("machines_panel", "packages", [], lambda v, default: v or default)
+PORTAL_ACCOUNT_ID = Setting("portal", "account_id", "", _plain_text)
+PORTAL_SERVER_ID = Setting("portal", "server_id", "", _plain_text)
+PORTAL_TOKEN_FILE: Setting[Any] = Setting("portal", "token_file", None, _as_is)
+PORTAL_CATALOG_FILE: Setting[Any] = Setting("portal", "catalog_file", "", _as_is)
+PORTAL_CATALOG_COMMIT = Setting("portal", "catalog_commit", False, lambda v, _: bool(v))
+CLOSE_REASON_MAX = Setting("close", "reason_max", 120, _reason_max)      # a close's reason is one short line
+INVITES_ADMINS: Setting[Any] = Setting("invites", "admins", None, _as_is)      # judged by core/invites.py, as mcp_url is
+INVITES_MCP_URL: Setting[Any] = Setting("invites", "mcp_url", None, _as_is)
+ANDROID_PACKAGE_NAME: Setting[Any] = Setting("android_app_links", "package_name", None, _as_is)      # both judged by web/routes/app_links.py
+ANDROID_FINGERPRINTS: Setting[Any] = Setting("android_app_links", "sha256_cert_fingerprints", None, _as_is)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
@@ -1152,7 +1170,9 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
                                       FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
                                       STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
-                                      CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES)
+                                      CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
+                                      PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
+                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),

@@ -26,7 +26,7 @@ def statements() -> tuple[list[dict] | None, str]:
     table = _cfg.get(TABLE)
     if not isinstance(table, dict):
         return None, f"no [{TABLE}] table"
-    name, prints = table.get("package_name"), table.get("sha256_cert_fingerprints")
+    name, prints = _cfg.ANDROID_PACKAGE_NAME.value(), _cfg.ANDROID_FINGERPRINTS.value()
     if not isinstance(name, str) or not _PACKAGE.fullmatch(name):
         return None, f"[{TABLE}] package_name is not an Android package name"
     if not isinstance(prints, list) or not prints or not all(isinstance(p, str) and _FINGERPRINT.fullmatch(p) for p in prints):
