@@ -20,6 +20,15 @@ ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(T), "XDG_CON
        "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.invalid",
        "CALLS": str(T / "calls"), "CLEAN_TEXT_DENY": "zeppelin"}   # a made-up word for the text check to refuse
 
+# a stand-in `uv` for the lint ratchet alone (the real one would fetch ruff into this empty HOME): it records its words and exits
+# LINT_EXIT; any other use of uv goes to the real one, when there is one
+UVBIN = T / "uvbin"; UVBIN.mkdir()
+(UVBIN / "uv").write_text('#!/bin/sh\ncase "$*" in *tools/lint_ratchet.py*) echo "uv $*" >>"$LINT_CALLS"; echo "lint said ${LINT_EXIT:-0}"; exit "${LINT_EXIT:-0}";; esac\n'
+                          + (f'exec "{shutil.which("uv")}" "$@"\n' if shutil.which("uv") else "exit 127\n"))
+(UVBIN / "uv").chmod(0o755)
+ENV["PATH"] = f"{UVBIN}:{ENV['PATH']}"
+ENV["LINT_CALLS"] = str(T / "lint-calls")
+
 def git(*args):
     r = subprocess.run(["git", *args], cwd=R, env=ENV, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, (args, r.stderr)
@@ -56,7 +65,7 @@ check("every whole-tree suite is a suite of this repository", all(os.path.isfile
 # ---- the fixture: main, with origin/main at the same commit
 R.mkdir()
 git("init", "-q", "-b", "main")
-for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", "tools/single_writer.py", "tools/example_toml_parts.py", ".githooks/pre-push", ".githooks/chain-global"):
+for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", "tools/single_writer.py", "tools/lint_ratchet.py", "tools/example_toml_parts.py", ".githooks/pre-push", ".githooks/chain-global"):
     (R / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, f), R / f)
 write("tests/retired_terms.toml", '[[term]]\nretired = "gizmo"\nuse = "widget"\n\n[[scan]]\nfiles = ["docs/*.md"]\n')
 write("tests/tool_text.snapshot.json", "{}\n")
@@ -81,7 +90,7 @@ git("update-ref", "refs/remotes/origin/main", base)
 branch("fix/clean"); write("docs/notes.md", "Two widgets.\n"); commit()
 rc, out = run()
 check("a clean branch passes", rc == 0 and "every check that ran passed" in out, (rc, out))
-check("it names what it ran", "ran 5 check(s): commit and PR text, retired terms, tool text, single writer, suite pick" in out, out)
+check("it names what it ran", "ran 6 check(s): commit and PR text, retired terms, tool text, single writer, lint ratchet, suite pick" in out, out)
 check("it names what is left: the whole-tree suites, the picked ones and the PR text",
       "left to you:" in out and f"run -T 600 {' '.join(WHOLE)}\n" in out and "run -T 600 alpha\n" in out and "--title and --body-file" in out, out)
 check("without --suites no suite runs, and the pick is asked for the branch's own change", calls() == [f"select --base {base} --to HEAD"], calls())
@@ -91,7 +100,7 @@ check("with a title and a body nothing about PR text is left", rc == 0 and "--ti
 check("a title with no Conventional prefix prints one warn line and leaves the exit code at 0",
       rc == 0 and out.count("warn title:") == 1 and "no Conventional prefix" in out and "every check that ran passed" in out, (rc, out))
 check("the warning is advice: it is not among the checks that ran and does not name a failure",
-      "ran 5 check(s): commit and PR text, retired terms, tool text, single writer, suite pick" in out and "FAILED" not in out, out)
+      "ran 6 check(s): commit and PR text, retired terms, tool text, single writer, lint ratchet, suite pick" in out and "FAILED" not in out, out)
 rc, out = run("--title", "fix(docs): count the widgets", "--body-file", "body.md")
 check("a Conventional title prints nothing extra", rc == 0 and "warn title" not in out and "title" not in out.replace("--title and --body-file", ""), (rc, out))
 rc, out = run("--body-file", "body.md")
@@ -129,6 +138,19 @@ check("a generated file edited by hand fails, naming the file and the command th
 branch("fix/regen"); write("stackshot.example.toml.d/000-header.toml", "# another\n"); write("stackshot.example.toml", "# another\n"); commit()
 rc, out = run()
 check("a fragment committed with the file it makes passes", rc == 0 and line(out, "single writer") == "ok  ", (rc, out))
+
+# ---- the lint ratchet: CI's command, against the fork point; a finding, or no uv, fails
+branch("fix/lint"); commit()
+(T / "lint-calls").write_text("")
+rc, out = run()
+ran_as = (T / "lint-calls").read_text().splitlines()
+check("the lint ratchet is run by CI's command, with the fork point as its base",
+      rc == 0 and line(out, "lint ratchet") == "ok  " and ran_as == [f"uv run --locked --only-group tests python tools/lint_ratchet.py check --base {base}"], (rc, ran_as, out))
+rc, out = run(LINT_EXIT="1")
+check("a new lint finding fails the command, showing what the ratchet said", rc == 1 and line(out, "lint ratchet") == "FAIL" and "lint said 1" in out, (rc, out))
+NOUV = T / "nouv"; NOUV.mkdir(); (NOUV / "git").symlink_to(shutil.which("git"))
+rc, out = run(PATH=str(NOUV))
+check("no uv: the lint ratchet fails and says where to get it", rc == 1 and line(out, "lint ratchet") == "FAIL" and "docs.astral.sh/uv" in out, (rc, out))
 
 # ---- the pick
 branch("fix/pick"); commit()
@@ -168,7 +190,7 @@ BIN = T / "bin"; BIN.mkdir()
 (BIN / "dio-run").write_text('#!/bin/sh\necho "dio-run $*" >>"$CALLS"\nwhile [ "$1" != -- ]; do shift; done; shift\n[ -z "${DIO_EXIT:-}" ] || exit "$DIO_EXIT"\nDIO_RUN=1 exec "$@"\n')
 (BIN / "launch").write_text("#!/bin/sh\nexit 0\n")
 for f in (BIN / "dio-run", BIN / "launch"): f.chmod(0o755)
-NOBIN = T / "nobin"; NOBIN.mkdir(); (NOBIN / "git").symlink_to(shutil.which("git"))
+NOBIN = T / "nobin"; NOBIN.mkdir(); (NOBIN / "git").symlink_to(shutil.which("git")); (NOBIN / "uv").symlink_to(UVBIN / "uv")
 VIA = {"PATH": f"{BIN}:{ENV['PATH']}"}
 HOST = socket.gethostname()
 def fresh(*args, **env):
