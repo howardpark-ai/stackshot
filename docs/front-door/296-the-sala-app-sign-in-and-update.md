@@ -21,7 +21,7 @@ With a `[sala_app]` table (it reuses the address, certificate name and key file 
 The one address of the family that checks a sign-in. The board's own login is the gate:
 
 - An owner signed in to the board (`stackshot_ui`, `members.is_admin_email`) has the request passed to the listener's `/app-signin/start` with the relay's key header, `X-Forwarded-User` set to the owner's address and the query kept. The listener's 303 to the app's own address scheme comes back unchanged (no `Location` is rewritten, no cookie of the listener's passes on this address). The app then calls `POST /app-signin/pickup`, which is passed through as above.
-- A signed-out browser is sent to `/ui/login?next=<this address with its query>`; a script's request gets a plain 401. A signed-in member who is no owner gets a 403.
+- A signed-out browser is sent to `/ui/login?next=<this address with its query>`; a script's request gets a plain 401. A signed-in member who is no owner gets a 403, and so does the session the board makes for the app's own cookie: only a sign-in made in the browser gets a code.
 - It needs the listener to accept the owner on the key plus the identity header and to mint the app cookie at pickup; nothing here turns the feature on.
 
 Checked by `tests/app_passthrough_scenario.py` and `tests/app_signin_start_scenario.py`: a fake listener with its own certificate authority.

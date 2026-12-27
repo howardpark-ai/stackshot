@@ -129,6 +129,12 @@ def _ui_signed_in(request: Request) -> bool:
         return False
 
 
+def _ui_browser_address(request: Request) -> str:
+    """`_ui_signed_address` for a sign-in a person made at the sign-in page, '' for the `fix` session the server made for the sala app's cookie (web/app_root_session.py): what one of the app's
+    credentials gave must not give it the next one."""
+    return "" if _ui_signed_once(request).get("fix") else _ui_signed_address(request)
+
+
 @_timing.timed("auth")
 def _ui_signed_address(request: Request) -> str:
     """The address of a sign-in this server signed that has not run out, '' when there is none, whatever board the address is on (the host's sign-in, as `_ui_signed_in` says). An invited address
