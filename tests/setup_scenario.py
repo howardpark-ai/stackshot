@@ -415,6 +415,26 @@ client.forget = forget
 print(client.revoke("going"))
 """)
 check("a revoke that lands while another waits in forget stays revoked", r.returncode == 0 and r.stdout.strip() == "True" and rec("going") is None and rec("meanwhile") is None, (r.stdout, r.stderr[-600:], rec("going"), rec("meanwhile")))
+# two writers of the record at once: the first stops just before its write and the second runs in a process of its own. Without the record's lock the second ends inside that wait, and one change is lost
+OVERLAP = """
+import subprocess
+real, others = client._write_private, []
+def write(path, text):
+    if path == client.CLIENTS and not others:
+        others.append(subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.%s", sys.argv[1]]))
+        try: others[0].wait(8)
+        except subprocess.TimeoutExpired: pass
+    real(path, text)
+client._write_private = write
+client.%s
+sys.exit(others[0].wait(60))
+"""
+for label, first, second, gone, made in (("a revoke while a mint is writing", "mint('minted')", "revoke('victim')", "victim", "minted"),
+                                         ("a mint while a revoke is writing", "revoke('victim')", "mint('minted')", "victim", "minted")):
+    ss("client", "mint", "victim")
+    r = in_client(OVERLAP % (second, first))
+    check(f"{label}: the revoked token stays out and the new one stays in", r.returncode == 0 and rec(gone) is None and rec(made) is not None, (r.returncode, r.stderr[-600:], rec(gone), rec(made)))
+    ss("client", "revoke", "minted")
 # a jobs-only name: `client mint` takes no --jobs-only, so what it says is a command that works as printed
 kept = (SEC / "clients.json").read_text()
 (SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))

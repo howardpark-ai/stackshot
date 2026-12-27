@@ -81,14 +81,15 @@ def _revoke(names: set[str], address: str, s: _invites.Settings, admin: str) -> 
     from stackshot.fleet import client as _client
     want = {_scope.plain(n) for n in names}
     try:
-        try:
-            records = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return
-        for machine, record in list(records.items()):
-            if isinstance(record, dict) and record.get("member") and _scope.plain(record["member"]) in want:
-                _client.revoke(machine)
-                _access.event("client_token_revoked", "ok", actor=admin, account=address, board=s.board, detail={"machine": machine})
+        with _client.RECORD_LOCK:
+            try:
+                records = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return
+            for machine, record in list(records.items()):
+                if isinstance(record, dict) and record.get("member") and _scope.plain(record["member"]) in want:
+                    _client.revoke(machine)
+                    _access.event("client_token_revoked", "ok", actor=admin, account=address, board=s.board, detail={"machine": machine})
     except (OSError, ValueError, AttributeError) as e:
         raise _invites.InviteError(f"the machine tokens of {address} cannot be revoked ({type(e).__name__}): fix the token record, then try again") from None
 
