@@ -33,7 +33,6 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import item_read as _item_read
 from stackshot.service import items as _items
 from stackshot.service import migrations as _migrations
-from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _legacy_needs, _path
