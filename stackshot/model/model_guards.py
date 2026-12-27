@@ -6,7 +6,7 @@ only counts, so the owner and the audit can see what the guards would refuse on 
 waiting.py, and the session registry, the fleet heartbeats and the project registry through the same modules the server uses), so the server, tools/model_guard_report.py and
 the tests share one copy.
 
-The guards, each a key of GUARDS:
+The guards, each a key of GUARDS (a text guard's finder and refusal sentence are its row of `text_rules`; next_defers and work_wait, rows too, are not in GUARDS: the report does not count them):
   mover          an alive item names a mover who is the owner, a live session or the project's background agent (model.derive's defaults fill an unnamed one)
   wait_input     a wait names its input: a time its wake, an anchor the anchor and the event, an item the items it waits after, a relay the event, an event wait the fleet event (event_waits.py)
   post_wake      …and a post-wake mover who passes the same test as a mover (defaults count)
@@ -45,7 +45,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterator, NamedTuple
 
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item: from every project's page
@@ -61,6 +61,7 @@ from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, is_open, meta_of
 
 GUARDS = ("mover", "wait_input", "post_wake", "snooze", "filler", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover", "next_unnamed", "next_wait", "next_windows", "paste_unboxed", "alarm", "description")
 LABELS = {"mover": "mover", "wait_input": "wait input", "post_wake": "post-wake mover", "snooze": "snooze", "filler": "filler", "no_end": "wait with no end",
@@ -69,7 +70,6 @@ CLOSED_NO_OUTCOME = "closed_no_outcome"
 STATE_FIELDS = frozenset({"needs", "hold", "wake", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "cap_ok", "wait_basis", "waits", "wait_mode"})
 WAIT_SETTING = STATE_FIELDS - {"mover", "then", "cap_ok"}      # the fields that make or restate a wait: an update that sets none of them leaves an old ask_by with no kind standing as the wait's end (no_end)
 FIELD_GUARDS = frozenset({"subject", "goal", "next", "ask", "wait_event", "description"})       # the fields a text guard reads
-_STATE_GUARDS = frozenset({"mover", "wait_input", "post_wake", "snooze", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover"})
 
 
 @dataclass(frozen=True)
@@ -727,22 +727,28 @@ def description_units(text: Any) -> tuple[list[str], bool]:
     return [u for u, _ in prose if u], any(b for _, b in prose)
 
 
-def description_problem(text: Any, meta: "dict[str, Any] | None" = None) -> str:
-    """"" when the description reads as short bullets (or is short); else the guidance: what is thick, and how to write it. A paragraph or a bullet over DESC_PARA_MAX
-    characters, or more than DESC_BLOCK_MAX characters in all with no bullet, is a thick block."""
+_SAY_DESCRIPTION = ("description {why}: {H} reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. "
+                    "A fenced code block or a `>` quote is not counted.")
+
+
+def _description_fault(text: Any) -> str:
+    """What is thick about a description, "" when nothing is: a paragraph or a bullet over DESC_PARA_MAX characters, or more than DESC_BLOCK_MAX characters in all with no bullet."""
     units, bulleted = description_units(text)
     if not units:
         return ""
     longest = max(len(u) for u in units)
     total = sum(len(u) for u in units)
     if longest > DESC_PARA_MAX:
-        why = f"has a paragraph of {longest} characters"
-    elif total > DESC_BLOCK_MAX and not bulleted:
-        why = f"is {total} characters with no bullet"
-    else:
-        return ""
-    return (f"description {why}: {_owner_display(meta)} reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. "
-            "A fenced code block or a `>` quote is not counted.")
+        return f"has a paragraph of {longest} characters"
+    if total > DESC_BLOCK_MAX and not bulleted:
+        return f"is {total} characters with no bullet"
+    return ""
+
+
+def description_problem(text: Any, meta: "dict[str, Any] | None" = None) -> str:
+    """"" when the description reads as short bullets (or is short); else the guidance: what is thick, and how to write it (the `description` row of text_rules)."""
+    why = _description_fault(text)
+    return _SAY_DESCRIPTION.format(why=why, H=_owner_display(meta)) if why else ""
 
 
 def next_openers(text: Any) -> list[tuple[str, str]]:
@@ -993,6 +999,200 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
     return _model.member_word(meta)
 
 
+# ---------------------------------------------------------------------------------------------------------------- the text rules: one table
+# A text rule judges the words a write sets. `text_rules` is the one list of them, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and
+# the sentence that refuses it. A finding names no wording of its own beyond the values the sentence's {slots} take. The state rules are still written out in `check`.
+@dataclass
+class Write:
+    """One write as the text rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`,
+    `what` (how a refusal names the item), `who` (the member it is for) and `model` (the item's reading, None when it failed); and what one rule leaves for a later one."""
+    item: dict[str, Any]
+    meta: dict[str, Any]
+    ctx: "Ctx"
+    gid: str
+    what: str
+    who: str
+    model: "_model.Model | None"
+    needs: list[str]
+    touched: "frozenset[str] | None"
+    next_: Any
+    windows_text: "str | None"
+    defers_text: "str | None"
+    work_text: str
+    creating: bool
+    named_open: "Callable[[str], str] | None"
+    canon: "Callable[[str], str] | None"
+    deferred: set[str] = field(default_factory=set)      # the lines next_defers refused: next_wait does not refuse them twice
+    flags: list[str] = field(default_factory=list)       # the broad wait words next_wait met where it refused nothing
+
+
+class Found(NamedTuple):
+    """One thing a text rule found: the values of its sentence's slots, the Problem's field, and which sentence of a rule that has several."""
+    slots: dict[str, Any]
+    field: str = ""
+    variant: str = ""
+
+
+class Rule(NamedTuple):
+    key: str
+    find: "Callable[[Write], Iterator[Found]]"
+    say: "str | dict[str, str]"      # the refusal, a str.format template; a dict holds one per Found.variant
+
+
+def _sets(w: Write, *names: str) -> bool:
+    """Does the write set one of these fields? A create and the report set every field."""
+    return w.touched is None or bool(w.touched & set(names))
+
+
+def _new_next(w: Write) -> Any:
+    """The lines of next the write is judged on, "" when it sets no next."""
+    return w.next_ if w.next_ and _sets(w, "next") else ""
+
+
+def _cut(line: str) -> str:
+    """A line as a refusal quotes it."""
+    return line if len(line) <= 90 else line[:87] + "..."
+
+
+def _alarm_words(w: Write) -> Iterator[Found]:
+    for fname, text in (("subject", w.item.get("subject")), ("ask", w.meta.get("ask")), ("next", w.next_)):
+        if text and _sets(w, fname):
+            word, repl = alarm_in(text)
+            if word:
+                yield Found({"field": fname, "word": word, "H": w.who, "repl": repl or "a plainer word"})
+
+
+def _thick_description(w: Write) -> Iterator[Found]:
+    if w.item.get("description") and _sets(w, "description"):
+        why = _description_fault(w.item.get("description"))
+        if why:
+            yield Found({"why": why, "H": w.who})
+
+
+def _placeholders(w: Write) -> Iterator[Found]:
+    for fname, text in (("goal", w.meta.get("goal")), ("next", w.next_), ("ask", w.meta.get("ask")), ("wait_event", w.meta.get("wait_event"))):
+        if text and _sets(w, fname):
+            held = filler_in(fname, text)
+            if held:
+                yield Found({"field": fname, "held": held}, field=fname)
+
+
+def _set_lines(w: Write) -> str:
+    """The lines of next the two rules on his lines read: those the write sets ("" when it sets none)."""
+    text = w.meta.get("next") if w.windows_text is None else w.windows_text
+    return text if text and _sets(w, "next") else ""
+
+
+def _his_command_lines(w: Write) -> Iterator[Found]:
+    """His lines that ask him to run something pass the step's Windows-command check: the same judgement, the same text, naming the next line. The first line that fails only."""
+    ctx = w.ctx
+    for _line, body in owner_next_lines(_set_lines(w), ctx.roster()):
+        scoped = ask_to_run(body, ctx.roster())
+        who = _model.item_name(w.meta)
+        why = _sc.pane_problem(body, "next line", who) or (_sc.command_problem(scoped, "next line", ctx.roster(), who) if scoped else "")      # a `! ` line is refused with no run cue needed
+        if why:
+            yield Found({"why": why})
+            return
+
+
+def _his_paste_lines(w: Write) -> Iterator[Found]:
+    """A value he is told to paste stands alone in backticks, where the board draws it in a copy box. The first line that fails only."""
+    ctx = w.ctx
+    for _line, body in owner_next_lines(_set_lines(w), ctx.roster()):
+        why = _sc.paste_problem(body, "next line", _model.item_name(w.meta))
+        if why:
+            yield Found({"why": why})
+            return
+
+
+def _unnamed_line(w: Write) -> Iterator[Found]:
+    stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
+    for line, name in next_openers(_new_next(w)):
+        if name and not not_actor(name):
+            stepped = True      # any `<name>:` opens a step: a session, the owner or an outside party (next_rules.unnamed, N1, is the rule on who may be named)
+            continue
+        if stepped and _BARE_RX.match(line):
+            continue
+        hint = line_hint(line)
+        yield Found({"line": _cut(line), "hint": f" ({hint})" if hint else "", "H": w.who})
+        return
+
+
+def _unwaited_line(w: Write) -> Iterator[Found]:
+    if not _new_next(w):
+        return
+    text = w.next_ if w.defers_text is None else w.defers_text
+    if w.named_open is None or not text:
+        return
+    bad = unwaited_deferrals(text, w.meta.get("after"), w.named_open, w.canon, w.gid)
+    if not bad:
+        return
+    w.deferred = {ln for ln, _r in bad}
+    ids = list(dict.fromkeys(r for _l, rs in bad for r in rs))
+    many = len(ids) > 1
+    variant = "his_call" if "decision" in [str(x).lower() for x in w.needs] else "create" if w.creating else "update"      # his call is what the item waits on: it never waits after another item
+    yield Found({"line": _cut(bad[0][0]), "ids": ", ".join(ids), "first": ids[0], "quoted": ", ".join(f'"{r}"' for r in ids), "what": w.what, "H": w.who,
+                 "it": "them" if many else "it", "they_close": "they close" if many else "it closes", "they_are": "they are" if many else "it is", "their": "their" if many else "its"}, variant=variant)
+
+
+def _next_wait_line(w: Write) -> Iterator[Found]:
+    text = _new_next(w)
+    if w.model is None or w.model.state != _model.ALIVE:
+        return
+    hits, broad = wait_lines(text, w.meta.get("owner_step"))
+    hits = [h for h in hits if h[0] not in w.deferred]      # a line the new guard refuses is not refused twice
+    if not hits:
+        w.flags = broad
+        return
+    line, why = hits[0]
+    yield Found({"line": _cut(line), "why": why, "owner": _cfg.owner()})
+
+
+def _work_wait_line(w: Write) -> Iterator[Found]:
+    """A step status line that says the item waits: the same refusal and the same way out as a line of next."""
+    if w.work_text and w.model is not None and w.model.state == _model.ALIVE and _sets(w, "work"):
+        line, why = work_wait(w.work_text)
+        if line:
+            yield Found({"line": _cut(line), "why": why, "owner": _cfg.owner()})
+
+
+_BACKTICKS = " Put file names, commands and code in backticks."
+_SET_THE_WAIT = ('Either set the wait itself (until=YYYY-MM-DD with wait_kind="time" and its reason: {owner}\'s words, or for a window the work itself needs wait_basis="<what the window collects> ends <YYYY-MM-DD>"; '
+                 'or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), ')
+_DEFERS = "next line {line!r} defers on {ids} in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but {what} does not wait after {it}, so nothing wakes its mover when {they_close}. "
+_SET_AFTER = ("Set the wait: after=[{quoted}] with until=YYYY-MM-DD, the day it comes back to someone if {they_are} still open "
+              "(the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes")
+_OR_A_DAY = ("). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). "
+             'If the item does not wait on {it}, write the line without the deferring word ahead of the id ("see {first}").' + _BACKTICKS)
+
+
+def text_rules() -> tuple[Rule, ...]:
+    """The table. A function and not a constant, so that the mutation run (tests/_refusal_mutants.py) follows the call from `check` into each rule."""
+    return (
+        Rule("alarm", _alarm_words,
+             '{field} uses "{word}": {H} reads this, so say what happened in everyday words ({repl}), and write the line again.' + _BACKTICKS),
+        Rule("description", _thick_description, _SAY_DESCRIPTION),
+        Rule("filler", _placeholders,
+             "{field} holds a placeholder ({held!r}): write the real {field}, or leave it out until it is known."),
+        Rule("next_windows", _his_command_lines, "{why}"),      # the sentences are step_commands', which the step's own check gives too
+        Rule("paste_unboxed", _his_paste_lines, "{why}"),
+        Rule("next_unnamed", _unnamed_line,
+             "next line {line!r} does not say who takes it{hint}: start every line with `<name>: ` where name is {H}, a session, the project's background agent or the outside party who takes the step "
+             "(for example `{H}: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough." + _BACKTICKS),
+        Rule("next_defers", _unwaited_line, {
+            "his_call": _DEFERS + ("{what} is on {H}'s call (needs decision), and an item on his call does not wait after another item (after=… with until=… is not for it): write the line without the deferring word ahead of the id (\"see {first}\"), "
+                                   "or, when the other item carries the question, move the ask there.") + _BACKTICKS,
+            "create": _DEFERS + _SET_AFTER + _OR_A_DAY,
+            "update": _DEFERS + _SET_AFTER + "; add supplies=<one line: what {their} output gives this item> to say what it takes from {it}" + _OR_A_DAY}),
+        Rule("next_wait", _next_wait_line,
+             "next line {line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. " + _SET_THE_WAIT
+             + "or reword the line as the action someone takes now, or write the action; what happened goes on the page." + _BACKTICKS),
+        Rule("work_wait", _work_wait_line,
+             "work line {line!r} reads as a wait ({why}) on an alive item, and a work line says what is done now. " + _SET_THE_WAIT
+             + "or write the work line as what is done now; what happened goes on the page." + _BACKTICKS),
+    )
+
+
 # ---------------------------------------------------------------------------------------------------------------- the judgement
 WAIT_DROP_HINT = " If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
 
@@ -1024,107 +1224,31 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
     never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `said_in`: the `said` entries this write carried (gate_said's result), so the snooze refusal can say why none of them is his recorded words; None when the caller does not know. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
     `work_text`: the step status line this write sets (the update tool's `work`, not a done or cleared one), judged with work_wait on an alive item; "" judges none (a create, the report, a write that sets no status line).
     `named_open("board#N")` → the store id of that item when it exists and is open, else "" (the guard is off without it); `canon(id)` → an id as `after` stores it. A closed item is never judged. `old_end_ok`: an ask_by with no wait_kind counts as the wait's end: the update sets nothing of the wait (the audit's wait-end rule asks the mover for the repair), or it gives the ask_by itself (stored as a date that is read). `date_ends`: this write gives a date that replaces such an old ask_by, and that date is the end."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return [], []
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     full = touched is None
     tch = frozenset(touched or ())
-    runs = (lambda *names: full or bool(tch & set(names)))
     state_run = full or bool(tch & STATE_FIELDS)
     what = ctx.shown(gid) if gid else "this item"
     H = _owner_display(m)
     out: list[Problem] = []
-    flags: list[str] = []
     add = lambda key, text, field="": out.append(Problem(key, text, field))
     nds = _wt.needs_of(m) if needs is None else list(needs)
     held = bool(m.get("hold")) if hold is None else hold
-    nxt = m.get("next") if next_text is None else next_text
-    # ---- the text guards, on the fields the write sets
-    for fname, text in (("subject", item.get("subject")), ("ask", m.get("ask")), ("next", nxt)):
-        if text and runs(fname):
-            w, repl = alarm_in(text)
-            if w:
-                add("alarm", f"{fname} uses \"{w}\": {H} reads this, so say what happened in everyday words ({repl or 'a plainer word'}), and write the line again. Put file names, commands and code in backticks.")
-    if item.get("description") and runs("description"):
-        why_ = description_problem(item.get("description"), m)
-        if why_:
-            add("description", why_)
-    for fname, text in (("goal", m.get("goal")), ("next", nxt), ("ask", m.get("ask")), ("wait_event", m.get("wait_event"))):
-        if text and runs(fname):
-            f_ = filler_in(fname, text)
-            if f_:
-                add("filler", f"{fname} holds a placeholder ({f_!r}): write the real {fname}, or leave it out until it is known.", fname)
     mod = None
     try:
         mod = _model.derive(item, ctx.now, after_open, anchored)
     except Exception:  # noqa: BLE001  — a reading that fails judges nothing
         mod = None
-    wtext = m.get("next") if windows_text is None else windows_text
-    if wtext and runs("next"):      # his lines that ask him to run something pass the step's Windows-command check: the same judgement, the same text, naming the next line; only the lines this write sets
-        for _line, body in owner_next_lines(wtext, ctx.roster()):
-            scoped = ask_to_run(body, ctx.roster())
-            who_ = _model.item_name(m)
-            why_ = _sc.pane_problem(body, "next line", who_) or (_sc.command_problem(scoped, "next line", ctx.roster(), who_) if scoped else "")      # a `! ` line is refused with no run cue needed
-            if why_:
-                add("next_windows", why_)
-                break
-        for _line, body in owner_next_lines(wtext, ctx.roster()):      # …and a value he is told to paste stands alone in backticks, where the board draws it in a copy box
-            why_ = _sc.paste_problem(body, "next line", _model.item_name(m))
-            if why_:
-                add("paste_unboxed", why_)
-                break
-    if nxt and runs("next"):
-        stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
-        for line, name in next_openers(nxt):
-            if name and not not_actor(name):
-                stepped = True      # any `<name>:` opens a step: a session, the owner or an outside party (next_rules.unnamed, N1, is the rule on who may be named)
-                continue
-            if stepped and _BARE_RX.match(line):
-                continue
-            shown_line = line if len(line) <= 90 else line[:87] + "..."
-            hint = line_hint(line)
-            add("next_unnamed", f"next line {shown_line!r} does not say who takes it" + (f" ({hint})" if hint else "") + f": start every line with `<name>: ` where name is {H}, a session, the project's background agent or the outside party who takes the step "
-                                f"(for example `{H}: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks.")
-            break
-        defer_lines: set[str] = set()
-        dtxt = nxt if defers_text is None else defers_text
-        if named_open is not None and dtxt:
-            bad = unwaited_deferrals(dtxt, m.get("after"), named_open, canon, gid)
-            if bad:
-                defer_lines = {ln for ln, _r in bad}
-                ids = list(dict.fromkeys(r for _l, rs in bad for r in rs))
-                dl = bad[0][0]
-                shown_dl = dl if len(dl) <= 90 else dl[:87] + "..."
-                many = len(ids) > 1
-                quoted = ", ".join(f'"{r}"' for r in ids)
-                it_ = "them" if many else "it"
-                head = f"next line {shown_dl!r} defers on {', '.join(ids)} in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but {what} does not wait after {it_}, so nothing wakes its mover when {'they close' if many else 'it closes'}. "
-                plain_ = f"If the item does not wait on {it_}, write the line without the deferring word ahead of the id (\"see {ids[0]}\"). Put file names, commands and code in backticks."
-                if "decision" in [str(x).lower() for x in nds]:      # his call is what the item waits on: it never waits after another item
-                    add("next_defers", head + f"{what} is on {H}'s call (needs decision), and an item on his call does not wait after another item (after=… with until=… is not for it): write the line without the deferring word ahead of the id (\"see {ids[0]}\"), "
-                                       f"or, when the other item carries the question, move the ask there. Put file names, commands and code in backticks.")
-                else:
-                    add("next_defers", head + f"Set the wait: after=[{quoted}] with until=YYYY-MM-DD, the day it comes back to someone if {'they are' if many else 'it is'} still open "
-                                       f"(the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes"
-                                       + ("" if creating else f"; add supplies=<one line: what {'their' if many else 'its'} output gives this item> to say what it takes from {it_}") + "). "
-                                       f"When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). " + plain_)
-        if mod is not None and mod.state == _model.ALIVE:
-            hits, broad = wait_lines(nxt, m.get("owner_step"))
-            hits = [h for h in hits if h[0] not in defer_lines]      # a line the new guard refuses is not refused twice
-            if hits:
-                line, why = hits[0]
-                shown_line = line if len(line) <= 90 else line[:87] + "..."
-                add("next_wait", f"next line {shown_line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. Either set the wait itself "
-                                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
-            else:
-                flags = broad
-    if work_text and mod is not None and mod.state == _model.ALIVE and runs("work"):      # a step status line that says the item waits: the same refusal and the same way out as a line of next
-        wline, wwhy = work_wait(work_text)
-        if wline:
-            shown_w = wline if len(wline) <= 90 else wline[:87] + "..."
-            add("work_wait", f"work line {shown_w!r} reads as a wait ({wwhy}) on an alive item, and a work line says what is done now. Either set the wait itself "
-                             f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), "
-                             f"or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks.")
+    # ---- the text rules, on the words the write sets
+    write = Write(item=item, meta=m, ctx=ctx, gid=gid, what=what, who=H, model=mod, needs=nds, touched=None if full else tch, next_=m.get("next") if next_text is None else next_text,
+                  windows_text=windows_text, defers_text=defers_text, work_text=work_text, creating=creating, named_open=named_open, canon=canon)
+    for rule in text_rules():
+        for found in rule.find(write):
+            say = rule.say[found.variant] if found.variant else rule.say
+            add(rule.key, say.format(**found.slots), found.field)
+    flags = write.flags
     if not state_run or mod is None:
         return out, flags
     # ---- the state invariants
@@ -1270,17 +1394,17 @@ def report(items: dict[str, dict[str, Any]], ctx: Ctx | None = None, *, anchors:
     rep = Report()
     scoped = _ascope.scoped_map(anchors if anchors is not None else _anc.load())      # the anchors that count for each item, from every project's page, read once
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return [g for g in _wt.after_of(meta_of(it)) if is_open(items.get(g) or {})]
     for gid, it in sorted(items.items(), key=lambda t: (t[0][:1], int("".join(c for c in t[0] if c.isdigit()) or 0))):
-        if it.get("status") == "completed":
+        if is_completed(it):
             rep.closed += 1
-            if not clean((it.get("metadata") or {}).get("outcome")):
+            if not clean((meta_of(it)).get("outcome")):
                 rep.ids.setdefault(CLOSED_NO_OUTCOME, []).append(gid)
             continue
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
         rep.open += 1
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         anchored = (lambda _it, _g=gid: bool(scoped.get(_g)))
         try:
             probs, flags = check(it, ctx, touched=None, gid=gid, after_open=after_open, anchored=anchored, one_mover=one_mover)
@@ -1306,12 +1430,12 @@ def owner_mover_rows(items: dict[str, dict[str, Any]], ctx: Ctx | None = None, *
     (metadata.owner as the session is named now: `ctx.label`), plus what is missing. The dry run of the guard, read only: tools/model_guard_report.py --owner-mover."""
     ctx = ctx or Ctx()
     scoped = _ascope.scoped_map(anchors if anchors is not None else _anc.load())      # the anchors that count for each item, from every project's page, read once
-    after_open = lambda it: [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+    after_open = lambda it: [g for g in _wt.after_of(meta_of(it)) if is_open(items.get(g) or {})]
     rows: list[dict[str, str]] = []
     for gid, it in sorted(items.items(), key=lambda t: (t[0][:1], int("".join(c for c in t[0] if c.isdigit()) or 0))):
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         anchored = (lambda _it, _g=gid: bool(scoped.get(_g)))
         try:
             mod = _model.derive(it, ctx.now, after_open, anchored)

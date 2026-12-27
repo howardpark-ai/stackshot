@@ -39,6 +39,7 @@ from stackshot.service.store import _load_open
 from stackshot.waits import handoff as _ho
 from stackshot.waits import ladder as _ladder
 from stackshot.waits import stall as _stall
+from stackshot.model.item import meta_of
 
 
 def stall_tick(now: float | None = None) -> list[str]:
@@ -75,7 +76,7 @@ def _stall_pass(now: float | None) -> list[str]:
             it = _load_open(gid)
             if it is None:
                 continue
-            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or gid in queue:
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or gid in queue:
                 continue                 # its work is not due now (the board shows it waiting, or it is the owner's or an outsider's move): no record is kept, so its clock starts when it is due
             old = old_st.get(gid)
             if not ladder_on:
@@ -83,7 +84,7 @@ def _stall_pass(now: float | None) -> list[str]:
             if old and not _stall.expired(old, now):
                 keep[gid] = old
             who = _stallsvc.stall_mover(gid, it)
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             r = _ho.record_of(it)
             if not who or not _ho.is_session_name(who) or (r and r.get("recovery_at")):
                 continue                 # no session mover, or the fleet's builder was asked already for this record

@@ -187,6 +187,12 @@ def part_client():
     check("a mint refused for a name that has a token is logged as name_taken", any(x["reason"] == "name_taken" and x["actor"] == "cli" for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines())), (rc, out))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
+    def _logged(event, key, name):
+        return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
+    rc, out = _cli("mint", "box-first")
+    check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
+    check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
     _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
     rc, out = _cli("revoke", "--", "-h")
@@ -1025,6 +1031,9 @@ def part_client():
               "backfill-contact decision-canvas repoint event setup-result agent-state machines owner canvas-import said-vouch answer may-sign-in").split()
     check("client_post: the table holds these writes, and the 404 names every one in this order", list(_rt_client._VERBS) == _verbs
           and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_verbs)}, list(_rt_client._VERBS))
+    st, _ct, body = client_reads_svc._client_get("no-such-read", {})
+    named = [re.match(r"[a-z-]+", f).group() for f in re.sub(r"<[^>]*>", "", body).split(": ", 1)[1].split(" | ")]
+    check("client_api: the 404 for an unknown read names every read the client offers, each once", st == 404 and sorted(named) == sorted([*client.READS, "requests"]), sorted(set(named) ^ set(client.READS)))   # `requests` is served, and client.py `get` does not take it
     check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
     check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
           "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import", "owner")), _named("fleet_wide"))
@@ -1786,7 +1795,7 @@ def part_caller_keys():
             web = "ask whether any email address may sign in"
             for who, in_ask, in_full, absent in (
                     ("sala", ("Approve as you", "record your words", "For you, colors"), (*anyone, *sala, "see, save and delete the saved colors"), (web,)),
-                    ("sala-web", ("Approve as you", "record your words", "who may sign in and names", "For you, colors"), (*anyone, *sala, web, "see, save and delete the saved colors"), ()),
+                    ("sala-web", ("it can only ask whether an address may sign in",), (web, "nothing else"), (*anyone, *sala, "saved colors")),
                     ("sala-ios", ("Approve as you", "record your words", "see colors"), (*anyone, *sala, "and see the saved colors"), (web, "delete the saved colors")),
                     ("alpha", ("read items", "see colors"), (*anyone, "and see the saved colors"), (web, *sala))):
                 wipe(); k2 = Caller(); enroll(k2, sender=who)

@@ -33,6 +33,7 @@ from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.core.nums import number_or_zero as _la_float
+from stackshot.model.item import is_open, meta_of
 
 _DATE_WORDS = {"backstop": "the day it was to come back anyway has passed", "item": "every item it waited for has closed", "time": "its day has come", "relay": "its day has come"}
 
@@ -54,18 +55,18 @@ def _names(items: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 def _answered_at(it: dict[str, Any]) -> float:
     """When the item was last answered (the newest decision record of `metadata.answers`), 0 for never."""
-    rows = (it.get("metadata") or {}).get("answers")
+    rows = meta_of(it).get("answers")
     return max([float(r["ts"]) for r in rows if isinstance(r, dict) and isinstance(r.get("ts"), (int, float)) and not isinstance(r.get("ts"), bool)] + [0.0]) if isinstance(rows, list) else 0.0
 
 
 def met_item(item: dict[str, Any], gid: str, text: str, items: dict[str, dict[str, Any]], names: dict[str, str], since: float) -> str:
     """"" or why an item the wait names (an id in `text`, or an item it waits after) has been answered, or has closed, since the park began (`since`)."""
-    named = [g for g in _wt.after_of(item.get("metadata") or {})] + [names[t.lower()] for t in _TOKEN.findall(text) if t.lower() in names]
+    named = [g for g in _wt.after_of(meta_of(item))] + [names[t.lower()] for t in _TOKEN.findall(text) if t.lower() in names]
     for g in dict.fromkeys(named):
         other = items.get(g)
         if g == gid or not isinstance(other, dict):
             continue
-        if other.get("status") != "open":
+        if not is_open(other):
             if _la_float(other.get("state_updated") or other.get("updated")) > since:
                 return f"it is parked, but {_gh.shown(g)}, which it waits for, has closed since"
         elif _answered_at(other) > since:
@@ -98,7 +99,7 @@ def happened(item: dict[str, Any], kind: str, anchor: str, event: str, since: fl
 def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float, items: dict[str, dict[str, Any]] | None = None, gid: str = "",
                   names: dict[str, str] | None = None) -> str:
     """"" when the item's wait has a live basis (or the item waits on nothing this reads), else why it has none, in everyday words. `items` (with the item's own `gid`) lets a time or relay wait be read against the items it names; `names` is `_names(items)` already built, for a caller that reads many items."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     mod = _model.derive(item, now, after_open)
     w = mod.wait
     if mod.state != _model.WAITING or w is None:
@@ -140,7 +141,7 @@ def flagged(items: dict[str, dict[str, Any]], now: float, front: Callable[[str, 
     names = _names(items)
     for gid in order:
         try:
-            if items[gid].get("status") != "open":
+            if not is_open(items[gid]):
                 continue
             it, meta, after_open, _mover = _ac._item_view(items, gid)
             if skip_test and _store.is_test(it):

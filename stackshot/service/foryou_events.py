@@ -28,6 +28,7 @@ from stackshot.service import landed as _ld
 from stackshot.service.foryou_hooks import hooks as _hooks
 from stackshot.service.foryou_slack import _foryou_slack
 from stackshot.service.store import _load
+from stackshot.model.item import meta_of
 
 _FORYOU_LAST = [0.0]
 
@@ -43,7 +44,7 @@ _FORYOU_FAILED: set[str] = set()         # keys of closes whose row could not be
 def item_member(item: dict[str, Any], kind: str = "") -> _members.Person:
     """The member a notice about an item is for: the member a decision asks (`member_gates.asked_member`, for `kind` "decision"), else the member the item's mover names, else the member a session
     that moves it acts as (`[[members]] agents`), else the item's member (`model.item_person`: a line of next, else the first member). The first member on a board of one."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if kind == "decision":
         return _members.person_of(_mgates.asked_member(meta)) or _members.first()
     return _members.person_of(_model.clean(meta.get("mover"))) or _members.agent_member(_model.clean(meta.get("mover"))) or _model.item_person(meta)
@@ -80,7 +81,7 @@ def _owner_moves(gid: str, item: dict[str, Any], unread: bool = False) -> bool:
     made without the post, and the next pass raises it when the item reads. `unread`: what a failed read answers instead (a caller that must not take an item for free of him when it cannot be read)."""
     try:
         it = dict(item, gid=gid)
-        return _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {})).owner_moves
+        return _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_))).owner_moves
     except Exception:  # noqa: BLE001
         return unread
 

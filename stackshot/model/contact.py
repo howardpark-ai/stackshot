@@ -26,6 +26,7 @@ import re
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
+from stackshot.model.item import is_open
 
 MANDATE_MAX = 160
 KEY = "contact"
@@ -89,7 +90,7 @@ def refusal(name: str, project: str, choices: dict[str, str], main: str = "", so
 def plan(item: dict[str, Any], *, creator_front: bool, main: str, alive: Callable[[str], bool]) -> tuple[str, str]:
     """What the backfill does with one item → (the contact to store, "" for no change; the rule it falls under, one of RULES).
     `creator_front`: the item's creator is a front agent; `main`: the item's project's -main agent ("" when none); `alive(contact)`: the stored contact is still a front agent."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return "", RULE_CLOSED
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     have = str(meta.get(KEY) or "").strip()

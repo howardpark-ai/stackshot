@@ -2,6 +2,7 @@
 Scratch store and state, a stubbed systemctl, fixture release logs in release.sh's words: no network, no systemd call, no live state.
 
   1  log      the stage at the end of a log and when it was entered; a log that does not say gives none; release.sh still says the lines the table reads
+  1b events   the events are preferred to the log; the log stands in without them, or when it has moved on without them
   2  board    the items' stages (several releases of one item), and the rows of home, the Open items page and the all-boards read
 
     tests/run-suite release_stage        -> exit 0 / 1"""
@@ -101,6 +102,32 @@ SAID = ('release of PR #$pr starts in ', 'release of PRs $names starts in ', 're
         'Waiting before the deploy', 'deploy lock taken', 'already live: ', 'done: $sha, ', 'live_check: PASS', 'live_check: HARD', 'live_check: SOFT', 'WARNING: live_check: ', 'live_check: $url expects ')
 check("release.sh still says every line the stage table reads", all(s in sh for s in SAID), [s for s in SAID if s not in sh])
 
+# ---- 1b. the events: preferred to the log, which stands in for a release that wrote none
+def ev(ago_min, stage, event="x", sha="", detail=""):
+    return json.dumps({"ts": line(ago_min, "").strip(), "stage": stage, "event": event, "sha": sha, "detail": detail}) + "\n"
+
+
+E = ev(90, None, "start") + ev(60, "queue", "enqueued") + ev(40, "main_tests", "merged") + ev(30, None, "main_note")
+for name, events, lines, want in (
+        ("the events say it, whatever the log's words are", E, [START, line(40, "words no table knows")], ("main_tests", 40)),
+        ("no event: the log, as before", "", M, ("main_tests", 40)),
+        ("a line that does not read and a stage no table knows are passed over", "{half\n[1]\n" + ev(50, "flying") + E + '{"ts": "2026', [START], ("main_tests", 40)),
+        ("nothing but unreadable lines: the log", "{half\n", M, ("main_tests", 40)),
+        ("a log line far newer than every event (an engine without events took the PR): the log", ev(60, "queue", "enqueued"), M, ("main_tests", 40)),
+        ("a log line written beside the last event leaves the events in charge", E, [START, line(30, "deploy lock taken"), PASS.replace(line(15, "")[:20], line(30, "")[:20])], ("main_tests", 40)),
+        ("deploying only after deploy_wait, as in the log", E + ev(25, "deploying"), [START], ("main_tests", 40)),
+        ("deploy_wait, then deploying, then deployed", E + ev(15, "deploy_wait") + ev(12, "deploying") + ev(8, "deployed") + ev(7, "deploy_wait"), [START], ("deployed", 8)),
+):
+    got = rs.stage_of(events, log(*lines), NOW)
+    check(f"events: {name}", got is not None and (got.key, round((NOW - got.since) / 60)) == want, got)
+try: got = rs.stage_of("[" * 100000 + "\n", log(*M), NOW)
+except RecursionError as e: got = f"raised {type(e).__name__}"
+check("events: a line nested too deep to read is passed over like any other that does not read", got is not None and got[0] == "main_tests", got)
+got = rs.stage_of(ev(60, "queue", "enqueued"), log(ENQ, line(59.5, "FAILED at merge queue: no")), NOW)
+check("events: a failure the log says and no event does clears the stage, however soon after the last event", got is None, got)
+got = rs.stage_of(E + ev(20, "", "failed"), log(*M), NOW)
+check("events: an event that clears the stage is not undone by the log", got is None, got)
+
 # ---- 2. the board
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
@@ -154,6 +181,14 @@ check("board: home's rows say it", labels(board.html()) == WANT, labels(board.ht
 check("board: the Open items page's release tab says it", labels(board.open_html("release")) == WANT, labels(board.open_html("release")))
 rows = json.dumps(home_rows.read("")).replace('\\"', '"')
 check("board: the rows the all-boards page is drawn from say it", labels(rows) == WANT, labels(rows))
+
+(T / "state/releases/pr-13.events.jsonl").write_text(ev(20, "queue", "enqueued", HEAD))       # its log says nothing a table knows; its events do
+from stackshot.audit import busy_hold as bh
+got = rel.queued_stages(board.scoped_urls(), board.rows)
+check("board: an item's stage comes from the release's events", (got["a4"].key, round((NOW - got["a4"].since) / 60)) == ("queue", 20), got["a4"])
+check("events: the file on this box is read; none for a PR that wrote none", '"queue"' in bh.release_events(13) and bh.release_events(12) == "", (bh.release_events(13), bh.release_events(12)))
+said = bh._said(bh.release_events(13), "", NOW)
+check("busy hold: the words of the stage, from the events alone", said != "" and said == bh._said(ev(20, "queue"), "", NOW), said)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

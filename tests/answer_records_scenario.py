@@ -117,7 +117,7 @@ person on the list, the route passes the signed-in person to the answer path, an
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     telling.tell_comment = lambda *a, **k: []
 
     OLIVER = _members.first()
@@ -302,7 +302,7 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, sid, note, tag="wake": told.append((gid, sid, note))
+    _env.notices(lambda gid, sid, note, tag="wake": told.append((gid, sid, note)))
     telling.front_sender = lambda who: False
 
 
@@ -590,7 +590,7 @@ brain, never on a page of a brain marked shared unless `[answer_timeline] second
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", **kw: told.append((gid, owner, note, tag)))
     telling.page_keeper = lambda project: "keeper-session"
     OWN = _cfg.owner()
     TL.SPAWN[0] = lambda fn: fn()          # the first write runs at once, in this thread
