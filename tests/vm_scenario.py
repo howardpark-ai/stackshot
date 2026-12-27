@@ -189,8 +189,18 @@ def run(root, *args, limit=120, **extra):
     return r.returncode, r.stdout + r.stderr
 
 
+def in_kept(root, p):
+    """what `remove` leaves on purpose: the data disks it set aside (vm_data_scenario.py reads them), and the folders that hold them.
+    A state folder the command did not make is never one of those: it was there before"""
+    state = root / "var/lib/stackshot-vm"
+    aside = state / ".kept"
+    if aside == p or aside in p.parents:
+        return True
+    return p == state and aside.is_dir() and list(state.iterdir()) == [aside] and "user.stackshot-vm.made" in os.listxattr(state)
+
+
 def tree(root):
-    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p != root / "etc/stackshot-vm/lock")     # the command's lock file stays
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p != root / "etc/stackshot-vm/lock" and not in_kept(root, p))     # the command's lock file stays
 
 
 def known(root):
@@ -845,7 +855,7 @@ def copy_of(root):
 def snapshot(root, verb):
     """every file with its content, and what libvirt and systemd hold; adopt writes two files of the folder anew"""
     skip = {root / "etc/stackshot-vm/lock", *((root / VM / f for f in ("firewall.nft", "network.xml")) if verb == "adopt" else ())}
-    return {**{str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*") if p not in skip}, **known(root)}
+    return {**{str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*") if p not in skip and not in_kept(root, p)}, **known(root)}
 
 
 def unguarded(root):
@@ -916,6 +926,9 @@ df = tmp / "dfbin" / "df"
 df.write_text(f"#!{sys.executable}\nimport os, sys\nfree = os.environ.get('FAKE_FREE_' + ('BACKING' if sys.argv[-1] == '/srv/drive' else 'TMP'), '')\n"
               "if not free: sys.exit(1)\nprint('Filesystem 1024-blocks Used Available Capacity Mounted')\nprint('d 1 1', int(free) * 1048576, '1% /')\n")
 df.chmod(0o755)
+# the kernel's release says whether this is WSL, and under WSL the mount table says which paths are Windows drives
+for f, text in (("uname", 'echo "${FAKE_RELEASE:-6.8.0-generic}"'), ("findmnt", "if [ -n \"${FAKE_TABLE:-}\" ]; then cat \"$FAKE_TABLE\"; else printf '%s\\n' \"${FAKE_MOUNTS:-}\"; fi")):
+    (tmp / "dfbin" / f).write_text(f"#!/bin/sh\n{text}\n"); (tmp / "dfbin" / f).chmod(0o755)
 
 
 RUNS = tmp / "runs"; RUNS.mkdir()      # the script counts the runs in this folder, not the ones up on the machine under test
@@ -950,6 +963,24 @@ rc, out = preflight("100", "500", TESTVM_RESERVE_GIB="100")
 check("test VM: the reserve can be set", rc == 77 and "124 GiB is needed" in out, out)
 rc, out = preflight("500", "500", TESTVM_MEM="lots")
 check("test VM: a size that is not one is refused", rc == 77 and "memory size" in out, out)
+
+# under WSL: /mnt/c need not be the C: drive, so the drive is found in the mount table. A backslash shows there as \x5c
+WSL = {"FAKE_RELEASE": "6.6.0-microsoft-standard-WSL2", "FAKE_MOUNTS": "\n".join((
+    "/ ext4 /dev/sdd", "/usr/lib/wsl/drivers 9p drivers", "/srv/other 9p D:\\x5c", "/srv/drive 9p C:\\x5c"))}
+rc, out = preflight("500", "1", TESTVM_BACKING="", **WSL)
+check("test VM under WSL: the mount of the C: drive is found and its free space checked", rc == 77 and "/srv/drive has 1 GiB free" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="", **{**WSL, "FAKE_MOUNTS": "/ ext4 /dev/sdd\n/srv/drive drvfs C:"})
+check("... also where it is mounted as drvfs", rc == 0 and "/srv/drive" in out, (rc, out))
+rc, out = preflight("500", "1", TESTVM_BACKING="", **{**WSL, "FAKE_MOUNTS": "/ ext4 /dev/sdd\n/srv/drive 9p C:\\x5cUsers\\x5ca"})
+check("... and with no mount of the drive itself, a mounted folder of it", rc == 77 and "/srv/drive has 1 GiB free" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="/mnt/c", **WSL)
+check("test VM under WSL: a path that is not a drive mount is refused", rc == 77 and "refused: /mnt/c is not the mount point of a Windows drive: set TESTVM_BACKING" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="/srv/drive", **{**WSL, "FAKE_MOUNTS": WSL["FAKE_MOUNTS"] + "\n/srv/drive tmpfs none"})
+check("... and so is a drive mount with another filesystem mounted over it", rc == 77 and "not the mount point" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="/srv/other", **WSL)
+check("test VM under WSL: another drive can be named", rc == 0 and "/srv/other" in out, (rc, out))
+rc, out = preflight("500", "500", TESTVM_BACKING="", **{**WSL, "FAKE_MOUNTS": "/ ext4 /dev/sdd\n/srv/other 9p D:\\x5c"})
+check("test VM under WSL: with no mount of the C: drive the run is refused", rc == 77 and "no mount of the C: drive" in out, (rc, out))
 
 # an import is checked before anything is written: the operator's key, the sums, the sizes in the definition
 export = tmp / "export"; export.mkdir()
@@ -1006,6 +1037,28 @@ check("test VM: the guest gets the tracked files and nothing else", rc == 0 and 
 (checkout / "new-job.sh").write_text("true\n")
 rc, out = from_checkout("new-job.sh")
 check("test VM: a job script git does not track is refused", rc == 77 and "not a file git tracks" in out, (rc, out))
+
+# the watch under WSL: while the job runs the stand-in ssh writes the mount table anew, then waits for the watch to speak
+table, said = tmp / "mounts", tmp / "watched"
+(tmp / "dfbin" / "ssh").write_text(f"#!/bin/sh\nfor last; do :; done\ncase $last in 'tar '*) cat >/dev/null;; 'sudo bash '*) printf '%s\\n' \"$FAKE_AFTER\" >'{table}'\n"
+                                   f"    i=0; while [ $i -lt $FAKE_TICKS ] && ! grep -q 'DISK LIMIT' '{said}'; do sleep 0.1; i=$((i + 1)); done;; esac\n")
+
+
+def watched(after, ticks):
+    table.write_text(WSL["FAKE_MOUNTS"] + "\n")
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith(("TESTVM_", "GIT_"))}, **WSL, **imported,
+           "PATH": f"{tmp / 'dfbin'}{os.pathsep}{os.environ['PATH']}", "TESTVM_ROOT": str(RUNS), "FAKE_FREE_TMP": "500", "FAKE_FREE_BACKING": "500",
+           "FAKE_TABLE": str(table), "FAKE_AFTER": after, "FAKE_TICKS": str(ticks)}
+    with open(said, "w") as out:
+        subprocess.run(["bash", str(checkout / "vm/test/testvm.sh"), str(checkout / "job.sh")], env=env, stdout=out, stderr=out, timeout=90)
+    return said.read_text()
+
+
+out = watched(WSL["FAKE_MOUNTS"].replace("\n/srv/drive 9p C:\\x5c", ""), 300)
+check("test VM under WSL: a drive that leaves the mount table during a run stops the VM, though df still answers for its folder",
+      "DISK LIMIT: the mount table no longer lists /srv/drive" in out, out)
+out = watched(WSL["FAKE_MOUNTS"], 70)
+check("... and a drive that stays mounted does not", "DISK LIMIT" not in out and "job rc=0" in out, out)
 
 # host-job.sh compares two lists of what the host holds: two that could not be read would be equal
 hostjob = pathlib.Path(STACK, "vm/test/host-job.sh").read_text()
@@ -1231,7 +1284,7 @@ def stopped_at_the_address(call, *a):
 
 
 folder = both("cut-keep")
-stopped_at_the_address(cut.run_step, cut.Step("keep", folder), None)
+stopped_at_the_address(cut.run_step, cut.Step("signins", folder), None)
 check("sign-ins: what is cut off while removing the two files has removed the token", not (folder / "client.token").exists(), list(folder.iterdir()))
 folder = both("cut-remove")
 stopped_at_the_address(cut.remove_folder, folder)

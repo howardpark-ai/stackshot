@@ -1,7 +1,7 @@
 """ui/attach.py: the files of a note, on the page: the attachment module in the note box of a home row and of the item page.
 
 The module is the pinned copy shared/attach.js with shared/attach.css (the header of each names the repository and the commit it was copied from; it is never edited here, a later copy replaces both files). It draws the attach button, the chips of what
-is attached, the upload of each file and the drag and drop; the page's own part is this file's script (`glue`), which for every `form.ianswer` and `form.hanswer` that holds the page's token:
+is attached, the upload of each file and the drag and drop; the page's own part is a script (static/attach-glue.js, loaded here as `GLUE`), which for every `form.ianswer` and `form.hanswer` that holds the page's token:
 
   - makes one module instance on the form's button row, with the chips under the text box, and gives the module's attach button the page's `.b` class (the module draws it from script, with its own class only), moves the form's own send button(s) into the module's slot, so the row has the one send button of the page and the module draws none (the page's CSS lays the row's items out in the box's one line: paperclip at the left, Send at the right, ui/render_css.py _ABOX_CSS);
   - uploads to `<item>/files-up/<token>` (routes/memo_files.py `upload_ref`: the module sets no header, so the token is in the path, and its answer is `{ok, name: <id>}`), with the limits of the server (10 MB a file, 4 files a note, 100 MB in all;
@@ -15,6 +15,7 @@ from __future__ import annotations
 import re as _re
 
 from stackshot import paths as _paths
+from stackshot.web.ui import asset
 
 
 def _read(name: str) -> str:
@@ -40,37 +41,7 @@ CSS = ("form.ianswer,form.hanswer{--panel:var(--card);--border:var(--line);--mut
        "form[data-attach] .attach-btn.b:disabled{opacity:.45;cursor:default}"
        ":root:not([data-theme=light]) form[data-attach] .attach-btn.b.attach-btn:disabled,:root[data-theme=dark] form[data-attach] .attach-btn.b.attach-btn:disabled{opacity:.45;background:none;border:0;color:var(--muted)}")
 
-GLUE = r"""(function(){
-if(!window.SalaAttach||!window.fetch||!window.XMLHttpRequest)return;
-var MB=1048576,live=[];
-function T(k,v){var f='js.attach.'+k.toLowerCase(),r=SST(f,v);return r===f?k:r}
-function tok(F){var i=F.querySelector('input[name=token]');return i?i.value:''}
-function done(F){return F._att?F._att.getUploads().filter(function(u){return u.name&&!u.uploading&&!u.error}):[]}
-function stateful(F){return F.hasAttribute('data-cards')||F.hasAttribute('data-step')}
-function upd(F){var A=F._att;if(!A)return;F._up=A.isUploading();F._nf=done(F).length;
-if(stateful(F)){if(window.ssCards)ssCards.sync(F)}else if(!F.hasAttribute('aria-busy'))[].forEach.call(F.querySelectorAll('button[type=submit]:not([data-spent])'),function(b){b.disabled=!!F._up})}
-function setup(F){
-if(F._att)return;var t=tok(F),row=F.querySelector('.abtns-send,.abtns'),box=F.querySelector('.abox'),ta=F.querySelector('textarea');
-if(!t||!row||!box||!ta)return;
-var chips=document.createElement('div');(box.closest('.alead')||box).insertAdjacentElement('afterend',chips);
-var mine=[],add=document.addEventListener;
-document.addEventListener=function(a,b,c){mine.push([a,b,c]);return add.call(document,a,b,c)};
-try{F._att=SalaAttach.create(row,{
-endpoint:F.getAttribute('action').replace(/\/answer$/,'')+'/files-up/'+encodeURIComponent(t),
-fetch:function(u,o){var n=o&&o.body&&o.body.name;return fetch(u+'?name='+encodeURIComponent(n||''),Object.assign({credentials:'same-origin'},o))},
-limits:{perFile:10*MB,perImageSource:5*MB,maxFiles:4,totalBytes:100*MB},
-t:T,chipsEl:chips,dropTarget:F,
-isBusy:function(){return F.hasAttribute('aria-busy')},
-onChange:function(){upd(F)},
-renderSend:function(slot){[].slice.call(row.children).forEach(function(c){if(c.matches('button[type=submit]'))slot.appendChild(c)})}})}
-finally{delete document.addEventListener}
-var ab=row.querySelector('.attach-btn');if(ab)ab.classList.add('b');
-F._mine=mine;F._ids=function(){return done(F).map(function(u){return u.name}).join(',')};
-F.setAttribute('data-attach','');F._att.bindPaste(ta);live.push(F)}
-function sweep(){live=live.filter(function(F){if(F.isConnected)return true;(F._mine||[]).forEach(function(m){document.removeEventListener(m[0],m[1],m[2])});return false})}
-function all(){[].forEach.call(document.querySelectorAll('form.ianswer,form.hanswer'),setup);sweep()}
-document.addEventListener('submit',function(ev){var F=ev.target;if(F&&F._up){ev.preventDefault();ev.stopImmediatePropagation()}},true);
-document.addEventListener('stackshot:swapped',all);document.addEventListener('stackshot:inserted',all);window.addEventListener('pageshow',all);window.ssAttach={all:all};all()})();"""
+GLUE = asset("attach-glue.js").removesuffix("\n")
 
 
 def bundle() -> str:

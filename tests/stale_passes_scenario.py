@@ -109,7 +109,7 @@ injected clock, snapshot and sender; no network, no message really sent.
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []                                                          # every message the server was asked to send: none is expected from this pass
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-    telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+    _env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", a))
     panes = {}                                                         # mover -> the pane's status as the hourly line reads it ("busy" for a pane in a turn); "boom" = unreadable
     def fake_status(who, idx=None):
@@ -371,15 +371,15 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
-    from stackshot.service import telling
     from stackshot.github import ghsync as _gh
     from stackshot.core import config as _cfg
     from stackshot.audit import stale_waits as sw
+    from stackshot.audit import stale_waits_judge as swj
     from stackshot.audit import stale_waits_boards as swb
     from stackshot.service import stale_wait_close as swc
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: None
+    _env.notices()
 
     fails = []; ran = []
     def check(name, cond, got=None):
@@ -449,8 +449,8 @@ The records are copies of real shapes with generic names: a calendar wait to del
         sent = []; r = sw.run(env(Judge(ok("DEFUNCT", "The snapshot was deleted last week by hand", "done")), sent))
         row = log()[0]
         check("2 a DEFUNCT with a quote that is not in the evidence is UNCLEAR", row["verdict"] == "UNCLEAR" and "downgraded from DEFUNCT" in row["reason"] and r["verdicts"] == {"UNCLEAR": 1}, row)
-        check("2 whitespace and case do not matter for the quote", sw.quote_in("DELETE the cloud  snapshot AFTER", "step (open): home-front: Delete the cloud snapshot after the retention date"))
-        check("2 a short or empty quote never counts", not sw.quote_in("the", "the the the the") and not sw.quote_in("", "x"))
+        check("2 whitespace and case do not matter for the quote", swj.quote_in("DELETE the cloud  snapshot AFTER", "step (open): home-front: Delete the cloud snapshot after the retention date"))
+        check("2 a short or empty quote never counts", not swj.quote_in("the", "the the the the") and not swj.quote_in("", "x"))
 
         # ---- 3. a wait citing a closed item is judged first; DEFUNCT twice, 12 hours apart, closes once
         clear(); closed(30)
@@ -739,7 +739,7 @@ fake clock, no live store, no network, no message really sent.
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []
     def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
     handoff_svc.handoff_status = lambda who, idx=None: ("idle", now0 - 3600)
