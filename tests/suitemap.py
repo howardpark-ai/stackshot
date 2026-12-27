@@ -53,7 +53,7 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           exit 1 when a suite fails (a suite that fails only when measured
                                                           passes on a plain rerun: a warning, and the map marks it `ok: false`, keeping the
                                                           earlier clean measurement beside it as `carry` for a reader of the map; release.sh no longer reads it)
-  tests/suitemap.py run [-T secs] [--report FILE] suite…  run the suites plainly; exit 1 when one fails; exit 2 with one line on stderr when no
+  tests/suitemap.py run [-T secs] [--report FILE] suite…  run the suites plainly, as pytest items (tests/_pytest_suites.py); exit 1 when one fails; exit 2 with one line on stderr when no
                                                           suite is named (a launch error, a variable that expanded to nothing, an empty `select`:
                                                           never a green run of nothing; a caller whose selection may be empty tests it first).
                                                           With --report, the run also writes FILE: which commit and which suites ran, and
@@ -464,7 +464,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.environ.get("SUITEMAP_ROOT") or os.path.dirname(HERE))
 INNER = {"scratch": ("rename", "server_wraps", "lead", "migration")}   # outer suite -> the suites it runs itself (rule above)
 ALWAYS = ("member_walk",)   # suites every change runs, whatever it reaches: member_walk walks the pages as a member of another board, which a change to access or to any page's links can break
-HARNESS = (".github/", "tests/run-suite", "pyproject.toml", "uv.lock", "tests/suitemap.py")
+HARNESS = (".github/", "tests/run-suite", "pyproject.toml", "uv.lock", "tests/suitemap.py", "tests/_pytest_suites.py", "tests/conftest.py")
 # data files the selection reads by what they hold (see *The example config* above): file -> the tracked link the fixture suites read it through.
 # Another data file joins by a line here; a change to a link selects everything (the link is what the fixture readers' map entries name).
 DATA = {"stackshot.example.toml": "tests/example_base.toml"}
@@ -2813,6 +2813,66 @@ def md_cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+class SuiteRun:
+    """what running one suite means for `run` and for a bare `pytest` (tests/_pytest_suites.py, which holds the loop): the rerun of a failed suite, the quarantine, and what the run says at its end"""
+
+    def __init__(self, timeout, quarantine):
+        self.timeout, self.quarantine, self.now = timeout, quarantine, today()
+        self.done, self.flaky, self.listed = {}, [], []
+
+    def one(self, name):
+        """run the suite `name`: "passed", "failed", or "quarantined" (it failed, and that does not fail the run)"""
+        print(f"== {name}", flush=True)
+        q = self.quarantine.get(name)
+        held = quarantined(q, self.now)
+        if q and held:
+            print(f"== {name}: QUARANTINED (owner {q['owner']}, expires {q['expires']})", flush=True)
+        elif q:
+            print(f"== {name}: its quarantine expired {q['expires']} (owner {q['owner']}): a failure fails the run", flush=True)
+        tail = []
+        rc, secs = run_suite(name, self.timeout, tail=tail)
+        entry = {"ok": rc == 0}
+        outcome = "passed"
+        first = None
+        if rc not in (0, 124):   # a timeout is not run again: a second one would only double the wait
+            first = first_failure(tail)
+            print(f"== {name}: failed, last lines of the first run (it is run once more):\n{first}", flush=True)
+            tail = []
+            rc, secs2 = run_suite(name, self.timeout, tail=tail)
+            secs += secs2
+            entry["ok"] = rc == 0
+            if rc == 0:
+                entry.update(flaky=True, first_failure=first)
+                self.flaky.append((name, first))
+                print(f"== {name}: FLAKY (failed once, passed on rerun)", flush=True)
+                print(f"::warning::flaky suite {name}: failed once, passed on rerun", flush=True)
+            else:
+                entry["retried"] = True
+        entry["seconds"] = round(secs, 1)
+        if q:
+            entry.update(quarantined=held, owner=q["owner"], expires=str(q["expires"]))
+            self.listed.append((name, q, held, rc != 0))
+        if rc != 0:
+            if held:
+                entry["failed"] = True
+                print(f"== {name}: FAILED, quarantined (owner {q['owner']}, expires {q['expires']}): it does not fail the run", flush=True)
+                outcome = "quarantined"
+            else:
+                print(f"== {name}: FAILED" + (" (again on the rerun)" if entry.get("retried") else ""), flush=True)
+                outcome = "failed"
+        self.done[name] = entry
+        return outcome
+
+    def summarize(self):
+        if self.flaky:
+            summary(["### Flaky suites", "These failed once and passed on the rerun; the run is green. Each needs an owner: fix it, or quarantine it in tests/quarantine.toml.", "",
+                     "| suite | first failure |", "|---|---|", *(f"| {n} | {md_cell(f)} |" for n, f in self.flaky)])
+        if self.listed:
+            summary(["### Quarantined suites", "", "| suite | owner | expires | reason | this run |", "|---|---|---|---|---|",
+                     *(f"| {n} | {md_cell(q['owner'])} | {q['expires']} | {md_cell(q['reason'])} | "
+                       f"{('FAILED' if bad else 'passed') + ('' if held else ' (expired: counts as a normal suite)')} |" for n, q, held, bad in self.listed)])
+
+
 def run(args):
     if no_suites(args):
         return 2
@@ -2821,61 +2881,18 @@ def run(args):
         for why in problems:
             print(f"::error::suitemap run: {why}", flush=True)
         return 2
-    now = today()
-    fail = 0
-    done = {}
-    flaky, listed = [], []
-    for name in args.suites:
-        print(f"== {name}", flush=True)
-        q = quarantine.get(name)
-        held = quarantined(q, now)
-        if q and held:
-            print(f"== {name}: QUARANTINED (owner {q['owner']}, expires {q['expires']})", flush=True)
-        elif q:
-            print(f"== {name}: its quarantine expired {q['expires']} (owner {q['owner']}): a failure fails the run", flush=True)
-        tail = []
-        rc, secs = run_suite(name, args.timeout, tail=tail)
-        entry = {"ok": rc == 0}
-        first = None
-        if rc not in (0, 124):   # a timeout is not run again: a second one would only double the wait
-            first = first_failure(tail)
-            print(f"== {name}: failed, last lines of the first run (it is run once more):\n{first}", flush=True)
-            tail = []
-            rc, secs2 = run_suite(name, args.timeout, tail=tail)
-            secs += secs2
-            entry["ok"] = rc == 0
-            if rc == 0:
-                entry.update(flaky=True, first_failure=first)
-                flaky.append((name, first))
-                print(f"== {name}: FLAKY (failed once, passed on rerun)", flush=True)
-                print(f"::warning::flaky suite {name}: failed once, passed on rerun", flush=True)
-            else:
-                entry["retried"] = True
-        entry["seconds"] = round(secs, 1)
-        if q:
-            entry.update(quarantined=held, owner=q["owner"], expires=str(q["expires"]))
-            listed.append((name, q, held, rc != 0))
-        if rc != 0:
-            if held:
-                entry["failed"] = True
-                print(f"== {name}: FAILED, quarantined (owner {q['owner']}, expires {q['expires']}): it does not fail the run", flush=True)
-            else:
-                print(f"== {name}: FAILED" + (" (again on the rerun)" if entry.get("retried") else ""), flush=True)
-                fail = 1
-        done[name] = entry
-    if flaky:
-        summary(["### Flaky suites", "These failed once and passed on the rerun; the run is green. Each needs an owner: fix it, or quarantine it in tests/quarantine.toml.", "",
-                 "| suite | first failure |", "|---|---|", *(f"| {n} | {md_cell(f)} |" for n, f in flaky)])
-    if listed:
-        summary(["### Quarantined suites", "", "| suite | owner | expires | reason | this run |", "|---|---|---|---|---|",
-                 *(f"| {n} | {md_cell(q['owner'])} | {q['expires']} | {md_cell(q['reason'])} | "
-                   f"{('FAILED' if bad else 'passed') + ('' if held else ' (expired: counts as a normal suite)')} |" for n, q, held, bad in listed)])
+    import _pytest_suites   # imports pytest, which only `run` needs: the other commands run on a bare python3
+    state = SuiteRun(args.timeout, quarantine)
+    rc = _pytest_suites.run_named(state, args.suites, ROOT)
+    if rc not in (0, 1):   # a cancel, or pytest itself broke: the suites did not all run, so no report
+        return 130 if rc == 2 else rc
+    state.summarize()
     if args.report:   # written after the last suite, so a run that was cut short leaves no report: the check that reads it then fails
-        out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": done}
+        out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": state.done}
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w") as f:
             json.dump(out, f, separators=(",", ":"))
-    return fail
+    return rc
 
 
 def quarantine_check(args):

@@ -2611,7 +2611,7 @@ check("the suite map's cache restores in suitemap-refresh.yml and tests.yml: eac
       all(ws and all(w.get("key") == "suitemap-newest" and w.get("restore-keys") == "suitemap-" for w in ws) for ws in MAP_RESTORES.values()),
       {wf: [(w.get("key"), w.get("restore-keys")) for w in ws] for wf, ws in MAP_RESTORES.items()})
 K = T / "cancel"; (K / "tests").mkdir(parents=True); MARK = T / "marks"; MARK.mkdir()
-for f in ("run-suite", "suitemap.py", "_launcher.py"): shutil.copy(os.path.join(SCR, f), K / "tests" / f)
+for f in ("run-suite", "suitemap.py", "_pytest_suites.py", "_launcher.py"): shutil.copy(os.path.join(SCR, f), K / "tests" / f)
 for f in ("pyproject.toml", "uv.lock"): shutil.copy(os.path.join(SCR, "..", f), K / f)
 os.chmod(K / "tests/run-suite", 0o755)
 SAYS = f"import os, pathlib\npathlib.Path({str(MARK)!r}, '{{0}}').write_text(f\"{{{{os.getpid()}}}} {{{{os.environ['TMPDIR']}}}}\")\n"
