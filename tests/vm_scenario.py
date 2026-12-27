@@ -188,8 +188,15 @@ def run(root, *args, limit=120, **extra):
     return r.returncode, r.stdout + r.stderr
 
 
+def in_kept(root, p):
+    """what `remove` leaves on purpose: the data disks it set aside (vm_data_scenario.py reads them), and the folders that hold them"""
+    state = root / "var/lib/stackshot-vm"
+    aside = state / ".kept"
+    return aside == p or aside in p.parents or p == state and aside.is_dir() and list(state.iterdir()) == [aside]
+
+
 def tree(root):
-    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p != root / "etc/stackshot-vm/lock")     # the command's lock file stays
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p != root / "etc/stackshot-vm/lock" and not in_kept(root, p))     # the command's lock file stays
 
 
 def known(root):
@@ -807,7 +814,7 @@ def copy_of(root):
 def snapshot(root, verb):
     """every file with its content, and what libvirt and systemd hold; adopt writes two files of the folder anew"""
     skip = {root / "etc/stackshot-vm/lock", *((root / VM / f for f in ("firewall.nft", "network.xml")) if verb == "adopt" else ())}
-    return {**{str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*") if p not in skip}, **known(root)}
+    return {**{str(p.relative_to(root)): p.read_bytes() if p.is_file() else None for p in root.rglob("*") if p not in skip and not in_kept(root, p)}, **known(root)}
 
 
 def unguarded(root):
