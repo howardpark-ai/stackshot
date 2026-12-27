@@ -39,7 +39,7 @@ def _row(host: str, h: dict[str, Any], bad: int) -> str:
 
 def panel_html() -> str:
     """"" when [runners] test_slots_dir is not set. The age of a reading uses the clock now, not the runners' read time: the slots are read on their own."""
-    v = _slots.view()
+    v = _slots.latest()
     if v is None:
         return ""
     now = _slots.clock()

@@ -34,6 +34,10 @@ for i, (state, label) in enumerate((("running", "tests/run-suite board_demo"), (
 S.receive("writer-box", F.reading(str(T / "slots"), time.time()))
 page = R2.page_html(render.Board(str(T / "store")), {"ts": now, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []})
 
+# a point of the window where a click lands on neither the explanation nor anything that acts (the open explanation may cover the table, and a phone's table has no head row)
+OUTSIDE = """() => { for (let y = innerHeight - 3; y > 0; y -= 20) for (let x = innerWidth - 3; x > 0; x -= 20) {
+  const e = document.elementFromPoint(x, y); if (e && !e.closest('.xp, a, button, summary, input, label, select')) return [x, y]; } }"""
+
 fails = []
 def check(name, cond, got=None):
     print(("ok   " if cond else "FAIL ") + name + ("" if cond or got is None else f": {str(got)[:600]}"))
@@ -64,7 +68,7 @@ with sync_playwright() as p:
             press(); check(f"{at}: opens on a click", tip.is_visible())
             press(); check(f"{at}: closes on a second click", not tip.is_visible())
             press(); pg.keyboard.press("Escape"); check(f"{at}: closes on Esc", not tip.is_visible())
-            press(); pg.locator("table.rslots thead").click(position={"x": 2, "y": 2}, force=True); check(f"{at}: closes on a click outside", not tip.is_visible())
+            press(); x, y = pg.evaluate(OUTSIDE); (pg.touchscreen.tap if width < 600 else pg.mouse.click)(x, y); check(f"{at}: closes on a click outside", not tip.is_visible())
             shots = os.environ.get("RUNNERS_SLOTS_SHOTS")
             if shots: pathlib.Path(shots).mkdir(parents=True, exist_ok=True); pg.screenshot(path=f"{shots}/slots-{width}-{scheme}.png", full_page=True)
             ctx.close()

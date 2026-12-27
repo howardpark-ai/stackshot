@@ -42,7 +42,7 @@ def reset() -> None:
         _READINGS.clear()
 
 
-def view() -> dict[str, Any] | None:
+def latest() -> dict[str, Any] | None:
     """The machines' last readings as one, for a page: None when the feature is off; `at` 0 with none. `at` is the oldest of the readings shown, so one old machine is said."""
     if not folder():
         return None

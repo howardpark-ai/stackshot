@@ -54,13 +54,13 @@ def reread(after=15.0):
     return U.panel_html()
 
 def view_hosts():
-    return S.view()["hosts"]
+    return S.latest()["hosts"]
 
 def fresh():
     shutil.rmtree(D, ignore_errors=True); D.mkdir(parents=True); S.reset()
 
 # ---- off by default -------------------------------------------------------------------------------------------------
-check("no test_slots_dir: no panel, and the poll carries nothing", S.view() is None and U.panel_html() == "" and P.slot_facts() == {})
+check("no test_slots_dir: no panel, and the poll carries nothing", S.latest() is None and U.panel_html() == "" and P.slot_facts() == {})
 
 # ---- what a command is cut down to ----------------------------------------------------------------------------------
 for said, kept in (
@@ -111,10 +111,10 @@ check("the explanation opens on a click alone", 'data-xp="runners-slots" data-xp
 put("totals.json", **{"test-host-b": 3})
 check("a host with a total and no run: 0 of it in use", "0 of 3 slots in use" in reread() and "no runs" in U.panel_html(), U.panel_html())
 (D.parent / "test-host-c.total").write_text("12\n")
-check("a bare number beside the folder is read, host from the name", "0 of 12 slots in use" in reread(), S.view()["hosts"])
+check("a bare number beside the folder is read, host from the name", "0 of 12 slots in use" in reread(), S.latest()["hosts"])
 (D.parent / "test-host-c.total").unlink()
 put("totals.json", totals={"test-host-b": True})
-check("a total that is no number is not a total", "test-host-b" not in reread(), S.view()["hosts"])
+check("a total that is no number is not a total", "test-host-b" not in reread(), S.latest()["hosts"])
 
 # ---- the test runner's own shapes: totals by host with the long runs' share, times in UTC with a Z, a label of repository and tool ----
 fresh(); put("totals.json", **{"test-host-a": {"slots": 7, "long_slots": 5}, "test-host-b": {"slots": 2, "long_slots": 2}})
@@ -124,7 +124,7 @@ put("20260101T000001Z-0a1b2c3e.json", session="made-up-builder", label="made-up-
 (D / "tmp1234.tmp").write_text("{")
 html = reread()
 check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting" in html and "made-up-repo: pytest" in html and "made-up-repo: command" in html, html)
-check("the times with a Z are read", [r["since"] for r in S.view()["hosts"]["test-host-a"]["running"]] == [T0 - 90], S.view())
+check("the times with a Z are read", [r["since"] for r in S.latest()["hosts"]["test-host-a"]["running"]] == [T0 - 90], S.latest())
 
 # ---- never 0 when it cannot be read ---------------------------------------------------------------------------------
 fresh(); put("test-host-a.total", total=7, host="test-host-a"); (D / "r1.json").write_text("{half", encoding="utf-8")
@@ -159,10 +159,10 @@ F.MAX_FILES = 3
 for i in range(5):
     put(f"2026010{i}T000000Z-aaaa.json", session=f"made-up-builder-{i}", host="test-host-a", state="running", started_at=T0, pid=os.getpid())
 html = reread()
-check("past the cap the newest records and the total are still read, and the rest are counted", sorted(r["session"] for r in view_hosts()["test-host-a"]["running"]) == ["made-up-builder-2", "made-up-builder-3", "made-up-builder-4"] and S.view()["bad"] == 2 and "at least 3 of 7" in html and "could not be read: 2" in html, (S.view(), html))
+check("past the cap the newest records and the total are still read, and the rest are counted", sorted(r["session"] for r in view_hosts()["test-host-a"]["running"]) == ["made-up-builder-2", "made-up-builder-3", "made-up-builder-4"] and S.latest()["bad"] == 2 and "at least 3 of 7" in html and "could not be read: 2" in html, (S.latest(), html))
 F.MAX_FILES, F.MAX_ROWS = keep_max[0], 2
 html = reread()
-check("past the rows of one list the figure says at least", len(view_hosts()["test-host-a"]["running"]) == 2 and "at least 2 of 7" in html, (S.view(), html))
+check("past the rows of one list the figure says at least", len(view_hosts()["test-host-a"]["running"]) == 2 and "at least 2 of 7" in html, (S.latest(), html))
 F.MAX_ROWS = keep_max[1]
 
 # ---- two machines ----------------------------------------------------------------------------------------------------
@@ -173,7 +173,7 @@ check("two machines' runs on one host are added, the total is not", "2 of 7 slot
 # ---- what arrives is cut down again -----------------------------------------------------------------------------------
 S.reset()
 S.receive("writer-box", {"at": CLOCK[0], "ok": True, "bad": "x", "secret": SECRET, "hosts": {"test-host-a": {"total": 7, "argv": SECRET, "running": [{"session": "a b " + SECRET, "label": f"pytest --key {SECRET}", "since": CLOCK[0], "argv": SECRET}, SECRET], "waiting": SECRET}, "bad host!": {}}})
-check("the server keeps the panel's fields only, cut down", SECRET not in repr(S._READINGS) and view_hosts()["test-host-a"]["running"] == [{"session": "", "label": "pytest", "since": CLOCK[0]}] and S.view()["bad"] == 2, S._READINGS)
+check("the server keeps the panel's fields only, cut down", SECRET not in repr(S._READINGS) and view_hosts()["test-host-a"]["running"] == [{"session": "", "label": "pytest", "since": CLOCK[0]}] and S.latest()["bad"] == 2, S._READINGS)
 S.reset()
 for junk in (None, "x", {}, {"at": "soon", "ok": True}, {"at": CLOCK[0] + 3600, "ok": True}, {"at": float("nan"), "ok": True}):
     S.receive("writer-box", junk)
@@ -183,7 +183,7 @@ check("a payload with no reading time that reads is dropped", not S._READINGS, S
 fresh(); os.mkfifo(D / "pipe.json"); (D / "big.json").write_text("x" * (F.MAX_BYTES + 1)); (D / "link.json").symlink_to(T / "elsewhere"); (D / "deep.json").write_text("[" * 9000)
 (D / "nan.json").write_text('{"host": "test-host-a", "started_at": NaN, "state": "running", "pid": %d}' % os.getpid())
 html = reread()
-check("a pipe, an oversized file, a link and a too-deep one are counted bad, none holds the read", S.view()["bad"] == 4 and S.view()["ok"], S.view())
+check("a pipe, an oversized file, a link and a too-deep one are counted bad, none holds the read", S.latest()["bad"] == 4 and S.latest()["ok"], S.latest())
 put("old.json", host="test-host-a", state="running"); os.utime(D / "old.json", (T0 - F.NO_PID_MAX_S - 600,) * 2)
 reread()
 check("a record with no pid is dropped once old", len(view_hosts()["test-host-a"]["running"]) == 1, view_hosts())
