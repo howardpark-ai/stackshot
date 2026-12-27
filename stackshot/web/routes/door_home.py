@@ -21,7 +21,6 @@ from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import members as _members
 from stackshot.core import timing as _timing
-from stackshot.service import member_scope as _scope
 from stackshot.web import board_home as _board_home
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
@@ -66,6 +65,7 @@ def make(mcp: Any):
             closed_rows = request.query_params.get("closed") != "0"      # "0": the reader's page shows no row of the Closed page (the all-boards home)
             cards = request.query_params.get("cards") != "0"      # "0": the reader's page shows no row of the four home lists (the all-boards Closed page)
             def draw() -> dict[str, Any]:
+                from stackshot.service import member_scope as _scope      # at the call: it reads the config's secrets path on import, which the registry's reader of this module may not have
                 with _i18n.use(lang), _board_home.use_links_open(_scope.opens_sessions(who)):
                     return _rows.read(viewer, int(page) if page.isdecimal() and len(page) < 9 else 1, closed_rows, cards)
             return JSONResponse(await run_in_threadpool(draw), headers=_NO_STORE)
