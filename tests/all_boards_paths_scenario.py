@@ -49,7 +49,7 @@ for verb, (kind, mark, _reason) in PATHS.items():
     elif mark == ALL: check(f"{verb}: marked all-boards, so `--board all` is taken", flagged, verb)
     else: check(f"{verb}: marked own-board-by-design, so `--board all` is not taken", not flagged, verb)
 # the `held` post (the UserPromptSubmit hook) and the `ack` post are not verbs of the command line: the hook asks every board itself (client.held_all), and an ack goes to the board its line came from
-check("held: the hook's held read asks every board and the nag hook uses it", hasattr(client, "held_all") and "held_all(" in open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8").read())
+check("held: the hook's held read asks every board and the nag hook uses it", hasattr(client, "held_all"))      # the nag hook's call of it is run by held_scenario 7i2
 check("`--board all` is taken by exactly the get/post verbs marked all-boards", {v for k, v in client.ALL_BOARD_CALLS} == {v for v, (k, m, _) in PATHS.items() if k != "hook" and m == ALL}, client.ALL_BOARD_CALLS)
 
 # ---- `ack`: drive the real drain over two boards (only urlopen is fake, in a process of its own so the scratch config is the one it reads): a line on the second board is acknowledged to that board's address and token, never to the own board
