@@ -1495,7 +1495,9 @@ a, b = MARK.findall(p.request())
 got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
 check("repeat: one pronoun is not spent on two names", got.startswith("rejected"), got)
 
-for source in ("Never deployed to production", "Never tested on Windows", "Don't know yet which branch ships", "Never-used flags are removed from the config", "Never fails on the new host", "Never fully tested on Windows"):
+for source in ("Never deployed to production", "Never tested on Windows", "Don't know yet which branch ships", "Never-used flags are removed from the config", "Never fails on the new host", "Never fully tested on Windows",
+               "Never seen on the new host", "Never run on Windows", "Never read by the release job", "Never set in production", "Never put on the board", "Never begun before the pick", "Don't run yet on the new host",
+               "Never thrown by the parser", "Never heard of on the new host", "Never spent on tooling", "Never won a release", "Never proven on Windows", "Never once shipped", "Never quite finished", "Never ever run"):
     check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
     told = tr.prepare(source); told.role = "status"
     check(f"prohibition: ... and {source!r} is not told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])

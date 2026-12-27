@@ -105,9 +105,9 @@ _HONORIFIC = ("\uC548 \uACC4\uC138\uC694", "\uC548\uACC4\uC138\uC694", "\uC5C6\u
 _NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
 _DONT = ("\uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624", "\uB9C8\uC138\uC694", "\uB9C8\uC2ED\uC2DC\uC624", "\uB9D0\uC544 \uC8FC\uC138\uC694", "\uB9D0\uC544\uC8FC\uC138\uC694", "\uB9D0\uC544 \uC8FC\uC2ED\uC2DC\uC624")     # how a prohibition ends
 # the words after `never` or `do not` that make it a description with its subject left out (`Never deployed`, `Never fails`, `Don't know yet`), not an order: a past or participle (-ed), a third person (-s), a state of mind, an article.
-# A word this wrongly names only leaves its line in English, as before
-_NOT_AN_ORDER = (r"(?:(?:ever|even|yet|actually|fully|really|properly)\s+)*(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
-                 r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|"
+# An order read as a description only leaves its line in English, as before; a description read as an order lets a prohibition pass for it
+_NOT_AN_ORDER = (r"(?:(?:ever|even|yet|actually|fully|really|properly|once|quite)\s+)*(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
+                 r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|seen|run|read|set|put|begun|thrown|heard|spent|won|proven|"
                  r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|again|before)(?![\w-])")
 _FORBIDS = re.compile(r"\W*(?:warning:\s*)?(?:please\s+)?(?:(?:do not|don['" + chr(0x2019) + r"]t|never)(?![\w-])(?!\s+" + _NOT_AN_ORDER + r")|warning:\s*not\b)", re.I)      # how a sentence that forbids opens
 _CLAUSE_END = re.compile(r"(?<=[.!?:;])(?<!warning:)\s+|\n", re.I)        # where a source's sentences part; `WARNING: not` is one
