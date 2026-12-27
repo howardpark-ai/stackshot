@@ -117,6 +117,12 @@ with TestClient(app) as c:
           and post({"op": "rename", "name": "work-b", "epoch": 1}).status_code == 400 and post({"op": "rename", "name": "work-b", "epoch": 1, "new": "work-b"}).status_code == 400)
     r = post({"op": "rename", "name": "work-b", "epoch": 1, "new": "work-c"})
     check("rename: the record moves to the new name at the next epoch", r.status_code == 200 and rec("work-c")["epoch"] == 2 and rec("work-c")["machine"] == "box-one" and rec("work-b") == {}, (r.text, read().text))
+    # a record an unlisted machine already holds (it was listed when it claimed)
+    held_owners = json.loads(FILE.read_text())["owners"]
+    held_owners["work-o"] = {"machine": "box-other", "epoch": 1, "state": "owned", "at": 0}
+    FILE.write_text(json.dumps({"owners": held_owners}))
+    r = post({"op": "rename", "name": "work-o", "epoch": 1, "new": "work-p"}, OTHER)
+    check("rename: from sala machines only, so an unlisted owner takes no new name", r.status_code == 403 and rec("work-p") == {} and rec("work-o")["epoch"] == 1, (r.status_code, r.text))
 
     # ============================================================ release: a claim whose session was never made
     post({"op": "claim", "name": "work-r"})
