@@ -7,6 +7,7 @@ The lookup is the Claude Code CLI's own (its `ccr:list`): GET https://api.anthro
 claude.ai login token the CLI keeps in paths.claude_credentials (the server box; read on each call because the CLI refreshes
 it; never logged). Results are cached for TTL seconds in <state>/cloud-sessions.json; a failed lookup keeps the last answer,
 or none, and the board falls back to owner_name and the Code-session link.
+On a board the agents' box is withheld from (agentbox.withheld: a member's board) the token is the owner's: nothing is looked up and no cached answer is used.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import agentbox as _ab  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 
 CACHE: Path = _cfg.state("cloud-sessions.json")
@@ -48,9 +50,10 @@ def _fetch(cse: str) -> dict[str, Any] | None:
 
 def info(cse: str) -> dict[str, Any]:
     """{title, url, chat, status} for a cse_… id; title is '' for a chat (its own title is not read)."""
-    c = _load()
+    closed = _ab.withheld()
+    c = {} if closed else _load()
     e = c.get(cse)
-    if not e or time.time() - float(e.get("at", 0)) > TTL:
+    if not closed and (not e or time.time() - float(e.get("at", 0)) > TTL):
         f = _fetch(cse)
         if f:
             c[cse] = e = f
