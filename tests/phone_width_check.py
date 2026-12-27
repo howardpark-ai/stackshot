@@ -1102,8 +1102,10 @@ with sync_playwright() as p:
         pg.reload(); pg.wait_for_timeout(200); check(f"{tag}: pinned by hand, then a reload: it is pinned (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel"), pg.evaluate(CLS))
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(300); check(f"{tag}: unpinned by hand, then a reload", closed(pg))
         pg.reload(); pg.wait_for_timeout(200)
-        kept = pg.evaluate("Object.keys(localStorage).filter(k => !k.startsWith('stackshot.fold.'))")      # the folds opened above are remembered, and nothing else is
-        check(f"{tag}: ... it is pinned again (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and kept == [], (pg.evaluate(CLS), kept))
+        # two things are stored: the folds opened above, and the reports of rows that could read no send token (the file has no server: send_js.py keeps what it cannot deliver). Nothing holds the panel
+        kept = pg.evaluate("Object.keys(localStorage).filter(k => !k.startsWith('stackshot.fold.') && k !== 'ss-send-reports')")
+        why = pg.evaluate("JSON.parse(localStorage.getItem('ss-send-reports') || '[]').map(q => q.d.reason)")
+        check(f"{tag}: ... it is pinned again (the page's default; the file has no server to keep it)", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and kept == [] and set(why) <= {"no-token"}, (pg.evaluate(CLS), kept, why))
         pg2 = ctx.new_page(); pg2.goto(BOARD + "#anchorhub"); pg2.wait_for_timeout(300)
         check(f"{tag}: a link to #anchorhub pins the panel and shows it", pg2.evaluate(CLS) == ["panel-pin"] and pg2.evaluate(VIS, "#anchorhub"), pg2.evaluate(CLS))
         ctx.close()
