@@ -171,6 +171,12 @@ for label, change in (("the board's own address", {"origin": BOARD}), ("plain ht
                       ("an address as certificate name", {"host": "192.0.2.1"}), ("no certificate", {"cert_file": ""}), ("no key", {"key_file": ""}), ("plain http as url", {"url": "http://127.0.0.1:1"})):
     t, probs = _conf.parse({**base, "user_vms": {BEA: {**good[BEA], **change}}})
     check(f"a record with {label} is not used, and says so", not t.vms and probs, (t, probs))
+for label, origin, claimed in (("the board's host at another port", BOARD + ":8443", set()), ("a sub-domain of the board's host", "https://vm.board.example.invalid", {"vm.board.example.invalid"}),
+                               ("a sub-domain at a port", "https://a.b.board.example.invalid:8443", {"a.b.board.example.invalid:8443"})):
+    t, probs = _conf.parse({**base, "user_vms": {BEA: {**good[BEA], "origin": origin}}})
+    check(f"an origin on {label} is not used, and says so", not t.vms and probs and t.origin_hosts == claimed, (t, probs))
+t, probs = _conf.parse({**base, "user_vms": {BEA: {**good[BEA], "origin": "https://notboard.example.invalid"}}})
+check("a name that only ends like the board's host is another host", sorted(t.vms) == [BEA] and not probs, (t, probs))
 for field in ("origin", "url", "host", "cert_file", "key_file"):
     t, probs = _conf.parse({**base, "user_vms": {BEA: good[BEA], CAL: {**good[CAL], field: good[BEA][field]}}})
     check(f"two records with one {field}: neither is used", not t.vms and probs, (t, probs))
@@ -247,7 +253,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a ticket in a link: refused", r.status_code == 405 and "set-cookie" not in r.headers, r.status_code)
     r, _ = enter(BEA_AT, ticket)
     sc = r.headers.get("set-cookie", "")
-    check("the ticket from the board's page: a session cookie and the shell", r.status_code == 303 and r.headers["location"] == "/shell/" and sc.startswith(_shell.COOKIE + "="), (r.status_code, r.headers))
+    check("the ticket from the board's page: a session cookie and the shell", r.status_code == 200 and sc.startswith(_shell.COOKIE + "="), (r.status_code, r.headers))
+    check("the shell is opened by this address's own page, not by a redirect of the board's post", 'http-equiv="refresh" content="0;url=/shell/"' in r.text and "location" not in r.headers, (r.text, r.headers))
     check("the cookie is for this address alone", all(a in sc.lower() for a in ("secure", "httponly", "path=/", "samesite=lax")) and "domain" not in sc.lower(), sc.split(";", 1)[1])
     r, _ = enter(BEA_AT, ticket)
     check("the same ticket again: refused", r.status_code == 403, r.status_code)
@@ -395,6 +402,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("signing out of the board ends the person's shell sessions", r.status_code == 401 and not got, (r.status_code, got))
     r, got = req("GET", BEA_AT + "/shell/", shell=mine)
     check("and nobody else's", r.status_code == 200 and got, r.status_code)
+    mine = open_shell(BEA, BEA_AT)
+    req("GET", "/ui/logout")
+    req("GET", "/ui/logout", board=cookie(BEA)[:-1] + "x")
+    r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+    check("a sign-out with no sign-in cookie, or an edited one, ends nobody's", r.status_code == 200 and got, r.status_code)
+    req("GET", "/ui/logout", board=cookie(BEA, exp=time.time() - 60))
+    r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+    check("a sign-out with a run-out cookie this server signed ends the person's sessions", r.status_code == 401 and not got, (r.status_code, got))
+    mine = open_shell(BEA, BEA_AT)
     _signin._auth_mode = lambda: "off"
     r, got = req("GET", "/shell", board=cookie(BEA))
     r2, got2 = req("GET", BEA_AT + "/shell/", shell=mine)

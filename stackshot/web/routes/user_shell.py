@@ -225,7 +225,8 @@ async def _enter(request: Request, vm: _conf.VM) -> Response:
     if grant is None or grant.who != vm.address or grant.origin != vm.origin or _stands(grant) is not True:
         return _text(403, "forbidden")
     sid = _put(_sessions, Grant(grant.who, grant.origin, grant.sub, grant.issued, _now() + SESSION_SECONDS))
-    answer = RedirectResponse(PREFIX + "/", status_code=303, headers=_NO_STORE)
+    # a page of this address that goes on by itself, not a redirect: a redirect keeps the board's page as the one asking (`Sec-Fetch-Site` not same-origin), so a front page that redirects would be refused
+    answer = _page(f'<meta http-equiv="refresh" content="0;url={PREFIX}/"><p><a href="{PREFIX}/">{html.escape(_label())}</a></p>')
     answer.set_cookie(COOKIE, sid, max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="lax")
     print("user_shell: a shell session was opened", file=sys.stderr, flush=True)
     return answer
@@ -367,7 +368,7 @@ async def _http(request: Request) -> Response:
     found = _session(request, vm)
     if found is None:
         return _signed_out_answer(request)
-    # another site's page, a sibling shell address included, opens nothing but the front page (where the board's hand-over lands)
+    # another site's page, a sibling shell address included, opens nothing but the front page
     opening = request.method in ("GET", "HEAD") and path == PREFIX + "/" and not request.url.query
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") and not opening:
         return _text(403, "cross-origin request refused")

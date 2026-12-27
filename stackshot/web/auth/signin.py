@@ -398,6 +398,15 @@ async def _ui_callback(request: Request):
     return r
 
 
+def _ui_signed_once(request: Request) -> str:
+    """The address in a session cookie this server signed, run out or not, '' for none or anything else. Only for ending what that person has open: it lets nobody in."""
+    try:
+        d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
+    except Exception:
+        return ""
+    return str(d.get("email") or "") if isinstance(d, dict) else ""
+
+
 SIGNED_OUT: list = []      # called with the address that signed out (web/routes/user_shell.py ends that person's shell sessions)
 
 
@@ -410,8 +419,9 @@ async def ui_logout(request: Request):
     who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
     if who and _access.hourly("signout:" + who):      # a visit with no session of ours signs nobody out: no line; a cookie that stays valid is not a line for each visit: one an hour per account
         _access.event("signout", "ok", actor=who, account=who, board=_board())
-    for told in SIGNED_OUT if who else ():
-        told(who)
+    if ended := who or _ui_signed_once(request):
+        for told in SIGNED_OUT:
+            told(ended)
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     r.delete_cookie(_UI_COOKIE, path="/")
     return r

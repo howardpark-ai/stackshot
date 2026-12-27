@@ -9,7 +9,7 @@ One record per person, keyed by their sign-in address (web/routes/user_shell.py)
     cert_file = "~/.config/stackshot/vms/person-vm.crt"      # that certificate: it is the only one accepted
     key_file = "~/.config/stackshot/vms/person-vm.key"       # that machine's own relay key
 
-A person with no record has no shell. A record that is incomplete, shares a value with another record or points at the board itself or at the owner's sessions manager is not used, and no
+A person with no record has no shell. A record that is incomplete, shares a value with another record, has an origin on the board's host or under it, or points at the owner's sessions manager is not used, and no
 other record stands in for it. The table is read at each request. This module opens no file and no network connection.
 """
 from __future__ import annotations
@@ -86,6 +86,12 @@ def board_hosts(cfg: dict[str, Any] | None = None) -> frozenset[str]:
     return frozenset(found)
 
 
+def _name_of(netloc: str) -> str:
+    """The host of a `host_of` value without its port."""
+    name, colon, port = netloc.rpartition(":")
+    return name if colon and port.isdigit() else netloc
+
+
 def _path(value: str) -> str:
     return os.path.normpath(os.path.expanduser(value))
 
@@ -98,7 +104,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Table, list[str]]:
     if not isinstance(t, dict):
         return Table({}, frozenset()), [f"[{TABLE}] is not a table, so nobody has a shell: write one [{TABLE}.\"<sign-in address>\"] per person"]
     out: list[str] = []
-    board = board_hosts(cfg)
+    board = {_name_of(h) for h in board_hosts(cfg)}
     owner = _sp.settings(cfg)
     owner_url = host_of(urlsplit(owner.url).netloc) if owner.url else ""
     owner_name = owner.host.lower()
@@ -112,11 +118,15 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Table, list[str]]:
             out.append(f"{where} is not a table, so it is not used")
             continue
         origin = _https(r.get("origin"))
-        if origin in board:
-            out.append(f"{where} origin is the board's own address, so the record is not used: give the person's shell an address of its own")
+        # cookies are not kept apart by port, and a sub-domain is one site with the board to a browser
+        if _name_of(origin) in board:
+            out.append(f"{where} origin is on the board's own host, so the record is not used: give the person's shell an address of its own")
             continue
         if origin:
             origins.add(origin)
+        if any(_name_of(origin).endswith("." + name) for name in board):
+            out.append(f"{where} origin is under the board's own host, so the record is not used: give the person's shell an address of its own")
+            continue
         url = _https(r.get("url"))
         name = _text(r.get("host"))
         cert, key = _text(r.get("cert_file")), _text(r.get("key_file"))
