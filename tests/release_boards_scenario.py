@@ -97,7 +97,7 @@ for where, ssh in (("here", {}), ("over ssh", {"deploy_ssh": "deploy-host"})):
     tag = "ssh" if ssh else "local"
     s = fast(f"result-{tag}", merge="ok", files=FILES, extra={"RT_RESULT": RESULT}, **ssh)
     check(f"deploy {where}: the restarts come from the result file, not the text, in the report and in the board check's units",
-          s["rc"] == 0 and FROM_FILE in s["log"] and FROM_FILE in s["msg"] and UNIT in boards_log(s)[-1], (s["rc"], s["msg"], boards_log(s), s["log"][-1500:]))
+          s["rc"] == 0 and FROM_FILE in s["log"] and f"restarted: {FROM_FILE}" in s["msg"] and UNIT in boards_log(s)[-1], (s["rc"], s["msg"], boards_log(s), s["log"][-1500:]))
     check(f"deploy {where}: no result file is left behind", asked(s) != ["none"] and left(s) == [], (asked(s), left(s)))
     for name, content in (("half-written", "restarted one.service\\nrestar"), ("no last newline on the marker", "restarted one.service\\ncompl"), ("missing (an older deploy.sh)", "")):
         s = fast(f"result-{tag}-{name[:6]}", merge="ok", files=FILES, extra={"RT_RESULT": content}, **ssh)
