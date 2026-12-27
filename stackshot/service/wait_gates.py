@@ -37,6 +37,7 @@ from stackshot.model import canvas_field as _cf
 from stackshot.model import consent as _consent
 from stackshot.model import faults as _faults
 from stackshot.model import model as _model
+from stackshot.model import model_guards as _mg
 from stackshot.model import nextlines as _nl
 from stackshot.model import option_labels as _ol
 from stackshot.model import states as _states
@@ -209,18 +210,18 @@ def _evw_box_spec(sp: "_ew.Spec") -> "_ew.Spec":
     who = _scope.CALLER.get()
     if _scope.restricted(who):
         print(f"wait gates: box_online refused to {who!r}", file=sys.stderr, flush=True)
-        raise ToolError("Refused: a box_online wait reads the state of a machine, which only a caller who runs the instance is given. Wait on a date or on another event")
+        raise ToolError(_mg.gate_refusal("box_online", {}, "restricted"))
     boxes = _evwaits.evw_boxes()
     hit = boxes.get(sp.machine.lower())
     if hit is None:
         known = sorted({f for f, _r in boxes.values()}, key=str.lower)
-        raise ToolError(f"Refused: box_online names a machine of the fleet and {sp.machine!r} is not one" + (f"; the machines are {', '.join(known)}" if known else "; the server knows no machine yet"))
+        raise ToolError(_mg.gate_refusal("box_online", {"machine": sp.machine, "known": ", ".join(known)}, "unknown" if known else "none_known"))
     fleet, rec = hit
     if rec and _lv.puller_online(rec):
         seen, mins = _lv.ts(rec["puller"]), _lv.online_window() / 60.0
         shown = lambda t: dt.datetime.fromtimestamp(t, _hooks().zone()).strftime("%Y-%m-%d %H:%M %Z")
-        raise ToolError(f"Refused: {fleet} is online now (its puller last checked in at {shown(seen)}), so there is nothing to wait for. If it is really down, the same write is accepted once {mins:g} minutes have passed since that "
-                        f"check-in, that is after {shown(seen + _lv.online_window())}; otherwise hand the item to the step that follows, or wait for something that has not happened")
+        slots = {"fleet": fleet, "seen": shown(seen), "mins": mins, "until": shown(seen + _lv.online_window())}
+        raise ToolError(_mg.gate_refusal("box_online", slots, "online"))
     return _ew.Spec(sp.kind, "", fleet)
 
 
@@ -252,15 +253,15 @@ def _answered_spec(sp: "_ew.Spec", gid: str) -> "_ew.Spec":
     """An item_answered wait: its item as the store keeps it, and refused when it does not exist, is the waiting item itself, is closed, or asks no decision now (no answer would come)."""
     g = _norm_id(sp.key, bare=True)
     if not _svcstore._path(g).exists():
-        raise ToolError(f"Refused: item_answered names {g}, which does not exist")
+        raise ToolError(_mg.gate_refusal("item_answered", {"item": g}, "missing"))
     if g == gid:
-        raise ToolError(f"Refused: {gid} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)")
+        raise ToolError(_mg.gate_refusal("item_answered", {"item": gid}, "own"))
     it = _svcstore._load(g)
     meta = it.get("metadata") or {}
     if it.get("status") != "open":
-        raise ToolError(f"Refused: {g} is already {it.get('status')}, so no answer will come; nothing to wait for")
+        raise ToolError(_mg.gate_refusal("item_answered", {"item": g, "status": it.get("status")}, "closed"))
     if "decision" not in _needs_kinds(meta):
-        raise ToolError(f"Refused: item_answered names {g}, which asks no decision now (needs is {_needs_kinds(meta) or 'empty'}), so no answer would come. Wait on its close with after=[{_gh.shown(g)}], or name the item that asks it")
+        raise ToolError(_mg.gate_refusal("item_answered", {"item": g, "needs": _needs_kinds(meta) or "empty", "shown": _gh.shown(g)}, "no_decision"))
     return _ew.Spec(sp.kind, g)
 
 
@@ -297,7 +298,7 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
         v = str(meta.get(f) or "").strip()
         ep = _watch.day_epoch(v) if v else None
         if ep is not None and ep <= time.time() and (not same_wait or old.get(f) != meta.get(f)):
-            raise ToolError(f"Refused: {f} {v} is not after now, so the event wait would end the moment it is stored. A day falls due at 00:00 of that day in the instance timezone, so today's date is already past: give a later day (tomorrow at the earliest) or a time later today")
+            raise ToolError(_mg.gate_refusal("event_wait", {"field": f, "value": v}, "past_backstop"))
     if same_wait:
         return ""
     try:
@@ -315,7 +316,8 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
         repo = sp.key.rpartition("#")[0]
         foreign = repo != _cfg.canon_repo(_rlive._own_repo())
         if foreign and _rlive.released_foreign(repo) is None:
-            raise ToolError(f"Refused: pr_released is release.sh's event and release.sh releases only {_rlive._own_repo() or 'this repository'}'s pull requests and those of [released.repos] ({_rlive.released_foreign_why()}); wait for {repo}#{n} with pr_merged {repo}#{n}")
+            slots = {"own": _rlive._own_repo() or "this repository", "why": _rlive.released_foreign_why(), "repo": repo, "n": n}
+            raise ToolError(_mg.gate_refusal("event_wait", slots, "foreign_release"))
         try:
             if foreign:
                 good, head = "", ""
@@ -326,13 +328,13 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
         except ToolError:
             hit = None                                   # no last-good or HEAD to read: the wait is stored and the catch-up reads it later
         if hit and (foreign or not _evwaits.evw_live_why(hit[0], good, head)):
-            raise ToolError(f"Refused: PR #{n} is already merged and live, so there is nothing to wait for. Hand the item to the step that follows it, or wait for something that has not happened")
+            raise ToolError(_mg.gate_refusal("event_wait", {"n": n}, "live"))
     elif sp.kind == _ew.PR_MERGED:
         rec = _evwaits.EVW_GH.get(_checks.check_ref(sp.key)) or {}      # only what _evwait_preread read before the item lock: no GitHub call is made here
         if rec.get("merged"):
-            raise ToolError(f"Refused: {sp.key} is already merged, so there is nothing to wait for. Hand the item to the step that follows it")
+            raise ToolError(_mg.gate_refusal("event_wait", {"pr": sp.key}, "merged"))
         if rec.get("dead"):
-            raise ToolError(f"Refused: {sp.key} {rec['dead']}, so it will never merge")
+            raise ToolError(_mg.gate_refusal("event_wait", {"pr": sp.key, "dead": rec["dead"]}, "dead"))
     who = "the server hears of it when the decision is answered (service/answer.py)" if sp.kind == _ew.ITEM_ANSWERED else "the server reads it" if sp.kind in _ew.PR_KINDS else "the server reads the machine's puller check-ins" if sp.kind == _ew.BOX_ONLINE else "the fleet tool reports it at the end of a recycle (client.py recycled)" if sp.kind == _ew.RECYCLE else "the fleet tool reports the end of each op with client.py event" if sp.kind == _ew.FLEET_OP else "the job's next successful run is reported with client.py job-ok, which closes its failure alert" if sp.kind == _ew.JOB_OK else "it is reported with client.py event"
     quiet = "" if _ew.live(sp) else (f" Nothing tells the server of this event: {_ew.JOB_RUN_NOTE}. This wait turns on its backstop {meta.get('ask_by') or meta.get('wake')}, not on the event.")
     return f"\n(event wait: the server watches for {_ew.words(_ew.text(sp))}; {who}. The stall pass does not run for it while it is open; the item comes back to the mover who takes it when the event arrives, or on its backstop date if it never does.{quiet})"
@@ -401,24 +403,19 @@ def _anchor_wait_gate(old: dict[str, Any], meta: dict[str, Any], gid: str = "", 
         print(f"anchor wait: {gid or 'a new item'} not judged: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return
     if _anc.anchor_id(_anc.split_fragment(url)[0]) and not _anc.signins_serve_board():      # listed or not, the anchors service reads nothing for this board
-        raise ToolError(f"Refused: wait_anchor {url} is never read for this board: {_anc.NOT_SERVED}. {_consent.SHARED_WAY_THROUGH}")
+        raise ToolError(_mg.gate_refusal("anchor_wait", {"url": url, "why": _anc.NOT_SERVED, "way": _consent.SHARED_WAY_THROUGH}, "not_served"))
     if _anc.anchor_id(_anc.split_fragment(url)[0]) and not _anc.hub_reads_board():
-        raise ToolError(f"Refused: wait_anchor {url} would never end this wait: this board runs no agent and no anchor-hub reads it. Set wait_kind to time with a date to look again.")
+        raise ToolError(_mg.gate_refusal("anchor_wait", {"url": url}, "no_hub"))
     if any(_watching.same_anchor(u, url) for u in listed):
         return
     if not _anc.anchor_id(_anc.split_fragment(url)[0]):
-        raise ToolError(f"Refused: wait_anchor {url!r} is not an anchor shape the anchors tool accepts, so it can never be on the list ({_hooks().anchor_shapes()}). "
-                        "Set wait_anchor to a link of one of those shapes, add it to the anchors list, then set the wait")
+        raise ToolError(_mg.gate_refusal("anchor_wait", {"url": url, "shapes": _hooks().anchor_shapes()}, "shape"))
     if _anc.gmail_query_problem(url):
-        raise ToolError(f"Refused: wait_anchor {url!r} is a Gmail query the matcher cannot evaluate ({_anc.gmail_query_problem(url)}), so it can never be on the list. {_hooks().gmail_terms()}")
+        raise ToolError(_mg.gate_refusal("anchor_wait", {"url": url, "problem": _anc.gmail_query_problem(url), "terms": _hooks().gmail_terms()}, "gmail"))
     if _cfg.board_kind() != "personal" and _anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(url)[0]) or ""):      # the anchors tool refuses the add here
-        raise ToolError(f"Refused: wait_anchor {url} reads a person's own account or a channel directly, which a shared board never watches. {_consent.SHARED_WAY_THROUGH}")
-    if creating:
-        fix = (f"add it project-wide first: anchors(project=\"{project}\", add=[\"{url}\"]); or create the item without the wait, "
-               f"then anchors(project=\"{project}\", add=[\"{url}\"], items=[<its id>]), then set the wait")
-    else:
-        fix = f"anchors(project=\"{project}\", add=[\"{url}\"], items=[\"{_gh.shown(gid)}\"]), then set the wait again"
-    raise ToolError(f"Refused: wait_anchor {url} is not on {project or 'the project'}'s anchors list, so nothing watches it and the wait would end only at its backstop. Add the anchor first: {fix}")
+        raise ToolError(_mg.gate_refusal("anchor_wait", {"url": url, "way": _consent.SHARED_WAY_THROUGH}, "own_account"))
+    slots = {"url": url, "whose": project or "the project", "project": project, "shown": "" if creating else _gh.shown(gid)}
+    raise ToolError(_mg.gate_refusal("anchor_wait", slots, "unlisted_create" if creating else "unlisted_update"))
 
 
 def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], model_set: dict[str, str], model_drop: set[str], writer: str, session_write: bool) -> str:
