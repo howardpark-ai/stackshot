@@ -53,8 +53,6 @@ class SlackReceiver:
     def start(self):
         from slack_sdk import WebClient
         from slack_sdk.socket_mode import SocketModeClient
-        from slack_sdk.socket_mode.request import SocketModeRequest
-        from slack_sdk.socket_mode.response import SocketModeResponse
         env = read_env()
         self.web = WebClient(token=env["SLACK_USER_TOKEN"].strip())
         self.me = self.web.auth_test()["user_id"]
