@@ -105,7 +105,7 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
             return frame.page(frame.closed_body(home), state="closed", href=home, **common), 404, "closed"
         with item_words.drawing(r):      # the item's words in the frame's language, as its page draws them
             state, what = frame.state_of(board, r, _answer_token(email, gid), was, _since(since), member=_viewer())
-            body = frame.item_body(board, r, state, what)
+            body = frame.item_body(board, r, state, what, member=_viewer())
         return frame.page(body, state=state, href=render.id_href(gid), ref=render.question_ref(r) if state == "open" else "", channel=gid, **common), 200, state
 
 

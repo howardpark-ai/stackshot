@@ -26,6 +26,7 @@ from stackshot.web.i18n import t as _t
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
+from stackshot.model.answer_code import AnswerKind
 
 
 class HomeMixin:
@@ -174,7 +175,7 @@ class HomeMixin:
             tail = f" \u2192 {ch}"
             try: same = abs(float(a.get("ts") or 0) - at) < 1
             except (TypeError, ValueError): same = False
-            if a.get("kind") == "decision" and ch and at and same and text.endswith(tail):
+            if a.get("kind") == AnswerKind.DECISION and ch and at and same and text.endswith(tail):
                 bare = text[:-len(tail)].rstrip()
                 stem = str(_words.tr(bare))
                 if stem == bare: return x      # the step has no Korean of its own (the whole line may, as one string): drawn as it was
@@ -187,7 +188,7 @@ class HomeMixin:
         answer's time) is already a done step and is not drawn twice. The rows are made for drawing only: status "decided", no position, nothing stored."""
         out = []
         for a in answers_of(r):
-            if a.get("kind") != "decision": continue
+            if a.get("kind") != AnswerKind.DECISION: continue
             try: ts = float(a.get("ts") or 0)
             except (TypeError, ValueError): ts = 0.0
             if a.get("step") and any(s["status"] == _steps.DONE and ts and abs(float(s.get("at") or 0) - ts) < 1 for s in steps): continue
@@ -415,14 +416,14 @@ class HomeMixin:
         pass the step field's words, since the step field is the step there."""
         # \uBA54\uC77C is the Korean word for "mail" (also inside the one for "email"); it is written as escapes so the public scan finds no Hangul in the repo
         return _t("home.draft.email") if re.search(r"(?<![\w#@/.-])e-?mails?(?![A-Za-z0-9_-])|\uBA54\uC77C", " ".join(str(t or "") for t in texts), re.I) else _t("home.draft.message")
-    def draft_html(self, r, label, home=False):
+    def draft_html(self, r, label, home=False, full=False):
         """The item's draft, the verbatim text the owner pastes elsewhere (draft.py), under `label` (draft_label) with Copy just beside it, then the text in the page's own body font with its lines and
         spaces as stored (the block wraps long lines but keeps every break), escaped, not monospace. It sits inside the step that uses it. On the home row it is a collapsed <details> whose summary is the label
-        with Copy beside it (a tap on Copy copies without opening it; the page's copy script reads the text from the .draft block). "" when the item is closed or carries none."""
+        with Copy beside it (a tap on Copy copies without opening it; the page's copy script reads the text from the .draft block). `full` draws the text also where the Gmail draft holds it (the answer frame, which shows what a press would send). "" when the item is closed or carries none."""
         d = _draft.of(r)
         if not d: return ""
         head = draft_head_html(r)
-        if _dhead.box_hidden(r.get("metadata"), _reflinks.of(r.get("metadata"))): return f'<div class="draft dnobox">{head}</div>'      # the Gmail draft holds the text and its link is on the card: a box would only repeat it
+        if not full and _dhead.box_hidden(r.get("metadata"), _reflinks.of(r.get("metadata"))): return f'<div class="draft dnobox">{head}</div>'      # the Gmail draft holds the text and its link is on the card: a box would only repeat it
         aria = esc(_t("home.copy_the", label=f"{label[0].lower()}{label[1:]}"))
         if home:
             return (f'<div class="draft hdraft">{head}<details><summary><span class="dlab">{esc(label)}</span><button type="button" class="b copy" aria-label="{aria}">{esc(_t("js.copy"))}</button></summary>'

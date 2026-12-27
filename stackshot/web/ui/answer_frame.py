@@ -14,16 +14,18 @@ The route (web/routes/answer_frame.py) decides who is asking and sends the heade
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from stackshot.core import config as _cfg, members as _members
 from stackshot.core.keep_span import unkeep
-from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, draft as _draft, member_gates as _mgates, model as _model, option_labels as _ol
+from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, draft as _draft, draft_head as _dhead, draft_links as _dlinks, member_gates as _mgates, model as _model, option_labels as _ol, ref_links as _reflinks
 from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import asset, item_words as _words, render as _r
 from stackshot.model.item import meta_of
+from stackshot.model.answer_code import AnswerKind
 
 esc = _r.esc
 _QUIET = ("empty", "emptynote", "toolong", "nomover")      # the answer path's codes that record nothing and leave the question standing: the frame stays open with the notice
@@ -38,13 +40,47 @@ def _when_ts(rec: dict[str, Any]) -> float:
 
 def last_answer(r: dict[str, Any]) -> dict[str, Any] | None:
     """The latest recorded answer to a question on the item: a decision, never a comment, a Done or a note on a step, or a step the server ticked on a mail; None when there is none."""
-    return next((a for a in reversed(_r.answers_of(r)) if a.get("kind") == "decision" and not a.get("step") and a.get("via") != "mail"), None)
+    return next((a for a in reversed(_r.answers_of(r)) if a.get("kind") == AnswerKind.DECISION and not a.get("step") and a.get("via") != "mail"), None)
+
+
+_MD_URL = re.compile(r"\[([^\]\n]*)\]\((https?://[^)\s]+)\)", re.I)
+_URL = re.compile(r"https?://[^\s<>\"'`)\]]+", re.I)
+_DRAFT_WORD = re.compile(r"draft", re.I)
+_DRAFT_VIEW = re.compile(r"#drafts\b|[?&]compose=", re.I)
+
+
+def gmail_drafts(r: dict[str, Any]) -> list[str]:
+    """The Gmail draft addresses on the decision, in its reference links, its ask and its options: a Gmail address that opens a draft (#drafts, compose=) or whose link is labelled a draft. A Gmail
+    address of a thread or a search under another label is reading matter and is not one."""
+    meta = meta_of(r)
+    pairs = [(x["label"], x["url"]) for x in _reflinks.of(meta)]
+    for text in [meta.get("ask"), *(o.get(k) for o in meta.get("options") or [] if isinstance(o, dict) for k in ("label", "line"))]:
+        pairs += _MD_URL.findall(str(text or "")) + [("", u) for u in _URL.findall(str(text or ""))]
+    return list(dict.fromkeys(u for label, u in pairs if _dlinks.is_gmail_address(u) and (_DRAFT_VIEW.search(u) or _DRAFT_WORD.search(label))))
 
 
 def one_press(r: dict[str, Any], member: str = "") -> bool:
-    """True when a press on an option sends it: every answer but one that sends a draft under the member's name (an item with a draft to read first), which keeps a pick and then Confirm. The consent step's
-    answer sends no draft, so it is one press also on an item that holds one."""
-    return _consent_step.asks(meta_of(r), member) or not _draft.of(r)
+    """True when a press on an option sends it: every answer but one that sends a draft under the member's name (the item holds a draft, the decision links a Gmail draft, or the draft's head says the text
+    is in Gmail), which takes a pick and then Confirm. The consent step's answer sends no draft, so it is one press while its question is the one drawn: an open decision is drawn in its place."""
+    meta = meta_of(r)
+    if _r.needs_kind(r) != "call" and _consent_step.asks(meta, member):
+        return True
+    return not (_draft.of(r) or gmail_drafts(r) or _dhead.of(meta).get("in_gmail_draft"))
+
+
+def _draft_parts(board: Any, r: dict[str, Any], form: str, press: bool) -> tuple[str, str]:
+    """(what stands under the question, the form) of an open question. An answer that sends a draft shows its text above the form, also where the home page leaves the box out for the Gmail draft,
+    and says that the Gmail draft is what goes out; with no text on the item there is nothing to read here, so there is no form: links to read it and to answer on the item."""
+    if press:
+        return board.home_draft_html(r), form
+    drafts = gmail_drafts(r)
+    if _draft.of(r):
+        label = board.draft_label(meta_of(r).get("step"), _r.open_ask(r))
+        in_gmail = drafts or _dhead.of(meta_of(r)).get("in_gmail_draft")
+        return board.draft_html(r, label, home=True, full=True) + (f'<p class="afline">{esc(_t("frame.gmail_goes"))}</p>' if in_gmail else ""), form
+    chipped = {x["url"] for x in _reflinks.of(meta_of(r))}      # a reference link already stands beside the question
+    links = "".join(f'<p class="aflink"><a href="{esc(u)}" target="_blank" rel="noopener">{esc(_t("frame.gmail_link"))}</a></p>' for u in drafts if u not in chipped)
+    return f'<p class="afline">{esc(_t("frame.no_text"))}</p>' + links + _board_link(_r.id_href(r["gid"]), "frame.open_board"), ""
 
 
 def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float | None, member: str = "") -> tuple[str, Any]:
@@ -96,11 +132,12 @@ def _answered_html(board: Any, r: dict[str, Any], a: dict[str, Any]) -> str:
     return "".join(out)
 
 
-def item_body(board: Any, r: dict[str, Any], state: str, what: Any) -> str:
+def item_body(board: Any, r: dict[str, Any], state: str, what: Any, member: str = "") -> str:
     """The inside of the frame for a signed-in member's state."""
     if state == "open":
         q, form = what
-        return f'<div class="ir-det"><span class="hnext hq">{q}</span>{board.home_draft_html(r)}</div><div class="ir-act">{form}</div>'
+        under, form = _draft_parts(board, r, form, one_press(r, member))
+        return f'<div class="ir-det"><span class="hnext hq">{q}</span>{under}</div>' + (f'<div class="ir-act">{form}</div>' if form else "")
     if state == "answered":
         return _answered_html(board, r, what)
     return f'<p class="afline">{esc(_t("frame." + state))}</p>' + _board_link(_r.id_href(r["gid"]), "frame.open_board")

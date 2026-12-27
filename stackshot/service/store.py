@@ -12,7 +12,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
 
@@ -80,6 +80,23 @@ def _load_open(gid: str) -> dict[str, Any] | None:
         return it
     _remember_closed(p, st)
     return None
+
+
+def _open_files() -> Iterator[tuple[str, Path, dict[str, Any]]]:
+    """(gid, path, item as its file holds it) of each open item, for a scan of the whole store that reads the stored form. A file remembered closed costs a `stat`; a closed or unreadable one is not given."""
+    for gid, p in _cstore._item_files():
+        try:
+            st = os.stat(p)
+            if _remembered_closed(p, st):
+                continue
+            with open(p, encoding="utf-8") as f:
+                it = json.load(f)
+            if not is_open(it):
+                _remember_closed(p, st)
+                continue
+        except Exception:  # noqa: BLE001  — an unreadable file is not a scan's to judge
+            continue
+        yield gid, p, it
 
 
 def _legacy_needs(item: dict[str, Any]) -> bool:

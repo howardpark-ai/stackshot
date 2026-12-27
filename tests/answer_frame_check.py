@@ -9,8 +9,8 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - the parent's refresh and theme are taken from the parent window at a listed origin and from nobody else;
   - a parent that is not listed cannot frame it, nor a listed parent that is itself framed by an unlisted page;
   - an option of an item with no draft is a button: one press records one answer under the member who pressed (not the first member), with a note in the box; a double press records one; a press on a
-    rewritten question records nothing; each is 44 px tall or more. Yes and No with nothing recommended and a consent step are buttons too, held off like any other. An answer that sends a draft keeps a pick and
-    then Confirm, its draft read in the block first;
+    rewritten question records nothing; each is 44 px tall or more. Yes and No with nothing recommended and a consent step are buttons too, held off like any other. An answer that sends a draft (a draft held, a
+    Gmail draft linked, or a head that says the text is in Gmail; also beside a consent record) takes a pick and then Confirm, its text read in the block first; with no text on the item there is nothing to press;
   - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
     buttons off, so none can be pressed before the script runs; one begun on a ready button and let go after the frame changed under it sends nothing;
   - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again), buttons uncovered, and a frame hidden and shown again;
@@ -598,14 +598,14 @@ def run(br):
 
     # every answer that sends no draft is one press, also one nobody recommends and the consent step's; the same hold keeps a press just after the draw from sending
     item(33, ask="Decide: Pat to ship zebraword or not · Stakes: none either way · By: no date", opts=None)
-    item(34, ask="", opts=None, needs=[], wait_kind="anchor", wait_anchor="gmail:0123456789abcdef", wait_event="a reply", mover="home-other", watch={"set_at": now - 3600},
+    item(34, ask="", opts=None, needs=[], wait_kind="anchor", wait_anchor="gmail:0123456789abcdef", wait_event="a reply", mover="home-other", watch={"set_at": now - 3600}, draft="a text the consent answer does not send",
          consent={"source": "the mail thread", "condition": "a reply", "item": "a34", "member": "Pat", "state": "asked", "may_cross": "none"})
     for i, what, label in ((33, "Yes and No with nothing recommended", "No"), (34, "a consent step", "Decline")):
         pg = parent(pat, ("f", f"/items/a{i}/answer-frame?surface=early")); wait_state(pg, "open"); pg.wait_for_timeout(1500)
         check(f"{what}: buttons, no Confirm, and a press just after the draw sends nothing", inner(pg).evaluate("() => window.early === true") and answers(i) == []
               and inner(pg).query_selector("form.hanswer input[name=choice], form.hanswer button.done") is None, answers(i))
         inner(pg).tap(f"form.hanswer button[name=choice]:has-text('{label}')"); wait_state(pg, "answered")
-        check(f"...one press records it", [(x.get("choice"), x.get("by")) for x in answers(i)] == [(label, "Pat")], answers(i))
+        check("...one press records it", [(x.get("choice"), x.get("by")) for x in answers(i)] == [(label, "Pat")], answers(i))
         done(pg)
 
     item(32, ask=PATS, draft="Dear zebraword,\nthe text this answer sends.")
@@ -618,6 +618,42 @@ def run(br):
     check("...the first press on an option sends nothing", answers(32) == [] and msgs(pg)[-1]["state"] == "open", answers(32))
     press(pg); wait_state(pg, "answered")
     check("...and Confirm records it", [(x.get("choice"), x.get("by")) for x in answers(32)] == [("Ship", "Pat")], answers(32))
+    done(pg)
+
+    # every answer that sends a draft is pick, read, Confirm, also beside a consent record and where the Gmail draft holds the text; with no text on the item there is nothing to press
+    mail = "https://mail.google.com/mail/u/0/#drafts/abc"
+    linked = [{"label": "Gmail draft", "url": mail}]
+    head = {"to": "someone@example.org", "in_gmail_draft": True}
+    text = "the text this answer sends."
+    item(35, ask=PATS, draft=f"Dear zebraword,\n{text}", wait_kind="anchor", wait_anchor="gmail:0123456789abcdef", wait_event="a reply", mover="home-other", watch={"set_at": now - 3600},
+         consent={"source": "the mail thread", "condition": "a reply", "item": "a35", "member": "Pat", "state": "asked", "may_cross": "none"})
+    item(36, ask=PATS, draft=f"Dear zebraword,\n{text}", draft_head=head, links=linked)
+    item(40, ask=PATS, draft=f"Dear zebraword,\n{text}", links=linked)
+    for i, what, goes in ((35, "a decision written beside a consent record", False), (36, "a text the draft head says is in Gmail", True), (40, "a draft whose Gmail draft is linked", True)):
+        pg = parent(pat, ("f", f"/items/a{i}/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+        inner(pg).click("details summary .dlab"); pg.wait_for_timeout(500)
+        read = inner(pg).query_selector("#afbody details")
+        check(f"{what}: the text is readable before Confirm, and the block says which copy goes out", read is not None and text in read.inner_text() and (i18n.EN["frame.gmail_goes"] in body_text(pg)) == goes
+              and inner(pg).query_selector("form.hanswer button[name=choice]") is None and inner(pg).query_selector("form.hanswer button.done") is not None and not look(pg)["send"], body_text(pg))
+        card(pg, "Ship"); pg.wait_for_timeout(1500)
+        check("...the first press sends nothing", answers(i) == [] and msgs(pg)[-1]["state"] == "open", answers(i))
+        press(pg); wait_state(pg, "changed" if i == 35 else "answered")      # the consent question stands after the decision beside it is answered
+        check("...and Confirm records it", [(x.get("choice"), x.get("by")) for x in answers(i)] == [("Ship", "Pat")], answers(i))
+        done(pg)
+    send = [{"label": "Send", "line": "Send it", "recommended": True}, {"label": "Wait", "line": "Not yet", "recommended": False}]
+    item(37, ask=PATS, draft_head=head, links=linked)
+    item(38, ask=PATS, opts=send, links=linked)
+    item(39, ask=f"Decide: Pat to send [the zebraword note]({mail}) or not · Recommend: send · Stakes: none · By: no date", opts=send)
+    for i, what in ((37, "a draft head that says Gmail, with no text"), (38, "a Gmail draft link and no draft"), (39, "a Gmail draft link in the ask and no draft")):
+        pg = parent(pat, ("f", f"/items/a{i}/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+        hrefs = inner(pg).eval_on_selector_all("#afbody a", "els => els.map(a => a.getAttribute('href'))")
+        check(f"{what}: no Send, Confirm or option to press, only links to read it and to answer on the item", inner(pg).query_selector("#afbody form, #afbody button, #afbody input, #afbody textarea") is None
+              and i18n.EN["frame.no_text"] in body_text(pg) and mail in hrefs and f"/items/a{i}" in hrefs and answers(i) == [], (hrefs, body_text(pg)))
+        fits(what, pg); done(pg)
+    item(41, ask=PATS, opts=send, links=[{"label": "Thread", "url": "https://mail.google.com/mail/u/0/#all/abc"}])
+    pg = parent(pat, ("f", "/items/a41/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    inner(pg).tap("form.hanswer button[name=choice]:has-text('Send')"); wait_state(pg, "answered")
+    check("a Gmail thread to read is no draft: one press records the answer", [x.get("choice") for x in answers(41)] == ["Send"], answers(41))
     done(pg)
 
     # every redraw starts the half second again: a press made the moment the buttons are back sends nothing

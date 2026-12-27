@@ -68,11 +68,10 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
@@ -295,11 +294,10 @@ a website line in the signature at the end, an unchanged old draft and a changed
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
@@ -444,11 +442,10 @@ def part_row_check():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
