@@ -22,7 +22,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name)
 
 from stackshot.web import runners as R, hosted as H
-from stackshot.web.ui import runners as R2, hosted as H2, explain as XP
+from stackshot.web.ui import runners as R2, explain as XP
 from stackshot.web.runners import RunnersError
 from stackshot.web import i18n as _i18n
 
