@@ -17,13 +17,15 @@ from typing import Any, Callable, Container, Iterable
 
 PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
 BARE = re.compile(r"(?<![\w/&#-])#(\d+)\b|\bPRs?\s+#?(\d+)\b", re.I)
-# numbers the words call a pull request: a PR word before them (`PR #n`, `PR n`, `**PR** #n`, `PR (#n)`, `PR no. #n`, `PRs #n, #m, and #k`) or after them (`#n PR is in review`), English or Korean (the \u escapes)
-_PR_WORD = r"(?<![A-Za-z0-9_])(?:PRs?(?![A-Za-z0-9_])|pull[ -]requests?(?![A-Za-z0-9_])|\uD480\uB9AC\uD018\uC2A4\uD2B8|\uD53C\uC54C)"
-_PR_PARTICLE = r"(?:\uC740|\uB294|\uC774|\uAC00|\uC744|\uB97C|\uB3C4)"
-_PR_GLUE = rf"(?:\s+#?|(?:\*\*)?{_PR_PARTICLE}?(?:\s*:)?(?:\*\*)?(?:\s+(?:number|no\.))?\s*[(\[`]?#)"      # between the word and its first number; anything but plain space needs the `#`
-_PR_AND = r"(?:and\b|or\b|&|\uC640|\uACFC|\uBC0F|\uADF8\uB9AC\uACE0)"
-_PR_MORE = rf"(?:\s*(?:,(?:\s*{_PR_AND})?|\+|/|{_PR_AND})\s*#\d+)*"
-_CALLED_PR = re.compile(rf"{_PR_WORD}{_PR_GLUE}\d+{_PR_MORE}|(?<![\w/&#-])#\d+{_PR_MORE}\s+{_PR_WORD}(?!{_PR_GLUE}\d)", re.I)
+# where one line calls its numbers pull requests: a PR word before them (`PR #n`, `PR n`, `**PR** #n`, `PR (#n)`, `PR no. #n`, `PRs #n, #m, and #k`) or after them (`#n PR is in review`), English or Korean (the \u escapes).
+# It only picks among the numbers BARE found (names), so a wording it misses or takes too widely never ties a number that BARE does not.
+_PR_WORD = r"(?<![A-Za-z0-9_])(?:PRs?(?![A-Za-z0-9_])|pull[ -]requests?(?![A-Za-z0-9_])|\uD480 ?\uB9AC\uD018\uC2A4\uD2B8|\uD53C\uC54C)"
+_PR_PARTICLE = r"(?:\uC740|\uB294|\uC774|\uAC00|\uC744|\uB97C|\uB3C4|\uC778)"
+_PR_NOUN = r"(?:number|no\.|link|is|\uBC88\uD638|\uB9C1\uD06C)"
+_PR_GLUE = rf"(?:[ \t]+|(?:\*\*)?{_PR_PARTICLE}?(?:[ \t]+{_PR_NOUN})?(?:[ \t]*:)?(?:\*\*)?[ \t]*(?:\*\*|[(\[`])?#)"      # between the word and its first number; anything but plain space needs the `#`
+_PR_AND = r"(?:and\b|or\b|&|\uC640|\uACFC|\uB791|\uBC0F|\uADF8\uB9AC\uACE0)"
+_PR_MORE = rf"(?:[ \t]*(?:,(?:[ \t]*{_PR_AND})?|\+|{_PR_AND})[ \t]*#\d+)*"
+_CALLED_PR = re.compile(rf"{_PR_WORD}{_PR_GLUE}\d+{_PR_MORE}|(?<![\w/&#-])#\d+{_PR_MORE}[ \t]+{_PR_WORD}(?!{_PR_GLUE}\d)", re.I)
 ANCHORED, BODY, WORDS = "anchored", "body", "words"
 HOW = {ANCHORED: "an anchor of the item names it", BODY: "the pull request's description names the item", WORDS: "the item's own words name it"}
 
@@ -36,10 +38,11 @@ def names(text: str, key: str, bare_repos: Iterable[str] = (), canon: Callable[[
         if m.group(2) == n and canon(m.group(1)).lower() == repo:
             return True
     if repo in {canon(r).lower() for r in bare_repos if r}:
-        if any(n in re.findall(r"\d+", m.group(0)) for m in _CALLED_PR.finditer(text or "")):
-            return True
-        if int(n) not in items:
-            return any((m.group(1) or m.group(2)) == n for m in BARE.finditer(text or ""))
+        at = [m.start(m.lastindex or 0) for m in BARE.finditer(text or "") if (m.group(1) or m.group(2)) == n]
+        if int(n) in items:
+            called = [m.span() for m in _CALLED_PR.finditer(text or "")]
+            at = [i for i in at if any(a <= i < b for a, b in called)]
+        return bool(at)
     return False
 
 
