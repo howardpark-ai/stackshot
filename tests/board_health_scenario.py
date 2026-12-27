@@ -509,6 +509,13 @@ for name, wait in (("event", EV), ("anchor on the pull request", AN), ("anchor o
     check(f"12 {name}: not listed on a record that does not say which pull request merged", not met(**wait))
 check("12 a wait that names no pull request is not listed on a merge", not met(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="the next release", merged_at={"o/r#5": SINCE}))
 check("12 a wait for a release is not listed on the merge alone", not met(wait_kind="anchor", wait_anchor=PR5, wait_event="PR 5 released", merged_at={"o/r#5": SINCE}))
+AN5 = dict(wait_kind="anchor", wait_anchor=PR5)
+for words in ("the merge of the deploy fix", "merge of the release script"):
+    check(f"12 a merge wait is listed when its words hold a release word as a name: {words}", met(**AN5, wait_event=words, merged_at={"o/r#5": SINCE}))
+for words in ("merged and released", "merge, then deploy"):
+    check(f"12 a wait for the merge and then the release is not listed on the merge: {words}", not met(**AN5, wait_event=words, merged_at={"o/r#5": SINCE}))
+check("12 an anchor wait for something other than a merge or a release is not listed on the merge", not met(**AN5, wait_event="a reviewer's reply", merged_at={"o/r#5": SINCE}))
+check("12 an anchor on an issue is not a pull request of that number", not met(wait_kind="anchor", wait_anchor="https://github.com/o/r/issues/5", wait_event="the fix merged", merged_at={"o/r#5": SINCE}))
 both = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="PR #5 and PR #6 merged")
 check("12 a wait on two pull requests is not listed when one of them has merged", not met(**both, merged_at={"o/r#5": SINCE}))
 check("12 a wait on two pull requests is listed when the last one has merged since the park", met(**both, merged_at={"o/r#5": OLD, "o/r#6": SINCE}))

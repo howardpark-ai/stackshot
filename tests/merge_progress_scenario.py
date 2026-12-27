@@ -707,6 +707,31 @@ drain(); got_ = [p[1] for p in pushes_to("home-peer", "item 306")]
 check("...and the awaited pull request's merge says the step may be done", any("gadgets#66 merged" in t and "may be done" in t for t in got_), got_)
 close(306)
 
+# an issue anchor names no pull request; one already merged or live is never told as still awaited, under its old repository name too
+def told(n, anchor, words, **stored):
+    """a306 parked on an anchor wait with `stored` on it; gadgets#n merges → the notices that merge sent"""
+    fixture(306, project="projects/alpha")
+    d_ = rd(306); d_["metadata"].update(state="parked", hold=True, wait_kind="anchor", wait_anchor=anchor, wait_event=words, **stored); (T / "store/a/306.json").write_text(json.dumps(d_))
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{G_}/pull/{n}", "items": ["a306"]}]}))
+    before = len(pushes_to("home-peer", "item 306")); ML.append(gline(n)); drain()
+    with _cl.redirect_stderr(_io.StringIO()): merge_pass(now0 + 44 * MIN)
+    drain(); out = [p[1] for p in pushes_to("home-peer", "item 306")][before:]; close(306)
+    return out
+got_ = told(70, "https://github.com/alpha-org/gadgets/issues/5", "a maintainer's reply")
+check("an anchor on an issue is no awaited pull request: the plain notice", len(got_) == 1 and "may be done" in got_[0] and "#5" not in got_[0], got_)
+got_ = told(71, f"{G_}/pull/66", "the merge", merged_at={"alpha-org/gadgets#66": now0 - H})
+check("a follow-up merge does not say the item waits for a pull request that had merged", len(got_) == 1 and "waits for" not in got_[0] and "gadgets#66 had already merged" in got_[0], got_)
+got_ = told(72, "https://github.com/alpha-org/gadgets", "PR #73 and PR #74 merged", merged_at={"alpha-org/gadgets#73": now0 - H})
+check("of two awaited pull requests only the unmerged one is named", len(got_) == 1 and "gadgets#74" in got_[0] and "gadgets#73" not in got_[0], got_)
+got_ = told(75, f"{G_}/pull/66", "the release", live_at={"alpha-org/gadgets#66": now0 - H})
+check("a release wait whose pull request is already live is not told as waiting for it to go live", len(got_) == 1 and "waits for" not in got_[0] and "gadgets#66 had already gone live" in got_[0], got_)
+moved_ = _cfg.CFG.setdefault("github", {}); had_ = moved_.get("moved"); moved_["moved"] = {"old-org/gadgets": "alpha-org/gadgets"}
+try: got_ = told(76, f"{G_}/pull/66", "the merge", merged_at={"old-org/gadgets#66": now0 - H})
+finally:
+    if had_ is None: moved_.pop("moved", None)
+    else: moved_["moved"] = had_
+check("a merge recorded under the repository's old name counts", len(got_) == 1 and "waits for" not in got_[0] and "had already merged" in got_[0], got_)
+
 # a held item and one that waits on this very merge: a merge ends many waits, so their movers are told too, and the wait ends in the same pass
 for i in (310, 311, 312): fixture(i, project="projects/alpha")
 d_ = rd(310); d_["metadata"].update(hold=True, wake=iso(now0 + 5 * H), phase="waiting", waits_on="time"); (T / "store/a/310.json").write_text(json.dumps(d_))      # held and waiting for a dated wake
