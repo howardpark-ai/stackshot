@@ -19,6 +19,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:400]}" if got is not None else ""))
 from stackshot.audit import subagent_tie as TIE
+from stackshot.audit import subagent_reader as READER
 import uuid as _uuid
 H = 3600.0
 now0 = float(int(time.time()))
@@ -56,7 +57,7 @@ agent("blocks", "Review", f"Please review {BID(2)}", content="blocks")
 agent("done1", "Old work", f"{BID(3)}", finished=True)
 agent("stale1", "Left behind", f"{BID(4)}", age=int(TIE.RUNNING_S) + 60)
 agent("badmeta", "x", f"{BID(5)}", meta_ok=False)
-agent("capped1", "Long gone", f"{BID(6)}", age=int(TIE.QUIET_CAP_S) + 60)
+agent("capped1", "Long gone", f"{BID(6)}", age=int(READER.QUIET_CAP_S) + 60)
 got_run = {x["id"]: x for x in TIE.running(SID, [str(T / "transcripts")], now0)}
 check("17 the reader lists the running subagents of a session's transcript: no finished flag and a transcript written within the 6-hour cap, the description, the brief (a string or text blocks) and both as its text; a finished one and one past the cap are left out, a meta that cannot be read is listed running with no words (it may be running)",
       sorted(got_run) == ["badmeta", "blocks", "run1", "stale1"] and {k_: v_ for k_, v_ in got_run["badmeta"].items() if k_ != "meta_at"} == {"id": "badmeta", "text": "", "at": 0.0, "unreadable": True} and isinstance(got_run["badmeta"].get("meta_at"), float) and got_run["run1"]["text"] == f"Build the thing\nGoal: {BID(1)} in the worktree"
@@ -64,8 +65,8 @@ check("17 the reader lists the running subagents of a session's transcript: no f
 check("17 …one older than 90 minutes and younger than the cap is listed running but quiet (a builder waiting on a long run), a fresh one is not marked", got_run["stale1"].get("quiet") is True and got_run["stale1"]["description"] == "Left behind" and "capped1" not in got_run and "done1" not in got_run, got_run.get("stale1"))
 # the boundaries, with two seconds of room for the file system's time resolution
 agent("b1", "At 90", f"{BID(7)}", age=int(TIE.RUNNING_S) - 2); agent("b2", "Past 90", f"{BID(7)}", age=int(TIE.RUNNING_S) + 2)
-agent("b3", "Inside cap", f"{BID(7)}", age=int(TIE.QUIET_CAP_S) - 2); agent("b4", "Past cap", f"{BID(7)}", age=int(TIE.QUIET_CAP_S) + 2)
-agent("b5", "Ahead by a skew", f"{BID(7)}", age=-int(TIE.SKEW_S) + 2); agent("b6", "Ahead too far", f"{BID(7)}", age=-int(TIE.SKEW_S) - 2)
+agent("b3", "Inside cap", f"{BID(7)}", age=int(READER.QUIET_CAP_S) - 2); agent("b4", "Past cap", f"{BID(7)}", age=int(READER.QUIET_CAP_S) + 2)
+agent("b5", "Ahead by a skew", f"{BID(7)}", age=-int(READER.SKEW_S) + 2); agent("b6", "Ahead too far", f"{BID(7)}", age=-int(READER.SKEW_S) - 2)
 got_b = {x["id"]: x for x in TIE.running(SID, [str(T / "transcripts")], now0)}
 check("17 the 90-minute boundary: a transcript written 90 minutes less two seconds ago is running (not quiet), 90 minutes and two seconds ago is quiet; the cap: 6 hours less two seconds is listed (quiet), 6 hours and two seconds is dropped",
       "quiet" not in got_b["b1"] and got_b["b2"].get("quiet") is True and got_b["b3"].get("quiet") is True and "b4" not in got_b, {k: v.get("quiet") for k, v in got_b.items() if k.startswith("b")})
@@ -129,9 +130,9 @@ fin("pend1", [BGR("bg0001")]); fin("pend2", [BGM("bg0002")]); fin("pend3", [MON(
 fin("ended1", [BGR("bg0003"), NOTE("bg0003")]); fin("ended2", [MON("mon002"), NOTE("mon002")]); fin("ended3", [MON("mon003"), STOP("mon003")]); fin("ended4", [BGR("bg0004"), NOTE("bg0004", "failed")])
 fin("half1", [BGR("bg0005"), BGR("bg0006"), NOTE("bg0005")])                                 # one of two tasks ended, the other still waits
 fin("none1", [{"type": "assistant", "message": {"role": "assistant", "content": "done"}}])      # finished, nothing pending
-fin("old1", [BGR("bg0007")], age=int(TIE.PARKED_S) + 60)                                       # pending, but its transcript is older than the window
-fin("old2", [BGR("bg0008")], age=int(TIE.PARKED_S) - 2)
-fin("capped2", [BGR("bg0009")], age=int(TIE.QUIET_CAP_S) + 60)
+fin("old1", [BGR("bg0007")], age=int(READER.PARKED_S) + 60)                                       # pending, but its transcript is older than the window
+fin("old2", [BGR("bg0008")], age=int(READER.PARKED_S) - 2)
+fin("capped2", [BGR("bg0009")], age=int(READER.QUIET_CAP_S) + 60)
 fin("live1", [BGR("bg0010")], finished=None)                                                   # no flag: running as ever
 got25 = run3()
 check("25 a subagent flagged finished whose own transcript holds a background Bash (started so, or moved there after its timeout) or a Monitor with no ending notice, written within 90 minutes, is running, in the shape of an unfinished one (no `quiet`)",
@@ -165,13 +166,13 @@ for rs_, sec_ in (("res1", 599), ("res2", 600), ("res3", 601), ("res4", 602), ("
     slack25[sec_] = rs_ in run3()
 check("25 …a resume dated as the meta's write or within a second before it counts (a clock's grain), one dated more than a second before it does not (the slack is one second, no more, no less)",
       slack25 == {599: True, 600: True, 601: True, 602: False, 603: False}, slack25)
-parent(resume_rec("res1", now0 - 300), filler=64 * 1024); saved_tail = TIE.TAIL_BYTES; TIE.TAIL_BYTES = 4096
+parent(resume_rec("res1", now0 - 300), filler=64 * 1024); saved_tail = READER.TAIL_BYTES; READER.TAIL_BYTES = 4096
 try: got25d = run3()
-finally: TIE.TAIL_BYTES = saved_tail
+finally: READER.TAIL_BYTES = saved_tail
 check("25 …only the tail of the session's transcript is read: a resume further back than TAIL_BYTES from its end is not seen", "res1" not in got25d, sorted(got25d))
 # the session's transcript is read only when it is needed, once, and never raises
-reads = []; real_rp = TIE.read_parent
-TIE.read_parent = lambda tr: (reads.append(tr), real_rp(tr))[1]
+reads = []; real_rp = READER.read_parent
+READER.read_parent = lambda tr: (reads.append(tr), real_rp(tr))[1]
 def n_reads(*subs):
     for f_ in sub3.glob("agent-*"): f_.unlink()
     for s_ in subs: s_()
@@ -181,12 +182,12 @@ try:
            n_reads(lambda: fin("p1", [BGR("bg0020")]), lambda: fin("p2", [MON("mon020")])),
            n_reads(lambda: fin("f1"), lambda: fin("f2"), lambda: fin("f3")),
            n_reads(lambda: fin("p1", [BGR("bg0020")]), lambda: fin("f1"), lambda: fin("u1", finished=None)),
-           n_reads(lambda: fin("f1", age=int(TIE.QUIET_CAP_S) + 60), lambda: fin("p1", [BGR("bg0020")], age=int(TIE.QUIET_CAP_S) + 60)),
+           n_reads(lambda: fin("f1", age=int(READER.QUIET_CAP_S) + 60), lambda: fin("p1", [BGR("bg0020")], age=int(READER.QUIET_CAP_S) + 60)),
            n_reads(lambda: fin("i1", [{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}}], finished=None)),
            n_reads(lambda: fin("i1", [{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}}], finished=None), lambda: fin("f1")))
     for f_ in sub3.glob("agent-*"): f_.unlink()
     fin("p1", [BGR("bg0020")]); fin("p2", [MON("mon020")]); fin("f1"); fin("f2"); fin("f3")
-finally: TIE.read_parent = real_rp
+finally: READER.read_parent = real_rp
 check("25 the session's transcript is read once for a call (never once for each subagent), and only when a finished subagent (parked or not) or an interrupted one needs it: not for no subagent, for subagents with no flag, or for ones past the 6-hour cap",
       n25 == (0, 0, 1, 1, 1, 0, 1, 1), n25)
 par3.unlink(); par3.mkdir()                                                                  # a transcript that cannot be read as a file
@@ -207,8 +208,8 @@ ASSIST = {"type": "assistant", "message": {"role": "assistant", "content": [{"ty
 def wipe3():
     for f_ in sub3.glob("agent-*"): f_.unlink()
 check("25 the values the rules rest on are pinned (a window, a cap, a slack or a bound changed in the code is seen here)",
-      (TIE.RUNNING_S, TIE.QUIET_CAP_S, TIE.PARKED_S, TIE.SKEW_S, TIE.RESUME_SLACK_S, TIE.TAIL_BYTES, TIE.TASK_TAIL_BYTES, TIE.LAST_ROW_BYTES)
-      == (5400.0, 21600.0, 5400.0, 300.0, 1.0, 8 * 1024 * 1024, 32 * 1024 * 1024, 16 * 1024), (TIE.RUNNING_S, TIE.QUIET_CAP_S, TIE.PARKED_S, TIE.SKEW_S, TIE.RESUME_SLACK_S, TIE.TAIL_BYTES, TIE.TASK_TAIL_BYTES, TIE.LAST_ROW_BYTES))
+      (TIE.RUNNING_S, READER.QUIET_CAP_S, READER.PARKED_S, READER.SKEW_S, READER.RESUME_SLACK_S, READER.TAIL_BYTES, READER.TASK_TAIL_BYTES, READER.LAST_ROW_BYTES)
+      == (5400.0, 21600.0, 5400.0, 300.0, 1.0, 8 * 1024 * 1024, 32 * 1024 * 1024, 16 * 1024), (TIE.RUNNING_S, READER.QUIET_CAP_S, READER.PARKED_S, READER.SKEW_S, READER.RESUME_SLACK_S, READER.TAIL_BYTES, READER.TASK_TAIL_BYTES, READER.LAST_ROW_BYTES))
 wipe3(); parent(ASSIST)
 fin("w89", [BGR("bgw089")], age=89 * 60); fin("w91", [BGR("bgw091")], age=91 * 60)
 got = run3()
@@ -242,10 +243,10 @@ check("25 a finished subagent's task whose end notice only the SESSION's transcr
 check("25 …a notice of another task, a Monitor's per-event notice, a task of two of which one ended, and a notice quoted in a tool result, an assistant record or a request's copy of the conversation end nothing: still running",
       {"n5", "n6", "n7", "n9", "n10", "n11"} <= set(got), sorted(got))
 check("25 read_parent: the ids whose end the session was told, and the resumes", TIE.read_parent(par3)[1] == {"pn0001", "pn0002", "pn0003", "pn0004", "pn9999", "pn0006", "pn0008", "pn0013"} and TIE.read_parent(par3 / "missing") == ({}, set()), TIE.read_parent(par3)[1])
-parent(PQ("pn0012"), filler=64 * 1024); fin("n12", [BGR("pn0012")]); saved_tail = TIE.TAIL_BYTES
-n12_all = "n12" in run3(); TIE.TAIL_BYTES = 4096
+parent(PQ("pn0012"), filler=64 * 1024); fin("n12", [BGR("pn0012")]); saved_tail = READER.TAIL_BYTES
+n12_all = "n12" in run3(); READER.TAIL_BYTES = 4096
 try: n12_cut = "n12" in run3()
-finally: TIE.TAIL_BYTES = saved_tail
+finally: READER.TAIL_BYTES = saved_tail
 check("25 …only the last TAIL_BYTES of the session's transcript are read for a notice too: one further back is not seen", not n12_all and n12_cut, (n12_all, n12_cut))
 par3.unlink(); par3.mkdir()
 try: n_unread = {k for k in run3() if k.startswith("n")}
@@ -278,9 +279,9 @@ fin("m4", [_res("Command was moved to the background (ID: mcp004) so that a mess
 fin("m5", [_res('see MCP tool "svc__run" was moved to the background as task mcp005 in the log')])
 check("25 pending_tasks reads a backgrounded MCP tool call in its three wordings, and a Bash moved so a message can reach the session; a quote of one is none",
       [TIE.pending_tasks(sub3 / f"agent-m{i}.jsonl") for i in range(1, 6)] == [{"mcp001"}, {"mcp002"}, {"mcp003"}, {"mcp004"}, set()], [TIE.pending_tasks(sub3 / f"agent-m{i}.jsonl") for i in range(1, 6)])
-saved_tt = TIE.TASK_TAIL_BYTES; fin("tb1", [BGR("tb0001"), {"type": "assistant", "x": "y" * 70000}]); tb_all = "tb1" in run3(); TIE.TASK_TAIL_BYTES = 4096
+saved_tt = READER.TASK_TAIL_BYTES; fin("tb1", [BGR("tb0001"), {"type": "assistant", "x": "y" * 70000}]); tb_all = "tb1" in run3(); READER.TASK_TAIL_BYTES = 4096
 try: tb_cut = "tb1" in run3()
-finally: TIE.TASK_TAIL_BYTES = saved_tt
+finally: READER.TASK_TAIL_BYTES = saved_tt
 check("25 …only the last TASK_TAIL_BYTES of the subagent's transcript are read: a start further back is not seen", tb_all and not tb_cut, (tb_all, tb_cut))
 
 # 2b. the record beside a command's result: what a command printed comes before the sentence, and the row carries the task's id (`toolUseResult.backgroundTaskId`)
@@ -371,9 +372,9 @@ check("25 a subagent with no flag whose last row is `[Request interrupted by use
 check("25 …unless the session's transcript holds a resume of it newer than its last row (a second of slack): then it is running; an older resume is none", "i6" in got and "i7" not in got and "i12" in got and "i13" not in got, sorted(got))
 check("25 …a plain unflagged one 100 minutes old stays running but quiet; a finished one that was interrupted follows the rule of the finished", got["i9"].get("quiet") is True and "i14" not in got, sorted(got))
 check("25 interrupted: the last row only, and nothing raises", TIE.interrupted(sub3 / "agent-i1.jsonl") and TIE.interrupted(sub3 / "agent-i2.jsonl") and TIE.interrupted(sub3 / "agent-i11.jsonl") and not any(TIE.interrupted(sub3 / f"agent-{k}.jsonl") for k in ("i3", "i4", "i5", "i9")) and not TIE.interrupted(sub3 / "agent-none.jsonl"), None)
-saved_lr = TIE.LAST_ROW_BYTES; TIE.LAST_ROW_BYTES = 40
+saved_lr = READER.LAST_ROW_BYTES; READER.LAST_ROW_BYTES = 40
 try: cut_i = TIE.interrupted(sub3 / "agent-i1.jsonl")
-finally: TIE.LAST_ROW_BYTES = saved_lr
+finally: READER.LAST_ROW_BYTES = saved_lr
 check("25 …a last row longer than LAST_ROW_BYTES is none", cut_i is False, cut_i)
 
 # 5. a resume that is only quoted
@@ -423,9 +424,9 @@ mon_case("h5", "expires in 2h unless the source ends first", 80 * 60)           
 mon_case("h6", "expires in 1h unless the source ends first", 3600 + 1, finished=None)          # no flag: not this rule's
 got = run3()
 check("25 a Monitor whose lifetime is in hours: `expires in 1h` has ended 61 minutes on and lives at 59, `1h 30s` counts its seconds, `2h` lives at 80 minutes, a subagent with no flag is not read by it",
-      "h1" not in got and "h2" in got and "h3" not in got and "h4" in got and "h5" in got and "h6" in got and TIE._life("Monitor started (task x, expires in 2h unless the source ends first)") == 7200.0, sorted(got))
+      "h1" not in got and "h2" in got and "h3" not in got and "h4" in got and "h5" in got and "h6" in got and READER._life("Monitor started (task x, expires in 2h unless the source ends first)") == 7200.0, sorted(got))
 wipe3(); parent(ASSIST)
-fin("b0", [BGR("bgb000")], age=int(TIE.PARKED_S)); fin("b1", [BGR("bgb001")], age=int(TIE.PARKED_S) + 1); fin("b2", [BGR("bgb002")], age=int(TIE.PARKED_S) - 1)
+fin("b0", [BGR("bgb000")], age=int(READER.PARKED_S)); fin("b1", [BGR("bgb001")], age=int(READER.PARKED_S) + 1); fin("b2", [BGR("bgb002")], age=int(READER.PARKED_S) - 1)
 got = run3()
 check("25 the parked window to the second: a pending task in a transcript written exactly 90 minutes ago (5400 seconds) still counts, one second more does not, one second less does (a task that never reported is believed for that long and no longer)", "b0" in got and "b1" not in got and "b2" in got, sorted(got))
 

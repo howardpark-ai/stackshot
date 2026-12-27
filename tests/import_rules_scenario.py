@@ -91,7 +91,7 @@ check("... and of the package only the sweep, the anchors store, the core, the r
               "stackshot.fleet.inbox", "stackshot.fleet.sessions_registry", "stackshot.router.routing"], own)
 
 # ---- readers that start no process and open no connection
-for module in ("audit/agent_state", "audit/subagent_tie", "service/agent_state"):
+for module in ("audit/agent_state", "audit/subagent_reader", "audit/subagent_tie", "service/agent_state"):
     bad = [n for n, _, _ in read(module) if under(n, ("subprocess", "socket", "paramiko", "pty"))] + [f"os.{c}" for c in process_calls(parse(f"stackshot/{module}.py"))]
     check(f"{module}.py imports no process, socket or ssh module and starts no process through os", not bad, bad)
 for module in ("service/machines_list", "service/machines_panel"):
