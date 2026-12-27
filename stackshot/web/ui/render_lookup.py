@@ -12,7 +12,7 @@ from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.web import board_home as _board_home, home as _home, i18n as _i18n
 from stackshot.service import member_scope as _scope
-from stackshot.model import item_project as _iproj, model as _model, said as _said, step_commands as _sc, work as _work
+from stackshot.model import item_project as _iproj, josa as _josa, model as _model, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
 from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
@@ -143,7 +143,7 @@ class LookupMixin:
         if not boxes: return fmt(x, own)
         marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
         words = _home.box_words_for(x)
-        line = _LINK_OR_CODE.sub(lambda m: words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
+        line = _josa.replace(x, [(m.start(), m.end(), words(*marks[m.start()], len(boxes))) for m, _k in boxes])
         seen: list[bool] = [False]      # the line's one shell link, over its boxes
         return fmt(line, own) + "".join(_cmd_blocks([_sc.boxed(m.group(3), k)], seen, context=x, label=_t("home.copy_the", label=_t("home.value" if k == "value" else "home.command"))) for m, k in boxes)
     def due_badge(self, r):

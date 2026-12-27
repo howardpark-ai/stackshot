@@ -50,6 +50,7 @@ from stackshot.model import item_project as _iproj  # noqa: E402  (an item's pro
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402  (the lock that keeps a second process's read-change-save of the store apart from this one's)
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  (the permanent session ids; every lookup is None while there is no registry)
+from stackshot.model.schema import NEEDS_KINDS
 
 STORE = _cfg.path("paths", "store")
 FILE = STORE / "anchors.json"
@@ -534,7 +535,7 @@ def mover_of(t: dict[str, Any]) -> str:
     parts = needs if isinstance(needs, (list, tuple)) else re.split(r"[,\n]", str(needs or ""))
     for x in parts:
         x = str(x or "").strip()
-        if x and x.lower() not in ("decision", "external"):
+        if x and x.lower() not in NEEDS_KINDS:
             return x
     for w in (m.get("mover"), m.get("then")):
         if named(w):

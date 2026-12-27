@@ -382,11 +382,11 @@ check("a write with this server's own Origin is accepted on both", cl.post("/rel
 check("a GET needs no Origin", cl.get("/relay/plain/api/x").status_code == 200)
 b = state()
 check("a method that is none of GET, HEAD and POST is 405 and nothing is sent", cl.put("/relay/carve/api/x", content=b"{}").status_code == 405 and sent_nothing(b))
-_orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 b = state()
 r = cl.post("/relay/carve/api/x", content=b"{}")
 check("a POST while the board is read-only is 503 and nothing is sent", r.status_code == 503 and sent_nothing(b), r.status_code)
-_ro.is_read_only = _orig_ro
+_ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- the cap
 b = state()

@@ -1,0 +1,1393 @@
+{
+ "alarm: a word that only starts alike": [
+  "accepted"
+ ],
+ "alarm: every rule of an item in work, with an agent beside his call": [
+  "alarm: subject uses \"Killed\": Oliver reads this, so say what happened in everyday words (stopped), and write the line again. Put file names, commands and code in backticks.",
+  "description",
+  "filler (goal)",
+  "next_windows",
+  "paste_unboxed",
+  "next_unnamed",
+  "next_defers",
+  "next_wait",
+  "work_wait",
+  "second_mover",
+  "decision_hold",
+  "mover_state",
+  "mover"
+ ],
+ "alarm: every rule of an item in work, with him and no step": [
+  "alarm: subject uses \"Killed\": Oliver reads this, so say what happened in everyday words (stopped), and write the line again. Put file names, commands and code in backticks.",
+  "description",
+  "filler (goal)",
+  "next_windows",
+  "paste_unboxed",
+  "next_unnamed",
+  "next_defers",
+  "next_wait",
+  "work_wait",
+  "second_mover",
+  "owner_mover"
+ ],
+ "alarm: subject, ask and next at once": [
+  "alarm: subject uses \"Killed\": Oliver reads this, so say what happened in everyday words (stopped), and write the line again. Put file names, commands and code in backticks.",
+  "alarm: ask uses \"quota\": Oliver reads this, so say what happened in everyday words (limit or disk space), and write the line again. Put file names, commands and code in backticks.",
+  "alarm: next uses \"leak\": Oliver reads this, so say what happened in everyday words (leftover files), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: the word in backticks": [
+  "accepted"
+ ],
+ "alarm: the word in the goal": [
+  "accepted"
+ ],
+ "alarm: the write leaves ask alone": [
+  "accepted"
+ ],
+ "alarm: the write leaves next alone": [
+  "accepted"
+ ],
+ "alarm: the write leaves subject alone": [
+  "accepted"
+ ],
+ "alarm: the write sets ask": [
+  "alarm: ask uses \"kill\": Oliver reads this, so say what happened in everyday words (stop), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: the write sets next": [
+  "alarm: next uses \"leak\": Oliver reads this, so say what happened in everyday words (leftover files), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: the write sets subject": [
+  "alarm: subject uses \"Killed\": Oliver reads this, so say what happened in everyday words (stopped), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: a breach": [
+  "alarm: subject uses \"breach\": Oliver reads this, so say what happened in everyday words (access problem), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: a quota": [
+  "alarm: subject uses \"quota\": Oliver reads this, so say what happened in everyday words (limit or disk space), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: credentials": [
+  "alarm: subject uses \"credentials\": Oliver reads this, so say what happened in everyday words (sign-in), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: it kills time": [
+  "alarm: subject uses \"kills\": Oliver reads this, so say what happened in everyday words (stops), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: kill it": [
+  "alarm: subject uses \"kill\": Oliver reads this, so say what happened in everyday words (stop), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: killing it": [
+  "alarm: subject uses \"killing\": Oliver reads this, so say what happened in everyday words (stopping), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: leaks": [
+  "alarm: subject uses \"leaks\": Oliver reads this, so say what happened in everyday words (leftover files), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "alarm: word: the exposed key": [
+  "alarm: subject uses \"exposed\": Oliver reads this, so say what happened in everyday words (visible), and write the line again. Put file names, commands and code in backticks."
+ ],
+ "decision_hold: held, not his call": [
+  "accepted"
+ ],
+ "decision_hold: his call, not held": [
+  "accepted"
+ ],
+ "decision_hold: the write drops the hold": [
+  "accepted"
+ ],
+ "decision_hold: the write holds it": [
+  "decision_hold: needs holds decision together with a park: an item on Oliver's call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits (needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver: it shows as waiting until the date, and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true)."
+ ],
+ "decision_hold: the write leaves hold alone": [
+  "accepted"
+ ],
+ "decision_hold: the write sets hold": [
+  "decision_hold: needs holds decision together with a park: an item on Oliver's call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits (needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver: it shows as waiting until the date, and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true)."
+ ],
+ "description: 400 characters with no bullet": [
+  "accepted"
+ ],
+ "description: 401 characters with a bullet": [
+  "accepted"
+ ],
+ "description: 401 characters with no bullet": [
+  "description: description is 401 characters with no bullet: Oliver reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. A fenced code block or a `>` quote is not counted."
+ ],
+ "description: a blank line parts two paragraphs": [
+  "accepted"
+ ],
+ "description: a bullet of 301 characters": [
+  "description: description has a paragraph of 301 characters: Oliver reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. A fenced code block or a `>` quote is not counted."
+ ],
+ "description: a bullet that runs on, indented by a tab": [
+  "description: description has a paragraph of 301 characters: Oliver reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. A fenced code block or a `>` quote is not counted."
+ ],
+ "description: a bullet that runs on, indented by spaces": [
+  "description: description has a paragraph of 301 characters: Oliver reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. A fenced code block or a `>` quote is not counted."
+ ],
+ "description: a line under a bullet that is not indented": [
+  "accepted"
+ ],
+ "description: a link counts as its words": [
+  "accepted"
+ ],
+ "description: a paragraph of 300 characters": [
+  "accepted"
+ ],
+ "description: a quoted line parts two paragraphs": [
+  "accepted"
+ ],
+ "description: no description": [
+  "accepted"
+ ],
+ "description: only a fenced block": [
+  "accepted"
+ ],
+ "description: only a long quote": [
+  "accepted"
+ ],
+ "description: the write leaves description alone": [
+  "accepted"
+ ],
+ "description: the write sets description": [
+  "description: description has a paragraph of 301 characters: Oliver reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. A fenced code block or a `>` quote is not counted."
+ ],
+ "description: two bullets": [
+  "accepted"
+ ],
+ "description: two plain lines are one paragraph": [
+  "description: description has a paragraph of 301 characters: Oliver reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. A fenced code block or a `>` quote is not counted."
+ ],
+ "filler: a fenced block in next, which no other rule reads": [
+  "filler (next): next holds a placeholder ('```'): write the real next, or leave it out until it is known."
+ ],
+ "filler: a name with nothing after it": [
+  "accepted"
+ ],
+ "filler: a next line with no name": [
+  "filler (next): next holds a placeholder ('TBD'): write the real next, or leave it out until it is known.",
+  "next_unnamed"
+ ],
+ "filler: a placeholder in the subject": [
+  "accepted"
+ ],
+ "filler: an ask that is one part": [
+  "filler (ask): ask holds a placeholder ('...'): write the real ask, or leave it out until it is known."
+ ],
+ "filler: goal and next at once": [
+  "filler (goal): goal holds a placeholder ('tbd'): write the real goal, or leave it out until it is known.",
+  "filler (next): next holds a placeholder ('home-front: TBD'): write the real next, or leave it out until it is known."
+ ],
+ "filler: only punctuation": [
+  "filler (goal): goal holds a placeholder ('?'): write the real goal, or leave it out until it is known."
+ ],
+ "filler: the second line of next": [
+  "filler (next): next holds a placeholder ('home-front: tba'): write the real next, or leave it out until it is known."
+ ],
+ "filler: the word as one part of a goal": [
+  "accepted"
+ ],
+ "filler: the word inside a sentence": [
+  "accepted"
+ ],
+ "filler: the write leaves ask alone": [
+  "accepted"
+ ],
+ "filler: the write leaves goal alone": [
+  "accepted"
+ ],
+ "filler: the write leaves next alone": [
+  "accepted"
+ ],
+ "filler: the write leaves wait_event alone": [
+  "accepted"
+ ],
+ "filler: the write sets ask": [
+  "filler (ask): ask holds a placeholder ('Decide: TBD'): write the real ask, or leave it out until it is known."
+ ],
+ "filler: the write sets goal": [
+  "filler (goal): goal holds a placeholder ('tbd'): write the real goal, or leave it out until it is known."
+ ],
+ "filler: the write sets next": [
+  "filler (next): next holds a placeholder ('home-front: TBD'): write the real next, or leave it out until it is known."
+ ],
+ "filler: the write sets wait_event": [
+  "filler (wait_event): wait_event holds a placeholder ('TBC'): write the real wait_event, or leave it out until it is known."
+ ],
+ "filler: to be determined": [
+  "filler (goal): goal holds a placeholder ('(to be determined)'): write the real goal, or leave it out until it is known."
+ ],
+ "line-hint/label": [
+  "`Status:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)"
+ ],
+ "line-hint/label-no-space": [
+  "`Status:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)"
+ ],
+ "line-hint/no-space": [
+  "put a space after the colon (`home-front: do …`): the name is read only when a space follows it"
+ ],
+ "mover-problem/gone": [
+  "is a session whose pane is gone"
+ ],
+ "mover-problem/no-one": [
+  "is no one"
+ ],
+ "mover-problem/unknown": [
+  "is no session the registry or the fleet knows"
+ ],
+ "mover: a background agent of another project with no pane": [
+  "mover: <board item 700> is alive and its mover, session home-beta-bg, is no session the registry or the fleet knows. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: a background agent of the project with no pane": [
+  "accepted"
+ ],
+ "mover: a closed item": [
+  "accepted"
+ ],
+ "mover: a live session": [
+  "accepted"
+ ],
+ "mover: a reading with no shown form and no label": [
+  "mover: 700 is alive and its mover, home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: background agent by its name": [
+  "accepted"
+ ],
+ "mover: background agent by its shown name": [
+  "accepted"
+ ],
+ "mover: background agent by one of its names": [
+  "accepted"
+ ],
+ "mover: background agent of a hub that cannot be read": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: background agent of another hub": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: background agent on an item of no project": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: background agent that is the front": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: background agent that no page lists": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: background agent whose names cannot be read": [
+  "accepted"
+ ],
+ "mover: background agent with a row of no name": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: gone": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: him, on his call": [
+  "accepted"
+ ],
+ "mover: no id is shown for a new item": [
+  "mover: this item is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: no one": [
+  "mover: <board item 700> is alive and it names no mover (no session in needs, and no project builder or fallback agent). An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: session in a registry that cannot be read": [
+  "accepted"
+ ],
+ "mover: session in the cloud": [
+  "accepted"
+ ],
+ "mover: session live in the registry": [
+  "accepted"
+ ],
+ "mover: session nobody can know": [
+  "accepted"
+ ],
+ "mover: session nobody can know, the registry fails": [
+  "accepted"
+ ],
+ "mover: session nobody knows, with a fleet": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: session nobody knows, with a registry": [
+  "mover: is no session the registry or the fleet knows"
+ ],
+ "mover: session retired in the registry": [
+  "mover: is a retired session"
+ ],
+ "mover: session running at the time given": [
+  "accepted"
+ ],
+ "mover: session running, by its id": [
+  "accepted"
+ ],
+ "mover: session running, by its name": [
+  "accepted"
+ ],
+ "mover: session with its pane gone": [
+  "mover: is a session whose pane is gone"
+ ],
+ "mover: session with no name": [
+  "mover: is no one"
+ ],
+ "mover: session with no row in the registry": [
+  "accepted"
+ ],
+ "mover: session with one of two panes running": [
+  "accepted"
+ ],
+ "mover: the item cannot be read": [
+  "accepted"
+ ],
+ "mover: the write sets after": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets ask_by": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets cap_ok": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets hold": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets mover": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets needs": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets only ask": [
+  "accepted"
+ ],
+ "mover: the write sets only description": [
+  "accepted"
+ ],
+ "mover: the write sets only goal": [
+  "accepted"
+ ],
+ "mover: the write sets only links": [
+  "accepted"
+ ],
+ "mover: the write sets only next": [
+  "accepted"
+ ],
+ "mover: the write sets only subject": [
+  "accepted"
+ ],
+ "mover: the write sets state": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets then": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets wait_anchor": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets wait_basis": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets wait_event": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets wait_kind": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets wait_mode": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets waits": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: the write sets wake": [
+  "mover: <board item 700> is alive and its mover, session home-lost, is a session whose pane is gone. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover: unknown": [
+  "mover: <board item 700> is alive and its mover, session home-nobody, is no session the registry or the fleet knows. An alive item's mover is Oliver, a live session or the project's background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait."
+ ],
+ "mover_state: a wait field on work in hand": [
+  "accepted"
+ ],
+ "mover_state: an agent on work of its own": [
+  "accepted"
+ ],
+ "mover_state: an agent, beside a wait field": [
+  "mover_state: <board item 700> has mover=home-front on an item whose state is your-call, which is Oliver's move. An item that is Oliver's makes him the mover: leave mover out, or set mover=Oliver, and name session home-front in then=session home-front (his answer or Done hands the item to them). To give the item to session home-front now, take decision out of needs and name a session as mover instead."
+ ],
+ "mover_state: he is the mover": [
+  "accepted"
+ ],
+ "mover_state: no mover is written": [
+  "accepted"
+ ],
+ "mover_state: on his step": [
+  "mover_state: <board item 700> has mover=home-front on an item whose state is your-step, which is Oliver's move. An item that is Oliver's makes him the mover: leave mover out, or set mover=Oliver, and name session home-front in then=session home-front (his answer or Done hands the item to them). To give the item to session home-front now, take decision out of needs and name a session as mover instead."
+ ],
+ "mover_state: the write leaves mover alone": [
+  "accepted"
+ ],
+ "mover_state: the write sets mover": [
+  "mover_state: <board item 700> has mover=home-front on an item whose state is your-call, which is Oliver's move. An item that is Oliver's makes him the mover: leave mover out, or set mover=Oliver, and name session home-front in then=session home-front (his answer or Done hands the item to them). To give the item to session home-front now, take decision out of needs and name a session as mover instead."
+ ],
+ "next_defers: a bracket after the id and none before": [
+  "accepted",
+  "broad words: once"
+ ],
+ "next_defers: a closed or unknown item": [
+  "accepted",
+  "broad words: after"
+ ],
+ "next_defers: a comma before the id": [
+  "accepted",
+  "broad words: after"
+ ],
+ "next_defers: a comma before the id and none after": [
+  "accepted",
+  "broad words: once"
+ ],
+ "next_defers: a line of 90 characters is not": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: a line of 91 characters is cut": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww...' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: a line that also reads as a wait is refused once": [
+  "next_defers: next line 'home-front: wait until <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks."
+ ],
+ "next_defers: a negation": [
+  "accepted"
+ ],
+ "next_defers: after holds no list": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: another line that reads as a wait": [
+  "next_defers: next line 'home-front: wait until <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "next_wait"
+ ],
+ "next_defers: eight words on": [
+  "next_defers: next line 'home-front: ship once a b c d e f g <board item 55> is live' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: once"
+ ],
+ "next_defers: ids compared in their stored form": [
+  "accepted"
+ ],
+ "next_defers: nine words on": [
+  "accepted",
+  "broad words: once"
+ ],
+ "next_defers: no phrase configured": [
+  "accepted"
+ ],
+ "next_defers: no such phrase after the id": [
+  "accepted"
+ ],
+ "next_defers: nothing says which items are open": [
+  "accepted",
+  "broad words: after"
+ ],
+ "next_defers: on his call": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. <board item 700> is on Oliver's call (needs decision), and an item on his call does not wait after another item (after=… with until=… is not for it): write the line without the deferring word ahead of the id (\"see <board item 55>\"), or, when the other item carries the question, move the ask there. Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: on his call, written in capitals": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. <board item 700> is on Oliver's call (needs decision), and an item on his call does not wait after another item (after=… with until=… is not for it): write the line without the deferring word ahead of the id (\"see <board item 55>\"), or, when the other item carries the question, move the ask there. Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: one item named twice": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands, once <board item 55> is live' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: once, after"
+ ],
+ "next_defers: one item, on a create": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: one of two waited for": [
+  "next_defers: next line 'home-front: merge it after <board item 55> and <board item 56> land' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "no_end"
+ ],
+ "next_defers: only the lines the write sets: none of them": [
+  "accepted",
+  "broad words: after"
+ ],
+ "next_defers: only the lines the write sets: one of them": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks."
+ ],
+ "next_defers: the id in backticks": [
+  "accepted",
+  "broad words: once"
+ ],
+ "next_defers: the id set off by brackets": [
+  "next_defers: next line 'home-front: once the review (<board item 55>) is through' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: once"
+ ],
+ "next_defers: the id set off by commas": [
+  "next_defers: next line 'home-front: once the review, <board item 55>, is through' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: once"
+ ],
+ "next_defers: the instance's phrase after the id": [
+  "next_defers: next line 'home-front: <board item 55> closes first and then this' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks."
+ ],
+ "next_defers: the item itself": [
+  "accepted",
+  "broad words: after"
+ ],
+ "next_defers: the item waits after another": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "no_end"
+ ],
+ "next_defers: the item waits after it": [
+  "accepted"
+ ],
+ "next_defers: the phrase after a comma": [
+  "accepted"
+ ],
+ "next_defers: the phrase before a comma": [
+  "next_defers: next line 'home-front: see <board item 55> closes first, then this' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks."
+ ],
+ "next_defers: the phrase past 30 characters": [
+  "accepted"
+ ],
+ "next_defers: the phrase within 30 characters": [
+  "next_defers: next line 'home-front: <board item 55> wwwwwwwwwwwwwwww closes first' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks."
+ ],
+ "next_defers: the sentence ends after the id": [
+  "next_defers: next line 'home-front: ship once <board item 55> is ready. Then rest' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: once"
+ ],
+ "next_defers: the sentence ends before the id": [
+  "accepted",
+  "broad words: once"
+ ],
+ "next_defers: the server's note, a fenced block and a blank line": [
+  "accepted"
+ ],
+ "next_defers: the write leaves next alone": [
+  "accepted"
+ ],
+ "next_defers: the write sets next": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after it, so nothing wakes its mover when it closes. Set the wait: after=[\"<board item 55>\"] with until=YYYY-MM-DD, the day it comes back to someone if it is still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what its output gives this item> to say what it takes from it). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on it, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: two items": [
+  "next_defers: next line 'home-front: merge it after <board item 55> and <board item 56> land' defers on <board item 55>, <board item 56> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after them, so nothing wakes its mover when they close. Set the wait: after=[\"<board item 55>\", \"<board item 56>\"] with until=YYYY-MM-DD, the day it comes back to someone if they are still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what their output gives this item> to say what it takes from them). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on them, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: two items, on a create": [
+  "next_defers: next line 'home-front: merge it after <board item 55> and <board item 56> land' defers on <board item 55>, <board item 56> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after them, so nothing wakes its mover when they close. Set the wait: after=[\"<board item 55>\", \"<board item 56>\"] with until=YYYY-MM-DD, the day it comes back to someone if they are still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on them, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after"
+ ],
+ "next_defers: two lines": [
+  "next_defers: next line 'home-front: merge it after <board item 55> lands' defers on <board item 55>, <board item 56> in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but <board item 700> does not wait after them, so nothing wakes its mover when they close. Set the wait: after=[\"<board item 55>\", \"<board item 56>\"] with until=YYYY-MM-DD, the day it comes back to someone if they are still open (the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes; add supplies=<one line: what their output gives this item> to say what it takes from them). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). If the item does not wait on them, write the line without the deferring word ahead of the id (\"see <board item 55>\"). Put file names, commands and code in backticks.",
+  "broad words: after, once"
+ ],
+ "next_unnamed: a bullet under a label": [
+  "next_unnamed: next line 'Status: half done' does not say who takes it (`Status:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a bullet under a named line": [
+  "accepted"
+ ],
+ "next_unnamed: a bullet with no named line above": [
+  "next_unnamed: next line '- a part' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a label": [
+  "next_unnamed: next line 'Status: the thing is half done' does not say who takes it (`Status:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a label with no space": [
+  "next_unnamed: next line 'Status:done' does not say who takes it (`Status:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a line of 90 characters is not": [
+  "next_unnamed: next line 'wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a line of 91 characters is cut": [
+  "next_unnamed: next line 'wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww...' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a name with no space": [
+  "next_unnamed: next line 'home-front:fix the thing' does not say who takes it (put a space after the colon (`home-front: fix …`): the name is read only when a space follows it): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a plain line under a named one": [
+  "next_unnamed: next line 'then ship it' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: a role after the name": [
+  "accepted"
+ ],
+ "next_unnamed: an indented line": [
+  "accepted"
+ ],
+ "next_unnamed: an outside party": [
+  "accepted"
+ ],
+ "next_unnamed: only the first such line is named": [
+  "next_unnamed: next line 'fix the thing' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: only the lines the write sets": [
+  "accepted"
+ ],
+ "next_unnamed: only the lines the write sets: one of them": [
+  "next_unnamed: next line 'fix the thing' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Blocked": [
+  "next_unnamed: next line 'Blocked: the thing is half done' does not say who takes it (`Blocked:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Done": [
+  "next_unnamed: next line 'Done: the thing is half done' does not say who takes it (`Done:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label FYI": [
+  "next_unnamed: next line 'FYI: the thing is half done' does not say who takes it (`FYI:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label N/a": [
+  "next_unnamed: next line 'N/a: the thing is half done' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Note": [
+  "next_unnamed: next line 'Note: the thing is half done' does not say who takes it (`Note:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Notes": [
+  "next_unnamed: next line 'Notes: the thing is half done' does not say who takes it (`Notes:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Progress": [
+  "next_unnamed: next line 'Progress: the thing is half done' does not say who takes it (`Progress:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Result": [
+  "next_unnamed: next line 'Result: the thing is half done' does not say who takes it (`Result:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Results": [
+  "next_unnamed: next line 'Results: the thing is half done' does not say who takes it (`Results:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Summary": [
+  "next_unnamed: next line 'Summary: the thing is half done' does not say who takes it (`Summary:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label TBD": [
+  "next_unnamed: next line 'TBD: the thing is half done' does not say who takes it (`TBD:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label To do": [
+  "next_unnamed: next line 'To do: the thing is half done' does not say who takes it (`To do:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Todo": [
+  "next_unnamed: next line 'Todo: the thing is half done' does not say who takes it (`Todo:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Update": [
+  "next_unnamed: next line 'Update: the thing is half done' does not say who takes it (`Update:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the label Updates": [
+  "next_unnamed: next line 'Updates: the thing is half done' does not say who takes it (`Updates:` is a label, not someone who takes the step: name the actor first (the step's result belongs on the project page)): start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_unnamed: the server's note and a lone mark": [
+  "accepted"
+ ],
+ "next_unnamed: the write leaves next alone": [
+  "accepted"
+ ],
+ "next_unnamed: the write sets next": [
+  "next_unnamed: next line 'fix the thing' does not say who takes it: start every line with `<name>: ` where name is Oliver, a session, the project's background agent or the outside party who takes the step (for example `Oliver: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks."
+ ],
+ "next_wait: a broad word after a negation": [
+  "accepted"
+ ],
+ "next_wait: a broad word twice is noted once": [
+  "accepted",
+  "broad words: when"
+ ],
+ "next_wait: a line of 90 characters is not": [
+  "next_wait: next line 'home-front: wait for wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: a line of 91 characters is cut": [
+  "next_wait: next line 'home-front: wait for wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww...' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: a negation": [
+  "accepted"
+ ],
+ "next_wait: a negation five words before": [
+  "next_wait: next line 'home-front: not one two three four wait for the vendor' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: a negation four words before": [
+  "accepted"
+ ],
+ "next_wait: a negation in brackets before a date": [
+  "next_wait: next line 'home-front: hold it (no rush) until Mar 20th' reads as a wait (until a date or item) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: a negation in brackets before wait for": [
+  "accepted"
+ ],
+ "next_wait: a negation in the clause before": [
+  "next_wait: next line 'home-front: no change needed, wait for the vendor' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: a second match with no negation": [
+  "next_wait: next line 'home-front: do not wait for the bank, wait for the vendor' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: another line of his": [
+  "next_wait: next line 'Oliver: which one to give until Dec 6th' reads as a wait (until a date or item) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: broad words are noted": [
+  "accepted",
+  "broad words: when, once, after, until"
+ ],
+ "next_wait: broad words beside a wait are not noted": [
+  "next_wait: next line 'home-front: wait for the vendor' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: in brackets inside brackets": [
+  "accepted",
+  "broad words: until"
+ ],
+ "next_wait: in brackets: after a release": [
+  "accepted",
+  "broad words: after"
+ ],
+ "next_wait: in brackets: once it lands": [
+  "accepted",
+  "broad words: once"
+ ],
+ "next_wait: in brackets: until a date": [
+  "accepted",
+  "broad words: until"
+ ],
+ "next_wait: in brackets: until a request merges": [
+  "accepted",
+  "broad words: until"
+ ],
+ "next_wait: in brackets: wait for": [
+  "next_wait: next line 'home-front: close the trial (wait for the vendor)' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: only the first pattern is named": [
+  "next_wait: next line 'home-front: blocked on the vendor, wait for the bank' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: only the first such line is named": [
+  "next_wait: next line 'home-front: wait for the vendor' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: the instance's own words": [
+  "next_wait: next line 'home-front: sit tight' reads as a wait (wait word (configured)) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: the instance's own words, not configured": [
+  "accepted"
+ ],
+ "next_wait: the item cannot be read": [
+  "accepted"
+ ],
+ "next_wait: the item waits": [
+  "accepted"
+ ],
+ "next_wait: the line made from his ask": [
+  "accepted"
+ ],
+ "next_wait: the server's note and a blank line": [
+  "accepted"
+ ],
+ "next_wait: the words in backticks": [
+  "accepted"
+ ],
+ "next_wait: the write leaves next alone": [
+  "accepted"
+ ],
+ "next_wait: the write sets next": [
+  "next_wait: next line 'home-front: wait until the vendor replies' reads as a wait (wait for / on / until) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: after a release": [
+  "next_wait: next line 'home-front: tag it after the release releases' reads as a wait (after X merges / releases) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: blocked by": [
+  "next_wait: next line 'home-front: blocked by the vendor' reads as a wait (blocked on / by) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: on hold": [
+  "next_wait: next line 'home-front: on hold' reads as a wait (\"on hold\" in next) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: once it lands": [
+  "next_wait: next line 'home-front: ship it once the fix lands' reads as a wait (once X lands / merges / replies) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: until a date": [
+  "next_wait: next line 'home-front: hold the branch until Mar 20th' reads as a wait (until a date or item) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: until a request merges": [
+  "next_wait: next line 'home-front: keep the branch until PR 12 merges' reads as a wait (until X merges / releases) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: waiting on": [
+  "next_wait: next line 'home-front: waiting on the vendor' reads as a wait (waiting on / for / until / to hear) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_wait: words: waits for": [
+  "next_wait: next line 'home-front: waits for the freeze' reads as a wait (waits for) on an alive item, and next is only the action someone takes now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "next_windows: a command for the wrong machine": [
+  "next_windows: next line: `ls -la /srv/demo` is bash for box-a, and Oliver's steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `ssh -t box-a '<command>'` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks"
+ ],
+ "next_windows: a command he is not asked to run": [
+  "accepted"
+ ],
+ "next_windows: a fenced block under his line": [
+  "filler (next)",
+  "next_windows: next line: `ls -la /srv/demo` is bash for box-a, and Oliver's steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `ssh -t box-a '<command>'` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks"
+ ],
+ "next_windows: a fenced block under no line": [
+  "accepted"
+ ],
+ "next_windows: a line of another session": [
+  "accepted"
+ ],
+ "next_windows: a line under his": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: a line under his, after a blank one": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: a line under his, indented by a tab": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: a name only a running session has ends it": [
+  "accepted"
+ ],
+ "next_windows: a name the roster read earlier holds ends it": [
+  "accepted"
+ ],
+ "next_windows: a running session with no name ends nothing": [
+  "next_windows: next line: a `! ` line (`! git push`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: an indented line under no line": [
+  "accepted"
+ ],
+ "next_windows: an outside party's line under his is his": [
+  "next_windows: next line: a `! ` line (`! git push`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: another session's line after his": [
+  "accepted"
+ ],
+ "next_windows: another session's line under his ends it": [
+  "accepted"
+ ],
+ "next_windows: his name and to": [
+  "next_windows: next line: `ls -la /srv/demo` is bash for box-a, and Oliver's steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `ssh -t box-a '<command>'` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks",
+  "next_unnamed"
+ ],
+ "next_windows: his name with a role": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: his own name under his line, when a session has it too": [
+  "next_windows: next line: a `! ` line (`! git push`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: only the first such line is named": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: only the lines the write sets: none of them": [
+  "accepted"
+ ],
+ "next_windows: only the lines the write sets: one of them": [
+  "next_windows: next line: a `! ` line (`! git push`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: the server's note in parentheses": [
+  "accepted"
+ ],
+ "next_windows: the write leaves next alone": [
+  "accepted"
+ ],
+ "next_windows: the write sets next": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "next_windows: you: names him": [
+  "next_windows: next line: a `! ` line (`! git pull`) is a command typed into a session's pane, and the board takes none; a command for Oliver is written \"In PowerShell:\" `ssh -t box-a '<command>'` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line"
+ ],
+ "no_end: a list": [
+  "accepted"
+ ],
+ "no_end: a state with no kind and a chase date": [
+  "accepted"
+ ],
+ "no_end: a state with no kind and no date": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived."
+ ],
+ "no_end: a time": [
+  "accepted"
+ ],
+ "no_end: an item the server delivered": [
+  "accepted"
+ ],
+ "no_end: an old ask_by with no kind": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived."
+ ],
+ "no_end: an old ask_by with no kind, and a wake this write gives": [
+  "accepted"
+ ],
+ "no_end: an old ask_by with no kind, left alone": [
+  "accepted"
+ ],
+ "no_end: an old ask_by with no kind, on an item": [
+  "no_end: <board item 700>'s wait on another item's close has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived (a backstop date does the same)."
+ ],
+ "no_end: an old ask_by with no kind, on an item with a wake": [
+  "accepted"
+ ],
+ "no_end: anchor: ask_by": [
+  "accepted"
+ ],
+ "no_end: anchor: no date": [
+  "no_end: <board item 700>'s wait on an anchor event has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived (a backstop date does the same). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "no_end: anchor: until": [
+  "accepted"
+ ],
+ "no_end: event: ask_by": [
+  "accepted"
+ ],
+ "no_end: event: no date": [
+  "no_end: <board item 700>'s wait on a fleet event has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived (a backstop date does the same). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "no_end: event: until": [
+  "accepted"
+ ],
+ "no_end: item: a wake": [
+  "accepted"
+ ],
+ "no_end: item: ask_by": [
+  "accepted"
+ ],
+ "no_end: item: no date": [
+  "no_end: <board item 700>'s wait on another item's close has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived (a backstop date does the same). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "no_end: item: until": [
+  "accepted"
+ ],
+ "no_end: relay: a wake": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "no_end: relay: a wake this write gives": [
+  "accepted"
+ ],
+ "no_end: relay: ask_by": [
+  "accepted"
+ ],
+ "no_end: relay: no date": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "no_end: relay: no date this write gives": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "no_end: relay: until": [
+  "accepted"
+ ],
+ "no_end: the write leaves wait_kind alone": [
+  "accepted"
+ ],
+ "no_end: the write sets wait_kind": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "owner_mover: a stored state of work in hand": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write Oliver's part in a next line that starts `Oliver:`."
+ ],
+ "owner_mover: his call": [
+  "accepted"
+ ],
+ "owner_mover: his call, by its state": [
+  "accepted"
+ ],
+ "owner_mover: his step": [
+  "accepted"
+ ],
+ "owner_mover: his step with no step": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: state your-step carries no step, so his item page shows no Your step and no ask. Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write Oliver's part in a next line that starts `Oliver:`."
+ ],
+ "owner_mover: on a create": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (or name it in needs) and write Oliver's part in a next line that starts `Oliver:`."
+ ],
+ "owner_mover: on a create, with a date": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (or name it in needs) and write Oliver's part in a next line that starts `Oliver:`. A date beside Oliver as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver, with the session that waits in needs (the ask and options stay on the item and come back as his call at the date; a park of 7 days or less needs his recorded words)."
+ ],
+ "owner_mover: the item stores a wake": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write Oliver's part in a next line that starts `Oliver:`. A date beside Oliver as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver, with the session that waits in needs (the ask and options stay on the item and come back as his call at the date; a park of 7 days or less needs his recorded words)."
+ ],
+ "owner_mover: the item waits": [
+  "accepted"
+ ],
+ "owner_mover: the item waits on a stored date": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write Oliver's part in a next line that starts `Oliver:`. A date beside Oliver as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver, with the session that waits in needs (the ask and options stay on the item and come back as his call at the date; a park of 7 days or less needs his recorded words)."
+ ],
+ "owner_mover: the owner is no mover": [
+  "accepted"
+ ],
+ "owner_mover: the write gives a date": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write Oliver's part in a next line that starts `Oliver:`. A date beside Oliver as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver, with the session that waits in needs (the ask and options stay on the item and come back as his call at the date; a park of 7 days or less needs his recorded words)."
+ ],
+ "owner_mover: the write leaves mover alone": [
+  "accepted"
+ ],
+ "owner_mover: the write sets mover": [
+  "owner_mover: <board item 700> would be left with Oliver as its mover but nothing for him to do: its state is doing, an agent's, so his item page shows no Your step and no ask. Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with ask=\"Decide: … · Recommend: … · Stakes: … · By: …\". Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write Oliver's part in a next line that starts `Oliver:`."
+ ],
+ "paste_unboxed: a line of another session": [
+  "accepted"
+ ],
+ "paste_unboxed: beside a command": [
+  "next_windows",
+  "paste_unboxed: next line: `demo@example.com` is a value Oliver is told to paste, enter or type, and it is not alone in backticks; put the value alone in backticks so it shows as a copy box (a name to click is not a value: write it in bold or plain, without backticks)"
+ ],
+ "paste_unboxed: only the first such line is named": [
+  "paste_unboxed: next line: `demo@example.com` is a value Oliver is told to paste, enter or type, and it is not alone in backticks; put the value alone in backticks so it shows as a copy box (a name to click is not a value: write it in bold or plain, without backticks)"
+ ],
+ "paste_unboxed: only the lines the write sets": [
+  "accepted"
+ ],
+ "paste_unboxed: the value in backticks": [
+  "accepted"
+ ],
+ "paste_unboxed: the write leaves next alone": [
+  "accepted"
+ ],
+ "paste_unboxed: the write sets next": [
+  "paste_unboxed: next line: `demo@example.com` is a value Oliver is told to paste, enter or type, and it is not alone in backticks; put the value alone in backticks so it shows as a copy box (a name to click is not a value: write it in bold or plain, without backticks)"
+ ],
+ "post_wake: a live session": [
+  "accepted"
+ ],
+ "post_wake: a wait with no stored kind": [
+  "post_wake: <board item 700>'s wait: the mover who takes it then, session home-lost, is a session whose pane is gone. Set mover=<Oliver, a live session or the project's background agent> (when it is unset, the first session in needs, else the project's builder or fallback agent, takes it)."
+ ],
+ "post_wake: every rule of a wait on a time": [
+  "alarm",
+  "second_mover",
+  "post_wake: <board item 700>'s wait: the mover who takes it then, session home-lost, is a session whose pane is gone. Set mover=<Oliver, a live session or the project's background agent> (when it is unset, the first session in needs, else the project's builder or fallback agent, takes it). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together).",
+  "snooze"
+ ],
+ "post_wake: him": [
+  "accepted"
+ ],
+ "post_wake: no one": [
+  "post_wake: <board item 700>'s wait: it names no mover to take it then (no session in needs, and no project builder or fallback agent). Set mover=<Oliver, a live session or the project's background agent> (when it is unset, the first session in needs, else the project's builder or fallback agent, takes it). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "post_wake: the write leaves mover alone": [
+  "accepted"
+ ],
+ "post_wake: the write sets mover": [
+  "post_wake: <board item 700>'s wait: the mover who takes it then, session home-lost, is a session whose pane is gone. Set mover=<Oliver, a live session or the project's background agent> (when it is unset, the first session in needs, else the project's builder or fallback agent, takes it). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "refusal/one-problem": [
+  "Refused: one thing is wrong."
+ ],
+ "refusal/two-problems": [
+  "Refused: 2 problems. (1) one thing is wrong. (2) another is."
+ ],
+ "second_mover: a background agent of another project": [
+  "second_mover: needs names more than one mover (session home-front, session home-beta-bg): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>."
+ ],
+ "second_mover: a session and a background agent of the project": [
+  "accepted"
+ ],
+ "second_mover: his call and a background agent of the project": [
+  "accepted"
+ ],
+ "second_mover: his call and a session": [
+  "second_mover: needs names more than one mover (decision plus session home-front): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>. Here that is the same call with needs=[\"decision\"] and then=\"session home-front\"."
+ ],
+ "second_mover: his call and two sessions": [
+  "second_mover: needs names more than one mover (decision plus session home-front, session home-stew): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>."
+ ],
+ "second_mover: his call in capitals and a session": [
+  "second_mover: needs names more than one mover (decision plus session home-front): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>. Here that is the same call with needs=[\"decision\"] and then=\"session home-front\"."
+ ],
+ "second_mover: one session": [
+  "accepted"
+ ],
+ "second_mover: only his call": [
+  "accepted"
+ ],
+ "second_mover: the instance allows more than one": [
+  "accepted"
+ ],
+ "second_mover: the write leaves needs alone": [
+  "accepted"
+ ],
+ "second_mover: the write names none": [
+  "second_mover: needs names more than one mover (decision plus session home-front): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>. Here that is the same call with needs=[\"decision\"] and then=\"session home-front\"."
+ ],
+ "second_mover: the write names one": [
+  "accepted"
+ ],
+ "second_mover: the write names two": [
+  "second_mover: needs names more than one mover (session home-front, session home-stew): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>."
+ ],
+ "second_mover: the write sets needs": [
+  "second_mover: needs names more than one mover (session home-front, session home-stew): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>."
+ ],
+ "second_mover: two sessions on a wait on an outside party": [
+  "second_mover: needs names more than one mover (session home-front, session home-stew): an item has one mover, and a second one in needs is a second mover. Keep needs to the one who moves it now and name who takes it after Oliver's answer or step in then=<session>."
+ ],
+ "snooze: a basis": [
+  "accepted"
+ ],
+ "snooze: a basis for another date": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: a date 365 days out": [
+  "snooze: <board item 700> waits on a time (until 2100-03-02) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends 2100-03-02\"."
+ ],
+ "snooze: a date alone": [
+  "accepted"
+ ],
+ "snooze: a date and a hold in this write": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends 2099-03-05\"."
+ ],
+ "snooze: a date at the cap": [
+  "snooze: <board item 700> waits on a time (until 2099-03-09) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-09\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: a date past 365 days": [
+  "snooze: <board item 700> waits on a time (until 2100-03-02) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). A basis stands for a date at most 365 days out, and this date (2100-03-02) is further: set a nearer one."
+ ],
+ "snooze: a date past the cap": [
+  "snooze: <board item 700> waits on a time (until 2099-03-09) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends 2099-03-09\"."
+ ],
+ "snooze: a date stored earlier": [
+  "accepted"
+ ],
+ "snooze: a date that cannot be read": [
+  "snooze: <board item 700> waits on a time (until soon) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends soon\"."
+ ],
+ "snooze: a hold with a date under the cap": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends 2099-03-05\"."
+ ],
+ "snooze: a hold with a wake": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends 2099-03-05\"."
+ ],
+ "snooze: a hold with a wake, on a stored date": [
+  "accepted"
+ ],
+ "snooze: a stored time wait keeps its basis": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot). To keep the park, send the same call again with wait_basis=\"<what the window collects> ends 2099-03-05\"."
+ ],
+ "snooze: a wait on a time with no date": [
+  "accepted"
+ ],
+ "snooze: a wake on a wait of another kind": [
+  "accepted"
+ ],
+ "snooze: his words are 80 characters": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). His recorded words (\"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\") were found, but they name no wait or date: a quote counts when it parks, waits or says until, or names a date or a time (a weekday, a day or month, tomorrow, next week, in N days, N days from now, an hour, an ISO date, or the instance's own words for these in [keywords.dates] and [keywords.waiting]). Pass the sentence of his that says when. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words are long": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). His recorded words (\"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww…\") were found, but they name no wait or date: a quote counts when it parks, waits or says until, or names a date or a time (a weekday, a day or month, tomorrow, next week, in N days, N days from now, an hour, an ISO date, or the instance's own words for these in [keywords.dates] and [keywords.waiting]). Pass the sentence of his that says when. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words in the instance's own language: day_suffix": [
+  "accepted"
+ ],
+ "snooze: his words in the instance's own language: hour_suffix": [
+  "accepted"
+ ],
+ "snooze: his words in the instance's own language: month_suffix": [
+  "accepted"
+ ],
+ "snooze: his words in the instance's own language: week_suffix": [
+  "accepted"
+ ],
+ "snooze: his words in the instance's own language: weekday_suffix": [
+  "accepted"
+ ],
+ "snooze: his words name a number that is no date": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). His recorded words (\"look into item 66 please\") were found, but they name no wait or date: a quote counts when it parks, waits or says until, or names a date or a time (a weekday, a day or month, tomorrow, next week, in N days, N days from now, an hour, an ISO date, or the instance's own words for these in [keywords.dates] and [keywords.waiting]). Pass the sentence of his that says when. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words name no wait": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). His recorded words (\"please look into it\") were found, but they name no wait or date: a quote counts when it parks, waits or says until, or names a date or a time (a weekday, a day or month, tomorrow, next week, in N days, N days from now, an hour, an ISO date, or the instance's own words for these in [keywords.dates] and [keywords.waiting]). Pass the sentence of his that says when. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: a step he did": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): kind acted is proof that he did a step, not his words). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: another tag": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Noted): its tag is Noted, and only Acked-by records his words for a wait). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: at the cap": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): it was not recorded for this date). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: for another date": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): it was not recorded for this date). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: no time": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): it was not recorded for this date). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: older than the cap": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): its message is older than 7 days). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: unchecked": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): it was stored unchecked (the transcript could not be read), and a wait needs words checked against a transcript). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent and not recorded: unchecked, with why": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). The said entries of this call were not recorded as his words (said[0] (Acked-by): it was stored unchecked (no such message), and a wait needs words checked against a transcript). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), session: the session he typed it in}] with a message from the last 7 days, or ask him to answer on the item. A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words were sent, none readable": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: his words: a park word of another language": [
+  "accepted"
+ ],
+ "snooze: his words: counts days": [
+  "accepted"
+ ],
+ "snooze: his words: names a day": [
+  "accepted"
+ ],
+ "snooze: his words: parks": [
+  "accepted"
+ ],
+ "snooze: no cap on this instance": [
+  "snooze: <board item 700> waits on a time (until 2100-04-06) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2100-04-06\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "snooze: the write leaves wait_kind alone": [
+  "accepted"
+ ],
+ "snooze: the write sets wait_kind": [
+  "snooze: <board item 700> waits on a time (until 2099-03-05) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"2099-03-05\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+ ],
+ "wait_input: anchor: a kind, on a stored date": [
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool) and the event it expects: wait_event=<what you expect there>. To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: anchor: a state with no kind": [
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: the event it expects: wait_event=<what you expect there>. To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason.",
+  "no_end"
+ ],
+ "wait_input: anchor: a state with no kind, on a stored date": [
+  "accepted"
+ ],
+ "wait_input: anchor: both": [
+  "accepted"
+ ],
+ "wait_input: anchor: neither the anchor nor the event": [
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool) and the event it expects: wait_event=<what you expect there>. To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: anchor: no anchor": [
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool). To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: anchor: no event": [
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: the event it expects: wait_event=<what you expect there>. To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: anchor: none scoped to the item": [
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool). To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: anchor: one scoped to the item": [
+  "accepted"
+ ],
+ "wait_input: event: no event the fleet reports": [
+  "wait_input: <board item 700> waits on a fleet event but its input is missing: wait_event 'whenever it happens' is not an event the server watches. Pass one of: pr_released <owner/repo#n> | pr_merged <owner/repo#n> | recycle [<machine>] | fleet_op <verb | any | many> [<machine>] | job_ok <name> | box_online <machine> | item_answered <item id> (the decision item whose answer ends the wait) (wait_event=<the event>). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: event: one the fleet reports": [
+  "accepted"
+ ],
+ "wait_input: every rule of a wait on another thing": [
+  "alarm",
+  "second_mover",
+  "wait_input: <board item 700> waits on an anchor event but its input is missing: an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool) and the event it expects: wait_event=<what you expect there>. To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together).",
+  "post_wake",
+  "no_end"
+ ],
+ "wait_input: item: a state with no kind": [
+  "wait_input: <board item 700> waits on another item's close but its input is missing: an item wait names the items it waits after: after=[\"board#N\"]."
+ ],
+ "wait_input: item: a state with no kind, on a stored date": [
+  "wait_input: <board item 700> waits on another item's close but its input is missing: an item wait names the items it waits after: after=[\"board#N\"]."
+ ],
+ "wait_input: item: none named": [
+  "wait_input: <board item 700> waits on another item's close but its input is missing: an item wait names the items it waits after: after=[\"board#N\"]. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: item: one named": [
+  "accepted"
+ ],
+ "wait_input: list": [
+  "accepted"
+ ],
+ "wait_input: relay: a close kept with another check": [
+  "wait_input: <board item 700> waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>.",
+  "no_end"
+ ],
+ "wait_input: relay: a delivery with no close kept": [
+  "wait_input: <board item 700> waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>.",
+  "no_end"
+ ],
+ "wait_input: relay: a party": [
+  "accepted"
+ ],
+ "wait_input: relay: a state with no kind": [
+  "wait_input: <board item 700> waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>."
+ ],
+ "wait_input: relay: a state with no kind, on a stored date": [
+  "accepted"
+ ],
+ "wait_input: relay: an item the server delivered": [
+  "accepted"
+ ],
+ "wait_input: relay: no party": [
+  "wait_input: <board item 700> waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>. If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: the write leaves wait_kind alone": [
+  "accepted"
+ ],
+ "wait_input: the write sets wait_kind": [
+  "wait_input: <board item 700> waits on a time but its input is missing: a time wait needs its date: until=YYYY-MM-DD with wait_kind=\"time\" (a verifying state's end date is its until). If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
+ ],
+ "wait_input: time: a parked state": [
+  "wait_input: <board item 700> waits on a time but its input is missing: a time wait needs its date: until=YYYY-MM-DD with wait_kind=\"time\" (a verifying state's end date is its until)."
+ ],
+ "wait_input: time: a recycle": [
+  "accepted"
+ ],
+ "wait_input: time: with its date": [
+  "accepted"
+ ],
+ "work_wait: a line of 90 characters is not": [
+  "work_wait: work line 'waiting for wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww' reads as a wait (waiting on / for / until / to hear) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: a line of 91 characters is cut": [
+  "work_wait: work line 'waiting for wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww...' reads as a wait (waiting on / for / until / to hear) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: a negation": [
+  "accepted"
+ ],
+ "work_wait: its own tests": [
+  "accepted"
+ ],
+ "work_wait: its own tests, at a time": [
+  "work_wait: work line 'waiting for the 09:00 tests, which end in the morning' reads as a wait (in the morning) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: only the first such line is named": [
+  "work_wait: work line 'waiting for the bank' reads as a wait (waiting on / for / until / to hear) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: the instance's own words": [
+  "work_wait: work line 'the copy runs until dawn' reads as a wait (overnight) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: the instance's own words leave the others": [
+  "work_wait: work line 'the nightly copy' reads as a wait (nightly / next run) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: the instance's own words, not configured": [
+  "accepted"
+ ],
+ "work_wait: the item cannot be read": [
+  "accepted"
+ ],
+ "work_wait: the item waits": [
+  "accepted"
+ ],
+ "work_wait: the second line": [
+  "work_wait: work line 'waiting for the vendor' reads as a wait (waiting on / for / until / to hear) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: the write leaves work alone": [
+  "accepted"
+ ],
+ "work_wait: the write sets work": [
+  "work_wait: work line 'waiting for the vendor to reply' reads as a wait (waiting on / for / until / to hear) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words in backticks, a fenced block and a blank line": [
+  "accepted"
+ ],
+ "work_wait: words: in the morning": [
+  "work_wait: work line 'it ends in the morning' reads as a wait (in the morning) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words: nightly": [
+  "work_wait: work line 'the nightly copy' reads as a wait (nightly / next run) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words: once the run": [
+  "work_wait: work line 'reading the log once the run is over' reads as a wait (once / after the run) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words: overnight": [
+  "work_wait: work line 'the copy runs overnight' reads as a wait (overnight) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words: tomorrow": [
+  "work_wait: work line 'the copy ends tomorrow' reads as a wait (tomorrow / tonight) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words: until a time": [
+  "work_wait: work line 'reading until 09:00' reads as a wait (until a time or day) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: words: waiting on a day": [
+  "work_wait: work line 'waited for the morning' reads as a wait (waiting on a time or day) on an alive item, and a work line says what is done now. Either set the wait itself (until=YYYY-MM-DD with wait_kind=\"time\" and its reason: Oliver's words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks."
+ ],
+ "work_wait: work in hand": [
+  "accepted"
+ ]
+}

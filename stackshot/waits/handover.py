@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from stackshot.model import steps as _steps
 from stackshot.waits import builderless as _bl
+from stackshot.model.schema import NEEDS_KINDS
 
 KEY = "handover"
 SESSION, FRONT, OWNER, OTHER = "session", "front", "owner", "other"       # what kind_of(name) answers
@@ -80,7 +81,7 @@ def skip_reason(meta: dict[str, Any], mover: str, same: Callable[[str, str], boo
         return "parked"
     if decision:
         return f"its needs name a decision: it waits on {owner}"
-    others = [x for x in needs if x.lower() not in ("decision", "external") and not (mover and same(x, mover))]
+    others = [x for x in needs if x.lower() not in NEEDS_KINDS and not (mover and same(x, mover))]
     return f"its needs name {', '.join(label(x) for x in others)}, not its mover" if others else ""
 
 

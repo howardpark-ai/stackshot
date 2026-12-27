@@ -33,6 +33,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.store import _load_open
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import meta_of
 
 FIELDS = ("item", "consent", "verdict", "summary", "sender")
 VERDICTS = ("flag", "notice")
@@ -72,7 +73,7 @@ def _refused(why: str, status: int = 400) -> tuple[int, dict[str, Any]]:
 
 def _flag(gid: str, it: dict[str, Any], what: str) -> tuple[bool, str]:
     """Mark the item's personal-source wait arrived, under the item lock. → (done, why not)."""
-    meta = it.get("metadata") or {}
+    meta = meta_of(it)
     own = lambda a: _anc.reads_own_account(_watching.anchor_key(str(a)))      # noqa: E731
     out: dict[str, list[tuple[str, dict[str, Any], str]]] = {}
     if _watch.paused():
@@ -125,7 +126,7 @@ def cross(machine: str, body: dict[str, Any], words: Callable[..., str]) -> tupl
             it = None
         if it is None:
             return _refused(f"{gid_raw} is not an open item", 404)
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         c = _consent.of(meta)
         if c is None or _id(c["item"]) != gid or _id(cid) != gid:
             print(f"consent: {gid}: a verdict named consent {cid[:40]!r}, which is not on this item: refused", file=sys.stderr, flush=True)

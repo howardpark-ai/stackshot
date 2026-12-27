@@ -58,6 +58,7 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
 
 
 def _filing_tick() -> "dict[str, Any] | None":
@@ -1088,7 +1089,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
         except Exception:  # noqa: BLE001  — a record that cannot be read: no front agent is told this tick
             marks = None
         held = set(skip)
-        rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(items[g].get("metadata") or {}, now, False))]
+        rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(meta_of(items[g]), now, False))]
     if not rows:
         return []
     done: list[str] = []
@@ -1202,7 +1203,7 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
         try:
             with _writes.ITEM_LOCK:
                 item = _svcstore._load(gid)
-                if item.get("status") != "open":
+                if not is_open(item):
                     continue
                 meta = item.setdefault("metadata", {})
                 rec = meta.get("folded_tell") if isinstance(meta.get("folded_tell"), dict) else {}
@@ -1257,7 +1258,7 @@ def _anchored_check() -> "Callable[[str, dict[str, Any]], bool]":
         try:
             if "anchors" not in cells:
                 cells["anchors"] = _anc.load()
-            return bool(_item_read._scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, cells["anchors"]))
+            return bool(_item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"]))
         except Exception:  # noqa: BLE001
             return True
     return anchors_of
@@ -1351,7 +1352,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             continue
     def pass_line(moved_n: int) -> None:      # one line per pass: at most one per balance_minutes, at once when something moved or the builders read changed
         try:
-            scope = [g for g, it in items.items() if it.get("status") == "open" and (m := _hi._ac._item_view(items, g)[3]) and is_builder(m)]
+            scope = [g for g, it in items.items() if is_open(it) and (m := _hi._ac._item_view(items, g)[3]) and is_builder(m)]
             line = f"balance: pass: open {len(scope)}, queued {len([g for g in behind if g in scope])}, due {len(rows)}, moved {moved_n}, builders [{', '.join(names)}]"
             _balance_log_once("", "pass:" + ",".join(names), now, line, every=max(minutes, 0.0) * 60.0, force=moved_n > 0)
         except Exception:  # noqa: BLE001
@@ -1419,7 +1420,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                     ok = bool(_handoff.handoff_exec([st], now, verify=False, recheck=still))
                 except Exception as e:  # noqa: BLE001  — a send after the save failed: the move itself was made when the item carries this pass's record
                     print(f"balance: {gid} sending after the move failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-                    ok = (((_svcstore._load(gid).get("metadata") or {}).get(_hi.BALANCE_KEY) or {}).get("at") == now)
+                    ok = (((meta_of(_svcstore._load(gid))).get(_hi.BALANCE_KEY) or {}).get("at") == now)
                 if not ok:
                     continue
                 moved.append(gid)

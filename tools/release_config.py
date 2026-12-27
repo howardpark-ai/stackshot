@@ -52,7 +52,7 @@ SCHEMA = (
     ("session", "recycle_cmd", STR, ""),
     ("session", "notice_cmd", STR, ""),
     ("snapshot_mend", "enabled", BOOL, True),   # read by release.sh; a file without the key keeps the mend on, as before the switch existed
-    ("snapshot_mend", "path", STR, "tests/tool_text.snapshot.json"),
+    ("snapshot_mend", "path", STR, "tests/tool_text.snapshot/"),
     ("snapshot_mend", "list", STR, ""),   # the file of main that lists the generated files: a conflict in those alone takes main's copies; "" = stackshot's own generators
     ("warm", "cmd", STR, "python3 tests/suitemap.py warm"),   # release.sh reads whether it is empty ("" = no warm run); a file without the key keeps the warm run on, as before the switch existed
 )

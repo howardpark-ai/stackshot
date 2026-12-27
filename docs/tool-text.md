@@ -5,7 +5,7 @@ The gates on the text that tools show to a model.
 ## The tool-text gates
 
 The owner's rule: **a tool's text changes in the same release as the tool.** What a session learns a stackshot tool from (its name, its parameters, its
-description, the fixed labels of the lines it returns) is kept in one committed file, `tests/tool_text.snapshot.json`, and four gates keep a PR from changing
+description, the fixed labels of the lines it returns) is kept in one committed folder, `tests/tool_text.snapshot/` (one file per tool, the rest in `_connector.json`), and four gates keep a PR from changing
 the tool and leaving the text behind. The first three are deterministic checks that CI runs; the fourth is a read by the builder's reviewer subagent before the merge. **No model call runs in a PR check**, and no CI job signs in to AWS.
 
 1. **The snapshot** (`tests/run-suite tool_text`). The suite fails when the live registry differs from the snapshot, prints a readable diff (the words that
@@ -24,11 +24,11 @@ the tool and leaving the text behind. The first three are deterministic checks t
 4. **The reviewer's read, before the merge** (no CI job; `tools/text_check.py`). The touched-tool check sees that a body changed, not whether the words still say what the code now
    does, and a script cannot judge that. So before merging a PR that changes **a tool's parameters or text, a help text, or a skill or rulebook line that names a command**
    (the changes that make an agent learn a command wrongly), the fresh reviewer subagent of item 4 in *The branch model* reads that text and checks it against the change: for a tool, the description,
-   each parameter and the labels of the returned lines in `tests/tool_text.snapshot.json` against the diff; for a CLI, its help and the usage a wrong call prints; for a skill or a rulebook line,
+   each parameter and the labels of the returned lines in `tests/tool_text.snapshot/` against the diff; for a CLI, its help and the usage a wrong call prints; for a skill or a rulebook line,
    the line against the command it names. A mismatch is a finding, and the builder fixes the text and refreshes the snapshot (`python3 tools/tool_text.py update`) or says why the text is still true. **Small changes are skipped**:
    comments, docs, a one-line config change, a refactor that leaves every sentence and label as it was (the PR body's `tool-text: unchanged: <why>` line of gate 3 says so).
    To gather what the reviewer reads for a PR, run **`python3 tools/text_check.py pack --base <sha> --head <sha>`** by hand (or `--base origin/main --head <branch>`): it prints the tools the change reaches (a text file reaches the tool of its module, `shared.md` all of them), the functions and text files
-   with a changed body, whether the PR changed the snapshot, the reached tools' text from the snapshot at the head (whole tools only: when they pass the size cap together, a tool that does not fit is left out and named in one line, never cut in the middle; the line says that the omitted tool's text is in `tests/tool_text.snapshot.json` and that `--max-text-chars` raises the pack's limit for that run) and the diff of the watched files (hunks of the changed functions first), or one
+   with a changed body, whether the PR changed the snapshot, the reached tools' text from the snapshot at the head (whole tools only: when they pass the size cap together, a tool that does not fit is left out and named in one line, never cut in the middle; the line says that the omitted tool's text is in `tests/tool_text.snapshot/` and that `--max-text-chars` raises the pack's limit for that run) and the diff of the watched files (hunks of the changed functions first), or one
    `nothing to read: <why>` line. The script uses the standard library only, calls no model, needs no AWS credentials, and **no workflow runs it**; `tests/run-suite text_pack` tests it. There is no switch, no repository variable and no
    PR-body escape line for this read: the reviewer's finding is answered in the PR.
 

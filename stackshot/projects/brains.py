@@ -1,10 +1,5 @@
 """brains.py — which notes brain holds a project page, and how stackshot reads and writes it.
 
-Every project page used to live in one brain: the server read it from the local git copy at `[paths] brain` and wrote it
-through the gbrain CLI. An instance may now name more brains in `[[brains]]` (stackshot.example.toml). Each one is reached the
-same two ways as the first: a local git copy of its own (read only for stackshot, but for page_upstream's fetch into a ref of its own: another process keeps it in sync) and the
-gbrain CLI run with that brain's home folder (environment GBRAIN_HOME=<home>, which carries the CLI's own sign-in).
-
     for_key("projects/acme-x")   → the Brain that holds the page (the default brain when no [[brains]] entry names it)
     file("projects/acme-x")      → <that brain's copy>/projects/acme-x.md
     problem(brain)               → "" when its copy can be read; else why not (missing, not a usable git copy, or not synced for stale_hours)
@@ -19,48 +14,10 @@ gbrain CLI run with that brain's home folder (environment GBRAIN_HOME=<home>, wh
     warn_once(brain, why, what)  → one stderr line per outage, naming the brain (fail open: the caller carries on); the state is per brain
     clear(brain, what)           → a read works again; when no read of the brain fails any more, one stderr line says it is back
 
-With no `[[brains]]` every slug resolves to the default brain, whose copy is `[paths] brain`, whose home is `[gbrain] home` (unset:
-the CLI's own default, so its environment is not touched) and whose mirror is `[gbrain] mirror_url`: exactly the behavior from
-before. The default brain never fails open here: its checks stay as they were. Once a second brain is configured, the default brain needs its
-`home` too: with none, its CLI calls are refused (cli_refusal), because the CLI would run on whichever brain its own home holds. A second brain whose copy is missing or stale, or
-whose CLI call fails, never blocks the board: the readers skip its pages for the run and say so. The state is per brain, in the memory of each
-process: the first failed read of an outage prints one warning (warn_once), every further failure of that brain stays silent, and when the last
-failing read works again (clear) one line says the brain is back. A long-lived process such as the server says it once per outage; the page hook
-starts a new process for every prompt, so it says so at each prompt while the outage lasts.
-A copy that exists but is not a usable copy (no `.git`, or no page in any page folder: an unmounted mount point, a clone in progress) is
-as good as missing. A second brain with no `home` is not reached through the CLI at all: a read or a write for its slugs is refused (the CLI would run on the
-default brain's home and return or take that brain's page), see cli_refusal; a refused read is a page that could not be read.
-
-A brain marked `shared = true` (a `[[brains]]` entry's own key; `[gbrain] shared = true` for the default brain) holds pages of people other than the board's owner:
-stackshot writes nothing of its board onto them. Every write the page store makes for such a page (a Current-state edit, a timeline line, a new page, the
-project lines' copy of the record) is refused with a line that names the mark (shared_refusal), and a page of it owes no page update to a session. Reads are not touched.
-
-A remote brain's CLI also needs its OAuth client secret (GBRAIN_REMOTE_CLIENT_SECRET). The entry's optional `secret_file` is a path (~ allowed)
-to a file holding it: a JSON file with a `client_secret` key, or a plain file whose first non-empty line is the secret, taken literally (a quoted string is not unwrapped). The file must be a regular file of at most
-SECRET_MAX_BYTES, opened once: that descriptor decides the kind, the mode and the content. The server reads it at each
-CLI call for that brain and sets the variable in the child's environment only: never in its own, never in a log, a note, an error message
-or the client config (the path may be named, the value and the file's content never). A file readable by group or others (mode & 0o077)
-is refused, by config.notes at load and again at the call; a file that cannot be read, is empty, has no `client_secret` or holds an unusable one
-(shorter than 16 characters, or with a control character) refuses the CLI call for that brain (cli_refusal: a note naming the path and the reason,
-once per outage), which fails open as any other outage. The child's environment never inherits the variable from the server's: prepare() removes it
-first and sets it only from the brain's own file, in the one read that also decides the refusal.
-The default brain may be a thin client of a remote gbrain too: `[gbrain] secret_file` is read by the same rules (the same secret(), the same refusal line
-naming the path and the reason, the same warn_once/clear), together with `[gbrain] home`. A default brain with no `secret_file` is exactly as before (no secret
-passed, the parent's variable removed). A `secret_file` with no `home` is not refused (the smaller choice: the CLI's own default home may itself be a thin client);
-the refusal for no `home` beside a second brain stays and comes first.
-
-A slug belongs to a [[brains]] entry when it is one of its `slugs` (a page key, or a bare slug read in the first [pages] dir) or a
-page under one of them, or when it starts with one of its `prefixes` (plain string prefixes of the page key, e.g. "projects/beta-").
-The first entry that matches wins. Read at each use (config.get), so a reload applies it.
-
-A page that exists in no brain yet starts in the default brain unless a [[brains]] entry says otherwise, with two optional keys:
-`new_prefixes` (plain string prefixes of the page key, e.g. "projects/beta-"; end each in "-" or "/") and `keep` (fragments: a page key that
-contains one of them stays in the default brain; `keep` wins over `new_prefixes`). A page key that starts with a `new_prefixes` entry, matches
-no `slugs` or `prefixes` entry, contains none of that entry's `keep` fragments and exists in no brain's local copy (neither the page nor a page
-it is a sub-page of) is routed to that entry's brain: the page is created there, and every later read and write on the server box finds it there (a client box gets no `new_prefixes`). A page that
-exists elsewhere is routed exactly as before (a page of the default brain stays in it; a page seen in the entry's own copy is found there).
-The first entry whose `new_prefixes` match wins. `new_prefixes` never moves a page, it only decides where an absent one starts. The default brain's copy must be usable (there, a git copy holding pages), or every page stays with the default brain.
-Stdlib only."""
+A second brain fails open: one whose copy is unusable or whose CLI call fails never blocks the board. The client secret of a
+brain's `secret_file` goes to the child's environment only, never to a log, a note or an error message.
+Routing, shared brains, failing open and secrets: docs/second-brains.md. Stdlib only.
+"""
 from __future__ import annotations
 
 import errno

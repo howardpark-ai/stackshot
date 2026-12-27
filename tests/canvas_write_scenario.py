@@ -445,7 +445,7 @@ finally:
         _gh_cfg["issues_letter"] = _had_letter
 
 # ---------------------------------------------------------------- 10. the standby, and two writers
-_ro._RO = True
+_ro._reload_for_test(True)
 try:
     check("standby: read still answers", "read" in call(action="read", number=n_r, version=first_id))
     before = files()
@@ -458,7 +458,7 @@ try:
     check("standby: nothing written", files() == before)
     check("standby: list still answers", "canvas/1" in call(action="list"))
 finally:
-    _ro._RO = False
+    _ro._reload_for_test(False)
 
 got, errs = [], []
 def worker(i):

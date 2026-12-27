@@ -22,6 +22,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.model import steps as _steps
 from stackshot.model.work import TEXT_MAX
 from stackshot.service import watching as _watching
+from stackshot.model.item import is_open, meta_of
 
 MAX_URLS = 5      # the most pull URLs one write registers
 _PULL = re.compile(r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)(?![0-9A-Za-z])")
@@ -75,10 +76,10 @@ def shorthands(pairs: list[tuple[str, bool]], urls: list[str]) -> list[str]:
 
 def note(gid: str, item: dict[str, Any], add: Callable[[str, list[str], list[str]], Any], keeper: str = "") -> str:
     """The reply lines (each led by a newline) of a write that leaves an open item whose open step or work line names a pull request; "" when there are none, the item is closed or nothing can be read."""
-    if item.get("status") != "open" or not gid:
+    if not is_open(item) or not gid:
         return ""
     try:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         texts = open_texts(meta, keeper)
         urls = pull_urls(texts)
         lines = [f'no anchor for "PR {n}": write its full pull URL in the step to get one' for n in shorthands(texts, urls)]
