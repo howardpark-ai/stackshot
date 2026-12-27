@@ -760,7 +760,6 @@ def part_refusal_report():
 
     # the reply: a combined reply never asks for the whole write again
     n_desc = ("description-bullet", "1 description bullet over 120 characters was split at the end of a sentence into shorter bullets, no word changed")
-    n_wake = ("wake", "wake 2026-11-09T08:00:00Z read as 2026-11-09T12:00 +04")
     n_subj = ("subject-prefix", "prefix put")
     only_desc, only_subj, both = CL.reply_note([n_desc]), CL.reply_note([n_subj]), CL.reply_note([n_desc, n_subj])
     check("8 reply: a description split alone invites no resend, a subject fix alone does", "send it again" not in only_desc and "send it again as you want it" in only_subj, (only_desc, only_subj))
