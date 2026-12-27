@@ -6,7 +6,7 @@ only counts, so the owner and the audit can see what the guards would refuse on 
 waiting.py, and the session registry, the fleet heartbeats and the project registry through the same modules the server uses), so the server, tools/model_guard_report.py and
 the tests share one copy.
 
-The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers, work_wait and the ASKED rows of the decision gates, rows too, are not in GUARDS: the report does not count them):
+The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers, work_wait and the CALLED rows of the gates, rows too, are not in GUARDS: the report does not count them):
   mover          an alive item names a mover who is the owner, a live session or the project's background agent (model.derive's defaults fill an unnamed one)
   wait_input     a wait names its input: a time its wake, an anchor the anchor and the event, an item the items it waits after, a relay the event, an event wait the fleet event (event_waits.py)
   post_wake      …and a post-wake mover who passes the same test as a mover (defaults count)
@@ -1001,7 +1001,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # ---------------------------------------------------------------------------------------------------------------- the write rules: one table
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
-# item as the write leaves it. Last the decision gates' sentences, which no `check` runs: their finders are in decision_gates, which raises each when a create or an update calls it (asked_refusal). This module does not import decision_gates: the
+# item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
 # client reads this table with the standard library alone. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
@@ -1046,20 +1046,20 @@ class Found(NamedTuple):
 
 class Rule(NamedTuple):
     key: str
-    find: "Callable[[Write], Iterator[Found]] | None"      # one Found per thing broken; None in an ASKED row, whose finder is its gate's, in decision_gates
+    find: "Callable[[Write], Iterator[Found]] | None"      # one Found per thing broken; None in a CALLED row, whose finder is its gate's
     say: "str | dict[str, str]"      # the refusal, a str.format template; a dict holds one per Found.variant
-    on: str = ""                     # "" a text rule; ASKED a decision gate; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
+    on: str = ""                     # "" a text rule; CALLED a gate's row; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
 
 
-ASKED = "asked"
+CALLED = "called"
 
 
 def _sentence(rule: Rule, slots: dict[str, Any], variant: str) -> str:
     return (rule.say[variant] if variant else rule.say).format(**slots)
 
 
-def asked_refusal(key: str, slots: dict[str, Any], variant: str) -> str:
-    """The refusal of the ASKED row `key`, its sentence filled with what the gate found."""
+def gate_refusal(key: str, slots: dict[str, Any], variant: str = "") -> str:
+    """The refusal of the CALLED row `key`, its sentence filled with what the gate found."""
     return "Refused: " + _sentence(next(r for r in rules() if r.key == key), slots, variant)
 
 
@@ -1392,6 +1392,65 @@ _SAY_OWN_ACTION = {
 }
 
 
+# ---------------------------------------------------------------------------------------------------------------- the field and member gates' sentences
+_SAY_SUBJECT = {
+    "empty": "the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words.",
+    "long": ("the subject is {n} characters and the limit is {limit}. Reword it short (a title names the work in a few words, not a clipped sentence): "
+             "the detail goes in the description bullets (and the project page's timeline)."),
+    "cut": "the subject ends in \"...\" or an ellipsis, so it reads as cut. Reword it as a whole short title{at_most}; the rest of the thought goes in the description bullets.",
+}
+_SAY_RECYCLE_ITEM = ("a recycle is not an item. Flag the item whose change needs it: update(<item>, recycle=true), with the "
+                     "after-recycle check as its next; when no item covers the change, {when_idle}")
+_DESC_FIX = ("write short `- ` bullets, one fact each (at most {max_lines} lines of {line_max} characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); "
+             "details go on the project page")
+_DESC_LONG = "{field} bullet is {n} characters, the limit is {line_max} (a link's URL does not count): \"{line}\"; the server splits a long bullet "
+_SAY_DESCRIPTION_FORM = {
+    "lines": ("{field} has {n} lines, the limit is {max_lines}: cut {over} (merge related facts into one bullet, or move detail to the project page); "
+              "accepted form: `- Goal: <the result you want>` then short `- ` bullets, one fact each, at most {line_max} characters, {max_lines} lines in all, nested ones counted"),
+    "marker": "{field} line is not a `- ` bullet: \"{line}\"; " + _DESC_FIX,
+    "long_past_cap": (_DESC_LONG + "by itself while the result stays within "
+                      "{max_lines} lines, and here it would make {made}: cut {cut} line{s} (merge or drop facts, shorten the long bullets, or move detail to the project page) and send the call again; "
+                      "the longest: {longest}: shorten, merge or cut these first; " + _DESC_FIX),
+    "long": (_DESC_LONG + "at a sentence end or a space by itself, "
+             "and could not split this one (no ordinary space to cut at within a line: a word or link longer than a line, or text spaced only with non-breaking or wide spaces; a bullet with lines indented under it, "
+             "or more than {max_lines} lines once split); " + _DESC_FIX),
+}
+_SAY_DESCRIPTION_TOKEN = ("description contains {token!r} — a description is the live state, never a changelog, so {token!r} may not appear anywhere in it, in any case, even inside a longer word: \"{line}\". "
+                          "Write the state instead, e.g. `- PR 12 is merged and live`, not `- Done: PR 12 merged`")
+_GOAL = "the description must open with its goal, and {saw}."
+_GOAL_FORM = (" The subject names the work that closes the item and the first bullet the finished outcome it reaches: `- Goal: <the result you want, in a sentence>`; "
+              "a symptom, a cause or a trigger goes in a later bullet that opens `Problem:`. "
+              "Example: the symptom title “X fails when Y” becomes the task title “Make X work when Y”, with `- Goal: X works when Y` as the first bullet "
+              "and `- Problem: X fails when Y` as the second. `Goal:` is case-sensitive and sits right after the dash.{retry}")
+_SAY_GOAL = {
+    "plain": _GOAL + _GOAL_FORM,
+    "example": (_GOAL + " Send the description again with that bullet as the goal:\n{example}\n"
+                "If that bullet names a symptom, a cause or a trigger, write the finished outcome as the goal and move the bullet to a later bullet that opens `Problem:`." + _GOAL_FORM),
+}
+_SAY_BARE_URL = ("{field} has a bare URL ({url}) and the page may not draw it as a link. Write it as `[words](url)`, the words saying what the link opens "
+                 "(a URL in a code span or a fenced block is fine)")
+_SAY_BARE_BOARD_ID = ("{field} writes the item as {bad}, the old single-board id form, which does not say which board it means. Write {board}#{num} for an item of this board"
+                      "{this_item}, or the other board's name and number for an item of another board, and send it again")
+_SAY_NEXT_COMMAND = ("a next line is only a command: \"{line}\"{more}"
+                     ". A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`")
+_SAY_NEXT_NAMELESS = ("a line of next names no one: \"{line}\"{more}{hint}. One step is one action with one named actor: {fix}. "
+                      "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
+_SAY_NEXT_LONG = {
+    "after_prefix": ("a line of next is {n} characters after its `<actor>: ` prefix, the limit is {limit} (a link's URL does not count): \"{line}\"; "
+                     "cut it by {over} character{s}: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; "
+                     "results and detail go on the project page (Current state or a timeline line)"),
+    "whole": ("a line of next is {n} characters in all, the limit for the whole line is {cap} (the {limit} counts after its `<actor>: ` prefix, which has {room} characters of room; "
+              "a link's URL does not count): \"{line}\"; next is one short line per next action, each naming who takes it, with a short name; results and detail go on the project page (Current state or a timeline line)"),
+}
+_SAY_MEMBER = {
+    "you_line": "the line `{line}` opens with `you:`, which names no member, and this board has several ({names}). Open it with the member's name, `{name}: …`",
+    "unnamed": ("this item waits on a member ({what}) and names none, and this board has several ({names}). Name the member: mover=<one of {names}>, or open the step's line "
+                "or a line of next with the member's name (`<member>: …`)"),
+    "two": ("the ask and the step of this item are for different members ({members}). An ask beside a step names the same member: "
+            "set mover=<one member> and open the step's line with that name"),
+}
+
+
 def rules() -> tuple[Rule, ...]:
     """The table. A function and not a constant, so that the mutation run (tests/_refusal_mutants.py) follows the call from `check` into each rule."""
     return (
@@ -1450,14 +1509,25 @@ def rules() -> tuple[Rule, ...]:
         Rule("no_end", _wait_without_end, {
             "relay": _NO_END + ".{drop}",
             "other": _NO_END + " (a backstop date does the same).{drop}"}, on=_model.WAITING),
-        Rule("alternatives", None, _SAY_ALTERNATIVES, on=ASKED),
-        Rule("open_question", None, _SAY_OPEN_QUESTION, on=ASKED),
-        Rule("recommend_stance", None, _SAY_RECOMMEND_STANCE, on=ASKED),
-        Rule("mockup", None, _SAY_MOCKUP, on=ASKED),
-        Rule("long_link", None, _SAY_LONG_LINK, on=ASKED),
-        Rule("one_decision", None, _SAY_ONE_DECISION, on=ASKED),
-        Rule("design_link", None, _SAY_DESIGN_LINK, on=ASKED),
-        Rule("own_action", None, _SAY_OWN_ACTION, on=ASKED),
+        Rule("alternatives", None, _SAY_ALTERNATIVES, on=CALLED),
+        Rule("open_question", None, _SAY_OPEN_QUESTION, on=CALLED),
+        Rule("recommend_stance", None, _SAY_RECOMMEND_STANCE, on=CALLED),
+        Rule("mockup", None, _SAY_MOCKUP, on=CALLED),
+        Rule("long_link", None, _SAY_LONG_LINK, on=CALLED),
+        Rule("one_decision", None, _SAY_ONE_DECISION, on=CALLED),
+        Rule("design_link", None, _SAY_DESIGN_LINK, on=CALLED),
+        Rule("own_action", None, _SAY_OWN_ACTION, on=CALLED),
+        Rule("subject", None, _SAY_SUBJECT, on=CALLED),
+        Rule("recycle_item", None, _SAY_RECYCLE_ITEM, on=CALLED),
+        Rule("description_form", None, _SAY_DESCRIPTION_FORM, on=CALLED),
+        Rule("description_token", None, _SAY_DESCRIPTION_TOKEN, on=CALLED),
+        Rule("goal", None, _SAY_GOAL, on=CALLED),
+        Rule("bare_url", None, _SAY_BARE_URL, on=CALLED),
+        Rule("bare_board_id", None, _SAY_BARE_BOARD_ID, on=CALLED),
+        Rule("next_command", None, _SAY_NEXT_COMMAND, on=CALLED),
+        Rule("next_nameless", None, _SAY_NEXT_NAMELESS, on=CALLED),
+        Rule("next_long", None, _SAY_NEXT_LONG, on=CALLED),
+        Rule("member", None, _SAY_MEMBER, on=CALLED),
     )
 
 
