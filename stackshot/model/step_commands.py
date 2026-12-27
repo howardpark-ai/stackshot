@@ -36,6 +36,7 @@ from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.core import machine_names as _machine_names
 from stackshot.model import draft as _draft
+from stackshot.model import josa as _josa
 from stackshot.model.line_forms import FENCE_RX, NUM_RX, lines_of, structured
 from stackshot.model import model as _model
 from stackshot.model.item import is_completed, meta_of
@@ -355,16 +356,18 @@ def split_spans(text: str, words: Callable[[str, int, int], str] | None = None, 
     cmds = [boxed(m.group(1), k) for m, k in spans]
     out: list[str] = []
     bare: list[str] = []      # the same line with no box word in it: all that is left of a line that held nothing but boxes is joiners (_SEP_ONLY), in any language
-    pos = 0
+    pos, placed = 0, ""      # the box word last put in: the particle after it is chosen to fit it, not the text it replaced
     for k, (m, kind) in enumerate(spans):
-        out.append(text[pos:m.start()]); bare.append(text[pos:m.start()])
+        out.append(_josa.fit(placed, text[pos:m.start()])); bare.append(text[pos:m.start()])
+        placed = ""
         last = k == len(spans) - 1
         if last and text[m.end():].strip() == "" and re.search(r":\s*$", "".join(out)):
             pass                                              # "In PowerShell:" + the block: no placeholder after the colon
         else:
-            out.append(words(kind, k + 1, len(cmds)))
+            placed = words(kind, k + 1, len(cmds))
+            out.append(placed)
         pos = m.end()
-    out.append(text[pos:]); bare.append(text[pos:])
+    out.append(_josa.fit(placed, text[pos:])); bare.append(text[pos:])
     line = "".join(out)
     if _SEP_ONLY.match("".join(bare)):
         return "", cmds

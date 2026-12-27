@@ -37,7 +37,7 @@ from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.model import brief_text as _bt, bullet_text as _bullets, ref_links as _reflinks, steps as _steps
-from stackshot.model import option_labels as _ol
+from stackshot.model import josa as _josa, option_labels as _ol
 from stackshot.service import canvas as _canvas
 from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
@@ -71,7 +71,7 @@ Rules:
 - Translate what a line means, not word for word. Where a line asks a question, or names what is to be decided, write it as a question a Korean speaker would really ask. For example `What keeps X apart from Y?` asks how far to separate them: X\uC640 Y\uB97C \uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694?, not ...\uBD84\uB9AC\uD574 \uB450\uB294 \uAC83\uC740 \uBB34\uC5C7\uC785\uB2C8\uAE4C?.
 - Keep who does what to what, and add no cause, reason or condition the English does not state: `X takes Y out of Z` says that X removes Y from Z, never that Y can be removed because of something.
 - Keep a sentence the kind it is. A prohibition, a warning or a condition stays one: never write it as a mere statement of fact or as a question. `WARNING: not in the team account` forbids doing it there (\uD300 \uACC4\uC815\uC5D0\uC11C\uB294 \uD558\uC9C0 \uB9C8\uC138\uC694). An instruction such as `use an empty workspace` asks the reader to do so (\uBE48 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC0AC\uC6A9\uD558\uC138\uC694). `No X means Y` says that when there is no X, Y follows (X\uAC00 \uC5C6\uC73C\uBA74 Y), never that the lack of X does not mean Y.
-- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen.
+- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen. So too in a history line: `Dana picked here (Dec 3rd): B: later` records that Dana made the choice B on this page, never that Dana was the one picked.
 - Before code or quoted words, `type` is the verb for entering them on the keyboard (\uC785\uB825\uD558\uC138\uC694), not a kind of thing; `ask` gives them as the question to put to an assistant or agent (...\uB77C\uACE0 \uBB3C\uC5B4\uBCF4\uC138\uC694), they are not the one asked.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
@@ -84,12 +84,21 @@ Words used here: a "payer" is whoever pays, the party billed (\uACB0\uC81C \uC8F
 
 # what a string is in its item, told to the model: the same English reads differently as a title, a button and a step. `_STATED` roles take no declarative answer (`restore`)
 ROLES = {
-    "title": "This message is the title of an item that is NOT done yet: it names work still to be done. Write it as that work, in the -\uD558\uAE30 form or a noun phrase naming the work, even when the English reads as a state or a finished result (`The archive is indexed` as such a title asks for the archive to be indexed). Never write that something is, was or has been done, and never end it in -\uB2C8\uB2E4.",
+    "title": "This message is the title of an item that is NOT done yet: it names work still to be done. Write it as that work, in the -\uD558\uAE30 form or a noun phrase naming the work, even when the English reads as a state or a finished result (`The archive is indexed` as such a title asks for the archive to be indexed). Never write that something is, was or has been done, never end it in -\uB2C8\uB2E4, and never word it as a request to the reader (-\uC138\uC694): `Try X as a second reader` as a title is X\uB97C \uB450 \uBC88\uC9F8 \uAC80\uD1A0\uC790\uB85C \uC368 \uBCF4\uAE30.",
     "choice": "This message is the label of a button, a choice the reader may pick. Write a short phrase that names the choice (a noun or -\uD558\uAE30 form), never a sentence that states a fact and never ending in -\uB2C8\uB2E4: `No reviewers yet` picks having none for now, it does not report that there are none.",
     "line": "This message says what happens if the reader picks one option. None of it has happened yet: write it as what will be done, keep the same actor and the same action, and add no cause or reason.",
     "step": "This message is work still to be taken: never write it as already done.",
 }
-_STATED = ("title",)         # not "choice": a correct label may be a sentence (`Not yet`), and one out of tries holds its whole decision in English (`held`)
+_STATED = ("title",)
+_NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
+_PRODUCTS = re.compile(r"(?<![A-Za-z0-9_-])(?:gbrain|stackshot|salamander)(?![A-Za-z0-9_-])", re.I)      # product names the model has dropped
+_RD = re.compile(r"(?<![A-Za-z])[A-Za-z]*rd(?![A-Za-z])", re.I)       # card, board: said with a final vowel
+
+
+def _rd_particles(out: str) -> str:
+    for m in reversed(list(_RD.finditer(out))):
+        out = out[:m.end()] + _josa.fit(m.group(), out[m.end():], final=0)
+    return out         # not "choice": a correct label may be a sentence (`Not yet`), and one out of tries holds its whole decision in English (`held`)
 
 
 def item_roles(item: dict[str, Any]) -> dict[str, str]:
@@ -598,18 +607,20 @@ class Prepared:
                 raise Rejected("the model's own words came with the translation")
             if self.polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
                 raise Rejected("plain register")
-            if self.role in _STATED and out.rstrip(" .!").endswith("\uB2C8\uB2E4"):
+            if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE):
                 raise Rejected("a statement where a title or a choice is meant")
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
+            if any(name.lower() not in out.lower() for name in _PRODUCTS.findall(text)):
+                raise Rejected("a product name is lost")
             wrong = self.wrong_names(text, out)
             if wrong:
                 raise NameRejected("a person's name is not in the spelling the names file gives, or as written", wrong)
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
-            done.append(prefix + _MARK.sub(lambda m: marks[m.group(1)], out))
+            done.append(prefix + _rd_particles(_MARK.sub(lambda m: marks[m.group(1)], out)))
         return self.join(done)
 
     def wrong_names(self, text: str, out: str) -> dict[str, str]:
@@ -754,9 +765,10 @@ def _read(path: Path) -> dict[str, Any]:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
         parked = d.get("parked")
-        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}}
+        redo = d.get("redo")        # the strings to be made again: the stored Korean stands until the new one is accepted
+        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else []}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"strings": {}, "tries": {}, "parked": {}}
+        return {"strings": {}, "tries": {}, "parked": {}, "redo": []}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -773,8 +785,9 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _read(d / f"{gid}.json")
         yield value
-        if not value["parked"]:
-            del value["parked"]             # a file with nothing parked is written as it always was
+        for table in ("parked", "redo"):
+            if not value[table]:
+                del value[table]            # a file with nothing parked or to be made again is written as it always was
         _write(d / f"{gid}.json", value)
         (d / "changed").touch()
 
@@ -814,7 +827,7 @@ class Translator:
         """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
         k = key(source)
         have = _read(cache_dir() / f"{gid}.json")
-        if kept(have["strings"], source) is not None:
+        if kept(have["strings"], source) is not None and k not in have["redo"]:
             return True
         if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
             return True
@@ -1009,6 +1022,8 @@ class Translator:
                     put(c, text)
                 c["tries"].pop(k, None)
                 c["parked"].pop(k, None)
+                if put is None and k in c["redo"]:
+                    c["redo"].remove(k)
         except Rejected as e:
             if isinstance(e, NameRejected):
                 self.fixes[gid, k] = e.names
@@ -1092,9 +1107,10 @@ class Watcher:
                 due = []
                 for k, p in have["parked"].items():
                     at = p.get("retry_at", 0.0) if isinstance(p, dict) else 0.0
-                    if k not in have["strings"] and at is not None:
+                    if (k not in have["strings"] or k in have["redo"]) and at is not None:
                         due.append(float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0)
                 due += [0.0 for k, n in have["tries"].items() if k not in have["strings"] and k not in have["parked"] and isinstance(n, int) and n >= MAX_TRIES]
+                due += [0.0 for k in have["redo"] if k not in have["parked"]]
                 if due:
                     self.parked[path.stem] = min(due)
         for gid, _, _ in _canvas_files():          # every canvas with a current page, however old: the file scan below meets only the ones changed since the first run, and a release may cut a finished page into other pieces (`canvas` sends only what is missing)
@@ -1304,21 +1320,24 @@ def backfill(translator: Translator) -> None:
 
 
 def regenerate(translator: Translator, gid: str) -> None:
-    """Make the Korean of one item again: drop the stored Korean (and tries and parking) of the strings its file holds now, then translate them. An earlier version's strings are left. ValueError when there is no such item."""
+    """Make the Korean of one item again: mark the strings its file holds now to be made again (and clear their tries and parking), then translate them. The stored Korean stands until an accepted one replaces it. An earlier version's strings are left. ValueError when there is no such item."""
     item = _load(_cstore.STORE / gid[0] / f"{gid[1:]}.json") if re.fullmatch(r"[a-z]\d+", gid) else None
     if item is None:
         raise ValueError(f"no item {gid} in the store")
     with _cache(gid) as c:
         for source in item_strings(item):
-            for table in ("strings", "tries", "parked"):
-                c[table].pop(key(source), None)
+            k = key(source)
+            c["tries"].pop(k, None)
+            c["parked"].pop(k, None)
+            if k in c["strings"] and k not in c["redo"]:
+                c["redo"].append(k)
     translator.item(gid, item)
 
 
 def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
     ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
-    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): its stored Korean is dropped first, then translated under the cap; rerun it if it stops")
+    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): translated again under the cap, its stored Korean standing until the new one is accepted; rerun it if it stops")
     ap.add_argument("--cap-usd", type=float, help="the most the backfill may spend, all its runs together; without it nothing is sent")
     a = ap.parse_args(argv)
     if a.backfill == bool(a.item):
