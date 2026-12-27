@@ -53,7 +53,7 @@ from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _ANCHOR_SHAPES, _ASK_NONE, _CLOSE_REFUSAL, _GMAIL_TERMS, _MODEL_PAGE
+from stackshot.web.tools.text import _ASK_NONE, _CLOSE_REFUSAL, _MODEL_PAGE
 from stackshot.web.tools import rules as _rules_tool
 from stackshot.core.instance import NAME
 from stackshot.service import writes as _writes
@@ -429,16 +429,15 @@ def install_late() -> None:
     # What the save steps and the owner's words still reach outside service/ (service/mover_steps.py and service/owner_words.py): the debounced publish of the board, the session id of a name, the audit's broad wait words, the words
     # for a time and the time zone. A hook leaves this table when the area that holds it moves under service/.
     _save_hooks.install(_save_hooks.Hooks(
-        anchor_shapes=lambda: _ANCHOR_SHAPES,
-        answer_deliver=_late_in(_answer_svc, "_answer_deliver"),
+        anchor_shapes=lambda: _wttext._ANCHOR_SHAPES,
         answer_note=_late_in(_answers_mod, "_answer_note"),
         answers_mod=lambda: _answers_mod,
         answers_of=lambda *a, **k: _rmod.answers_of(*a, **k),
         ask_form=lambda: _rmod.ASK_FORM,
         ask_max=lambda: _rmod.ASK_MAX,
-        ask_none=lambda: _ASK_NONE,
+        ask_none=lambda: _wttext._ASK_NONE,
         audit_mod=lambda name: importlib.import_module(f"stackshot.audit.{name}"),
-        gmail_terms=lambda: _GMAIL_TERMS,
+        gmail_terms=lambda: _wttext._GMAIL_TERMS,
         msg_max=lambda: _wttext.MSG_MAX,
         next_report_all=lambda *a, **k: _next_report_mod().load_all(*a, **k),
         option_label_max=lambda: _rmod.OPTION_LABEL_MAX,
