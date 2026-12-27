@@ -1497,7 +1497,8 @@ check("repeat: one pronoun is not spent on two names", got.startswith("rejected"
 
 for source in ("Never deployed to production", "Never tested on Windows", "Don't know yet which branch ships", "Never-used flags are removed from the config", "Never fails on the new host", "Never fully tested on Windows",
                "Never seen on the new host", "Never run on Windows", "Never read by the release job", "Never set in production", "Never put on the board", "Never begun before the pick", "Don't run yet on the new host",
-               "Never thrown by the parser", "Never heard of on the new host", "Never spent on tooling", "Never won a release", "Never proven on Windows", "Never once shipped", "Never quite finished", "Never ever run"):
+               "Never thrown by the parser", "Never heard of on the new host", "Never spent on tooling", "Never won a release", "Never proven on Windows", "Never once shipped", "Never quite finished", "Never ever run",
+               "Never run this week", "Never run all week.", "Never again", "Never again on Fridays"):
     check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
     told = tr.prepare(source); told.role = "status"
     check(f"prohibition: ... and {source!r} is not told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
@@ -1505,7 +1506,9 @@ for source in ("Never embed the key in the page", "Never pass the token on the c
     check(f"prohibition: {source!r} is taken", not refusal(source, DONT, "status"), refusal(source, DONT, "status"))
 for source in ("Do not run the migration on production", "Do not read the secrets file", "Do not set the flag by hand", "Don't run the job twice", "Please do not run it", "WARNING: do not run this",
                "Do not focus the window", "Do not merge yet", "Do not yet merge", "Never run the migration on production", "Never read the secrets file", "Never set this by hand", "Never put it on the board",
-               "Never again push to main"):
+               "Never again push to main", "Never again, on any host, push to main", "Never again run this week", "Never run this week's migration", "Never run all weekly jobs",
+               "Do not merge yet on Friday", "Do not deploy yet on the production host", "Don't delete yet in production", "Do not ship yet under the old name", "Do not push yet at this time",
+               "Don't merge yet for the release", "Do not restart yet with users online", "Don't send yet in Slack"):
     for role in ("goal", "status", "closed-title"):
         check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
     told = tr.prepare(source); told.role = "status"

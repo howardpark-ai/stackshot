@@ -105,14 +105,16 @@ _HONORIFIC = ("\uC548 \uACC4\uC138\uC694", "\uC548\uACC4\uC138\uC694", "\uC5C6\u
 _NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
 _DONT = ("\uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624", "\uB9C8\uC138\uC694", "\uB9C8\uC2ED\uC2DC\uC624", "\uB9D0\uC544 \uC8FC\uC138\uC694", "\uB9D0\uC544\uC8FC\uC138\uC694", "\uB9D0\uC544 \uC8FC\uC2ED\uC2DC\uC624")     # how a prohibition ends
 # the words after `never` that make it a description with its subject left out (`Never deployed`, `Never fails`), not an order: a past or participle (-ed), a third person (-s), a state of mind, an article.
-# An order read as a description is refused its correct Korean and stays in English, so `run`, `read`, `set` and `put` before an object are read as orders
-_DESCRIBES_NEVER = (r"(?:(?:ever|even|yet|actually|fully|really|properly|once|quite|again)\s+)*(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
+# An order read as a description is refused its correct Korean and stays in English, so `run`, `read`, `set` and `put` before an object are read as orders.
+# `Never again`, `Never again on Fridays` and `Never run all week` are descriptions only where the sentence ends there
+_DESCRIBES_NEVER = (r"(?:(?:ever|even|yet|actually|fully|really|properly|once|quite|again)\s+)*(?:(?:again(?:\s+on\s+[a-z]+days)?|(?<!again\s)run\s+(?:this|all)\s+(?:week|month|year))(?=[.!]*\s*$)"
+                    r"|(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
                     r"(?!(?:run|read|set|put)\s+(?:the|a|an|this|that|these|those|it|them|any|all|your|its|their)\b)"
                     r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|seen|run|read|set|put|begun|thrown|heard|spent|won|proven|"
-                    r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|before)(?![\w-])")
-# after `do not` or `don't` a verb is in its plain form, so only a state of mind (`Don't know yet`) or `yet` with a place or time after it (`Don't run yet on the new host`) makes a description; `Do not merge yet` is an order
+                    r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|before))(?![\w-])")
+# after `do not` or `don't` a verb is in its plain form, so only a state of mind (`Don't know yet`) or `run yet` with a place or time after it (`Don't run yet on the new host`) makes a description; `Do not merge yet` is an order
 _DESCRIBES_DO_NOT = (r"(?:(?:(?:ever|even|actually|fully|really|properly|once|quite|yet)\s+)*(?:know|think|understand|need|want|see|have)"
-                     r"|[a-z]+\s+yet\s+(?:on|in|under|with|for|at))(?![\w-])")
+                     r"|run\s+yet\s+(?:on|in|under|with|for|at))(?![\w-])")
 _FORBIDS = re.compile(r"\W*(?:warning:\s*)?(?:please\s+)?(?:(?:do not|don['" + chr(0x2019) + r"]t)(?![\w-])(?!\s+" + _DESCRIBES_DO_NOT + r")|never(?![\w-])(?!\s+" + _DESCRIBES_NEVER
                       + r")|warning:\s*not\b)", re.I)      # how a sentence that forbids opens
 _CLAUSE_END = re.compile(r"(?<=[.!?:;])(?<!warning:)\s+|\n", re.I)        # where a source's sentences part; `WARNING: not` is one
