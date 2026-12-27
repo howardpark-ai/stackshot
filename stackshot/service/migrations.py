@@ -64,7 +64,6 @@ from stackshot.waits import until_pass as _until_pass
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_completed, is_open, meta_of
-from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- the start-up migrations (once per start, before the server serves)
@@ -791,7 +790,8 @@ def pass_save(rec: dict[str, Any]) -> None:
     p = pass_path(str(rec.get("pass_id") or ""))
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.tmp")
-    _atomic.write_text(p, json.dumps(rec, indent=1, ensure_ascii=False) + "\n", tmp=tmp)
+    tmp.write_text(json.dumps(rec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, p)
 
 
 def owners_view(rec: dict[str, Any]) -> dict[str, Any]:
