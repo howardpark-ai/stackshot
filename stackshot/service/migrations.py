@@ -1,6 +1,6 @@
 """migrations.py: the start-up migrations and the passes of the migration route.
 
-Three groups. The start-up migrations (`migrate_needs`, `migrate_owner_mover`, `migrate_holds`) run once per server start, before it serves: each rewrites the open items stored in an older form, keeps their
+Three groups. The start-up migration (`migrate_owner_mover`) runs once per server start, before it serves: it rewrites the open items stored in an older form, keeps their
 clocks as they were and says one line per item on standard error. The start passes beside them (`_session_ids_pass`, `_retire_rank_pass`, `_mover_backfill_pass`, `_close_marks_pass`, which `_start_background` in
 web/server.py runs in its own order, and the one-off `_close_description_repair` of tools/restore_close_descriptions.py) have the same shape. The migration route's passes are what `POST /client/migrate` applies (the route itself stays in web/server.py, behind `migration_gate`): the
 plan is made by tools/migrate_model.py and model/migration.py, and this is where it is applied, so the server stays the one writer. Each planned write is a filing edit made under the item lock through
@@ -57,7 +57,7 @@ from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load, _path
+from stackshot.service.store import _load, _path
 from stackshot.waits import handoff as _ho
 from stackshot.waits import members_pass as _members_pass
 from stackshot.waits import until_pass as _until_pass
@@ -67,27 +67,6 @@ from stackshot.model.item import is_completed, is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- the start-up migrations (once per start, before the server serves)
-def migrate_needs() -> list[str]:
-    """Once, at server start: every open item stored with needs as a word, or with a linked agent (metadata.agent), is
-    rewritten: needs a list, the agent in it. Idempotent (an item already in the new form is left alone); `updated` and
-    `state_updated` stay as they were, as migrate_holds leaves them. One stderr line per item. → the gids rewritten."""
-    out = []
-    for gid, p in _item_files():
-        with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
-            try:
-                with open(p, encoding="utf-8") as f:
-                    it = json.load(f)
-            except Exception:
-                continue
-            if not is_open(it) or not _legacy_needs(it):
-                continue
-            _writes.save(gid, it)
-            out.append(gid)
-            print(f"migrate: {gid} needs → {it['metadata'].get('needs') or []} (the linked agent, if any, moved into it), clocks unchanged — {it.get('subject')}",
-                  file=sys.stderr, flush=True)
-    return out
-
-
 def migrate_owner_mover() -> list[str]:
     """Once per start (idempotent, so every start runs it): the rules of _settle_mover_on_save and _handoff.handoff_his_over applied to the items stored before them. An open item that waits on
     him with a session stored as its mover gets him as mover and the session in `then`; one that stores him as mover while no longer in his state, with an answer of his newer than the change of mover to him
@@ -143,27 +122,6 @@ def migrate_owner_mover() -> list[str]:
             _writes.save(gid, it, mirror=False)         # a start-up pass posts nothing to GitHub (no comment per migrated item)
             out.append(gid)
             print(f"migrate: {gid} {'; '.join(did)}, clocks unchanged — {it.get('subject')}", file=sys.stderr, flush=True)
-    return out
-
-
-def migrate_holds() -> list[str]:
-    """Once, at server start: every stored item with the retired status "on_hold" becomes status open + metadata.hold (its
-    wake kept). `updated` and `state_updated` stay as they were: a migration is not a state change, and the renderer orders
-    by the item clock. One stderr line per item. → the gids rewritten."""
-    out = []
-    for gid, p in _item_files():
-        with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
-            try:
-                with open(p, encoding="utf-8") as f:
-                    it = json.load(f)
-            except Exception:
-                continue
-            if not _legacy_hold(it):
-                continue
-            _writes.save(gid, it)
-            out.append(gid)
-            print(f"migrate: {gid} status on_hold → open + metadata.hold (wake {it['metadata'].get('wake') or 'none'}), clocks unchanged — {it.get('subject')}",
-                  file=sys.stderr, flush=True)
     return out
 
 
@@ -864,7 +822,7 @@ def migrate_send_wake(spec: dict[str, Any], by: str) -> dict[str, Any]:
 def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     """POST /client/migrate (the machine token's, behind migration_gate): `op` = begin | apply | end, and `sender` = the session that runs the pass.
       stamp / unstamp   the stamp pass (tools/stamp_phase.py): metadata.phase and metadata.waits_on written on the open items, and put back; no begin, no hold, nothing else written (_stamp_write_op)
-      retire / unretire the retire pass: the stored state words and carry fields taken out of the open items, each moved to its home, and put back (_retire_write_op)
+      retire / unretire the retire pass: the stored state words, supplies and retired keys taken out of the open items, and put back (_retire_write_op)
       until / ununtil   the until pass: the waits stored as wake, ask_by and hold rewritten as `until` (until_pass.py), one History line each, and put back (until_pass.write_op)
       members / unmembers the members pass (tools/members_migrate.py --apply / --undo; its first names, people / unpeople, are read as these for one release): the first person's name stored as `by` on every stored answer with none, open or closed, and on an open item (a decision's mover when it stores none, a `you:` line of its next) where reading it makes no difference, one History line each, and put back (members_pass.write_op)
       lastact / unlastact the last-activity pass: metadata.last_activity filled from the History for the open items that have none, nothing else written, and put back (last_activity_pass.write_op)
