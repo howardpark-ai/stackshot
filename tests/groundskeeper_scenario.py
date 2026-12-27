@@ -141,9 +141,9 @@ finally:
 o, e = run(reader=NOREADER, reg={}, tell=told.append)
 check("1 …and once the lock is free the day runs", o is not None and GK.marker() == today(), (o, e))
 reset_all()
-_ro_real = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try: o, e = run(reader=NOREADER, reg={}, tell=told.append)
-finally: _ro.is_read_only = _ro_real
+finally: _ro._reload_for_test(False)
 check("1 a read-only copy does nothing", o is None and GK.marker() == "", o)
 
 # ---------- 2: the cap of its own, the guard, the status ----------

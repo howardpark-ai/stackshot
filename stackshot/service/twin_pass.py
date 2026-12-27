@@ -28,6 +28,7 @@ from stackshot.model import similar as _sim
 from stackshot.model import title_label as _tl
 from stackshot.waits import waiting as _wt
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import meta_of
 
 SHOWN = 10                  # the most pairs one message names
 DIR = "twin-pairs"          # <state>/twin-pairs/: the pairs told and the day marker
@@ -84,7 +85,7 @@ def _stored() -> "list[tuple[str, dict[str, Any]]]":
 def _line(older: str, newer: str, items: dict[str, dict[str, Any]], score: float) -> str:
     def one(g: str) -> str:
         it = items[g]
-        proj = _ip.key_of(it.get("metadata") or {}) or "no project"
+        proj = _ip.key_of(meta_of(it)) or "no project"
         where = ("parked, " if _wt.is_parked(it) else "") + proj
         return f'{_gh.shown(g)} "{" ".join(_tl.bare(it.get("subject")).split())[:80]}" ({where})'
     return (f"{_gh.shown(older)} · {KIND} · {one(older)} and {one(newer)} state the same goal in other words ({round(score * 100)}% of their goal words match); "

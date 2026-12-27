@@ -53,6 +53,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load
 from stackshot.waits import event_waits as _ew
+from stackshot.model.item import is_open, meta_of
 
 
 def released_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: bool, now: float, sends: "list[Any] | None" = None) -> dict[str, Any] | None:
@@ -171,9 +172,9 @@ def sweep_released(dry: bool = False) -> dict[str, Any]:
     def named_prs(gid: str) -> set[int]:
         """The pull requests of this repository the open release steps of item `gid` name."""
         it = _load(gid)
-        if it.get("status") != "open":
+        if not is_open(it):
             return set()
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         text = "\n".join(s["text"] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN)
         named = set()
         for m in rx.finditer(text):
@@ -230,7 +231,7 @@ def _pr_items(refs: list[str]) -> dict[str, list[str]]:
             for g in e["items"]:
                 try:
                     gid = _norm_id(g)
-                    if _svcstore._load(gid).get("status") == "open" and gid not in out.setdefault(e["url"], []):
+                    if is_open(_svcstore._load(gid)) and gid not in out.setdefault(e["url"], []):
                         out[e["url"]].append(gid)
                 except ToolError:
                     continue
@@ -246,9 +247,9 @@ def _tied_open(pr: str, key: str) -> bool:
             it = _load(gid)
         except ToolError:
             continue
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         if key in _proofs.proof_named(it, _steps.view(meta, keeper=str(meta.get("owner") or "")), set()) or any(k == key for _kind, k in _proofs.step_proofs(meta).values()):
             return True
     return False

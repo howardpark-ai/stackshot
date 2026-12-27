@@ -39,6 +39,7 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.service.store import _path
 from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import wait_list as _wl
+from stackshot.model.item import is_open, meta_of
 
 
 THEN_DROPPED_NOTE = "\n(then dropped: it stands only while {owner} moves the item; to hand it on, set mover=<session>)"      # the reply note when a `then` is stored beside an agent
@@ -53,7 +54,7 @@ def _follow_superseded(gid: str, seen: set[str] | None = None) -> str:
     """An item id → itself, or, when it closed as superseded, the item that replaced it (followed through a chain)."""
     seen = set() if seen is None else seen
     try:
-        m = _svcstore._load(gid).get("metadata") or {}
+        m = meta_of(_svcstore._load(gid))
     except ToolError:
         return gid
     rep = str(m.get("superseded_by") or "")
@@ -77,7 +78,7 @@ def _after_reaches(start: list[str], target: str, seen: set[str] | None = None) 
             it = _svcstore._load(g)
         except ToolError:
             continue
-        if it.get("status") == "open" and _after_reaches(_after_of(it.get("metadata") or {}) + _wl.item_ids(it.get("metadata") or {}), target, seen):
+        if is_open(it) and _after_reaches(_after_of(meta_of(it)) + _wl.item_ids(meta_of(it)), target, seen):
             return True
     return False
 
@@ -187,13 +188,13 @@ def _owner_then_default(item_was: dict[str, Any] | None, meta: dict[str, Any], s
         mod = _item_read._model_of(now_item)
         if mod.state != _model.ALIVE or not _members.is_member(mod.mover):
             return ""
-        after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
+        after = lambda i_: _item_read._after_open(meta_of(i_))
         if item_was and _model.stood_his(item_was, after):
             return ""
         before = ""
         if mover_arg and not _members.is_member(mover_arg):
             before = mover_arg
-        elif item_was and item_was.get("status") == "open":
+        elif item_was and is_open(item_was):
             wm = _item_read._model_of({**item_was, "gid": ""})
             before = wm.mover if wm.state == _model.ALIVE else ""
         project = str(meta.get("project") or "")
@@ -216,9 +217,9 @@ def _owner_state_mover(item_now: dict[str, Any], meta: dict[str, Any], named: bo
     agent that had it), or to the model's default when none is stored; a wait that replaces his state drops it. A `then` that stands beside an agent's mover goes too (settle's third result,
     `{"then": ""}`, alone or with a mover change), with the note that it stands only while the user moves the item. → the note for the reply ("" when nothing moved).
     [model] guards = false, a filing write and a close are left alone."""
-    if named or not _item_read._model_guards_on() or item_now.get("status") != "open":
+    if named or not _item_read._model_guards_on() or not is_open(item_now):
         return ""
-    after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
+    after = lambda i_: _item_read._after_open(meta_of(i_))
     try:
         ch = _model.settle(item_now, _model.stood_his(item_was, after), after, waiting=True)      # the one caller that settles a waiting item: an update write that did not name a mover
     except Exception as e:  # noqa: BLE001  — a reading that fails changes nothing
@@ -249,10 +250,10 @@ def _then_stands(item_now: dict[str, Any], meta: dict[str, Any]) -> str:
     """The write contract of `then` for a write that names the mover itself (`_owner_state_mover` leaves those alone): `then` stands only while the user moves the item, so a `then` stored beside an
     agent's mover, or beside an agent that picks up a wait, is dropped with a note, never refused. Settled by model.settle (the same third result, `{"then": ""}`), on the metadata `meta` as this write leaves it
     (`item_now` carries it); a create calls it too. A closed item and [model] guards = false are left alone. → the note for the reply ("" when nothing was dropped)."""
-    if not _item_read._model_guards_on() or item_now.get("status") != "open" or not _model.norm_who(meta.get("then")):
+    if not _item_read._model_guards_on() or not is_open(item_now) or not _model.norm_who(meta.get("then")):
         return ""
     try:
-        ch = _model.settle(item_now, False, lambda i_: _item_read._after_open(i_.get("metadata") or {}))
+        ch = _model.settle(item_now, False, lambda i_: _item_read._after_open(meta_of(i_)))
     except Exception as e:  # noqa: BLE001  — a reading that fails changes nothing
         print(f"model: then not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
@@ -267,10 +268,10 @@ def _settle_mover_on_save(item: dict[str, Any], before: dict[str, Any] | None) -
     whose stored mover disagrees with the side of his state it stands on is settled in place (model.settle): an agent mover on an item that waits on him becomes he, the agent in `then`; the mover he
     held goes back to `then` when the item leaves his state; a stored `then` on an item the user does not move is dropped by the same save (settle's third result). Runs before the hand-off record, so a move to him is a hand-off to him and the way back needs none. A filing write and
     [model] guards = false leave it. Never fails a save. → True when it changed the item."""
-    if not _item_read._model_guards_on() or item.get("status") != "open":
+    if not _item_read._model_guards_on() or not is_open(item):
         return False
     try:
-        after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
+        after = lambda i_: _item_read._after_open(meta_of(i_))
         ch = _model.settle(item, _model.stood_his(before, after), after)
         if not ch:
             return False
@@ -295,24 +296,24 @@ def _owner_steps_on_save(item: dict[str, Any], before: dict[str, Any] | None, wr
     The consent step (consent_ask.settle) runs first, with `[consent] enforce_from` set: a shared item that waits on a member's own account gets the member's consent line, and a closed item's consent ends."""
     from stackshot.service import consent_ask as _consent_ask      # at the call: the consent step stands beside the owner's, and a closed item's consent ends here
     consented = _consent_ask.settle(item, NAME)
-    if not _item_read._model_guards_on() or item.get("status") != "open":
+    if not _item_read._model_guards_on() or not is_open(item):
         return consented
     try:
         meta = item.get("metadata")
         if not isinstance(meta, dict):
             return False
-        after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
+        after = lambda i_: _item_read._after_open(meta_of(i_))
         keeper, now, was = str(meta.get("owner") or ""), time.time(), (meta.get("steps"), meta.get("next"), _hs.recorded(meta))
         held = False
         if not (author and author[1] == "board"):      # a step he postponed (waits/parked_step.py): kept while the item waits, his again when the wait ends
-            held = _parked_step.settle(meta, (before or {}).get("metadata") or {}, keeper, _item_read._model_of(item).state == _model.WAITING,
+            held = _parked_step.settle(meta, meta_of(before or {}), keeper, _item_read._model_of(item).state == _model.WAITING,
                                        _model.stood_his(item, after), writer not in ("", NAME), now)
         if _model.stood_his(item, after):
             want = _holders._owner_want(meta)
             _hs.ensure(meta, want, keeper, NAME, now, NAME, summary=want == _states.clean(meta.get("step")) and _forms.decide_of(meta.get("ask")) != want)
         elif not held and (_model.stood_his(before, after) or _hs.recorded(meta)) and not (author and author[1] == "board"):    # it stood on him before this write, or the server's step is still recorded open (the item stopped waiting on him by a wait earlier, and the step stayed): either way no ask or step of his stands now
             route = _hs.route_line(meta, keeper)      # read first: a line that leaves next loses its writer
-            gone = _hs.drop_open(meta, keeper, _sr._session_label(writer) or writer or NAME, now, also=_holders._owner_want((before or {}).get("metadata") or {}) if _model.stood_his(before, after) else "")
+            gone = _hs.drop_open(meta, keeper, _sr._session_label(writer) or writer or NAME, now, also=_holders._owner_want(meta_of(before or {})) if _model.stood_his(before, after) else "")
             if any(_model.derive(i_, None, after).state == _model.WAITING or _model.shown_waiting(i_, None, after) for i_ in (item, before) if i_):      # waiting now, or until this write ended the wait
                 _hs.route_wait_dropped(meta, route, gone)
         elif not held:
@@ -326,21 +327,21 @@ def _owner_steps_on_save(item: dict[str, Any], before: dict[str, Any] | None, wr
 
 def _eff_state(item: dict[str, Any]) -> str:
     """The item's state, stored else derived, as the brief shows it."""
-    return _states.of(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))[0]
+    return _states.of(item, lambda i_: _item_read._after_open(meta_of(i_)))[0]
 
 
 def _state_check_notes(item: dict[str, Any]) -> list[str]:
     """The lines get, the brief and a write's reply carry for an open item (the owner-step and stale-next checks): next names the owner while the state is an agent's; next may be stale."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return []
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     out = []
     who = _states.next_names_owner(m.get("next"), _model.item_name(m))
     if who:
         s = _eff_state(item)
         if s in _states.AGENT_STATES and not _item_read.parked_for_owner(item):      # a call parked for him names him in next on purpose
             out.append(f"note: next names {who} but the state is {s}: pass step=… (or needs=decision with an ask)")
-    _hits, broad = _hooks().wait_words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))
+    _hits, broad = _hooks().wait_words(item, lambda i_: _item_read._after_open(meta_of(i_)))
     if broad:
         out.append(f"(flag: next uses {', '.join(broad)}, words that can hide a wait: if it waits, set the wait (until=YYYY-MM-DD with wait_kind=\"time\" to park it, or wait_kind and wait_event for an event); the auditor reads this)")
     ns = m.get("next_stale")

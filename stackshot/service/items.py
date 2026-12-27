@@ -9,6 +9,7 @@ from typing import Any
 from stackshot.core import store as _store
 from stackshot.model import item_project as _ip
 from stackshot.service.store import _legacy_hold, _legacy_needs
+from stackshot.model.item import is_open
 
 
 def item_rows(open_only: bool = False) -> list[tuple[str, Path, Any]]:
@@ -36,6 +37,6 @@ def open_items() -> list[tuple[str, Path, dict[str, Any]]]:
         _legacy_hold(it)                         # a file the start-time migration has not rewritten yet reads as it will be
         _legacy_needs(it)
         _ip.read_through(it)                     # metadata.project is the page the item's project id points at now
-        if it.get("status") == "open":
+        if is_open(it):
             out.append((gid, path, it))
     return out
