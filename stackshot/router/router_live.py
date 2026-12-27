@@ -119,6 +119,7 @@ from stackshot.waits import held as _held       # a notice that asks nothing of 
 from stackshot.core import atomic as _atomic
 from stackshot.core.lines import append_record, records
 from stackshot.core.text import one_line as _one_line
+from stackshot.core import proc as _proc
 
 BY = "stackshot (router)"           # the ruler's name in the routing log, and the sender of what the router delivers
 KINDS = _router.KINDS
@@ -341,8 +342,8 @@ def deliver_via(push: list[str], target: str, text: str, timeout: float = 110.0,
     """Push `text` to `target` the way the server's relays do (push.py, the message source's queue) → push.py's last line
     ("delivered …", "queued …", "inbox …") or an error word. `kind` is the front gate's kind of the line (`exempt` for a result turn), stored on the queued line: the pane's digest never files an exempt one."""
     try:
-        r = subprocess.run([*_interp.resilient(push), "--from", BY, target, text], capture_output=True, text=True, timeout=timeout,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": kind} if kind else {}), **({"ANCHOR_PUSH_DOOR": "open"} if door_open else {})})
+        r = _proc.run([*_interp.resilient(push), "--from", BY, target, text], text=True, timeout=timeout,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": kind} if kind else {}), **({"ANCHOR_PUSH_DOOR": "open"} if door_open else {})})
         return (r.stdout.strip().splitlines() or [r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no result"])[-1]
     except subprocess.TimeoutExpired:
         return "timed out"

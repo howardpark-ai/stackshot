@@ -88,6 +88,11 @@ units = ["server", "minute", "puller"]
 globs = ["stackshot/core/atomic.py", "stackshot/core/text.py"]
 units = ["server", "minute", "hub"]
 
+# the shared child-process helper: the server, the minute runner, the hub and the puller all import it at their start
+[[rule]]
+globs = ["stackshot/core/proc.py"]
+units = ["server", "minute", "hub", "puller"]
+
 # every program finds the checkout's files through these
 [[rule]]
 globs = ["stackshot/__init__.py", "stackshot/__main__.py", "stackshot/paths.py"]
