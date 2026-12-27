@@ -35,6 +35,7 @@ from stackshot.model import model as _model
 from stackshot.model.line_forms import opener
 from stackshot.model import nextlines as _nl
 from stackshot.core.text import one_line as clean
+from stackshot.model.schema import NEEDS_KINDS as KINDS      # openers that name no session: a kind of need, kept as words
 
 OPEN, DONE, DROPPED = "open", "done", "dropped"
 STATUSES = (OPEN, DONE, DROPPED)
@@ -512,7 +513,6 @@ def changes(before: dict[str, Any] | None, after: dict[str, Any] | None, closed:
 _OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _cfg.actor_name() + r"(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
 
 
-KINDS = ("decision", "external")      # openers that name no session: a kind of need, kept as words
 
 
 def retarget_openers(text: Any, ref: Callable[[str], str]) -> tuple[str, list[tuple[str, str]], list[str]]:

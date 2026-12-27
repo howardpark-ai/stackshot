@@ -59,6 +59,7 @@ def check(name, cond, got=None):
 logging.disable(logging.INFO)
 from stackshot.service import gates; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import update as _wt_update; from stackshot.audit import audit_checks as AC; from stackshot.audit import audit_run as AR; from stackshot.waits import dated_wait as DW; from stackshot.model import model as MODEL
 from stackshot.service import wait_fixes as _wait_fixes_svc
+from stackshot.waits import wait_end as WE
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
@@ -157,7 +158,7 @@ def fput(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
         "updated": now0 - 60, "state_updated": now0 - 60, "confirmed": now0 - 60, "metadata": {"owner": BUILD, "project": "projects/alpha", "next": f"{BUILD}: carry on", **meta}}))
 holder = lambda i: telling.holder(rd(i))
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 def refusal(fn):
     try:
         fn(); return ""
@@ -314,7 +315,7 @@ check("6.5 …and the finding for it is still raised", any(f["category"] == "why
 check("6.7 wait_end is one of the fixes", SF.WAIT_END == "wait_end" and SF.WAIT_END in SF.FIXES)
 meta_ = {}
 SF.mark(meta_, SF.WAIT_END, "item:board#" "1|aaaaaaaa"); SF.mark(meta_, SF.WAIT_END, "pr:o/r#7|bbbbbbbb")
-_wait_fixes_svc._wait_end_sent_back(meta_, ("item",))
+WE.sent_back(meta_, ("item",))
 check("6.7 a send-back of the item kind unmarks and declines only that kind", SF.declined(meta_, SF.WAIT_END, "item:board#" "1|aaaaaaaa") and not SF.marked(meta_, SF.WAIT_END, "item:board#" "1|aaaaaaaa")
       and SF.marked(meta_, SF.WAIT_END, "pr:o/r#7|bbbbbbbb") and not SF.declined(meta_, SF.WAIT_END, "pr:o/r#7|bbbbbbbb"), meta_)
 

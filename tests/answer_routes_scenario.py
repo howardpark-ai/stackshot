@@ -42,17 +42,11 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     PARENT = "https://chat.example.com"
     ADA, BEA = "member-a@example.org", "member-b@example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     BUILD_S = "00000000-0000-4000-8000-000000000001"
     FRONT_S = "00000000-0000-4000-8000-000000000002"
@@ -1782,13 +1776,12 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         check("…and shown with that name", "Answered by Pat &lt;b&gt;, " in frame("a16")[0].text)
 
         # ---- 12. a read-only standby copy
-        real_ro = _ro.is_read_only
-        _ro.is_read_only = lambda: True
+        _ro._reload_for_test(True)
         try:
             res = get("/items/a1/answer-frame")
             check("on a standby copy the frame page keeps its headers under the banner", res.status_code == 200 and framing(res) == FRAMED and res.headers.get("cache-control") == "no-store" and 'id="aframe"' in res.text, (res.status_code, dict(res.headers)))
         finally:
-            _ro.is_read_only = real_ro
+            _ro._reload_for_test(False)
         uiprefs.set_frame_origins(EMAIL, []); uiprefs.set_frame_origins(EMAIL2, [])
         r = get("/items/a1/answer-frame")
         check("the person's list emptied again (read live): the page is gone", r.status_code == 404 and framing(r) == OURS and "zebraword" not in r.text, (r.status_code, framing(r)))

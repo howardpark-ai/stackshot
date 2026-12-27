@@ -2,7 +2,7 @@
 
 `_question` files one open item on a project for the owner, under the project's front agent, written by a script on a machine; it goes through the create tool's own code (service/create.py), so the subject's length,
 the ask's form, the options, the page-debt rules and the GitHub mirror all apply. `_question_text` turns the script's text into the item's `- ` bullets. `_QUESTION_LOCK` makes the look in the request map and the write
-one step. The write sets the QUESTION flag of service/writes.py for its duration (the guard on alarming words does not judge a script's text), and the terminal prompt and the job gap use the same flag.
+one step. The write carries the `question` mark of service/writes.py for its duration (the guard on alarming words does not judge a script's text), and the terminal prompt and the job gap use the same flag.
 
 A service module: it reads the project record and the store and writes through `create_item`. The route that calls it (`_client_post`) is the surface's.
 
@@ -33,6 +33,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 
 _QUESTION_LOCK = threading.Lock()
@@ -123,7 +124,7 @@ def _question(machine: str, body: dict[str, Any], written: str = "") -> tuple[in
                 member = (_forms.named_in(_forms.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
                 gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=then, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
                                            by=f"{written} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
-        meta = _svcstore._load(gid).get("metadata") or {}
+        meta = meta_of(_svcstore._load(gid))
     except ToolError as e:
         return 400, {"error": str(e)}
     return 200, {"item": _gh.shown(gid), "project": str(meta.get("project") or key), "owner": _sr._session_label(str(meta.get("owner") or "")) or keeper,
@@ -156,7 +157,7 @@ def _question_close(machine: str, body: dict[str, Any], written: str = "") -> tu
             gid = _gh.resolve(_create_svc._requests().get(f"question\x1f{machine}\x1f{sender}\x1f{rid}") or "")
             if not gid:
                 return 200, {"item": "", "closed": False, "note": "no question for that token; nothing closed"}
-            if not _svcstore._path(gid).exists() or _svcstore._load(gid).get("status") != "open":      # removed, or closed by anyone
+            if not _svcstore._path(gid).exists() or not is_open(_svcstore._load(gid)):      # removed, or closed by anyone
                 return 200, {"item": _gh.shown(gid), "closed": False, "note": f"{_gh.shown(gid)} already closed"}
             moot = reason.lower().startswith("moot")
             reason = reason or _CLOSE_REASON_DEFAULT

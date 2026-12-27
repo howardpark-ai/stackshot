@@ -5,36 +5,8 @@ branches of the same repository, compares each verdict with what the old release
     python3 tools/mq_replay.py report [--run ID]
     python3 tools/mq_replay.py clean (--run ID | --older-than 1d) [--dry-run]
 
-Stdlib only. The queue side is salamander's replay support (docs/mq.md "Replay"): a host key `replay = "/abs/path/replay.json"` makes a queue instance take its rules and the facts
-of each PR from that file, so a PR that is long merged can join, and mode is shadow only (nothing is merged, no status, no comment). This tool is the driver around it.
-
-Per case (one thread, up to --concurrency at a time):
-  1. push the practice base, `git push <remote> <base sha>:refs/heads/practice/<run>/<case>` (the commit is on the remote already; the PR's own changes are not in it)
-  2. write replay.json and the host file in a folder of the case (XDG_STATE_HOME and XDG_CONFIG_HOME point there, so the queue's state, locks and clone are the case's own and the real
-     queue's folder is never opened), `salamander mq add <PRs>` and `salamander mq wait <PR>` for each
-  3. compare the verdict with the known outcome (match rules below)
-  4. in a `finally`, whatever happened: cancel its own CI runs if it did not finish, drop the PRs, wait for the case's driver unit to leave, delete
-     `queue/practice/<run>/<case>/*` and `practice/<run>/<case>` with `git push --delete` (git only, no REST), remove the case's folder and clone (--keep keeps them)
-
-Profiles: build = `ci = "skip"` for the cases it runs (a group is built and not pushed, no CI: `mq wait` exits 4, and the tree is checked offline at phase `built`), all cases;
-full = `ci = "real"` for the cases that need CI (a merged PR or a group: c01 to c13), the refused ones having shown their refusal in the build profile.
-
-Match rules (the report's `match` column):
-  merged PR            real CI: `mq wait` exit 3 (its entry passed); build: exit 4. Where the case records M's tree (a single merged PR) the group head's tree, read in the case's clone, equals it.
-  refused PR           exit 1, state ejected, with the same words: `refused: a check failed:` with the same check names, or `refused: conflicts with main` with the same files.
-  fails-alone expectation (a PR whose case `expect` field starts with `fails alone`: the old path refused it among others and CI decides) real CI: exit 1 and state failed (the chain drops it on its own,
-                       and the entries behind it are rebuilt on the one ahead) while the other PRs of the case pass; build: exit 4 like the others (a failure needs CI).
-A row that does not match says which side to look at: the queue, the fixture (the case's recorded facts) or the old path.
-
-The idle gate (the box's CI pool is shared with releases): the run starts only when no `stackshot-release-*.service` user unit is active, the release queue file
-(`queue` in the release folder, where release.sh keeps it) is empty and no group of the real merge queue is in flight; it asks again before each case and each poll of a wait. When a release appears it stops starting cases, cancels its own
-running CI, drops its PRs, cleans up, marks the case `interrupted` and ends with exit 75; `run --resume ID` runs the cases that are not done. No lock is taken, so a release never waits for a replay.
-
-Safety: every ref this tool pushes or deletes must match ^refs/heads/(queue/)?practice/ (checked in one place, `check_ref`, before any git call); it never pushes `main`, a PR
-branch or a tag, never uses the REST API for refs, and never opens the real queue's state folder (the real queue is only asked through `salamander mq status`).
-
-State: `${XDG_STATE_HOME:-~/.local/state}/stackshot/mq-replay/<run>/` holds run.json (the cases and their rows), report.md, run.log and run.lock (flock while a run is alive); the case
-folders are under cases/ and gone when each case ends. Exit: 0 every row matches, 1 a row does not match or a case failed, 75 interrupted by a release (resume), 2 usage, 143 SIGTERM.
+The steps of a case, the profiles, the match rules, the idle gate, the safety rules and the state folder: docs/merge-queue-replay.md.
+Exit: 0 every row matches, 1 a row does not match or a case failed, 75 interrupted by a release (resume), 2 usage, 143 SIGTERM.
 """
 from __future__ import annotations
 

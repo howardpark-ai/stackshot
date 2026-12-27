@@ -18,7 +18,7 @@ nobody: it writes the live line on each open item the pull request is tied to (`
 
 The settle of one item is `proofs.proof_item` (service/proofs.py), the readers of git are service/released_live.py. What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py.
 
-This module also holds what release.sh's report is read with: the pull-request key of a URL (`_pr_key`, `_pr_items`, `_PR_URL`), this checkout's own repository (`_own_repo`, the list `_OWN_REPO` a suite seeds), and the
+This module also holds what release.sh's report is read with: the open items anchored to its pull requests (`_pr_items`; the key of a URL and this checkout's own repository are released_live.py's), and the
 green report that goes log-only (`_release_green`, `_release_green_ok`, `AUTO_RULER`, `_RELEASE_SENDER`).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -53,7 +53,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load
 from stackshot.waits import event_waits as _ew
-from stackshot.core import proc as _proc
+from stackshot.model.item import is_open, meta_of
 
 
 def released_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: bool, now: float, sends: "list[Any] | None" = None) -> dict[str, Any] | None:
@@ -69,8 +69,8 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
     checkout's log). Then every open item built for it is settled (released_item). → {"pr", "sha", "items": [rows]}.
     `checked`: the commit release.sh's live check passed at, sent once that check ended `live_check: PASS`. The same refusals hold, and the merge must be an ancestor of `checked` (a pull request of this repository only: the live
     check is of this site); then nothing is settled and nobody is told: `merge_progress.live_pass` writes the live line on each open item the pull request is tied to. → {"pr", "sha", "items": [], "live": [rows], "proof": the words written}."""
-    key = _hooks().pr_key(pr)
-    own = _cfg.canon_repo(_hooks().own_repo())
+    key = _live._pr_key(pr)
+    own = _cfg.canon_repo(_live._own_repo())
     repo = key.rsplit("#", 1)[0] if key else ""
     foreign = bool(key) and repo != own and _live.released_foreign(repo) is not None
     if not key or (not foreign and (not own or repo != own)):
@@ -161,7 +161,7 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
 def sweep_released(dry: bool = False) -> dict[str, Any]:
     """`client.py sweep-released [--dry-run]`: the same rule for every pull request whose merge is in the last-good commit and in HEAD (read now).
     → {"head", "good", "items": [rows, each with "pr"]}; `dry` writes and tells nothing."""
-    own = _cfg.canon_repo(_hooks().own_repo())
+    own = _cfg.canon_repo(_live._own_repo())
     if not own:
         raise ToolError("Refused: this checkout has no GitHub origin remote, so no pull request can be read as live")
     good, head = _live.released_live_base()
@@ -172,15 +172,15 @@ def sweep_released(dry: bool = False) -> dict[str, Any]:
     def named_prs(gid: str) -> set[int]:
         """The pull requests of this repository the open release steps of item `gid` name."""
         it = _load(gid)
-        if it.get("status") != "open":
+        if not is_open(it):
             return set()
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         text = "\n".join(s["text"] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN)
         named = set()
         for m in rx.finditer(text):
             if m.group(1):
                 named.add(int(m.group(1)))
-            elif (k := _hooks().pr_key(m.group(2))) and k.rsplit("#", 1)[0] == own:
+            elif (k := _live._pr_key(m.group(2))) and k.rsplit("#", 1)[0] == own:
                 named.add(int(k.rsplit("#", 1)[1]))
         return named
 
@@ -218,31 +218,20 @@ def sweep_released(dry: bool = False) -> dict[str, Any]:
     return {"head": head, "good": good, "items": rows}
 
 
-# ----------------------------------------------------------------------------- pull-request keys
-_PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
-
-
-def _pr_key(url: str) -> str:
-    """A GitHub pull request URL → "owner/repo#n" (lower-cased; /files, a query or a fragment after it ignored), or "". The repo goes through
-    [github.moved] (config.canon_repo), so an old-owner URL and a new-owner URL of one pull request give the same key."""
-    m = _PR_URL.search(url or "")
-    return f"{_cfg.canon_repo(m.group(1))}#{m.group(2)}" if m else ""
-
-
 def _pr_items(refs: list[str]) -> dict[str, list[str]]:
     """The open items an anchor is scoped to, for each PR URL in `refs` → {the anchor's URL: [item ids]}. A project-wide
     anchor names no item and does not count."""
-    keys = {_pr_key(r) for r in refs if _pr_key(r)}
+    keys = {_live._pr_key(r) for r in refs if _live._pr_key(r)}
     out: dict[str, list[str]] = {}
     for entries in _anc.load().values():
         for e in entries:
-            k = _pr_key(str(e.get("url") or ""))
+            k = _live._pr_key(str(e.get("url") or ""))
             if not k or not e.get("items") or k not in keys:
                 continue
             for g in e["items"]:
                 try:
                     gid = _norm_id(g)
-                    if _svcstore._load(gid).get("status") == "open" and gid not in out.setdefault(e["url"], []):
+                    if is_open(_svcstore._load(gid)) and gid not in out.setdefault(e["url"], []):
                         out[e["url"]].append(gid)
                 except ToolError:
                     continue
@@ -258,9 +247,9 @@ def _tied_open(pr: str, key: str) -> bool:
             it = _load(gid)
         except ToolError:
             continue
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         if key in _proofs.proof_named(it, _steps.view(meta, keeper=str(meta.get("owner") or "")), set()) or any(k == key for _kind, k in _proofs.step_proofs(meta).values()):
             return True
     return False
@@ -278,37 +267,16 @@ def _tied_open(pr: str, key: str) -> bool:
 AUTO_RULER = _routing.AUTO_RULER   # "stackshot (auto)", shared with anchor-hub, which rules the fleet's own routine PR events (the third build)
 
 _RELEASE_SENDER = "release"     # release.sh's own label (its tell()); no other sender's message takes the log-only path
-_OWN_REPO: list[str] = []
-
-
-def _own_repo() -> str:
-    """This checkout's GitHub repository, "owner/repo" lower-cased, from its origin remote as release.sh reads it (read once
-    per process); "" when there is none or git cannot say, and then no release result of it goes log-only."""
-    if not _OWN_REPO:
-        try:
-            url = _proc.git(_live.HERE, "remote", "get-url", "origin", text=True, timeout=10).stdout.strip()
-        except Exception:  # noqa: BLE001
-            url = ""
-        m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
-        _OWN_REPO.append(m.group(1).lower() if m else "")
-    return _OWN_REPO[0]
-
-
-def own_repo() -> str:
-    """`_own_repo` for another service: the repository a bare "PR #n" live line of this board is read as."""
-    return _own_repo()
-
-
 def _release_green_ok(sender: str, pr: str) -> bool:
     """Only release.sh's own green report goes log-only: the sender is exactly
     `release` and `pr` is a pull request of this repository, or of one [released.repos] lists (release.sh --repo releases
     those). A green flag from any other sender, or with no PR, a garbage one or one of a repository the server is not
     configured for, is delivered as before, so no script can have its message silently logged."""
-    k = _pr_key(pr)
+    k = _live._pr_key(pr)
     if sender != _RELEASE_SENDER or not k:
         return False
     repo = k.rsplit("#", 1)[0]
-    own = _cfg.canon_repo(_own_repo())     # k is canonical already (_pr_key), and so are the table's names: all through [github.moved], so origin old / PR new match, and the reverse
+    own = _cfg.canon_repo(_live._own_repo())     # k is canonical already (_live._pr_key), and so are the table's names: all through [github.moved], so origin old / PR new match, and the reverse
     return (bool(own) and repo == own) or repo in _cfg.released_repos()
 
 

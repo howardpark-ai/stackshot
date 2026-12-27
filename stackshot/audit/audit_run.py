@@ -52,7 +52,7 @@ and puts a line in cues.jsonl, so it never holds the next cue back. A run begins
 whose message to its mover fails goes to the project's -main agent, noted in `messages` (`kind: fallback`); when the refusal says the recipient is a front agent (the mover was a session id the role map
 did not know as one), it goes unmarked to the project's page key, where the router hands it on (`kind: project`).
 
-Page agent lines (tools/page_agent_report.py, `audit.py page-agents` reads them without sending): after the item messages the run sends each page's -main agent (else the parent page's, the hub's, the scope's general one: the router's
+Page agent lines (audit/page_agents.py, `audit.py page-agents` reads them without sending): after the item messages the run sends each page's -main agent (else the parent page's, the hub's, the scope's general one: the router's
 fallback, the first that sala knows; when none of them is live the audit's own -main agent, never the router's fallback name, which may be the gone one) ONE message listing that agent's pages' lines of the `agents:` map, `agent:` and `display-name:` that name a session sala no longer knows (`<page> · <line> · <name> · <what fixes it>`; a front
 agent's starts with `[for <owner>]`; kind `page-agents` in `messages`). It repeats each day until the line is fixed. When sala's session list cannot be read or is empty nothing that needs it is flagged and the summary says "not checked"; a board name check that fails is on the record as `page_agents.failed` and in the summary. The lines
 are on the record as `page_agents` and are no finding of the item checks: they count in neither `by_category` nor the tightening. The same message carries a third kind of line: a `type: project` page that is no sub-page, with open items
@@ -103,6 +103,8 @@ from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.audit import audit_checks as _ac  # noqa: E402
 from stackshot.audit import folded_open as _fo  # noqa: E402
+from stackshot.audit import send_recheck as _sr  # noqa: E402
+from stackshot.audit.send_recheck import _BOARD_RX  # noqa: E402
 # the code checks live in audit_checks.py (the filing pass in the server calls them too); the names stay importable from here
 from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _item_view, _label, _no_session, _norm, _num, _stamp,  # noqa: E402,F401
                           PROOF_MAX, PATTERN_BRIEF, PATTERN_DEDUPE_DAYS, PATTERN_LOG_DAYS, PATTERN_MAX, PATTERN_WINDOW_H, check_ask_missing, check_stale, check_stuck_elsewhere, drafted_recently, field_findings,
@@ -123,7 +125,6 @@ FAIL_STOP = 3                 # model calls in a row that fail (no answer) end t
 # what the message tool says when a message goes to a front agent without the mark (service/messaging.py `_gate_front`)
 FRONT_REFUSAL = "is a front agent of"
 CHECKS_MODEL = ("next-done", "wrong-needs", "older-than-page", "goal-unclear")      # the kinds with a model call (docs/audit.md, "Turning a check back on"; the rubric audit_rubric.txt has the text of each)
-_BOARD_RX = _gh.NamedRx(r"(?<![\w/-])<B>#(\d+)\b")      # board#N or <this board's name>#N
 
 
 # ---------- small helpers ----------
@@ -193,7 +194,7 @@ class Env:
         self.orphans = kw.get("orphans")            # (apply) -> the server's answer to its orphan hand-over ({"checked", "applied", "found", "moved", "left", ...}); None here asks the server (client.orphan_handover)
         self.step_mark = kw.get("step_mark")        # (gid, step hash or None, now, mover) -> whether the item's stuck_since clock was written (None hash: dropped); the server's, None = the front-step rule does nothing (front_step.py)
         self.step_move = kw.get("step_move")        # (gid, step hash, opener, mover, hours, now) -> {"moved": bool, "why": str, "line": str}: the server rewords the step to the mover and writes the History line (front_step.py)
-        self.item_of = kw.get("item_of")            # (gid) -> the item as the store holds it right now, or None when it cannot be read; None here reads the item's file in the store (the send-time recheck, `recheck_fresh`)
+        self.item_of = kw.get("item_of")            # (gid) -> the item as the store holds it right now, or None when it cannot be read; None here reads the item's file in the store (the send-time recheck, `send_recheck.recheck_fresh`)
         self.wait_end = kw.get("wait_end")          # (gid, plan, now) -> {"fixed": bool, "what": str, "why": str}: the server sets the wait a next line names, with a History line (wait_end.py, server_fixes.py); None = the pass only asks the mover
         self.wait_facts = kw.get("wait_facts")      # () -> wait_end.Facts: the machines, the pull requests and the links the wait-end rule reads; None = the rule reads only the items themselves
         self.wake_park = kw.get("wake_park")        # (gid, now) -> {"parked": bool, "wake": str, "line": str}: the server parks a wake that is the whole of the mover's wait, with a History line (server_fixes.py); None = the pass only reports it
@@ -353,9 +354,9 @@ class Env:
         return self.builder_of(proj), False
 
     def page_agents(self, items: Any = None, now: float | None = None) -> dict[str, Any]:
-        """The page agent lines check (tools/page_agent_report.py) on this environment's registry and sala sessions, and the run's board items (None reads the store's). A check that fails is a check not made, never the end of the run."""
+        """The page agent lines check (audit/page_agents.py) on this environment's registry and sala sessions, and the run's board items (None reads the store's). A check that fails is a check not made, never the end of the run."""
         try:
-            from stackshot.tools import page_agent_report as _par  # noqa: PLC0415
+            from stackshot.audit import page_agents as _par  # noqa: PLC0415
             return _par.read(self.registry() if self.registry else None, self.sessions, items, now)
         except Exception as e:  # noqa: BLE001
             return {"checked": False, "note": _clip(f"the check failed: {type(e).__name__}: {e}", 120), "sessions": 0, "pages": 0, "findings": []}
@@ -912,7 +913,7 @@ def par_line(f: dict[str, Any]) -> str:
 
 
 def par_target(f: dict[str, Any], env: Env, marked: bool = True) -> tuple[str, bool]:
-    """(the agent a page agent line goes to, whether its message is marked `[for <owner>]`). `tools/page_agent_report.py` names only an agent that sala knows; when it names none (the page's own -main agent and the
+    """(the agent a page agent line goes to, whether its message is marked `[for <owner>]`). `audit/page_agents.py` names only an agent that sala knows; when it names none (the page's own -main agent and the
     fallbacks are all gone) the line goes straight to the audit's -main agent, marked like any front recipient: not through `env.main_of`, which walks the same candidates without asking sala and can answer the gone name,
     and a message to a gone name queues silently. With `marked` False (the page agent lines check: admin work for the board's keeper, never for the owner) the message is never marked and never goes to a front
     agent, who would be given a turn only by the mark: a line whose agent is a front agent goes to the audit's builder, the session that keeps the board."""
@@ -956,114 +957,6 @@ def start_record(now: float) -> dict[str, Any]:
     rec = {"started": now, "finished": None, "items_read": 0, "findings": [], "by_session": {}, "by_category": {}, "mode": "script"}
     write_record(rec, now)
     return rec
-
-
-# ---------- the send-time recheck ----------
-# A finding is decided from the item as the run read it, and a run's model calls take minutes: by the time it is told, the item may already hold what the finding asks for. So just before a finding of one of the
-# kinds below is told, the item is read again, and a finding the live item already satisfies is dropped, not told (`recheck_fresh`). The kinds are the ones whose claim is a comparison of fields the audit can
-# repeat; nothing is applied or written, and who a finding goes to is not touched.
-RECHECK_KINDS = ("older-than-page", "next-done")
-_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
-_DATE_ISO = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
-_DATE_NAMED = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b", re.I)
-_DATE_SLASH = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/])")
-_WAIT_WORDS = re.compile(r"\b(park(?:ed|s|ing)?|wait(?:s|ing|ed)?|until|wake|hold|held)\b", re.I)
-_CHANGE_WORDS = re.compile(r"\b(done|finish\w*|complete\w*|clos\w*|merg\w*|ship\w*|releas\w*|land\w*|mover|moved|hand\w*|reassign\w*|cancel\w*|drop\w*|obsolete|overtaken|replac\w*|answer\w*|approv\w*|decid\w*|decision|unpark\w*|off|instead|not|no longer|remov\w*|chang\w*|wrong|stale|ends?|lift\w*|start\w*)\b", re.I)      # the words of a finding that is about something else, or says the stored wait is wrong
-
-
-def dates_in(text: Any) -> set[tuple[int | None, int, int]]:
-    """The calendar dates a text names, as (year or None, month, day): an ISO date, "Jan 5th", "1/5". A name that is no date (a month or day out of range) is left out."""
-    t = str(text or "")
-    out: set[tuple[int | None, int, int]] = set()
-    for y, m, d in _DATE_ISO.findall(t):
-        out.add((int(y), int(m), int(d)))
-    for m, d in _DATE_NAMED.findall(t):
-        out.add((None, _MONTHS[m.lower()[:3]], int(d)))
-    for m, d in _DATE_SLASH.findall(t):
-        out.add((None, int(m), int(d)))
-    return {x for x in out if 1 <= x[1] <= 12 and 1 <= x[2] <= 31}
-
-
-def _same_day(a: tuple[int | None, int, int], b: tuple[int | None, int, int]) -> bool:
-    return a[1:] == b[1:] and (a[0] is None or b[0] is None or a[0] == b[0])
-
-
-def _is_stored_day(d: tuple[int | None, int, int], stored: tuple[int | None, int, int], year: int) -> bool:
-    """Does the date a finding names mean the stored day? One that names its year must match it. One that names none means the next time that day comes round, so it matches a stored day only in this year or the next."""
-    if d[0] is not None:
-        return d == stored
-    return d[1:] == stored[1:] and stored[0] in (year, year + 1)
-
-
-def read_item(gid: str, store: Path | None = None) -> dict[str, Any] | None:
-    """One item as the store holds it now (its file), None when it cannot be read."""
-    m = re.fullmatch(r"([a-z])(\d+)", str(gid or ""))
-    if not m:
-        return None
-    try:
-        d = json.loads(((store or _cfg.path("paths", "store")) / m[1] / f"{m[2]}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return d if isinstance(d, dict) else None
-
-
-def already_satisfied(f: dict[str, Any], live: dict[str, Any], seen: dict[str, Any] | None, year: int | None = None) -> str:
-    """Why the live item already satisfies finding `f`, "" when it does not (or when the fields cannot tell). `seen` is the item as the run read it. For both kinds: the item is no longer open.
-    next-done: no open step of the live item cites an item by number any more. older-than-page, a finding about a wait: the live item stores a wait that ends on the date the finding asks for. The
-    finding is read as a wait finding when its words name a wait and none of the words of another change (done, moved to someone else, dropped, answered). The date it asks for is the one it names that the
-    item, as the run read it, did not already say in its steps or description; when it names none such, the date it names is the stored one or there is no date, and nothing is dropped. A date named
-    without a year is the stored day only when the stored year is `year` (default: this one) or the next. An item with no status key is neither open nor closed: its finding is kept."""
-    status = live.get("status")
-    if status is None:
-        return ""
-    if status != "open":
-        return "the item is closed now"
-    year = year or dt.datetime.now(dt.timezone.utc).year
-    meta = live.get("metadata") if isinstance(live.get("metadata"), dict) else {}
-    cat = f.get("category")
-    if cat == "next-done":
-        for s in _steps.view(meta):
-            if s["status"] == _steps.OPEN and _BOARD_RX.search(_steps.first_line(s["text"])):
-                return ""
-        return "no open step cites an item any more"
-    if cat == "older-than-page":
-        text = f"{f.get('detail') or ''} {f.get('fix') or ''}"
-        if not _WAIT_WORDS.search(text) or _CHANGE_WORDS.search(text):
-            return ""
-        stored = dates_in(_wt.until_of(meta))
-        if not stored or not _wt.kind_of(meta):
-            return ""
-        old_meta = (seen or {}).get("metadata") if isinstance((seen or {}).get("metadata"), dict) else {}
-        said = dates_in((seen or {}).get("description"))
-        for s in _steps.view(old_meta):
-            said |= dates_in(_steps.first_line(s["text"]))
-        named = dates_in(text)
-        asked = {d for d in named if not any(_same_day(d, x) for x in said)}
-        if asked and all(any(_is_stored_day(d, x, year) for x in stored) for d in asked):
-            return f"the item already stores a {_wt.kind_of(meta)} wait that ends on {_clip(_wt.until_of(meta), 40)}"
-    return ""
-
-
-def recheck_fresh(env: Env, items: dict[str, dict[str, Any]], by_shown: dict[str, str], fresh: list[dict[str, Any]], store: Path | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Just before `fresh` is told: each finding of a `RECHECK_KINDS` kind is checked against its item read again (`Env.item_of`, else the store's file). → (the findings still to tell, the dropped ones as
-    {"id", "category", "why"}). An item that cannot be read leaves its finding to be told, as does any kind not listed; one finding's failure is no other's."""
-    kept: list[dict[str, Any]] = []
-    dropped: list[dict[str, Any]] = []
-    for f in fresh:
-        why = ""
-        gid = by_shown.get(f.get("id") or "")
-        if f.get("category") in RECHECK_KINDS and gid:
-            try:
-                live = env.item_of(gid) if env.item_of else read_item(gid, store)
-                why = already_satisfied(f, live, items.get(gid), dt.datetime.fromtimestamp(env.clock(), dt.timezone.utc).year) if isinstance(live, dict) else ""
-            except Exception as e:  # noqa: BLE001  — a recheck that fails tells the finding, as before
-                print(f"audit run: recheck of {f.get('id')} failed ({type(e).__name__}: {e}); its finding is told", file=sys.stderr, flush=True)
-                why = ""
-        if why:
-            dropped.append({"id": f["id"], "category": f["category"], "why": why})
-        else:
-            kept.append(f)
-    return kept, dropped
 
 
 def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], float]:
@@ -1689,7 +1582,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     # the send-time recheck, before the pattern review: a finding whose item already holds what it asks for is dropped from the run, not told (it goes on the record as `rechecked`), and the review and the findings log
     # never see it
     told_before = fresh
-    fresh, rechecked = recheck_fresh(env, items, by_shown, fresh, store)
+    fresh, rechecked = _sr.recheck_fresh(env, items, by_shown, fresh, store)
     if rechecked:
         gone = {id(f) for f in told_before} - {id(f) for f in fresh}
         findings = [f for f in findings if id(f) not in gone]

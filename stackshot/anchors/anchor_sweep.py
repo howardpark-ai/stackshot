@@ -46,6 +46,7 @@ from typing import Any, Callable, Iterable
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record
 from stackshot.fleet import inbox as _inbox   # FLAGS: the folder the anchors reader keeps its saved state in
 from stackshot.github import ghsync as _gh
 from stackshot.router import routing as _routing
@@ -549,9 +550,7 @@ def _record(o: dict[str, Any]) -> str:
     """The removal as one whole line of <paths.state>/anchor-removed.jsonl → the file's path, "" when it could not be written (a stderr line says so)."""
     try:
         p = _cfg.state(REMOVED)
-        os.makedirs(p.parent, exist_ok=True)
-        with open(p, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": time.time(), **o}, ensure_ascii=False) + "\n")
+        append_record(p, {"at": time.time(), **o})
         return str(p)
     except Exception as e:  # noqa: BLE001
         print(f"anchor sweep: record of {o['url']} not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

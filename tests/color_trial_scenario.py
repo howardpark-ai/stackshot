@@ -26,18 +26,13 @@ small label fill, text and outline), five presets, and saved combinations, in TH
 import json, logging, math, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance, _colors as C
+import _scratch, _instance, _env, _no_units, _colors as C
+
+_no_units.stub()      # the pages it renders ask systemd which releases run
 
 tmp = _scratch.mkdtemp(prefix="colortool-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, rulebook=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
 HERE = "00000000-0000-4000-8000-000000000001"
 now = time.time(); H = 3600.0
@@ -71,7 +66,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 LIB = pathlib.Path(STACK, "shared", "colortool.js").read_text(encoding="utf-8")
-SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py")}
+SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/static/answer-cards.css", "stackshot/web/ui/render_js.py")}
 m_css = re.search(r"var CSS = \[(.*?)\]\.join\('\\n'\);", LIB, re.S)
 CSS_LIB = "\n".join(re.findall(r"'((?:[^'\\]|\\.)*)'", m_css.group(1))) if m_css else ""
 
@@ -300,7 +295,7 @@ if res:
     check("the derived surfaces follow the background by the stated rule: Cards 4% and Lines and the input fill 10% of the body text over it, and only when the background is set",
           "r.card = s.card || (s.bg ? mix(r.fg, r.bg, 4) : S.card); r.line = s.line || (s.bg ? mix(r.fg, r.bg, 10) : S.line);" in LIB and "r.ifill = s.bg ? mix(r.fg, r.bg, 10) : S.ifill;" in LIB and tk["--ifill"] == "#2b2b2f", None)
     check("the tints follow the text orange as the shipped ones follow --orange: --selbg 8% and --t-you-bg 12% over the card", "set('--selbg','color-mix(in srgb,var(--orange-text) 8%,var(--card))')" in ct.ON_APPLY
-          and "set('--t-you-bg','color-mix(in srgb,var(--orange-text) 12%,var(--card))')" in ct.ON_APPLY and "--selbg:color-mix(in srgb,var(--orange) 8%,var(--card))" in SRCT["stackshot/web/ui/render_css.py"]
+          and "set('--t-you-bg','color-mix(in srgb,var(--orange-text) 12%,var(--card))')" in ct.ON_APPLY and "--selbg:color-mix(in srgb,var(--orange) 8%,var(--card))" in SRCT["stackshot/web/ui/static/answer-cards.css"]
           and "--t-you-bg:color-mix(in srgb,var(--orange) 12%,var(--card))" in kit.CSS, None)
     body_css = css + render._BTN_CSS + open(os.path.join(STACK, "stackshot/web/ui/render.py"), encoding="utf-8").read() + SRCT["stackshot/web/ui/render_brief.py"] + kit.CSS
     sol_css = {".b.main": r"\.b\.main\{background:var\(--acc\)", ".adot": r"\.adot::after\{[^}]*background:var\(--acc\)", "#panel-drop": r"#panel-drop\{[^}]*background:var\(--acc\)", "ul.hist li.ev-answer": r"ul\.hist li\.ev-answer::before\{background:var\(--call\)"}

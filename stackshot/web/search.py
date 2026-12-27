@@ -623,16 +623,22 @@ def _holds(title: str, body: str, ws: list[str]) -> bool:
     return all(w in t or w in b for w in ws)
 
 
-def find(ws: list[str]) -> list[dict[str, Any]]:
+def find(ws: list[str], held: str | None = None) -> list[dict[str, Any]]:
     """Every row that holds every unit (see `words`), all kinds, in no order: [{"kind", "key", "sub", "ts", "rowid"}]. `ts` is the index's own (an event's time; 0.0 for the other kinds,
-    whose time the page reads from the board). No snippet is made here: `snippets` makes the excerpts of the few rows a page shows."""
+    whose time the page reads from the board). No snippet is made here: `snippets` makes the excerpts of the few rows a page shows.
+    `held`: the address or name of a viewer who does not run the instance (member_scope.restricted), None for one who does. For them a session row has no machine and is not matched by it."""
     out: list[dict[str, Any]] = []
     if not ws:
         return out
     with _LOCK:
         con = _con()
         for kind in KINDS:
-            rows = [(i, k, s, t) for i, k, s, t, ti, bo in con.execute("select rowid, key, sub, ts, title, body from doc where kind=?", (kind,)).fetchall() if _holds(ti, bo, ws)]
+            docs = con.execute("select rowid, key, sub, ts, title, body from doc where kind=?", (kind,)).fetchall()
+            if kind == "session" and held is not None:      # a session row's `sub` is its machine, and its body opens with it
+                if any(d[2] for d in docs):
+                    print(f"search: machine names withheld from {held!r}", file=sys.stderr, flush=True)
+                docs = [(i, k, "", t, ti, str(bo or "").removeprefix(str(s or "")).strip()) for i, k, s, t, ti, bo in docs]
+            rows = [(i, k, s, t) for i, k, s, t, ti, bo in docs if _holds(ti, bo, ws)]
             out += [{"kind": kind, "key": k, "sub": s, "ts": float(t or 0.0), "rowid": i} for i, k, s, t in rows]
     return out
 

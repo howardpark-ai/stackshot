@@ -99,6 +99,15 @@ def kind_of_token(tok: str) -> str:
     return str(tok).split(":", 1)[0]
 
 
+def sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
+    """The mover sends a wait the server set back (clear_after, clear_wait, step_proof "none"): each token of the given kinds that server_fixes marks for WAIT_END is unmarked and declined, so the
+    server leaves that line alone until its words change."""
+    for tok in _sf.mark_tokens(meta, _sf.WAIT_END):
+        if kind_of_token(tok) in kinds:
+            _sf.unmark(meta, _sf.WAIT_END, tok)
+            _sf.decline(meta, _sf.WAIT_END, tok)
+
+
 # ---------------------------------------------------------------------------------------------------------------- which lines are read
 def own_steps(meta: dict[str, Any], mover: str, same: Callable[[str, str], bool]) -> list[tuple[int, str]]:
     """[(1-based position in the checklist, the step as written)] of the open steps the mover owns or that name nobody. Another session's step and the owner's are the openers' to word, never read here."""

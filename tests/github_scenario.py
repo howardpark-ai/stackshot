@@ -200,12 +200,11 @@ def part_repo_id():
     from stackshot.service import checks as checks_svc
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     GHC = _cfg.CFG["github"]
 
 
@@ -799,7 +798,7 @@ def write_toml(sync: bool, issue_ids: bool, backfill: bool = False):
     toml, n = re.subn(r'(?m)^merge_seconds = [0-9.]+', f'merge_seconds = {MERGE_S}', toml); assert n == 1     # 0 = each update goes at once, as every section but the merge window's expects
     toml, n = re.subn(r'(?m)^hourly_budget = [0-9]+', f'hourly_budget = {HOURLY}', toml); assert n == 1        # the example's 250 is checked in its own section; the scenario's own writes are many
     toml, n = re.subn(r'(?m)^read_budget = [0-9]+', f'read_budget = {READS}', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^machine = "[^"]*"', 'machine = "boxa"', toml); assert n == 1     # [instance] machine: temporary ids read board-tmp-boxa#<n>
+    toml, n = re.subn(r'(?m)^machine = "[^"]*"', 'machine = "boxa"', toml, count=1); assert n == 1     # [instance] machine: temporary ids read board-tmp-boxa#<n>
     toml, n = re.subn(r'(?m)^injected_marker = ""', 'injected_marker = "<!-- sala -->"', toml); assert n == 1   # [said] the fleet tool's marker, as an instance sets it (6f)
     toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1      # [model] guards off: this suite is about the mirror, its ~120 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
     toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the issue mirror, its writes replace next wholesale; the checklist has its own suite: checklist
@@ -870,7 +869,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
-telling.tell_woken = lambda *a, **k: None            # no push.py
+_env.notices()            # no push.py
 def refused(name, f, *want):
     try:
         out = f(); check(name, False, out)
@@ -1405,7 +1404,7 @@ check("while temporary, /items/board-tmp-boxa-1 serves the item; /items/l1 and t
       and r6.status_code == 404, (r1.status_code, r0.status_code, r0.headers.get("location"), r5.status_code, r6.status_code))
 # a notice pushed to a session names a temporary item as it is shown and links its item page (the builders called
 # directly: a write here would queue a fourth job)
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 it_l1 = rd("l", 1); it_l1["metadata"] = {**it_l1["metadata"], "needs": ["home-other"], "mover": "home-here"}
 wakes_svc.wake_notify("l1", it_l1, "woke (wake 2020-01-01)")
 _pr, _fs = _anc.pilot_root, telling.front_keeper
@@ -1421,10 +1420,10 @@ check("a wake notice for a temporary item names board-tmp-boxa#1 and links /item
 check("an owner notice (a close on a front agent's item, to its keeper) for a temporary item names board-tmp-boxa#1 and links /items/board-tmp-boxa-1",
       any(t[1] == "home-keeper" and t[3] == "owner" and t[2].startswith("[stackshot] board-tmp-boxa#1 (mover home-here, a front agent) was completed (done: closed by another session) by home-other: ")
           and t[2].endswith(f"→ {TMP_URL}") for t in told), told)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 r = G.drain(GH, STORE, say=lambda s: None)
 check("the queue waits out the outage with the three jobs", r["done"] == 0 and r["left"] == 3 and (STORE / "l/1.json").exists(), r)
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 F.down = False; F.log.clear()
 r = G.drain(GH, STORE, say=lambda s: None)
 n1, n2 = nxt2, nxt2 + 1
@@ -1449,7 +1448,7 @@ check("the anchor scoped to l1 now names g<n>", any(e["url"].endswith("/issues/1
 check("the owner was told the new id in one plain line, through the owner-notice path: board-tmp-boxa#1 is now board#<n>, with the new page's link",
       any(t[0] == f"g{n1}" and t[1] == OWNER and t[2].startswith(f"[stackshot] board-tmp-boxa#1 is now board#{n1} (") and "board-tmp-boxa#1 still names it" in t[2]
           and t[2].endswith(f"https://board.example.org/items/{n1}") and t[3] == "owner" for t in told) and len(told) == 2, told)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 out = _wt_create._create(subject="[home] after the outage", description=DESC, project="projects/alpha", owner="home-here", next="x")
 check("with GitHub up a create takes its issue number straight away, no local id", out.startswith(f"created board#{nxt2 + 2} — ")
       and not list((STORE / "l").glob("*.json")) and G.load_map(STORE)["local_last"] == 2, (out[:60], list((STORE / "l").glob("*.json"))))
@@ -1467,7 +1466,7 @@ check("a stale old file after a cut-short re-key is removed by the next job, the
       and F.next == n_cut + 1 and not comments(n_cut), (r, stale.exists(), F.next))
 
 # ---- 6b. notices pushed to sessions name an issue-numbered item as it is shown, board#<n>; the stderr tag keeps g<n>
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 num = lambda g: int(g[1:])
 mk = lambda subject, **kw: G.norm(made(subject, **kw)[0])   # the reply says board#<n>; the store id is g<n>
 # a wake: an item on hold whose wake has come
@@ -1995,7 +1994,7 @@ check("with sync off the git-derived History carries his words too: the line of 
 F.comment(n_c, "while the mirror is off"); told.clear(); F.log.clear()
 r = G.poll_comments(GH, STORE, say=lambda s: None)
 check("with sync off a read reads nothing: no GET, nothing told, nothing recorded", r.get("off") and not F.log and not told and len(rd(g_c[0], gn)["metadata"]["answers"]) == n_ans, (r, F.log, told))
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 
 # ---- the shown form on the way in (why did a session write the store's g<n> for an item?): every write
 # that takes text writes a bare g<n> that names an item as board#<n>; code, links, unknown ids and glued tokens stay as written
@@ -2785,6 +2784,33 @@ finally:
     ghr.subprocess, ghr.threading, ghr.time = _sub, _thr, _tim
     ahc.log.removeHandler(_caph)
     set_reads(100000)
+
+# one read's whole contract, whatever carries it: the command line, the environment, the answer, the ETag kept, the ledger, the error text
+from stackshot.anchors.anchorhub.github_read import reader as _reader
+def read_once(out="", err="", rc=0, kept=None, **kw):
+    """→ (answer or error text, the argv, GH_TOKEN, the tags after, the paths touched, reads counted)"""
+    got = {}; tags = dict(kept or {}); touched = []; n = _gb.count("r")
+    def run(args, **k):
+        got.update(args=args, token=k.get("env", {}).get("GH_TOKEN"), kw=(k["capture_output"], k["text"], k["timeout"])); return types.SimpleNamespace(returncode=rc, stdout=out, stderr=err)
+    try: answer = _reader(run, tags, touched)("/repos/o/r/issues/1", **kw)
+    except RuntimeError as e_: answer = f"error: {e_}"
+    assert got["kw"] == (True, True, 30), got
+    return answer, got["args"], got["token"], tags, touched, _gb.count("r") - n
+P_ = "/repos/o/r/issues/1"; OK_ = 'HTTP/2.0 200 OK\nETag: "new"\n\n{"a": 1}'
+r_ = read_once(out='{"a": 1}')
+check("read: a plain read is `gh api <path>`, parsed, counted once, no ETag kept", r_ == ({"a": 1}, ["gh", "api", P_], None, {}, [], 1), r_)
+r_ = read_once(out=OK_, conditional=True)
+check("read: a conditional read with no kept ETag asks for headers, keeps the answer's and is listed as touched", r_ == ({"a": 1}, ["gh", "api", "-i", P_], None, {P_: '"new"'}, [P_], 1), r_)
+r_ = read_once(out="HTTP/2.0 304 Not Modified\n\n", err="gh: HTTP 304", rc=1, kept={P_: '"old"'}, conditional=True)
+check("read: a 304 is no answer, keeps the ETag and is not counted (gh exits 1 on it)", r_ == (None, ["gh", "api", "-i", P_, "-H", 'If-None-Match: "old"'], None, {P_: '"old"'}, [P_], 0), r_)
+r_ = read_once(out='HTTP/2.0 500 x\nETag: "e"\n\n', err="", rc=1, conditional=True)
+check("read: a failed conditional read with nothing on stderr says the header text, counts, and keeps the ETag it carried", r_[0] == 'error: HTTP/2.0 500 x\nETag: "e"' and r_[3] == {P_: '"e"'} and r_[5] == 1, r_)
+r_ = read_once(err=" gh: Not Found tok123 (HTTP 404)\n", rc=1, token="tok123")
+check("read: an error text is stripped and never carries the token, which goes to the environment", r_[0] == "error: gh: Not Found *** (HTTP 404)" and r_[2] == "tok123" and "tok123" not in str(r_[1]) and r_[5] == 1, r_)
+r_ = read_once(err="error connecting to api.github.com " + "x" * 200, rc=1)
+check("read: a call that never reached GitHub is not counted; its error text is cut to 120 characters", r_[5] == 0 and len(r_[0]) == len("error: ") + 120, r_)
+own_ = {P_: '"mine"'}; r_ = read_once(out=OK_, kept={P_: '"poll"'}, conditional=True, **{"tags": own_})
+check("read: a caller's own ETags are the ones sent and updated; the poll's and its touched list stay", r_[1][-1] == 'If-None-Match: "mine"' and own_ == {P_: '"new"'} and r_[3] == {P_: '"poll"'} and r_[4] == [], (r_, own_))
 
 check("over the whole run no label, issue-field, blocked-by, comment or comment-edit call reached GitHub", F.forbidden == [], F.forbidden[:5])
 print(f"{MARK} github {len(ran)} {len(fails)}"); sys.stdout.flush(); os._exit(0)      # the parent adds up the parts and exits 1 on a failure

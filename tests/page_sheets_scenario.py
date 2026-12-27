@@ -47,7 +47,7 @@ Covers:
           "last=d.ts;" in js and "box.setAttribute('data-stale','1')" in js and js.index("if(d.html!==shown)") < js.index("V=d.v;mark(d);count()"))
 
     src = open(os.path.join(STACK, "stackshot/web/ui/render_js.py"), encoding="utf-8").read()
-    bsrc = open(os.path.join(STACK, "stackshot/web/ui/brief_assets.py"), encoding="utf-8").read()
+    bsrc = open(os.path.join(STACK, "stackshot/web/ui/static/brief.js"), encoding="utf-8").read()
     for label, text in (("header height (render_js)", src), ("brief panel width (brief_assets)", bsrc)):
         m = [x.start() for x in re.finditer(r"addEventListener\('resize',(\w+)\)", text)]
         check(f"resize: {label} passes no handler straight to the event", not m, [text[i:i + 60] for i in m])

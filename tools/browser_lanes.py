@@ -44,6 +44,9 @@ CHECKS = (
     ("rendered_line_check", "item_flows", 15, None),                                        # the header's "rendered ... ago" line
     ("panel_history_check", "item_flows", 15, None),                                        # what the side panel reads from the store
     ("home_sent_notice_link_check", "item_flows", 15, None),                                # the notice after a move from a home row
+    ("answer_back_check", "item_flows", 15, None),                                          # Back after an answer, the send's busy and refused states, the send keys
+    ("home_send_folds_check", "item_flows", 15, None),                                      # a send from a home row and the live swap after it leave every fold as it was
+    ("brief_perf_check", "brief", 15, None),                                                # what the item's brief costs the panel and the home build; no browser
 )
 
 

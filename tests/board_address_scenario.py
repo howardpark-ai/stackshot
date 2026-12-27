@@ -591,6 +591,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         ("routes/answers.py", ""): "_BACK_PATH: the check of a page path of the board, with the prefix taken off first",
         ("routes/answers.py", "item_answer"): "a route table", ("routes/answers.py", "register"): "the route table, which the prefix is taken off of",
         ("routes/memo_files.py", "register"): "the route table", ("routes/answer_frame.py", "register"): "the route table",
+        ("member_reach.py", ""): "route templates as the routes declare them, compared with a request's route, not linked",
         ("app.py", ""): "_UI_WRITES: the path as the routes see it (the prefix is off)",
         ("ui/fragment.py", ""): "PAGES: the routes of the fragment pages as the route list gives them, under the board's own mount (the shell puts the prefix in front)",
         ("routes/sessions_proxy.py", ""): "_ITEM: a pattern of the addresses to frame, matched with the prefix taken off (_framed, _HELD) or behind an optional board name (_framed_at)",
@@ -616,6 +617,9 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
             rel = str(path.relative_to(web))
             if not ok and (rel, fn) not in WHY and (rel, "") not in WHY: found.append((rel, node.lineno, node.value[:60]))
     for f in sorted(web.rglob("*.py")): scan(f)
+    for f in sorted(web.rglob("*.js")):      # the page scripts kept as files (web/ui/static/): no syntax tree, so line by line, comment lines aside
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if BARE.search(line) and not line.lstrip().startswith("//"): found.append((str(f.relative_to(web)), n, line.strip()[:60]))
     check("no file under stackshot/web/ writes a bare /items/ outside under() (a place that is right has its reason in WHY here)", found == [], found)
     check("the grep finds what it should: an under() and a reason in this tree", sum(1 for f in web.rglob("*.py") for _ in re.finditer(r'under\(_gh\.item_(?:path|page)\(', f.read_text(encoding="utf-8"))) >= 5)   # the pages' addresses come from the one builder (ghsync.item_page), under the prefix
 

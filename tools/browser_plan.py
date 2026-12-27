@@ -17,7 +17,7 @@ FILTERS = {
     "account_pages": ("stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py", "tests/runners_graph_check.py") + COMMON,      # Runners and Audits at 1280 and 390 px, light and dark: the account title, no board counts or chips, no sideways scroll
     "all_boards": ("stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py", "tests/item_address_check.py", "tests/header_search_check.py") + COMMON,
     "answer_frame": ("stackshot/**", "tests/answer_frame_check.py") + COMMON,
-    "brief": ("stackshot/**", "tests/brief_check.py") + COMMON,
+    "brief": ("stackshot/**", "tests/brief_check.py", "tests/brief_perf_check.py") + COMMON,
     "canvas": ("stackshot/**", "tests/embedded_links_check.py", "tests/canvas_check.py", "tests/decision_block_check.py") + COMMON,
     "explain": ("stackshot/web/**", "shared/**", "tests/explain_check.py") + COMMON,
     "fragment": ("stackshot/web/**", "tests/fragment_check.py") + COMMON,      # the board root and the item page as content-only fragments for a shell (docs/board-ui.md), and the init entry
@@ -28,7 +28,7 @@ FILTERS = {
     "invite_expiry": ("stackshot/web/**", "stackshot/core/**", "tests/invite_expiry_check.py") + COMMON,      # what a person reads at the web sign-in when their invitation has run out, at 390 and 1280 px
     "link_chips": ("stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py") + COMMON,      # the reference-link chips of a decision on the home row, the item page and the side panel, at 390 and 1280 px, light and dark
     "main_user": ("stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py") + COMMON,
-    "item_flows": ("stackshot/**", "shared/**", "tests/panel_order_check.py", "tests/rendered_line_check.py", "tests/panel_history_check.py", "tests/home_sent_notice_link_check.py") + COMMON,      # what a person does on an item and the home page: the panel, a send, the header
+    "item_flows": ("stackshot/**", "shared/**", "tests/panel_order_check.py", "tests/rendered_line_check.py", "tests/panel_history_check.py", "tests/home_sent_notice_link_check.py", "tests/answer_back_check.py", "tests/home_send_folds_check.py") + COMMON,      # what a person does on an item and the home page: the panel, a send, the header
     "phone_width": ("stackshot/**", "shared/**", "tests/phone_width_check.py") + COMMON,      # the pages at phone and PC widths, light and dark: no sideways scroll, the order, the panel, the buttons
     "pending_buttons": ("stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py") + COMMON,
     "release_stage": ("stackshot/web/**", "stackshot/core/**", "stackshot/audit/busy_hold.py", "shared/**", "tests/release_stage_check.py") + COMMON,      # a Queued for release row's stage, at 390 and 1280 px, light and dark

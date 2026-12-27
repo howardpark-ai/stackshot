@@ -170,7 +170,6 @@ def needs_of(r):
     if isinstance(v, list): return [str(x).strip() for x in v if str(x).strip()]
     v = str(v or "").strip()
     return [v] if v else []
-NEEDS_KINDS = ("decision", "external")
 def needs_sessions(r): return [x for x in needs_of(r) if x.lower() not in NEEDS_KINDS]
 def needs_kind(r):
     """The lane: "call" when needs holds decision, else "relay" when it holds external (or, in the old one-word form, any other
@@ -328,10 +327,6 @@ def recycle_due(r, open_after):
     if _wt.stored_until(r.get("metadata") or {}) and _wt.kind_of(r.get("metadata") or {}) in ("time", "item"): return False      # parked on a date or on an open item (the one until, no hold beside it): held for something else too
     return not is_held(r) or held_only_for_recycle(r, open_after)
 WHOSE ={"call": "your call", "relay": "on others", "": "on agent"}   # whose move, in words: needs_kind → the board's names
-def answers_of(r):
-    """The owner's answers from the board as stored (metadata.answers), oldest first; [] when none or misshaped."""
-    v = (r.get("metadata") or {}).get("answers")
-    return [a for a in v if isinstance(a, dict)] if isinstance(v, list) else []
 def open_options(r):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
@@ -685,6 +680,7 @@ from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says

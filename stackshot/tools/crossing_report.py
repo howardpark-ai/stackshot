@@ -35,6 +35,7 @@ from typing import Any, Callable
 from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.tools.catch_report import _read_sent, _write_sent, deliver_client  # noqa: E402
+from stackshot.core.text import one_line as _one_line
 
 SENDER = "stackshot crossing report"
 BOARD_REASONS = ("other-board", "unknown-sender", "wrong-board")      # service/agent_keys.py: the rules that keep an agent on its own board
@@ -60,7 +61,7 @@ def state_file() -> Path:
 
 def _word(v: Any) -> str:
     """A name out of a log line as the report writes it: one line, short."""
-    return " ".join(str(v or "").split())[:60] or "?"
+    return _one_line(v)[:60] or "?"
 
 
 def classify(rec: dict[str, Any], board: str) -> tuple[str, str] | None:

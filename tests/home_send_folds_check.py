@@ -1,8 +1,7 @@
-"""Home send keeps the folds (a manual check like home_step_send_check.py: it needs the browser, which CI's runner has not; the same page scripts run in node, against a fake
-document, in fold_memory_scenario.py, which CI does run). Starts the server in-process on 127.0.0.1 with a temporary config and fixture data (no live store, no network), signs a
+"""Home send keeps the folds (CI runs it in the `light-checks` job of browser.yml; the same page scripts run in node, against a fake document, in fold_memory_scenario.py). Starts the server in-process on 127.0.0.1 with a temporary config and fixture data (no live store, no network), signs a
 browser in with the board's cookie and loads the home page in Chromium. It folds a main-column section, a project group and a side-panel section, and opens a section that renders
 closed; then, from a home row, it sends a Done, a Send note and an answer (a card and Send), one after the other. After each send (the row says Sent where it stands: the page is not reloaded and its address does not change) and again after the next
-live swap, every fold on the page is as the viewer left it, and the stored choices are the same. A second tab of the same browser, loaded before any fold was touched and so still
+live swap (the one that brings a change made elsewhere on the board: the server pushes it to an open page), every fold on the page is as the viewer left it, and the stored choices are the same. A second tab of the same browser, loaded before any fold was touched and so still
 showing the defaults, takes a live swap too (before the sends and after each one): it must leave the stored choices as the first tab set them. (That second tab is the case that failed:
 a swapped-in fold that arrives open fires a toggle the listener recorded as a choice.)
 
@@ -63,10 +62,9 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import board_home as _board_home
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 
 fails, ran = [], []
 def check(name, cond, got=None):
@@ -120,13 +118,14 @@ try:
         print("stored after the reload:", show(stored0))
 
         def swap_in(page):
-            """Something else changed on the board, then `page` polls until it has swapped blocks in (a poll starts the server's new draw and a later one finds its stamp; the page polls at most every 2 s, here by a focus event)."""
-            bump(); page.wait_for_timeout(2200)
+            """Something else changed on the board, then `page` swaps in the blocks that carry that change. The server pushes it on the page's event stream, often before a wait could start, so the swaps are counted from before
+            the change and the swap is this one only once both new subjects are in the page. An `online` event (the page reconnects its stream) asks again when nothing has arrived."""
             n0 = page.evaluate("window.__swaps || 0")
+            bump()
+            came = f"(window.__swaps || 0) > {n0} && ['item a4 edit {bumps[0]}', 'item a6 edit {bumps[0]}'].every(t => document.body.textContent.includes(t))"
             for _ in range(4):
-                page.evaluate("window.dispatchEvent(new Event('online'))")
-                try: page.wait_for_function(f"(window.__swaps || 0) > {n0}", timeout=2500); page.wait_for_timeout(300); return True
-                except Exception: pass
+                try: page.wait_for_function(came, timeout=2500); page.wait_for_timeout(300); return True
+                except Exception: page.evaluate("window.dispatchEvent(new Event('online'))")
             return False
         def stale_tab(label):
             sw = swap_in(other); st = pg.evaluate(STORED)

@@ -103,6 +103,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+from stackshot.core import lines as _jl
 from stackshot.service import gates
 from stackshot.web import server
 from stackshot.web import wiring    # `_router_live_after` is web/wiring.py's
@@ -138,7 +139,7 @@ OLIVER_ROUTER = {"general_home": "home-commons-main", "general_ops": "heron-main
                  "watch": [{"page": "projects/example-brain", "anchor": "github:example-upstream/tool#32", "agent": "kestrel-main"}], "quiet": [{"page": "projects/example-site", "agent": "example-site-builder"}]}
 def cfg(**kw): _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20, **OLIVER_ROUTER, **kw}
 def rule_of(i, key="projects/alpha"): return next(n for n in routing.read(key) if n["id"] == i)
-def lines(): return router._read(live.live_path())
+def lines(): return _jl.records(live.live_path())
 def to_name_line(p, name="work-osprey-main"): return [x for x in p if x[0] == name]
 def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": f"canned {i}", "for_owner": fh} for i, r, t, fh in rows])
 
@@ -1015,7 +1016,7 @@ check("14 (b): ruled passed, `to` lists both recipients, the builder included, n
       and not any(v.endswith(": held") for v in l_b["sent"].values()), (l_b, r_b))
 # a notice an earlier try (before) held for the builder: not delivered again, and the "passed to" line names it, "(held)", so it does not look dropped
 b14h = batch(L41, L43, L47); n14h = b14h[0]["id"]; live.stash(n14h, STASH_B)
-router._append(live.live_path(), {"id": n14h, "ts": time.time(), "project": "projects/zeta", "key": "projects/zeta", "rule": "audit-owners", "status": "error", "error": "delivery to " + ZP + " failed: down",
+_jl.append_record(live.live_path(), {"id": n14h, "ts": time.time(), "project": "projects/zeta", "key": "projects/zeta", "rule": "audit-owners", "status": "error", "error": "delivery to " + ZP + " failed: down",
                                    "split": {ZP: ["a41"], ZL: ["a43", "a47"]}, "sent": {ZL: ZL + ": held"}})
 p14 = len(pushes()); held.take(ZL); live.tick(); g = {x[0]: x[1] for x in pushes()[p14:] if x[0].startswith("work-zeta")}
 l_bh = [x for x in lines() if x.get("id") == n14h][-1]; r_bh = rule_of(n14h, "projects/zeta")

@@ -48,7 +48,8 @@ from stackshot.service import decision_time as _decision_time
 from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service import pr_link as _pr_link
-from stackshot.service import released as _released
+from stackshot.model.item import meta_of
+from stackshot.service import released_live as _rlive
 
 READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
 WRITES = ("keys-approve", "client-mint", "delivery-points")
@@ -93,14 +94,14 @@ def _may_read(machine: str, what: str) -> None:
     if _scope.restricted(_scope.MACHINE + machine):
         raise _refuse(machine, what, "held_member", f"{what} shows the whole board's: not for a member's machine token")
     if what in _INSTANCE_WIDE and _instance_admin(machine) is None:
-        raise _refuse(machine, what, "not_instance_admin", f"{what} is the whole instance's: it wants the token of an instance admin (client.py mint <name> --member <admin>, on the server)")
+        raise _refuse(machine, what, "not_instance_admin", f"{what} is the whole instance's: it wants the token of an instance admin (client.py mint <name> --rotate --member <admin>, on the server)")
 
 
 def _admin_member(machine: str) -> str:
     """The member an access write is made for: the token is an `--operations` one naming an instance admin, and this is that admin's own board (personal, with no other member)."""
     person = _instance_admin(machine)
     if person is None or _client._clients()[machine].get("operations") is not True:
-        raise _No(403, "this wants the operations token of an instance admin (client.py mint <name> --member <admin> --operations, on the server)", "not_admin_token")
+        raise _No(403, "this wants the operations token of an instance admin (client.py mint <name> --rotate --member <admin> --operations, on the server)", "not_admin_token")
     if _cfg.board_kind() != "personal" or [p.name for p in _members.members()] != [person.name]:
         raise _No(403, "access is handed out over the API only on the admin's own personal board, with no other member: do this one on the server", "not_own_board")
     return person.name
@@ -195,7 +196,7 @@ def _store() -> Path:
 def _delivery(key: str) -> dict[str, Any]:
     """The finished items' figures (service/decision_time.py) of the last `key` days, each with its live lines, what ties it to pull requests and its public-safe name."""
     store = _store()
-    rows, left = _decision_time.collect(store, time.time(), _days(key), _released.own_repo())      # a bare "PR #n" live line is this checkout's, as in tools/decision_time_report.py
+    rows, left = _decision_time.collect(store, time.time(), _days(key), _rlive.own_repo())      # a bare "PR #n" live line is this checkout's, as in tools/decision_time_report.py
     anchored: dict[str, set[str]] = {}
     for entries in json.loads((store / "anchors.json").read_text(encoding="utf-8")).values():
         for e in entries:
@@ -206,7 +207,7 @@ def _delivery(key: str) -> dict[str, Any]:
     name_key = _pr_link.key(create=False)
     for r in rows:
         gid = _norm_id(r["item"])
-        meta = json.loads((store / gid[0] / (gid[1:] + ".json")).read_text(encoding="utf-8")).get("metadata") or {}
+        meta = meta_of(json.loads((store / gid[0] / (gid[1:] + ".json")).read_text(encoding="utf-8")))
         told = [str(x)[len("merged "):] for x in (meta.get("released_told") or []) if str(x).startswith("merged ")]
         r["live_lines"] = [[m[1] or "", int(m[2]), e.get("at")] for e in (meta.get("timeline") or []) if e.get("by") == _inst.NAME
                            for m in [_LIVE.match(str(e.get("text") or ""))] if m]

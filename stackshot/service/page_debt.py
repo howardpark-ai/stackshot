@@ -36,6 +36,7 @@ from stackshot.service import telling as _telling
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _load
 from stackshot.core.text import one_line
+from stackshot.model.item import meta_of
 
 
 PAGE_DEBT_LOCK = threading.Lock()
@@ -51,7 +52,7 @@ def page_debt_item(gid: str, what: str) -> dict[str, Any]:
         it = _load(gid)
     except Exception:
         return {"id": _gh.shown(gid), "change": what, "subject": "(the item could not be read)"}
-    meta = it.get("metadata") or {}
+    meta = meta_of(it)
     said = [f"{e['tag']}: {' '.join(e['quote'].split())[:240]}" for e in _said.entries_of(meta)[-5:] if e.get("quote")]
     try:
         title = _anc.group_title(it)

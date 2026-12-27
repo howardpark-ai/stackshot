@@ -312,11 +312,35 @@ cmd = ""
     check("queue: the unit has the repository's name", "--unit salamander-release-23 " in args, (q["out"], args))
     check("queue: the unit works in the repository", f"WorkingDirectory={q['dir'] / 'other'} " in args, args)
     check("queue: the unit runs a copy of the engine, told the repository", f"{copy}/release.sh --repo {q['dir'] / 'other'} --run 23" in args, args)
-    check("queue: the unit knows where the engine lives", f"--setenv=RELEASE_ENGINE_LIVE={q['dir'] / 'box'}" in args, args)
+    check("queue: the copy knows which checkout it came from", (copy / ".engine-of").is_file() and (copy / ".engine-of").read_text() == f"{q['dir'] / 'box'}\n", list(copy.glob(".*")))
     check("queue: the copy is the engine as it was", (copy / "release.sh").exists() and (copy / "release.sh").read_text() == (q["dir"] / "box/release.sh").read_text() and (copy / "tools/release_config.py").exists(), list(copy.glob("*")))
     if (copy / "release.sh").exists():
-        s = fast("repo-queue", other=TOML, reuse=q, frozen="releases/engine/salamander-release-23", extra={"RELEASE_ENGINE_LIVE": str(q["dir"] / "box")})
+        s = fast("repo-queue", other=TOML, reuse=q, frozen="releases/engine/salamander-release-23")
         check("queue: the copy releases the PR: deploy and last good commit", s["rc"] == 0 and exists(s, "deployed") and read(s, "releases/last-good").strip() == MERGE, (s["rc"], s["out"], s["log"]))
+
+    # ---------------------------------------------------------------- the engine's own unit: its deploy rewrites the checkout's release code while it runs
+    REWRITE = """cd "$RT_DIR/box" || exit 1
+for f in release.sh release.toml $(find tools stackshot -name '*.py'); do
+  case $f in
+    *.py) printf 'import os\\nopen(os.environ["RT_DIR"] + "/new-code-ran", "a").write(__file__ + "\\\\n")\\nraise SystemExit(97)\\n' > "$f" ;;
+    *) printf 'echo %s >> "$RT_DIR/new-code-ran"\\nexit 97\\n' "$f" > "$f" ;;
+  esac
+done"""
+    BOARD = 'print("ok stackshot-board-demo.service")\n'
+    runs = {}
+    for name, rewrite in (("own-kept", ""), ("own-rewritten", REWRITE)):
+        files = {"box/tools/board_health.py": BOARD}
+        q = scenario(name, raw=["23"], units="", files=files)
+        unit_args = read(q, "started-args").split()
+        script = next((pathlib.Path(a) for a in unit_args if a.endswith("/release.sh")), q["dir"] / "none")
+        check(f"{name}: the unit runs a copy of the engine, not the checkout", script.parent == q["dir"] / "releases/engine/stackshot-release-23", unit_args)
+        runs[name] = fast(name, reuse=q, frozen=str(script.parent.relative_to(q["dir"])), files=files, merge="ok", warm="warmcmd", rewrite=rewrite)
+    kept, new_code = runs["own-kept"], runs["own-rewritten"]
+    def plain(s, key): return [l.replace(str(s["dir"]), "D") for l in s[key]]
+    check("rewritten: no file of the new tree was run by the release", not read(new_code, "new-code-ran"), read(new_code, "new-code-ran"))
+    check("rewritten: the release ends as it does with the checkout left alone", (new_code["rc"], new_code["msg"].split(" · ")[0]) == (kept["rc"], kept["msg"].split(" · ")[0]) and kept["rc"] == 0, (kept["rc"], new_code["rc"], new_code["out"], new_code["log"]))
+    for key in ("trace", "trace_warm"):
+        check(f"rewritten: the {key} is unchanged", plain(new_code, key) == plain(kept, key) and plain(kept, key), (plain(kept, key), plain(new_code, key)))
 
     # ---------------------------------------------------------------- what stops it
     for name, toml in (("no file", ""), ("not TOML", "[deploy\n"), ("an unknown key", TOML + "\nnope = 1\n")):
@@ -363,11 +387,12 @@ cmd = ""
     real = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-copy-")); dirs.append(real)
     fn = re.search(r"(?ms)^engine_for_unit\(\) \{.*?^\}\n", (pathlib.Path(STACK) / "release.sh").read_text())
     if fn:
-        r = subprocess.run(["bash", "-c", fn[0] + 'OTHER=1; ENGINE="$1"; LOGDIR="$2"; HERE=/nowhere; engine_for_unit u', "_", STACK, str(real)], capture_output=True, text=True)
+        r = subprocess.run(["bash", "-c", fn[0] + 'ENGINE="$1"; LIVE_ENGINE="$1"; LOGDIR="$2"; engine_for_unit u', "_", STACK, str(real)], capture_output=True, text=True)
         c = real / "engine/u"
         env = {**ENV0, "HOME": str(real)}
         a = subprocess.run([sys.executable, str(c / "stackshot/fleet/client.py"), "--help"], cwd=str(real), env=env, capture_output=True, text=True)
         b = subprocess.run([sys.executable, str(c / "stackshot/core/config.py"), "state", "releases"], cwd=str(real), env=env, capture_output=True, text=True)
+        check("copy: what tools/snapshot_regen.py and tools/release_config.py read at the engine's root is in the copy", (c / "release.toml").is_file() and (c / ".github/single-writer-files").is_file(), list(c.glob("*")))
         check("copy: the client and the config of the copied engine load", r.returncode == 0 and "puller.py" in a.stdout and "Traceback" not in a.stderr and b.returncode == 0, (r.stderr, a.stderr[-300:], b.stderr[-300:]))   # the client exits 1 after its help
     else:
         check("copy: release.sh has engine_for_unit", False)
@@ -553,8 +578,9 @@ and never printed; release.sh calls the guard after each live check and reports 
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     sys.path.insert(0, SCR)
-    import _scratch
+    import _scratch, _no_units
 
+    _no_units.stub()      # the app it serves asks systemd which releases run
     GUARD = os.path.join(STACK, "tools", "live_guard.py")
     THEME = "stackshot/core/theme.css"
     CATALOG = "stackshot/web/i18n_catalog.json"
@@ -1048,7 +1074,7 @@ srv.should_exit = True; th.join(10)
         box = tmp / "sh"; (box / "tools").mkdir(parents=True); (box / "stackshot/core").mkdir(parents=True)
         (box / "stackshot/core/config.py").write_text("print('https://board.test/main')\n")
         (box / "tools/live_guard.py").write_text("import os, sys\nprint('live guard: ' + ' '.join(sys.argv[1:]))\nprint('live guard: last line')\nsys.exit(int(os.environ['STUB_RC']))\n")
-        driver = ("set -uo pipefail\ntrace() { :; }\nsay() { echo \"SAY $*\"; }\ntell() { echo \"TELL $1\"; }\nOTHER=\"${OTHER:-}\"; REPO=demo/app\n"
+        driver = ("set -uo pipefail\ntrace() { :; }\nsay() { echo \"SAY $*\"; }\ntell() { echo \"TELL $1\"; }\nOTHER=\"${OTHER:-}\"; REPO=demo/app; ENGINE=\"$PWD\"\n"
                   + found.group(0) + "\nlive_guard_after 7 abc1234 /srv/demo/pr-7.log\necho \"RC $?\"\n")
 
         def sh(**env):

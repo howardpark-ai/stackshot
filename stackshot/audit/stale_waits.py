@@ -35,7 +35,7 @@ from typing import Any, Callable
 from stackshot.anchors import anchors as _anc
 from stackshot.core import board_fields as _fields
 from stackshot.core import config as _cfg
-from stackshot.core.lines import MSG_MAX
+from stackshot.core.lines import MSG_MAX, append_record
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
@@ -96,10 +96,7 @@ def cache_path():
 
 
 def _log(row: dict[str, Any]) -> None:
-    p = log_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    append_record(log_path(), row)
 
 
 def _load_cache() -> dict[str, Any]:

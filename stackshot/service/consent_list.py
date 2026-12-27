@@ -16,12 +16,13 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import consent as _consent
 from stackshot.model.ids import _norm_id
 from stackshot.service import consent_ask as _ask
 from stackshot.service import watching as _watching
+from stackshot.service.items import readable_rows
+from stackshot.model.item import is_open, meta_of
 
 
 def _id(v: Any) -> str:
@@ -36,7 +37,7 @@ def _anchor(it: dict[str, Any]) -> str:
         got = _watching.watched_anchors(it)
     except Exception:  # noqa: BLE001
         got = []
-    raw = got[0] if got else str((it.get("metadata") or {}).get("wait_anchor") or "")
+    raw = got[0] if got else str((meta_of(it)).get("wait_anchor") or "")
     return _watching.anchor_key(raw) if raw else ""
 
 
@@ -46,13 +47,8 @@ def rows(member: str) -> list[dict[str, str]]:
     if person is None or not person.personal_board or _ask.enforce_from() is None or _cfg.board_kind() == "personal":
         return []
     out = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001
-            continue
-        if not isinstance(it, dict) or it.get("status") != "open":
+    for gid, _p, it in readable_rows(open_only=True):
+        if not is_open(it):
             continue
         c = _consent.of(it.get("metadata"))
         if c is None or c["state"] != "A" or _id(c["item"]) != _id(gid) or _members.person_of(c["member"]) is not person:

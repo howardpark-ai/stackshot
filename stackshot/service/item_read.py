@@ -25,6 +25,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service.store import _path
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open, meta_of
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ def _after_open(meta: dict[str, Any]) -> list[str]:
     for g in _after_of(meta):
         try:
             p = _path(g)
-            if p.exists() and json.load(open(p, encoding="utf-8")).get("status") == "open":
+            if p.exists() and is_open(json.load(open(p, encoding="utf-8"))):
                 out.append(g)
         except Exception:
             continue
@@ -73,8 +74,8 @@ def _date_parked(item: dict[str, Any], unfolded: bool = False) -> bool:
     """A wait stored as one date (`until`, no kind or the kind time) is what the old hold with a wake was: the write's notes and
     relays read it as put on hold / released from hold. `unfolded`: the write began by unfolding a stored until into the old
     working fields (so the until is not in the item yet): True for that read of the item as it was."""
-    m = item.get("metadata") or {}
-    return bool((unfolded or _wt.stored_until(m)) and _uw.kind_of(m) in ("", "time") and item.get("status") == "open" and _hooks().needs_kind(item) != "call")      # one rule with the board's (_is_parked): an item whose needs hold his decision is never parked
+    m = meta_of(item)
+    return bool((unfolded or _wt.stored_until(m)) and _uw.kind_of(m) in ("", "time") and is_open(item) and _hooks().needs_kind(item) != "call")      # one rule with the board's (_is_parked): an item whose needs hold his decision is never parked
 
 
 def _hub_sessions(project: str) -> tuple[str, str, list[str], list[str], str]:
@@ -128,7 +129,7 @@ def _open_item_named(ref: str) -> str:
     """`board#N` as a session wrote it in a next line → the store id of that item when it exists and is open, else "" (a closed or unknown item is nothing to wait for). Read only."""
     try:
         g = _norm_id(ref)
-        return g if _svcstore._load(g).get("status") == "open" else ""
+        return g if is_open(_svcstore._load(g)) else ""
     except Exception:  # noqa: BLE001
         return ""
 
@@ -178,7 +179,7 @@ def _scoped_anchor_exists(gid: str, meta: dict[str, Any]) -> bool:
 
 def parked_for_owner(item: dict[str, Any]) -> bool:
     """Is the open item a parked call: waiting, with him as the one who picks it up when the wait ends (the ask returns at the date, and next naming him is true)?"""
-    if item.get("status") != "open":
+    if not is_open(item):
         return False
     try:
         mod = _model_of(item)
@@ -189,6 +190,6 @@ def parked_for_owner(item: dict[str, Any]) -> bool:
 
 def _model_of(item: dict[str, Any]) -> "_model.Model":
     """The item read by the model (model.py): the state, the effective mover and the effective wait, from the stored fields and today's state."""
-    gid, m = str(item.get("gid") or item.get("id") or ""), item.get("metadata") or {}
-    return _model.derive(item, after_open=lambda i_: _after_open(i_.get("metadata") or {}),
+    gid, m = str(item.get("gid") or item.get("id") or ""), meta_of(item)
+    return _model.derive(item, after_open=lambda i_: _after_open(meta_of(i_)),
                          anchored=lambda i_: bool(_GID.match(gid) and _scoped_anchors(str(m.get("project") or ""), gid)))

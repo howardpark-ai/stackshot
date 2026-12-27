@@ -20,6 +20,7 @@ from stackshot.model import consent as _consent
 from stackshot.model import consent_step as _step
 from stackshot.model import model as _model
 from stackshot.service import watching as _watching
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 def enforce_from(cfg: dict[str, Any] | None = None) -> dt.date | None:
@@ -59,7 +60,7 @@ def would_ask(items: Iterable[dict[str, Any]], cfg: dict[str, Any] | None = None
     out = []
     for it in items:
         made = _made_on(it, cfg)
-        if made is None or made < since or it.get("status") != "open":
+        if made is None or made < since or not is_open(it):
             continue
         if _consent.of(it.get("metadata")) is None and waits_on_personal_source(it):
             out.append(it)
@@ -91,13 +92,13 @@ def refusal(item: dict[str, Any], was: dict[str, Any] | None, sender: Any, cfg: 
         return ""
     since = enforce_from(cfg)
     made = _made_on(item, cfg)
-    if _cfg.board_kind(cfg) == "personal" or made is None or made < since or item.get("status") != "open":
+    if _cfg.board_kind(cfg) == "personal" or made is None or made < since or not is_open(item):
         return ""
     now_keys = _personal_keys(item)
     fresh = now_keys - _personal_keys(was)
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     member = _model.item_person(meta)
-    if not fresh and now_keys and was is not None and _model.item_person(was.get("metadata") or {}) != member:      # the wait stays but its member changes
+    if not fresh and now_keys and was is not None and _model.item_person(meta_of(was)) != member:      # the wait stays but its member changes
         fresh = now_keys
     if not fresh or acts_for(sender, member):
         return ""
@@ -126,7 +127,7 @@ def settle(item: dict[str, Any], writer: str, cfg: dict[str, Any] | None = None)
         if not isinstance(meta, dict) or enforce_from(cfg) is None:
             return False
         gid, now = item.get("gid") or item.get("id"), time.time()
-        if item.get("status") == "completed":
+        if is_completed(item):
             was = _step.close(meta, writer, now)
             if was:
                 _log(gid, f"ended, the item closed (the consent was {was})")

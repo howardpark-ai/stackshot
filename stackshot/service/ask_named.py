@@ -24,6 +24,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.waits import held as _held
+from stackshot.model.item import meta_of
 
 GRACE = 30.0        # s before the turn's start from which a message still counts: the one that opens the turn is recorded within moments of it, by another clock
 ITEMS_MAX = 20      # items in one answer
@@ -62,7 +63,7 @@ def _named(key: str, start: float) -> list[dict[str, Any]]:
         ask = _asks._ask_stands(item)
         if not ask:
             continue
-        rec = _askl.rec_of(item.get("metadata") or {})      # {} for an ask stored before the record: nothing says who wrote it or when
+        rec = _askl.rec_of(meta_of(item))      # {} for an ask stored before the record: nothing says who wrote it or when
         if float(rec.get("at") or 0) >= start:
             continue
         if not (me(str(rec.get("by") or "")) or me(_telling.holder(item))):
