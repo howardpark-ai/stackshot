@@ -472,6 +472,7 @@ for label, section in (("no retired key", None), ("enabled = true", {"enabled": 
     if section is not None:
         check(f"4 start with {label}: …config.notes() says once that the retired key can go", len([n for n in _cfg.notes() if "[runner] enabled is retired" in n]) == 1, _cfg.notes())
 names_, targets, runners_, err = start_mode({"enabled": True})
+check("4 the purge of the all-boards view's saved rows starts once the server answers", any(getattr(f, "__module__", "") == "stackshot.web.kept_rows" and f.__name__ == "start" for f in server._stopping.AFTER_START))
 first_runner = runners_[0]
 FakeThread.made.clear()
 threading.Thread = FakeThread

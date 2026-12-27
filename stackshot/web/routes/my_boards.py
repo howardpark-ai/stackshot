@@ -34,7 +34,6 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
 from stackshot.web import home_rows as _rows
-from stackshot.web import kept_rows as _kept_rows
 from stackshot.web import landing_live as _live
 from stackshot.web import live as _push
 from stackshot.web import uiprefs as _uiprefs
@@ -398,5 +397,4 @@ async def my_boards(request: Request) -> Response:
 
 def register(mcp) -> None:
     """Add the alias route, before the catch-all of board_pages (`/` itself is registered there, with `root`). It is always registered and says 404 when `enabled()` is false, so a config change needs no restart."""
-    _kept_rows.start()      # the purge of the kept rows runs whether or not anyone opens the page
     mcp.custom_route("/boards", methods=["GET"])(my_boards)      # the literal address: the read-only suite reads each route's methods from its decorator (PATH is the same text)

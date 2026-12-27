@@ -3,7 +3,7 @@ temporary folder, with a real members file; the other board's HTTP call is repla
 A restart is a reload of web/all_boards.py: the module starts with nothing in memory, as the server does after a release.
 
     tests/run-suite all_boards_last_known        -> exit 0 / 1"""
-import asyncio, importlib, json, logging, os, pathlib, re, stat, sys, time
+import asyncio, importlib, json, logging, os, pathlib, re, stat, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK)
@@ -351,6 +351,15 @@ check("rows read while the rights changed are not shown under the new ones", kep
 members(); restart(); read("ok")
 age(25 * 3600)
 _kr.PURGE_SECONDS = 0.05
+
+
+class Routes:
+    def custom_route(self, *a, **kw):
+        return lambda f: f
+
+
+_mb.register(Routes())
+check("adding the routes starts no thread: the server's start does that", not any(t.name == "kept-rows-purge" for t in threading.enumerate()))
 _kr.start()
 for _ in range(100):
     if not kept_files():
