@@ -995,5 +995,41 @@ check("16 page: the name, the URL and the Korean sentence are each a box in both
 check("16 page: the script keeps its heading in both places, and the button name is inline with no box",
       [place for t, place, _l in boxes16 if t == "bash /path.sh arg"] == [True, True] and len(boxes16) == 8 and p166.count(f"<code>{BUTTON16}</code>") == 2, boxes16)
 
+# ---- a shell command stays a command when it is handed over: the way it is written (a path, a cmdlet, make <target>), or a line that names a shell, says so; the run words and shell names of another language count
+ko16 = lambda *cps: "".join(map(chr, cps))
+RUN16, THE16 = ko16(0xC2E4, 0xD589), ko16(0xC744)      # "run" and the object particle
+TERM16, SHELL16, AT16, NEXT16, PLEASE16 = ko16(0xD130, 0xBBF8, 0xB110), ko16(0xC178), ko16(0xC5D0, 0xC11C), ko16(0xB2E4, 0xC74C, 0xC744), ko16(0xD558, 0xC138, 0xC694)
+KW16 = _cfg.CFG.setdefault("keywords", {}).setdefault("step_commands", {}); WAS16 = dict(KW16)
+KW16.update(shell_names=WAS16.get("shell_names", []) + [TERM16, SHELL16], run_commands=WAS16.get("run_commands", []) + [RUN16], after_command=WAS16.get("after_command", []) + [RUN16, f"{THE16} {RUN16}"])
+BOXED16 = (      # (the line, the span): a box of a command, in the Your step block and on the Next list
+    ("paste `{}`", "./deploy.sh prod"), ("enter `{}`", "/usr/local/bin/backup now"), ("paste `{}`", "~/bin/sync all"), ("enter `{}`", "/usr/bin/systemctl restart nginx"),
+    (TERM16 + AT16 + " paste `{}`", "./deploy.sh prod"), ("type `{}`", "make deploy"), ("paste `{}`", "scripts/release.sh patch"), ("enter `{}`", "Restart-Service spooler"),
+    ("in the terminal, paste `{}`", "pm2 restart all"), ("in PowerShell, type `{}`", "ollama pull llama3"), ("in the Shell, enter `{}`", "brew install jq"), ("Type at box-a: enter `{}`", "pm2 delete all"),
+    (TERM16 + AT16 + " paste `{}`", "pm2 restart all"), ("paste `{}` into the terminal", "pm2 restart all"), ("paste this command: `{}`", "pm2 restart all"),
+)
+for line, span in BOXED16:
+    said, got = SC.split_spans(line.format(span))
+    check(f"16 handed: a command box for {span!r} in {line.format('…')!r}", got == [span] and not isinstance(got[0], SC.PasteValue), (said, got, [type(c).__name__ for c in got]))
+TYPED16 = (      # …and what is typed into a form stays a value, a shell named elsewhere or not
+    ("Enter the name `{}` in the form", "stackshot box7"), ("in the console, enter the name `{}`", "my test key"), ("In the Google Cloud Console, type `{}` in the Name field", "box seven"),
+    ("paste `{}` into the Name field, then open the terminal", "Dev Box"), ("open a terminal; paste `{}`", SAID16), ("run the check, then paste `{}`", "stackshot box7"),
+)
+for line, span in TYPED16:
+    said, got = SC.split_spans(line.format(span))
+    check(f"16 handed: a value box for {span!r} in {line.format('…')!r}", got == [span] and isinstance(got[0], SC.PasteValue), (said, got, [type(c).__name__ for c in got]))
+ASKED16 = (      # Next-list lines that ask to run with a run word of another language, or open with a place phrase
+    ("PowerShell" + AT16 + " `{}` " + RUN16, "ollama serve"), (NEXT16 + " " + RUN16 + ": `{}`", "pm2 restart all"),
+    (SHELL16 + AT16 + " `{}` " + THE16 + " " + RUN16 + PLEASE16, "pm2 restart all"), ("in PowerShell: `{}`", "ollama serve"),
+)
+TYPEDKO16 = (NEXT16 + " " + RUN16 + ": `{}`", "Dev Box")      # a name beside a run word of another language gets no box
+for n, (line, span) in enumerate((*ASKED16, TYPEDKO16)):
+    item(170 + n, needs=["team-back"], next=f"Oliver: {line.format(span)}\nteam-back: check it", state="your-step", step="Restart it")
+    shown = re.findall(r'<div class="cmd"><pre><code>((?:(?!</code>).)*)</code></pre>', page(170 + n), re.S)
+    if n < len(ASKED16):
+        check(f"16 next: {line.format('…')!r} boxes {span!r}", span in shown, shown)
+    else:
+        check(f"16 next: a name beside a run word stays inline", span not in shown, shown)
+KW16.clear(); KW16.update(WAS16)
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": step scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

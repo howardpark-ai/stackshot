@@ -215,7 +215,10 @@ _DO_RX = re.compile(r"(?<![A-Za-z])(?:run|runs|running|execute|executes|executin
 _HAND_RX = re.compile(r"(?<![A-Za-z])(?:paste|pastes|pasting|enter|enters|entering|type|types|typing|copy|copies|copying|send|sends|sending|name)(?![A-Za-z])(?:\s+in(?![A-Za-z]))?"
                       r"(?:\s+(?!(?:into|in|on|at|to|under|from|of|with|for|by|as)(?![A-Za-z]))[^\s`]+){0,3}\s*$", re.I)
 _SHELL_NAMED_RX = re.compile(r"(?<![A-Za-z])(?:terminal|shell|console|powershell|command|pane|tmux)(?![A-Za-z])|(?<![A-Za-z])type\s+at\s", re.I)
-_SENTENCE_STOP = re.compile(r"[.;!?](?=\s|$)|\n")
+_SENTENCE_END = re.compile(r"[.;!?](?=\s|$)|\n")
+_UNLISTED_SHELL_RX = re.compile(r"(?<![A-Za-z])(?:command|tmux)(?![A-Za-z])|(?<![A-Za-z])type\s+at\s", re.I)      # with _term_rx: where a tool no list knows is handed to
+_FIELD_RX = re.compile(r"(?<![A-Za-z])(?:name|field)(?![A-Za-z])", re.I)      # the sentence says it goes into a form
+_PROGRAM_RX = re.compile(r"^[a-z][a-z0-9._+-]*$")      # a first word a program can be called (pm2, ollama): no capital, no other script
 _PRODUCT_WORDS = frozenset("sala stackshot gbrain claude".split())      # command words that are also product names
 _CLAUSE_STOP = re.compile(r"[.;:!?](?=\s|$)|,(?=\s)|(?<![A-Za-z])(?:and|then|but|or)(?![A-Za-z])", re.I)
 _JOIN_ONLY = re.compile(r"\s*(?:,|&|\b(?:and|or)\b)?\s*", re.I)
@@ -254,28 +257,58 @@ def holds_spaced_value(boxes: list[str]) -> bool:
 
 
 def _shell_form(span: str) -> bool:
-    """Is the span written as only a command line is: a `! ` pane line, a prompt or environment prefix, a first word that names a system or developer tool (`sudo`, `git`; not a product's own command line, whose name
-    a name or a message can start with), a flag, a path or another argument-shaped word, a quote, a pipe or a redirect?"""
+    """Is the span written as only a command line is: a `! ` pane line, a prompt or environment prefix, a first word that is a path, a cmdlet, `make <target>`, `go <subcommand>` or the name of a system or developer
+    tool (`sudo`, `git`; not a product's own command line, whose name a name or a message can start with), a flag, a path or another argument-shaped word, a quote, a pipe or a redirect?"""
     s = span.strip()
     toks = s.split()
-    return bool((toks[0] in COMMAND_WORDS and toks[0] not in _PRODUCT_WORDS) or is_pane_line(s) or _PROMPT.match(s) or _ENV_RX.match(toks[0]) or argshaped(_words(s)[1:]) or re.search(r"""['"|<>;$&]""", s))
+    if (toks[0] in COMMAND_WORDS and toks[0] not in _PRODUCT_WORDS) or is_pane_line(s) or _PROMPT.match(s) or _ENV_RX.match(toks[0]) or re.search(r"""['"|<>;$&]""", s):
+        return True
+    w, *rest = _words(s) or [""]
+    return bool(_path_tok(w) or _PS_NAME_RX.match(w) or (w.islower() and tool_subcommand(w, rest)) or argshaped(rest))
+
+
+def _around(before: str, after: str) -> str:
+    """The words of the sentence around a span, its code spans aside."""
+    return f"{_SENTENCE_END.split(SPAN_RX.sub(' ', before))[-1]} {_SENTENCE_END.split(SPAN_RX.sub(' ', after))[0]}"
 
 
 def _shell_named(before: str, after: str) -> bool:
-    """Does the sentence around a span, its code spans aside, name a shell or call the span a command?"""
-    head, tail = _SENTENCE_STOP.split(SPAN_RX.sub(" ", before))[-1], _SENTENCE_STOP.split(SPAN_RX.sub(" ", after))[0]
-    return bool(_SHELL_NAMED_RX.search(f"{head} {tail}"))
+    """Does the sentence around a span name a shell or call the span a command?"""
+    said = _around(before, after)
+    return bool(_SHELL_NAMED_RX.search(said) or _term_rx().search(said))
 
 
-def asks_to_run(before: str) -> bool:
-    """Does the sentence up to a span ask him to run it: a run word in the sentence and no pick word (click, open, …) in the span's own clause?"""
-    return bool(_DO_RX.search(_SENTENCE_STOP.split(before)[-1])) and not _PICK_RX.search(_clause(before))
+def _is_program(span: str) -> bool:
+    return bool(_PROGRAM_RX.match((_words(span) or [""])[0]))
+
+
+def _handed_to_shell(span: str, before: str, after: str) -> bool:
+    """A tool no list knows (`pm2 restart all`), handed to a line that names a shell: the line says what the word list cannot. A sentence that names a field or a name is filling a form."""
+    said = _around(before, after)
+    return _is_program(span) and bool(_term_rx().search(said) or _UNLISTED_SHELL_RX.search(said)) and not _FIELD_RX.search(said)
+
+
+def _run_word_of_instance(before: str, after: str) -> bool:
+    """Is the span asked to run in the instance's own words ([keywords.step_commands]): a run phrase in its sentence, or the verb that follows its object right after it?"""
+    said = _SENTENCE_END.split(SPAN_RX.sub(" ", before))[-1]
+    return bool(_run_commands_rx().search(said) or (_after_command_rx().match(after) and not _subject_rx().search(before)))
+
+
+def asks_to_run(span: str, before: str, after: str) -> bool:
+    """Does the line ask him to run this span: an English run word in its sentence, or, for a span that starts like a program, the instance's run words or a place phrase that opens the line ("In PowerShell:")?
+    A pick word (click, open, …) in the span's own clause says no."""
+    if _PICK_RX.search(_clause(before)):
+        return False
+    if _DO_RX.search(_SENTENCE_END.split(before)[-1]):
+        return True
+    return _is_program(span) and bool(_run_word_of_instance(before, after) or _place_rx().match(_lead_blank(before)))
 
 
 def span_kind(span: str, before: str = "", after: str = "") -> str:
     """What a backticked span is: "command", "value", "name" or "text". `before` is the line's text up to the span (the clause it sits in is read from it), `after` the rest of the line. The rule for a span
-    with a space, in this order: it is a value when the clause tells him to paste, enter, type, copy or send it (or name something with it) with no run or pick word, unless it reads as a command (_is_span_command)
-    and is written as only a command line is (a flag, a path, a quote, a pipe) or its sentence names a shell or calls it a command; else it is a command when it reads as one, except after a pick cue (a client
+    with a space, in this order: when the clause tells him to paste, enter, type, copy or send it (or name something with it) with no run or pick word, it is a command if it reads as one (_is_span_command)
+    and is written as only a command line is (_shell_form) or its sentence names a shell or calls it a command, a command too if it starts like a program and the sentence names a shell and no form field
+    (_handed_to_shell), and a value otherwise unless it starts like a program and the instance's run words ask to run it; else it is a command when it reads as one, except after a pick cue (a client
     NAME to click, `sala gate`) with no run, paste or type word in the clause and no flag, path, assignment or file name after its first word, which makes it a name; else it is text. A span with no space is a
     value when it is URL-shaped, an e-mail address or an absolute or home path (whatever the clause says), or the clause tells him to paste, enter, type or copy it and it is no plain word (an id or key: it
     has a digit or a dash, dot, slash and the like; `yes` and `default` stay inline); every other one is a name after a pick cue, else text."""
@@ -291,8 +324,11 @@ def span_kind(span: str, before: str = "", after: str = "") -> str:
         return "name" if named else "text"
     command = _is_span_command(s)
     handed = _clause(before.rstrip(" :"))      # "paste this name: `…`": the colon ends no clause here
-    if _HAND_RX.search(handed) and not _DO_RX.search(handed) and not _PICK_RX.search(handed) and not (command and (_shell_form(s) or _shell_named(before, after))):
-        return "value"
+    if _HAND_RX.search(handed) and not _DO_RX.search(handed) and not _PICK_RX.search(handed):
+        if _handed_to_shell(s, before, after):
+            return "command"
+        if not (command and (_shell_form(s) or _shell_named(before, after))) and not (_is_program(s) and _run_word_of_instance(before, after)):
+            return "value"
     if not command:
         return "text"
     if named and not is_pane_line(s) and not argshaped(_words(s)[1:]):
