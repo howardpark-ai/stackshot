@@ -8,7 +8,7 @@ from stackshot.web.render import mockup_hit   # the one rule for what counts as 
 from stackshot.model.ask_shape import board_canvas_base, mockup_hosts   # the two addresses that rule reads
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.model import step_commands as _sc   # the step of a your-step item: numbered list, commands to copy (step_commands.py)
-from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,
+from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
     _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
     _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (text_shared.py), under the names this module always had
 
