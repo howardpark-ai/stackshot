@@ -907,9 +907,12 @@ check("…and the rollback names none of the group's own members as a rider (no 
 s = grp("on-group-lock-held", hold="until-waiting", flock_log=True, extra={"DEPLOY_LOCK_WAIT": "77"}, files=QF(["23", "25"], started=["23"]))   # never a fixed second: a measured start can reach the lock after it was let go
 check("the deploy lock is held by a lone release (its merge or deploy under way): the group waits for it before its deploy, and the lock is the one the host file names (the queue's push takes the same file)",
       s["rc"] == 0 and "another release holds the deploy lock; waiting" in glog(s) and s["deploys"] == [M2], (s["rc"], glog(s)[-500:]))
-waits = [l for l in (s["dir"] / "flock_args").read_text().splitlines() if l.startswith("-w ") and l.endswith(" 9")]   # the deploy lock's fd; a behavior check: the lock here is let go long before any wait ends
-check("…and every timed wait for that lock is the configured DEPLOY_LOCK_WAIT, not a number of its own",
-      set(waits) == {"-w 77 9"}, (waits,))
+flocks = {n: (s["dir"] / n).read_text().splitlines() if (s["dir"] / n).exists() else [] for n in ("flock_args", "flock_parents")}
+waits = [l for l in flocks["flock_args"] if l.split()[-1:] == ["9"] and l != "-n 9"]   # every other call on the deploy lock's fd; the arguments are checked because the lock here is let go long before any wait ends
+check("…and that lock is waited for twice (before the deploy, then to record the last good commit), each time for the configured DEPLOY_LOCK_WAIT and by no other form of flock",
+      waits == ["-w 77 9"] * 2, (waits,))
+check("…and no flock call is cut short by a `timeout` around it",
+      flocks["flock_parents"] and "timeout" not in flocks["flock_parents"], (flocks["flock_parents"],))
 src = pathlib.Path(STACK, "release.sh").read_text()
 check("the code comment says how the two paths exclude each other (the host file's deploy_lock is the lock this script takes; one thing started at a time; the marker per handed PR)",
       "HOW THE TWO PATHS EXCLUDE EACH OTHER" in src and "deploy_lock" in src.split("HOW THE TWO PATHS EXCLUDE EACH OTHER", 1)[1][:900] and "MQ_HANDED" in src.split("HOW THE TWO PATHS EXCLUDE EACH OTHER", 1)[1][:1800])
