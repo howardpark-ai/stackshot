@@ -867,8 +867,6 @@ def mark_dirty() -> None:
         c = _CACHE.get("snap")
         if c:
             _CACHE["snap"] = {**c, "dirty": True}
-        for key in [k for k in _SIDE if k[0] == "route"]:
-            _SIDE.pop(key)
         for repo, (_, row) in list(_VARS.items()):
             _VARS[repo] = (0.0, row)
         _VHELD["at"] = None
@@ -886,7 +884,8 @@ def _say(e: Exception) -> str:
 
 
 # ----------------------------------------------------------------------------- where the heavy jobs go, and how recent jobs fared
-# Both are read per repo, kept [runners] recent_cache_s apart from the runners (a failed read too), and each is off until its key is set (route_var, recent_runs).
+# Recent jobs are read per repo, kept [runners] recent_cache_s apart from the runners (a failed read too), and off until recent_runs is set. Where the heavy jobs go
+# (route_var) is not read on its own: it is one of the router variables below (route_view), so the sentence and the table cannot disagree.
 _SIDE: dict[tuple[str, str], tuple[float, Any]] = {}      # (kind, repo) → (when read, the answer); guarded by _LOCK
 
 
@@ -910,28 +909,10 @@ def _perm_error(repo: str, what: str, perm: str, e: Exception) -> str:
     return f"{repo}: {what} could not be read ({_say(e)})"
 
 
-def _read_route(repo: str, dl: float) -> dict[str, Any]:
-    """{ok, value: [runs-on labels], local, changed} of the repo variable [runners] route_var, or {ok: False, error}. `local` is true when the labels name self-hosted runners."""
-    var = str(conf("route_var")).strip()
-    try:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,99}", var):
-            raise RunnersError("[runners] route_var is not a variable name")
-        d = _get(f"{_api(repo)}/actions/variables/{var}", min(float(conf("call_s")), _left(dl)))
-        raw = str(d.get("value") if isinstance(d, dict) else "")
-        try:
-            v = json.loads(raw)
-        except ValueError:
-            v = raw
-        labels = [str(x)[:60] for x in v][:8] if isinstance(v, list) else [str(v)[:60]]
-        return {"ok": True, "var": var, "value": labels, "local": any(x.lower() == "self-hosted" for x in labels), "changed": _epoch(d.get("updated_at")) if isinstance(d, dict) else 0.0}
-    except Exception as e:  # noqa: BLE001  — a line on the page, never a broken page
-        return {"ok": False, "error": _perm_error(repo, f"the variable {var}", "Variables: read", e)}
-
-
 # ----------------------------------------------------------------------------- the router's four variables, read live
 # The runner router sets these repo variables. The server's schedule reads them (tick), once per VARS_CACHE_S and again after our own change (mark_dirty); a page view
-# draws what is stored. Every read is its own try: a variable GitHub says is not there is "not set", any other failure keeps the last good answer (its error class when
-# there is none), and neither stops the rest.
+# draws what is stored. Every read is its own try: a variable GitHub says is not there is "not set", any other failure keeps the last good answer, marked `failed` (its error class
+# when there is none), and neither stops the rest. The table draws a kept answer with when it was read; the route line (route_view) does not use one: the latest read failed, so it is an error line.
 ROUTER_VARS = ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")
 VARS_CACHE_S = 600.0
 VARS_CALL_S = 4.0
@@ -960,24 +941,39 @@ def _read_var(repo: str, var: str) -> dict[str, Any]:
         return {"ok": False, "error": f"HTTP {code}" if isinstance(e, RunnersError) and code else e.__class__.__name__, "held": HELD_WORDS in str(e)}
 
 
+_VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
+
+
+def _var_names() -> tuple[str, ...]:
+    """The variables read per repo: the router's four, and [runners] route_var when it names another one."""
+    var = str(conf("route_var")).strip()
+    return ROUTER_VARS if var in ROUTER_VARS or not _VAR_NAME.fullmatch(var) else ROUTER_VARS + (var,)
+
+
+def _var_fresh(repo: str) -> bool:
+    return repo in _VARS and 0 <= _now() - _VARS[repo][0] < VARS_CACHE_S and all(v in _VARS[repo][1] for v in _var_names())
+
+
 def vars_live() -> dict[str, dict[str, Any]]:
-    """{repo: {variable: answer}} of the four router variables of every listed repo, read now (all reads side by side) unless a repo was read less than VARS_CACHE_S ago."""
+    """{repo: {variable: answer}} of the router variables (_var_names) of every listed repo, each good answer with when it was read (`read`), read now (all reads side by side) unless a repo was read less than VARS_CACHE_S ago."""
     from concurrent.futures import ThreadPoolExecutor
     with _VLOCK:
         repos = _repos()
-        stale = [r for r in repos if not (r in _VARS and 0 <= _now() - _VARS[r][0] < VARS_CACHE_S)]
+        names = _var_names()
+        stale = [r for r in repos if not _var_fresh(r)]
         if stale:
-            jobs = [(r, v) for r in stale for v in ROUTER_VARS]
+            jobs = [(r, v) for r in stale for v in names]
             with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
                 got = list(ex.map(lambda j: _read_var(*j), jobs))
             at = _now()
             _VHELD["at"] = at if any(a.get("held") for a in got) else None
             for r in stale:
                 old = _VARS[r][1] if r in _VARS else {}
-                row = {v: got[jobs.index((r, v))] for v in ROUTER_VARS}
-                row = {v: old[v] if not a["ok"] and old.get(v, {}).get("ok") else a for v, a in row.items()}
+                row = {v: {**got[jobs.index((r, v))], **({"read": at} if got[jobs.index((r, v))]["ok"] else {})} for v in names}
+                # a failed read keeps the last good answer and says so (`failed`); a hold by the cap is no failure, the page says the reads are held
+                row = {v: a if a["ok"] or not old.get(v, {}).get("ok") else old[v] if a.get("held") else {**old[v], "failed": a["error"]} for v, a in row.items()}
                 if not any(a.get("held") for a in row.values()):      # a hold with nothing good to keep stores nothing: the repo is read when the hold ends
-                    held = any(got[jobs.index((r, v))].get("held") for v in ROUTER_VARS)
+                    held = any(got[jobs.index((r, v))].get("held") for v in names)
                     new = (0.0 if held else at, row)                  # held, with the older values standing in: still due
                     if _VARS.get(r) != new:
                         _VARS[r] = new
@@ -1005,7 +1001,7 @@ def _vars_if_due() -> None:
     held = _VHELD["at"]
     if held is not None and 0 <= _now() - held < float(conf("cache_s")):
         return
-    if all(r in _VARS and 0 <= _now() - _VARS[r][0] < VARS_CACHE_S for r in _repos()):
+    if all(_var_fresh(r) for r in _repos()):
         return
     with _LOCK:
         th = _VTH["thread"]
@@ -1017,13 +1013,40 @@ def _vars_if_due() -> None:
                 _VTH["thread"] = None
 
 
+def route_view(live: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Where each repo's heavy jobs run, out of `live` (vars_view()), so it says what the table says: {repo: {ok, var, value: [runs-on labels], local, changed, read}} of
+    [runners] route_var, or {ok: False, error} when its latest read failed (a value kept from an earlier read is not used here). `local` is true when the labels name self-hosted runners. {} with route_var empty; a repo not read yet is left out."""
+    var = str(conf("route_var")).strip()
+    out: dict[str, dict[str, Any]] = {}
+    for repo, row in live.items():
+        a = row.get(var)
+        if not var:
+            break
+        if not _VAR_NAME.fullmatch(var):
+            out[repo] = {"ok": False, "error": f"{repo}: [runners] route_var is not a variable name"}
+        elif a is None:
+            continue
+        elif a.get("ok") and a.get("set") and not a.get("failed"):
+            labels = a["value"].split(", ")
+            out[repo] = {"ok": True, "var": var, "value": labels, "local": any(x.lower() == "self-hosted" for x in labels), "changed": a.get("changed") or 0.0, "read": a.get("read")}
+        else:
+            why = str(a.get("failed") or a.get("error") or "HTTP 404")
+            code = int(why[5:]) if why.startswith("HTTP ") and why[5:].isdigit() else None
+            out[repo] = {"ok": False, "error": _perm_error(repo, f"the variable {var}", "Variables: read", RunnersError(why, code))}
+    return out
+
+
 def serve_live() -> dict[str, Any]:
-    """serve() plus `vars` (vars_view()) and `hosted`: what the /runners page and its JSON draw."""
+    """serve() plus `vars` (vars_view()), `route` (route_view() of those same vars) and `hosted`: what the /runners page and its JSON draw."""
     out = serve()
     if enabled() and not out.get("pending"):
         live = vars_view()
         if live:
             out["vars"] = live
+            out["route"] = route_view(live)
+            errors = {"route:" + r: a["error"] for r, a in out["route"].items() if not a["ok"]}
+            if errors:
+                out["errors"] = {**out["errors"], **errors}
         if HOSTED is not None and HOSTED.LIVE and HOSTED.enabled():
             rows = HOSTED.view()
             if rows:
@@ -1278,13 +1301,8 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             x["disabled"] = stops and x["state"] == "idle"          # an idle runner of a disabled machine is about to go offline; a running one finishes its job first
             x["stopping"] = stops and x["state"] == "running"
-    route: dict[str, Any] = {}
     recent: dict[str, Any] = {}
-    for repo in _repos():                               # where the heavy jobs go and how recent jobs fared: lines above the table, never columns, and never a reason for the runners to fail
-        if str(conf("route_var")).strip():
-            route[repo] = _side("route", repo, lambda repo=repo: _read_route(repo, dl))
-            if not route[repo]["ok"]:
-                errors["route:" + repo] = route[repo]["error"]
+    for repo in _repos():                               # how recent jobs fared: a table of its own, never columns, and never a reason for the runners to fail
         if int(conf("recent_runs")) > 0:
             recent[repo] = _side("recent", repo, lambda repo=repo: _read_recent(repo, _mono() + float(conf("recent_s"))))      # its own time, apart from the runners' build_s
             if not recent[repo]["ok"]:
@@ -1293,7 +1311,7 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
                     recent[repo] = {**old, "late": True}      # the last good table stays, with a quiet line that says how old it is
                 elif not recent[repo].get("soft"):
                     errors["recent:" + repo] = recent[repo]["error"]
-    return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False, "route": route, "recent": recent, "soft": soft_now}
+    return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False, "recent": recent, "soft": soft_now}
 
 
 def _kept_job(before: dict[str, Any] | None) -> bool:
@@ -1436,7 +1454,7 @@ def _save(snap: dict[str, Any]) -> None:
     p = _file()
     if not PERSIST or p is None or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all"))):
         return
-    _write(p, {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch", "route", "recent") if k in snap}})
+    _write(p, {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch", "recent") if k in snap}})
 
 
 def save_state() -> None:
@@ -1515,7 +1533,7 @@ def restore(newer: bool = False) -> bool:
         if have and not (newer and float(d["ts"]) > float(have["ts"])):
             return False
         _CACHE["snap"] = {"ts": float(d["ts"]), "errors": d["errors"], "failed": d["failed"], "runners": d["runners"], "switch": d["switch"], "stale": False,
-                          **{k: d[k] for k in ("route", "recent") if isinstance(d.get(k), dict)}}
+                          **{k: d[k] for k in ("recent",) if isinstance(d.get(k), dict)}}
     return True
 
 
@@ -1595,7 +1613,7 @@ def _plain_hold(out: dict[str, Any]) -> dict[str, Any]:
     held = lambda v: HELD_WORDS in str(v)
     errs = out.get("errors") or {}
     hit = any(held(v) for v in errs.values())
-    for part in ("route", "recent"):
+    for part in ("recent",):
         rows = out.get(part)
         if rows and any(held(a.get("error")) for a in rows.values()):
             hit = True
@@ -1682,7 +1700,8 @@ def peek() -> dict[str, Any] | None:
         return None                                     # off: the side panel draws no Runners section
     _follow()
     with _LOCK:
-        return _CACHE.get("snap")
+        c = _CACHE.get("snap")
+    return None if c is None else {**c, "route": route_view(vars_view())}
 
 
 def label(repo: str) -> str:

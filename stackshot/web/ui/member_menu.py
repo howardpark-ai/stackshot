@@ -24,7 +24,7 @@ _HEADINGS = {"board": "menu.group.board", "sessions": "menu.group.sessions"}
 # A row's name in the catalog, by the row's id in the record: written out, so the catalog's check finds each key asked for (tests/locale_scenario.py)
 # The name is sala's, but for a row stackshot has a page for, which drops sala's "(in preparation)" (the mark of a row greyed there)
 _NAMES = {"search": "menu.search", "chat": "menu.chat", "open": "menu.open", "done": "menu.done", "projects": "menu.projects", "canvas": "menu.canvas",
-          "overview": "menu.overview", "jobs": "menu.jobs", "machines": "menu.machines", "usage": "menu.usage", "shell": "menu.shell"}
+          "overview": "menu.overview", "jobs": "menu.jobs", "shell": "menu.shell"}
 _STRIP_BELOW_PX = _ITEM_PIN_STRIP_PX + _MENU_PX + _GAP_PX - _BODY_SIDE_PX      # the item page's two columns need this width once the menu takes its own
 
 _CSS = (
@@ -46,6 +46,9 @@ _CSS = (
 )
 _BARS = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
          '<path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>')
+
+
+ADMIN_ONLY = ("machines", "usage")      # sala's screens for admins only: not in the record, and the route logs who asks for one (routes/member_menu.py)
 
 
 def rows() -> list[dict]:

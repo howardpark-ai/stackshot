@@ -233,9 +233,11 @@ _CSE_ID = re.compile(r"cse_[0-9A-Za-z]{20,}")
 
 
 def _reachable(who: str, idx: dict[str, Any]) -> bool:
-    """Could a message addressed to this sender be delivered: a real cse_ id, or a pane the fleet view holds by id or by
+    """Could a message addressed to this sender be delivered: a real cse_ id (not on a board the agents' box is withheld from, where no sign-in reaches it), or a pane the fleet view holds by id or by
     name and still expects (running, or gone for less than the grace; a retired session's identity record is not a pane)."""
-    return bool(_CSE_ID.fullmatch(who) or (who in idx and _lv.present(idx[who]))
+    if _CSE_ID.fullmatch(who):
+        return not _ab.withheld()
+    return bool((who in idx and _lv.present(idx[who]))
                 or any(r.get("name") == who and _lv.present(r) for r in idx.values()))
 
 

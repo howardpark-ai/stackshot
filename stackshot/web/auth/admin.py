@@ -3,7 +3,9 @@
 The admin is the person who runs the board (core/members.py `admins`: a member written `admin = true`, else the first member); not the owner of an item. The panel leaves those four sections
 out of every other person's page, and the routes that feed them answer 403 to anyone else (a browser opening one of the two admin pages gets that refusal as a page with a way back), so hiding them is not the only wall. `guard` is `_ui_guard` first (signed out is the sign-in or the plain 401, as
 on every page) and then this check; it returns None when the request may go on. A request with no sign-in on a board whose sign-in is left to the edge is the one member of a one-member board (the
-admin) or, on a board of several, nobody the board can name (refused). Someone signed in who is no member of this board is never the admin."""
+admin) or, on a board of several, nobody the board can name (refused). Someone signed in who is no member of this board is never the admin.
+
+Machines and Runners take more on a board of an instance: the caller must also be an admin of the instance's main board (`is_machine_admin`), and each refusal of them is an access-log line."""
 from __future__ import annotations
 
 import re
@@ -11,7 +13,7 @@ import re
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from stackshot.core import frontdoor_identity as _ident, members as _members
+from stackshot.core import access_log as _access, frontdoor_identity as _ident, members as _members
 from stackshot.web.auth import signin as _signin
 from stackshot.service import member_scope as _scope
 
@@ -28,6 +30,19 @@ def is_admin(request: Request) -> bool:
     return (_signin._ui_open() or _signin._auth_mode() == "off") and _members.is_admin_viewer("")
 
 
+def is_machine_admin(request: Request) -> bool:
+    """`is_admin` for Machines and Runners: on a board of an instance also an admin of the instance's main board (members.is_instance_admin_email). A request with no address is refused there."""
+    if not is_admin(request):
+        return False
+    email = _signin._ui_email(request)
+    return _members.is_instance_admin_email(email) if email else _members.is_machine_admin_viewer("")
+
+
+def log_refusal(account: str, page: str) -> None:
+    """One access-log line for a person refused a page or its data that is the admin's; `page` is a route or file name."""
+    _access.event("admin_page_refused", "refused", account=account, reason="not_admin", tool=page)
+
+
 def is_admin_caller(who: str) -> bool:
     """`is_admin` for a tool call, `who` being what `oauth._who` answered. An agent signed in by its key counts as the member it is listed as; one no member lists is the board's own and reads it whole.
     "" is a board with auth off: nobody signed in, as on the web."""
@@ -40,13 +55,26 @@ def is_admin_caller(who: str) -> bool:
     return p is not None and p in _members.admins()
 
 
-def guard(request: Request):
-    """None when the request may use an admin route, else the answer: the sign-in's (signed out) or a 403 with no-store."""
+def is_machine_admin_caller(who: str) -> bool:
+    """`is_machine_admin` for a tool call: an agent no member lists is the board's own."""
+    if not is_admin_caller(who):
+        return False
+    if who.startswith(_ident.AGENT_LABEL):
+        p = _members.agent_member(who.removeprefix(_ident.AGENT_LABEL))
+    else:
+        p = _members.person_of_email(who) or next((p for p in _members.members() if p.declared and p.name == who), None)
+    return p is None or _members.runs_instance(p)
+
+
+def guard(request: Request, machines: str = ""):
+    """None when the request may use an admin route, else the answer: the sign-in's (signed out) or a 403 with no-store. `machines` names a Machines or Runners route: it takes `is_machine_admin` and its refusal is logged."""
     g = _signin._ui_guard(request)
     if g is not None:
         return g
-    if is_admin(request):
+    if is_machine_admin(request) if machines else is_admin(request):
         return None
+    if machines:
+        log_refusal(_signin._ui_email(request), machines)
     from stackshot.web.routes import my_boards as _mb      # at the call: the route modules read the sign-in and this
     if _mb.opens_a_page(request):      # a person opening the page: the refusal in the board's own look, with a way back
         return _mb.refusal_page(("adminonly.title", "adminonly.text"), 403)
@@ -73,10 +101,11 @@ def may_open_sessions(request: Request) -> bool:
     return not (email and _scope.restricted(email))
 
 
-def board_md_for(text: str, admin: bool) -> str:
+def board_md_for(text: str, admin: bool, machines: bool = True) -> str:
     """board.md as one viewer may read it: whole for the admin; for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part and the provisioning line under Your move."""
-    if admin:
+    if admin and machines:
         return text
+    hide = ("Machines",) if admin else _MD_HIDDEN
     out, hidden, fence = [], False, ""
     for ln in text.split("\n"):
         m = _FENCE.match(ln)
@@ -85,7 +114,7 @@ def board_md_for(text: str, admin: bool) -> str:
         elif m:
             fence = m.group(1)
         elif ln.startswith("## "):
-            hidden = ln[3:].strip() in _MD_HIDDEN
+            hidden = ln[3:].strip() in hide
         if not hidden:
             out.append(ln)
     res = _MD_PROVISION.sub(r"\1", _MD_HEAD.sub("", "\n".join(out), count=1), count=1)

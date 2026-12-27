@@ -190,6 +190,7 @@ ALLOWED_TODAY = {
     ("stackshot/service/update.py", "update_unlocked", "R2"): (1, "safe: tests the `agent` argument for the keyword none, not a session", "none needed"),
     ("stackshot/service/wait_fixes.py", "_wake_step_found", "R2"): (1, "safe: the registry-aware `ho_same` runs first, the label (`_session_label`) is the registry's current name", "none needed"),
     ("stackshot/web/auth/admin.py", "is_admin_caller", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
+    ("stackshot/web/auth/admin.py", "is_machine_admin_caller", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
     ("stackshot/web/auth/oauth.py", "_who", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
     ("stackshot/web/routes/door_home.py", "member_of", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),
     ("stackshot/web/tools/invite.py", "_admin", "R1"): (1, "safe: `p.name` is a member's key, not a session's", "none needed"),

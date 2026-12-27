@@ -68,6 +68,7 @@ from stackshot.core import sessions_proxy_config as _conf
 from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import sala_owner as _sala
 from stackshot.web import upstream_client as _upstream
+from stackshot.web.auth import admin as _admin
 from stackshot.web.auth import render_cookie as _render
 from stackshot.web.auth import signin as _signin
 
@@ -461,6 +462,7 @@ async def _gate(request: Request) -> tuple[_conf.Settings, str, Response | None]
     if early is not None:
         return s, "", early
     if not is_owner(who):
+        _admin.log_refusal(who, request.url.path.strip("/").split("/")[0])      # /board too, though root_page then sends the member on to their own board
         return s, "", _text(403, "forbidden")
     if _ro.is_read_only():
         return s, "", _text(503, _ro.REFUSAL)
@@ -580,9 +582,12 @@ async def sessions_socket(ws: WebSocket) -> None:
     if not s.enabled or _ro.is_read_only() or _ws_origin_refused(ws):
         return await refuse()
     who, early = await proven_address(ws, script=True)
-    if early is not None or not is_owner(who):
+    if early is None and not is_owner(who):
+        _admin.log_refusal(who, ws.url.path.strip("/").split("/")[0])
         if who:
             print("sessions socket refused: not an instance admin", file=sys.stderr, flush=True)
+        return await refuse()
+    if early is not None:
         return await refuse()
     path = _upstream_path(ws)
     key = KEY.get(s.key_file)

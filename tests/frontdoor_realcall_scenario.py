@@ -676,6 +676,7 @@ check("deploy: the check runs once, with the server extra of the checkout, --ins
       rc == 0 and ck == [f"uv run --project {BOX} --locked --extra server python -m stackshot.frontdoor.check --installed --wait 90"], (rc, ck, out[-500:]))
 at = lambda frag: next((i for i, l in enumerate(log) if frag in l), -1)
 check("deploy: the check comes after the restarts, the health check and the republish", -1 < at(f"restart {SV}") < at(f"restart {DOOR_U}") < at("curl ") < at("stackshot publish") < at("frontdoor.check"), log)
+check("deploy: the sign-in service's accepted boards are asked before anything is restarted", -1 < at("stackshot.frontdoor.signin --accepted-boards") < at(f"restart {SV}"), log)
 check("deploy: reset-failed goes before each front door restart", all(-1 < at(f"reset-failed {u}") < at(f"restart {u}") for u in (DOOR_U, SIGN_U)), log)
 check("deploy: what the check printed is in the deploy's output, indented", "\n  front door check: passed (stub)" in out and "\n  to stderr" in out, out)
 rc, out, log = deploy(CODE, enabled=FU, active=FU, check_rc=1)

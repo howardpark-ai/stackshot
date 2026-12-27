@@ -550,9 +550,10 @@ async def site_file(request: Request):
         r = await run_in_threadpool(_ro_board)
         if not r:
             return PlainTextResponse("board not rendered yet", status_code=503)
-        text = _admin.board_md_for(r["full"], _admin.is_admin(request))
+        text = _admin.board_md_for(r["full"], _admin.is_admin(request), _admin.is_machine_admin(request))
         return PlainTextResponse(text if _admin.may_open_sessions(request) else _admin.without_session_links(text), media_type="text/markdown")
-    if _admin_only_file(name) and not _admin.is_admin(request):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+    if _admin_only_file(name) and not (_admin.is_admin(request) if name.startswith("receivers") else _admin.is_machine_admin(request)):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+        _admin.log_refusal(_signin._ui_email(request), name)
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if name == "receivers.json":          # anchor-hub's live receiver checks, read on each request (no render, no git)
         return _receivers_response()
@@ -560,10 +561,10 @@ async def site_file(request: Request):
         md = _cfg.path("paths", "markdown")
         if not md.exists():
             return PlainTextResponse("board.md not rendered yet", status_code=503)
-        admin, opens = _admin.is_admin(request), _admin.may_open_sessions(request)
-        if admin and opens:
+        admin, machines, opens = _admin.is_admin(request), _admin.is_machine_admin(request), _admin.may_open_sessions(request)
+        if admin and machines and opens:
             return FileResponse(str(md), media_type="text/markdown")
-        text = _admin.board_md_for(md.read_text(encoding="utf-8"), admin)      # the Machines and Anchor hub parts are the admin's
+        text = _admin.board_md_for(md.read_text(encoding="utf-8"), admin, machines)      # the Machines and Anchor hub parts are the admin's
         return PlainTextResponse(text if opens else _admin.without_session_links(text), media_type="text/markdown")
     if name not in _PUBLIC_FILES and not _admin_only_file(name):      # the site dir is served by an allow-list, not a block-list
         return PlainTextResponse("not found", status_code=404)
