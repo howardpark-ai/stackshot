@@ -20,11 +20,14 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
                  ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
+toml += f'\n[board_create]\nboards_dir = "{tmp}/hub/boards"\n'      # the other boards of this box: only the ones made here
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")   # the session and machine state is a fixture under fleet/
 os.environ.pop("KEEPER_CURRENCY", None); os.environ.pop("PROJECT_GATE_MODE", None); os.environ.pop("BOARD_CHECK_MODE", None)
 S, A, B = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
 for d in ("store/a", "fleet/a", "state", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
+for d in ("home", "hub/boards/beta/store", "hub/boards/beta/state"): (T / d).mkdir(parents=True)
+(T / "hub/boards/beta/stackshot.toml").write_text(f'[paths]\nstore = "{tmp}/hub/boards/beta/store"\nstate = "{tmp}/hub/boards/beta/state"\n', encoding="utf-8")
 (T / "fleet/a/sessions.json").write_text(json.dumps({S: {"name": "work-osprey", "machine": "a"}, A: {"name": "work-osprey-main", "machine": "a"}, B: {"name": "home-beta", "machine": "a"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 reg = lambda name, sess, status="active": {"title": name, "name": name, "session": sess, "name_line": sess, "status": status, "board": [], "updated": 1, "mirror": ""}
@@ -764,6 +767,26 @@ check("one box: a reminder state whose write fails at the close is exit 4, and t
 check("…and it leaves no temporary file behind", not [f.name for f in (T / "touch").iterdir() if f.name.endswith(".tmp")], [f.name for f in (T / "touch").iterdir()])
 r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "clear", K], capture_output=True, text=True, timeout=90, env={**os.environ, "CLAUDE_CODE_SESSION_ID": S})
 check("…and without the limit the same clear drops only the touch of that page", r.returncode == 0 and not touched(S) and len(p.load_state(S)["touches"]) == 30, (r.returncode, r.stdout))
+# ---- 5d. a debt kept by another board of this box (its own state folder and ledger): `clear` finds it there
+BETA = T / "hub/boards/beta/state/ledger.json"
+beta = lambda: json.loads(BETA.read_text(encoding="utf-8"))
+owe([], {}); BETA.write_text(json.dumps({"projects/delta": {S: E()}, "projects/beta": {B: E()}}), encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: the caller's debt on another board's list goes, exit 0", rc == 0 and "projects/delta" not in beta() and B in beta()["projects/beta"] and "1 server owed entry" in out, (rc, out, beta()))
+rc, out = clear("projects/delta")
+check("boards: a clear that removes nothing says so", rc == 0 and out.startswith("cleared nothing on projects/delta"), (rc, out))
+BETA.write_text(json.dumps({"projects/delta": {S: E(), B: E()}}), encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: another writer's debt on another board is kept and named (exit 3)", rc == 3 and list(beta()["projects/delta"]) == [B] and "Kept, not yours" in out and "home-beta" in out, (rc, out, beta()))
+tb.state.mkdir(exist_ok=True); BETA.write_text(json.dumps({"projects/delta": {S: E()}}), encoding="utf-8")
+rc, out, calls = tb.clear(K, sid=S)
+check("boards: a clear from another box removes it too", rc == 0 and len(calls) == 1 and "projects/delta" not in beta() and "1 server owed entry" in out, (rc, out, beta()))
+rc, out, calls = tb.clear(K, sid=S)
+check("boards: …and says it when the server had nothing to remove", rc == 0 and "cleared nothing on projects/delta for you" in out.split("From the server host")[-1], (rc, out))
+BETA.write_text("{ cut short", encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: another board's list that cannot be rewritten is exit 4, named, and left as it was", rc == 4 and str(BETA) in out and BETA.read_text(encoding="utf-8") == "{ cut short", (rc, out))
+BETA.unlink()
 for x in (S, A, B): p.save_state(x, {})
 if kept_ledger is None: LEDGER.unlink(missing_ok=True)
 else: LEDGER.write_text(kept_ledger, encoding="utf-8")
