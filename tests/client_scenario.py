@@ -1786,7 +1786,7 @@ def part_caller_keys():
             web = "ask whether any email address may sign in"
             for who, in_ask, in_full, absent in (
                     ("sala", ("Approve as you", "record your words", "For you, colors"), (*anyone, *sala, "see, save and delete the saved colors"), (web,)),
-                    ("sala-web", ("Approve as you", "record your words", "who may sign in and names", "For you, colors"), (*anyone, *sala, web, "see, save and delete the saved colors"), ()),
+                    ("sala-web", ("it can only ask whether an address may sign in",), (web, "nothing else"), (*anyone, *sala, "saved colors")),
                     ("sala-ios", ("Approve as you", "record your words", "see colors"), (*anyone, *sala, "and see the saved colors"), (web, "delete the saved colors")),
                     ("alpha", ("read items", "see colors"), (*anyone, "and see the saved colors"), (web, *sala))):
                 wipe(); k2 = Caller(); enroll(k2, sender=who)

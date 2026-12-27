@@ -235,7 +235,8 @@ def _open_items(fp: str) -> list[tuple[str, dict[str, Any]]]:
     return _marked_items().get(fp or "", [])
 
 
-SIGN_IN_SENDER = "sala-web"        # the one sender whose key may also ask whether an address may sign in (service/sign_in_check.py)
+SIGN_IN_SENDER = _keys.SIGN_IN_SENDER      # the one sender whose key asks whether an address may sign in (service/sign_in_check.py), and does nothing else (`sign_in_only`)
+SIGN_IN_ONLY = "refused: this key only asks whether an address may sign in (POST /client/may-sign-in)"
 ASK_MAX = 240                      # the board's limit for an ask line, in characters
 
 
@@ -244,10 +245,11 @@ def _ask_line(short: str, sender: str) -> str:
     is shortened here to keep the line inside the board's limit (the description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
     for cut in (len(sender), 24, 16, 8):
         s = sender if cut == len(sender) else sender[:cut - 1] + "…"
-        if _keys.sender_covers("sala", sender):
-            lead, web = ("Approve", "see who may sign in and names, ") if sender == SIGN_IN_SENDER else ("answer and Approve", "")
+        if sender == SIGN_IN_SENDER:
+            gets = "it can only ask whether an address may sign in and get that member's name"
+        elif _keys.sender_covers("sala", sender):
             colors = ", colors" if _keys.sender_covers(sender, SIGN_IN_SENDER) else ", see colors"
-            gets = f"it can {lead} as you, record your words, {web}read items, edit agents, For you{colors}"
+            gets = f"it can answer and Approve as you, record your words, read items, edit agents, For you{colors}"
         else:
             gets = f"it can read items, add, rename, move or remove agents, mark For you seen, see colors, use `{s}-…`"
         ask = f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
@@ -606,10 +608,16 @@ def held(machine: str) -> bool:
     return is_pass(machine) and _scope.restricted(_scope.MACHINE + machine)
 
 
-def label_covers(machine: str, sender: str) -> bool:
-    """Is a call made with a pass whose approved key covers `sender`: the key's label or one that starts with it and a `-`."""
+def sign_in_only(machine: str) -> bool:
+    """Is a call made with the pass of the key enrolled under SIGN_IN_SENDER. It is the key's own sender that counts, never the call's: `sala`'s key sends that name too."""
     entry = _keys.lookup_approved(machine[len(MACHINE_PREFIX):]) if is_pass(machine) else None
-    return bool(entry) and _keys.sender_covers(str(entry.get("sender") or ""), sender)
+    return bool(entry) and entry.get("sender") == SIGN_IN_SENDER
+
+
+def label_covers(machine: str, sender: str) -> bool:
+    """Is a call made with a pass whose approved key covers `sender`: the key's label or one that starts with it and a `-`. The sign-in key covers none (`sign_in_only`)."""
+    entry = _keys.lookup_approved(machine[len(MACHINE_PREFIX):]) if is_pass(machine) else None
+    return bool(entry) and not sign_in_only(machine) and _keys.sender_covers(str(entry.get("sender") or ""), sender)
 
 
 def form_pass_ok(machine: str, sender: str) -> bool:
