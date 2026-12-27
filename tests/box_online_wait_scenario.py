@@ -223,6 +223,7 @@ check("pass: an open wait whose machine is online turns on the next pass (the re
 from stackshot.anchors import machine_anchor as MA
 from stackshot.service import wait_fixes as wait_fixes_svc
 from stackshot.waits import wait_end as WE
+from stackshot.service import agent_key_store as _agent_key_store, member_scope as _scope
 _cfg.CFG["members"] = [{"name": "Pat Example", "emails": ["owner@example.test"], "admin": True},
                        {"name": "Sam Example", "emails": ["second@example.test"], "agents": ["home-other"]}]
 THEIRS, UT = "home-other", U["home-other"]
@@ -254,6 +255,15 @@ for text, secret in (("wait for box-a to come online", ("online now",)), ("wait 
     check(f"member: the wait-end rule on {text!r} says a wait is missing and nothing about the fleet", len(mine) == 1 and not mine[0].plan and not any(w in said for w in secret), mine)
 check("admin: the wait-end rule names the machine and its state", "online now" in gaps("a42", BACK, "wait for box-a to come online")[0].evidence
       and gaps("a42", BACK, "wait for box-b to come online")[0].entity == "box-b")
+KEYED = "home-keyed"      # Sam's by the record of its agent key alone: no [[members]] line, no project record, no machine
+_agent_key_store.issue(KEYED, member="Sam Example")
+check("member: an agent known only by its key is a member's session", _scope.members_session(KEYED))
+mine = gaps("a41", KEYED, "wait for box-a to come online")
+check("member: ...so the wait-end rule says nothing of the fleet to it", len(mine) == 1 and not mine[0].plan and "box-a" not in f"{mine[0].evidence} {mine[0].entity}", mine)
+asked: list[str] = []
+facts = facts._replace(machines_closed=lambda mover: not asked.append(mover))
+gaps("a41", KEYED, "run the test")
+check("wait-end: an item with no machine line does not ask whose the mover is", not asked, asked)
 _cfg.CFG.pop("members")
 
 # ================================================================ the tool text

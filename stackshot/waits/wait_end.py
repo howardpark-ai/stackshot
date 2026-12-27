@@ -398,7 +398,7 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
             return _g(PR, pos, text, key, ev + "; other work is open on the item: give the step its proof, step_proof=[{\"step\": " + str(pos) + ", \"proof\": \"" + phrase + "\"}]", {})
     # --- a machine
     if _BOX_UP.search(body) and _WAITW.search(body):
-        if ctx.machines_closed:
+        if ctx.machines_closed():
             return _g(BOX, pos, text, "machine", f"{where} waits for a machine to come online and the item stores no event wait; only an instance admin sets that wait: ask one, or give the item a date", {})
         boxes = _boxes_in(body, facts)
         known = sorted({f for f in facts.machines.values()}, key=str.lower)
@@ -480,7 +480,7 @@ class Ctx(NamedTuple):
     proofs: dict
     anchored: Callable[[], frozenset]      # the "owner/repo#n" pull requests the item is anchored to, read on first use (most lines never ask)
     other_after: Callable[[int], bool]
-    machines_closed: bool = False          # Facts.machines_closed of this item's mover
+    machines_closed: Callable[[], bool] = lambda: False      # Facts.machines_closed of this item's mover, asked only for a line that waits for a machine
 
 
 def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap | None:
@@ -623,7 +623,7 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
             memo.append(frozenset(str(k).lower() for k in (facts.item_prs(gid) or ())))
         return memo[0]
 
-    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same), facts.machines_closed(mover))
+    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same), lambda: facts.machines_closed(mover))
     done = handled_hashes(meta)
     own_pos = {pos for pos, _t in mine}
     for pos, text in mine:

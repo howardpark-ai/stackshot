@@ -602,7 +602,14 @@ def members_session(ref: str) -> bool:
     refs = [ref]
     if not _sr.resolve(ref):      # an id the session registry does not hold: the name the heartbeat gives it too
         refs.append(str((dict.get(_sr._sessions_index(), ref) or {}).get("name") or ""))
-    return any(_same(r, n) for p in _members.members() if not _runs_instance(p) for n in _member_sessions(p) for r in refs if r)
+    held = [p for p in _members.members() if not _runs_instance(p)]
+    try:
+        keyed = _agent_keys.listing() if held else []      # an agent may be the member's by its key's record alone (`reach`)
+    except _agent_keys.StoreError as e:
+        print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
+        return True
+    theirs = [(str(k["agent"]), _recorded(str(k["member"]))) for k in keyed if k.get("member")]
+    return any(_same(r, n) for p in held for n in (*_member_sessions(p), *(agent for agent, whose in theirs if whose == p)) for r in refs if r)
 
 
 def may_rule(who: str, recipient: str) -> bool:
