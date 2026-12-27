@@ -36,7 +36,6 @@ from stackshot.service import ladder as _laddersvc
 from stackshot.service import stall_hooks as _stall_hooks
 from stackshot.service import checks as _checks
 from stackshot.service import released_live as _rlive
-from stackshot.service import proofs as _proofs
 from stackshot.service import checks_hooks as _checks_hooks
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import github_events as _github_events

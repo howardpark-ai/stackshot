@@ -15,7 +15,6 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
-from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
 from stackshot.fleet import sessions_registry as _sr

@@ -114,7 +114,6 @@ def part_gates():
     from stackshot.service import item_read as _item_read
     from stackshot.model import holders as _holders
     from stackshot.service import mover_steps as _mover_steps
-    from stackshot.service import owner_words as _owner_words
     _SRV_MOVED = {"_model_guards_on": _item_read, "_role_of": _holders, "_eff_state": _mover_steps}                    # the hook names that left the server: their owner modules
     @contextlib.contextmanager
     def srv(**kv):                    # what the hooks look up on the server (or on the owner of a moved name) when a gate runs
