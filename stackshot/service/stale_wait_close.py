@@ -24,6 +24,7 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import store as _store
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 MODES = ("off", "report", "close")
 DEFAULT_MODE = "report"
@@ -68,7 +69,7 @@ def close_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]
         if second - first < CONFIRM_HOURS * 3600 or second > time.time() + 300:
             raise ToolError(f"Refused: the two DEFUNCT verdicts must be at least {CONFIRM_HOURS:g} hours apart")
         item = _store._load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open")
         if not _is_waiting(item, time.time()):
             raise ToolError(f"Refused: {_gh.shown(gid)} no longer waits")
@@ -97,7 +98,7 @@ def _never_closed_board() -> bool:
 def _close_scope(item: dict[str, Any]) -> tuple[list[int], str]:
     """(the 1-based open steps the close may drop, "" ) or ([], why the item may not be closed here). Only steps of the item's own mover may be dropped; a decision (needs, ask, options) and a step of anyone else, a person included, stand."""
     from stackshot.anchors import anchors as _anchors      # here: the check's own process reads the settings of this module and loads nothing of the write path
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if _wt.needs_of(meta) or meta.get("ask") or meta.get("options"):
         return [], "has a decision or a need open (needs, ask or options)"
     try:

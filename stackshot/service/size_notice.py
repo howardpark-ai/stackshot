@@ -14,6 +14,7 @@ from stackshot.core import call_log as _calls
 from stackshot.model import merge_tie as _mt
 from stackshot.model import steps as _steps
 from stackshot.service import item_read as _item_read
+from stackshot.model.item import is_open, meta_of
 
 MAX_STEPS = 5
 MAX_PRS = 2
@@ -21,7 +22,7 @@ MAX_PRS = 2
 
 def counts(gid: str, item: dict[str, Any], keeper: str = "") -> tuple[int, int]:
     """(the open steps of the mover's own, the pull-request anchors scoped to the item). A step the owner or a person holds (`is_his`, a line naming nobody not counted as his) is left out."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     steps = sum(1 for s in _steps.view(meta, keeper=keeper) if s["status"] == _steps.OPEN and not _steps.is_his(s["text"], unnamed_is_his=False))
     prs = sum(1 for a in _item_read._scoped_anchors(str(meta.get("project") or ""), gid) if _mt.PR_URL.search(str(a.get("url") or "")))
     return steps, prs
@@ -29,7 +30,7 @@ def counts(gid: str, item: dict[str, Any], keeper: str = "") -> tuple[int, int]:
 
 def note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
     """The one `(note: …)` line (with its leading line break) when the open item has more than MAX_STEPS open steps of the mover's own or more than MAX_PRS pull-request anchors; "" otherwise."""
-    if item.get("status") != "open" or not gid:
+    if not is_open(item) or not gid:
         return ""
     try:
         n, m = counts(gid, item, keeper)

@@ -316,7 +316,7 @@ check("register: ... and so is a plain quote the source does not hold", rejected
 
 # a model that answers plain and then polite: the first answer is a failed try, the second is stored
 reset()
-one = put(1, STEP)
+one = put(1, "", next=STEP)      # not the title: a title takes no request form
 answers = [PLAIN_ANSWERS["write it back (-\uC918)"], POLITE_ANSWERS["-\uC138\uC694"]]
 fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
 t = translator(fake)
@@ -940,7 +940,7 @@ check("leak: the check reads the source, not a word list: `Wait` the source has 
 check("leak: the prompt asks for the translation only", "Answer with the translation only" in tr.SYSTEM)
 # a leak, then a clean answer: not stored, one try; then stored
 reset()
-one = put(1, LSRC)
+one = put(1, "", next=LSRC)      # not the title: a title takes no request form
 answers = [LEAKS["a note on the register after the title"], LKO]
 fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
 t = translator(fake)
@@ -1364,6 +1364,54 @@ step = put(1, "Lock the machine down", next=SHORT)
 fake = Thinks()
 run(translator(fake), "a1", step)
 check("budget: a short step is not cut off by the model's thinking", cache_of("a1")["strings"].get(tr.key(SHORT)) == f"{KO} {SHORT}" and not cache_of("a1")["tries"], cache_of("a1"))
+
+# ---------------------------------------------------------------- 28  a remake keeps the stored Korean until an accepted one replaces it
+OLD_ONE, NEW_ONE = "Alex opened the first request today.", None
+def korean(x): return "".join(chr(int(c, 16)) for c in x.split())
+for label, fake_, cap_ in (("a cap stop", Fake(), "0.000001"), ("a rejected answer", Fake(answer=lambda u: "no lines"), "5")):
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    one = put(1, OLD_ONE)
+    run(translator(Fake()), "a1", one)
+    before = dict(cache_of("a1")["strings"])
+    if label == "a cap stop":
+        run(translator(Fake(tokens=(1000000, 1000000)), cap=Decimal("100"), kind=spend.BATCH), "a2", put(2, "Alex closed the second request today."))
+        cap_ = "0.01"
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        tr.main(["--item", "a1", "--cap-usd", cap_], make_model=lambda s, m=fake_: m)
+    check(f"remake: {label} is what happened", bool(fake_.calls) == (label == "a rejected answer"), len(fake_.calls))
+    check(f"remake: {label} leaves the stored Korean", bool(before) and cache_of("a1")["strings"] == before, (before, cache_of("a1")))
+    later = Fake(answer=lambda u: good(u).replace(KO, KO + KO))
+    run(translator(later), "a1", one)
+    check(f"remake: after {label} the string is still due and the accepted answer replaces it", len(later.calls) == 1 and cache_of("a1")["strings"] != before and "redo" not in cache_of("a1"), (len(later.calls), cache_of("a1")))
+    again = Fake(); run(translator(again), "a1", one)
+    check(f"remake: after {label}, once replaced it is not sent again", not again.calls, len(again.calls))
+configure()
+
+
+def refusal(src, out, role=""):
+    p = tr.prepare(src); p.role, p.polite = role, True
+    try:
+        p.restore("1| " + out)
+    except tr.Rejected as e:
+        return str(e)
+    return ""
+
+
+# ---------------------------------------------------------------- 29  a title stays a title, a product name stays, a particle fits a word ending in "rd"
+for ending in ("BCF4 C138 C694", "D558 C2ED C2DC C624", "D574 BD10 C694"):
+    check(f"title: a request ending {ending} is rejected", refusal("Try the notes tool as a second reader", KO + " " + korean(ending), "title"), ending)
+check("title: a noun form is taken", not refusal("Try the notes tool as a second reader", KO + " " + korean("BCF4 AE30"), "title"), "")
+check("title: a request in a step is taken", not refusal("Try the notes tool as a second reader", KO + " " + korean("BCF4 C138 C694"), "step"), "")
+for name in ("gbrain", "stackshot", "salamander"):
+    check(f"product: an answer that loses {name} is rejected", refusal(f"Try {name} as a second reader", KO + " " + korean("BCF4 AE30")), name)
+    check(f"product: an answer that keeps {name} is taken", not refusal(f"Try {name} as a second reader", KO + f" {name} " + korean("BCF4 AE30")), name)
+for wrong, right in (("C774", "AC00"), ("C740", "B294"), ("C744", "B97C"), ("ACFC", "C640"), ("C73C B85C", "B85C")):
+    p = tr.prepare("The card is on the board for the whole team.")
+    got = p.restore("1| " + KO + " card" + korean(wrong) + " " + KO)
+    check(f"rd: the particle {wrong} after card becomes {right}", got == KO + " card" + korean(right) + " " + KO, got)
+p = tr.prepare("It is a card for the whole team to read.")
+COPULA = KO + " card" + korean("C774 C5D0 C694")
+check("rd: a copula is left as it is", p.restore("1| " + COPULA) == COPULA, p.restore("1| " + COPULA))
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

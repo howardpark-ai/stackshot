@@ -465,12 +465,12 @@ with MATCH._LOCK: stale = [k for k, v in MATCH._RESULTS.items() if v[0] == "yes"
 check("9 thread: the answer of the abandoned call, when it comes at last, is thrown away (it ticks nothing)", not stale and len(open_steps(101)) == 1 and not rd(101)["metadata"].get("answers"), (stale, rd(101)["metadata"].get("answers")))
 # the runner is not blocked: a held board and a read-only copy run nothing at all
 reset("on"); item(101); spool(row("g2", tid=THREAD))
-_h, _r = MATCH._watch.holding, MATCH._ro.is_read_only
+_h = MATCH._watch.holding
 MATCH._watch.holding = lambda: True
 o1 = tick()
-MATCH._watch.holding = _h; MATCH._ro.is_read_only = lambda: True
+MATCH._watch.holding = _h; MATCH._ro._reload_for_test(True)
 o2 = tick()
-MATCH._ro.is_read_only = _r
+MATCH._ro._reload_for_test(False)
 check("9 held: a held board and a read-only standby copy run nothing: no tick, no call, the spool untouched, no file written", o1 == [] and o2 == [] and spooled() == ["g2"] and not SM.watch_path().exists() and len(open_steps(101)) == 1, (o1, o2, spooled()))
 
 # ---- 10. a question beside the step

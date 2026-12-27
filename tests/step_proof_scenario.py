@@ -335,9 +335,8 @@ check("the first pass of the clock only logs: it writes and tells nothing, keeps
 check("…the pass after it acts: it settles what the sweep would (the ids of the closed, ticked and told)", proofs_svc.proof_tick(now + 2) == [] and not same(s_t))
 done = proofs_svc.proof_tick(now + 1 + proofs_svc.PROOF_EVERY + 1)
 check("…once its interval has passed", "a1" in done and "a2" in done and "a3" in done and rd(1)["status"] == "completed", done)
-_cfg_get = _cfg.get
 def with_switch(v):
-    _cfg.get = lambda *k, **kw: ({} if v is None else {"live": v}) if k == ("step_proof",) else _cfg_get(*k, **kw)
+    _cfg.CFG["step_proof"] = {} if v is None else {"live": v}
 fixtures(); (T / "state/step-proof.json").unlink(); s_t = snap()
 with_switch(False); proofs_svc.PROOF_LAST[0] = 0.0
 proofs_svc.proof_tick(now + 1); proofs_svc.PROOF_LAST[0] = 0.0; proofs_svc.proof_tick(now + 2)

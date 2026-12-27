@@ -17,6 +17,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
 from stackshot.service.store import _load_open
 from stackshot.waits import wait_list as _wl
+from stackshot.model.item import is_open, meta_of
 
 LIST_MAX = 10
 _WORD_MAX = 80
@@ -55,8 +56,8 @@ def _clip(text: str) -> str:
 def note(gid: str, item_was: dict[str, Any], item: dict[str, Any]) -> str:
     """The reply line (with its leading newline) for a write that lifted a relay or cue wait of `gid`, "" when it lifted none or the mover has no other item on one. At most LIST_MAX items are named,
     each as `board#N (wording)`, then a count of the rest. The matching rules are in the module text."""
-    was_m, now_m = item_was.get("metadata") or {}, item.get("metadata") or {}
-    lifted = _lifted(was_m, now_m, item.get("status") == "open")
+    was_m, now_m = meta_of(item_was), meta_of(item)
+    lifted = _lifted(was_m, now_m, is_open(item))
     if not lifted:
         return ""
     mover = _model.pick_who(was_m.get("mover")) or _model.pick_who(now_m.get("mover"))
@@ -71,7 +72,7 @@ def note(gid: str, item_was: dict[str, Any], item: dict[str, Any]) -> str:
             it = _load_open(other)
             if it is None:
                 continue
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             if not _anc.same_session(_model.pick_who(m.get("mover")), mover):
                 continue
             ws = [(k, e) for k, e in _waits(m) if k == "relay" or norm(e) in cues]

@@ -43,6 +43,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- an item a script keeps in step with a condition (client.py post item-sync)
@@ -64,8 +65,8 @@ def _itemsync_open_items() -> list[tuple[str, str, str]]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        meta = it.get("metadata") or {}
-        if it.get("status") == "open" and str(meta.get("item_sync") or ""):
+        meta = meta_of(it)
+        if is_open(it) and str(meta.get("item_sync") or ""):
             out.append((gid, str(meta["item_sync"]), str(meta.get("project") or "")))
     return out
 
@@ -211,7 +212,7 @@ def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) ->
     """close, under the locks: the item is completed when nothing of anyone else is open on it, and his step is ticked by that close. Another writer's open step (an agent's follow-up, a second agent's step) is never settled by a script: the item is left
     open and the answer says so. His step is not ticked on its own: the board lets only his answer tick it (a session's tick is refused), and a close settles it. The completing write is a session's close (the update's own refusal of a close over
     another session's step stands behind this check). The one exception is the line the route wrote for the lead (_ITEMSYNC_LEAD_KEY): it is dropped with the close."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     own = _steps.key(_states.clean(meta.get(_ITEMSYNC_LEAD_KEY)))      # the lead's line as the route wrote it: with the condition gone it is dropped, not waited for. A reworded line is the lead's own
     mine = [i for i in _steps.open_order(steps) if own and _steps.key(_steps.strip_opener(_steps.first_line(steps[i]["text"]))) == own]
@@ -225,7 +226,7 @@ def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) ->
 
 
 def _itemsync_answer(gid: str, marker: str, action: str, repeat: bool) -> dict[str, Any]:
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     held = str(meta.get("mover") or "") if _ITEMSYNC_LEAD_KEY in meta else ""      # an item filed for the lead says who holds it; one filed for the person says the person, as it always has
     mover = _sr._session_label(held) if held and not _members.is_member(held) else _model.item_name(meta)
     return {"item": _gh.shown(gid), "marker": marker, "action": action, "project": str(meta.get("project") or ""), "mover": mover,
@@ -266,7 +267,7 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     The step is then written (the update's step=) when no open line reads as it, when the item does not ask him now (its state is not your-step with a step), or when the step it asks is the route's own
     older one. A session's current step is never written over: the line that reads as the sent step is on his list beside it. The route's own older line is dropped, and no other line. The route's own step
     is the one it added to the list; a line that stood already without being its own stays the writer's. Steps are compared as the board stores them, his name off."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if step.lower() in _ASK_NONE:
         return {}
     checklist = _steps.view(meta)
@@ -277,7 +278,7 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     want = _steps.owner_key(line)
     if sent and _steps.owner_key(_hs.line_of(sent, meta)) == want:
         return {}      # sent once: only a different step asks again
-    if _model.shown_waiting(item, None, lambda i_: _item_read._after_open(i_.get("metadata") or {})):
+    if _model.shown_waiting(item, None, lambda i_: _item_read._after_open(meta_of(i_))):
         return {}      # a step written onto a parked or held item asks him nothing: not recorded, so the next open after the wait sets it
     if meta.get("state") == "your-call" or "decision" in _states.kinds_of(meta):
         return {}      # a step set over a pending ask would take its Decide line off the list
@@ -307,7 +308,7 @@ def _itemsync_open(found: list[tuple[str, str]], projects: list[str], marker: st
         if was != key:
             return 400, {"error": f"{marker} is already open on {was}: a marker belongs to one item at a time; close it there first, or use another marker for {key}"}
         item = _svcstore._load(gid)
-        his = not plan["lead"] and _ITEMSYNC_LEAD_KEY not in (item.get("metadata") or {})      # a step is set only on an item filed for the person, by a call that names him
+        his = not plan["lead"] and _ITEMSYNC_LEAD_KEY not in (meta_of(item))      # a step is set only on an item filed for the person, by a call that names him
         _update_svc._update(gid, description=desc, sender=by, **(_itemsync_step_write(item, plan["step"]) if his else {}))      # one write: a step the board's gates refuse leaves the description, the list and the record as they were
         return 200, _itemsync_answer(gid, marker, "refreshed", True)
     step = plan["step"]

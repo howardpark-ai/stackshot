@@ -11,6 +11,7 @@ from stackshot.core import config as _cfg  # [client] mockup_hosts: the hosts wh
 from stackshot.core import instance as _inst   # the board's address: its /canvas/<n> pages count as mockups
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
+from stackshot.model.item import meta_of
 
 # The ask line: what a needs=decision item asks of him, in one line of four
 # labelled parts in this order, separated by " · " (space, U+00B7, space). The shape lives here, importable; the server validates
@@ -35,12 +36,12 @@ def parse_ask(text):
 OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX = 2, 6, 40, 160
 def _watcher_ask(r):
     """Is this item's question one the waits' watchers wrote (a relay or "stop waiting?" ask)? Those alone may carry no recommended option."""
-    m = r.get("metadata") or {}
+    m = meta_of(r)
     return _watchers.asked_of(m) != ""
 def options_of(r, raw=False):
     """An item's options → [{"label", "line", "recommended"}], [] when it has none or they are misshaped. The labels are as the card shows them: with three or more options whose labels all open
     with their own place's letter, that letter is dropped (option_labels.strip_letters; the badge draws it). `raw=True` gives the labels as stored. Nothing is written."""
-    v = (r.get("metadata") or {}).get("options")
+    v = (meta_of(r)).get("options")
     if not isinstance(v, list) or not OPTIONS_MIN <= len(v) <= OPTIONS_MAX: return []
     out = []
     for o in v:
