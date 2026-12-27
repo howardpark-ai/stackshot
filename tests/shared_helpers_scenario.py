@@ -117,6 +117,8 @@ check("one_line: a false value reads as empty, another is written as str() does"
 odd = (None, "", 0, 3, 2.5, True, "4", " 5 ", "no", [], [1], {}, object())
 check("float_or_zero: what float() takes", [nums.float_or_zero(v) for v in odd] == [0.0, 0.0, 0.0, 3.0, 2.5, 1.0, 4.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 check("number_or_zero: an int or a float only", [nums.number_or_zero(v) for v in odd] == [0.0, 0.0, 0.0, 3.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+check("text_or_empty: a string is trimmed, anything else reads as empty", [text.text_or_empty(v) for v in ("  a  b \n", "", None, 7, ["x"])] == ["a  b", "", "", "", ""])
+check("finite_or_none: an int or a float within the limit, else None", [nums.finite_or_none(v, 100.0) for v in (0, -100, 2.5, 101, 10 ** 400, float("inf"), float("nan"), True, "4", None)] == [0.0, -100.0, 2.5, None, None, None, None, None, None, None])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
