@@ -366,13 +366,13 @@ bad = [(m, p, asgi(m, p, headers=(ORIGIN,), body=b"{}" if m == "POST" else b"")[
 check("with no [sala_app] table all six are a 404 and nothing is sent", all(b[2] == 404 for b in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = saved
 reset_limits()
-_orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     n = len(seen)
     st, hs, bd = asgi("POST", "/app-signin/nonce", body=b"{}")
     check("a POST on a standby copy is refused (503) and not sent", st == 503 and len(seen) == n, st)
 finally:
-    _ro.is_read_only = _orig_ro
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- the board's own address never takes the families
 ba = _webapp.BoardAddress(None, "/main")

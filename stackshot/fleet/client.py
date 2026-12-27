@@ -22,10 +22,10 @@ runs on every box.
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
                                 label and the board item raised for it. approve: a pending key becomes trusted, under its sender label and every label that starts with it and a `-`. --member records that a member's machine holds the key (a name no board of the instance knows is refused; on an approved
-                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key with no member can then read every
-                                item and canvas page, see the saved colors, add, rename, move or remove agents, and mark For you rows as seen. A `sala` or `sala-...` key can also answer
-                                your questions as you (Approve included) and record words as typed by you. `sala` and `sala-web` can also change the saved colors, and `sala-web`
-                                can ask who may sign in. `list` and `approve` name what that key can do.
+                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key approved under the sender `sala-web` can only
+                                ask whether an address may sign in and get that member's name. Any other key with no member can then read every item and canvas page, see the saved colors,
+                                add, rename, move or remove agents, and mark For you rows as seen. A `sala` or other `sala-...` key can also answer your questions as you (Approve
+                                included) and record words as typed by you, and `sala` can also change the saved colors. `list` and `approve` name what that key can do.
                                 revoke: delete the key, pending or approved (the passes it traded stop at once); a member it recorded is recorded again when the key enrolls again, unless the output says the member could not be kept. A fingerprint is typed with at
                                 least its first 8 characters, as many as name one key.
   client.py holds [--board <name> | all]   the open parked items that nothing holds now (no open after item, pane recycle, needs=external or
@@ -713,14 +713,14 @@ class HasToken(ValueError):
     """A mint of a name that has a token, without --rotate."""
 
 
-def _log_command_mint(name: str, reason: str = "") -> None:
-    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a rotate. The name only, never a token."""
+def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> None:
+    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a mint. The name only, never a token."""
     from stackshot.core import access_log, behind_door_settings      # at the call: this module runs on boxes with no server
     board = behind_door_settings.settings().board
     if reason:
         access_log.event("client_access_refused", "refused", actor="cli", board=board, reason=reason, tool="client-mint", detail={"name": name})
     else:
-        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": True})
+        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
 
 
 def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
@@ -732,7 +732,7 @@ def command_mint(name: str, rotate: bool, member: str = "", operations: bool = F
     except ValueError as e:
         _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
         raise
-    if had: _log_command_mint(name)
+    _log_command_mint(name, rotated=had)
     return path, had
 
 
@@ -786,6 +786,15 @@ def revoke(machine: str) -> bool:
     try: os.remove(os.path.join(TOKENS, machine + ".token"))
     except FileNotFoundError: pass
     return True
+
+
+def command_revoke(machine: str) -> bool:
+    """`revoke` for a command line (`client.py revoke`, vm/keys.py), with its access log line when there was a token. The name only, never a token."""
+    had = revoke(machine)
+    if had:
+        from stackshot.core import access_log, behind_door_settings      # at the call, as in `_log_command_mint`
+        access_log.event("client_token_revoked", actor="cli", board=behind_door_settings.settings().board, detail={"machine": machine})
+    return had
 
 
 def server_url() -> str:
@@ -2919,7 +2928,7 @@ def main(argv: list[str]) -> int:
             print(str(e), file=sys.stderr); return 1
         print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
-        print("revoked" if revoke(argv[2]) else "no token for that machine"); return 0
+        print("revoked" if command_revoke(argv[2]) else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":

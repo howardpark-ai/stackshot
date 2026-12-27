@@ -74,8 +74,6 @@ item(30, owner=A, needs=["decision"], project="projects/trio")      # an open it
 item(31, owner=A, needs=["decision"], project="projects/trio")      # a second one, for the trio front agents' own writes
 (T / "store/next-id").write_text("100")
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 def settle(until=30):
     end = time.time() + until
     while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()):
@@ -110,7 +108,7 @@ def pane(who, uuid):
                                                                   "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
 def stamp(uuid, minutes_ago):
     p = T / "state/prompts" / uuid; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); pushes = _env.push_log(T)
 _web_page_debts._owing_note = lambda debtor: ""
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"

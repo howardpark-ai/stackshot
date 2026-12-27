@@ -1618,6 +1618,33 @@ check("project_archive.verdict (a project with no record entry): never staffed, 
       and ARC.verdict("---\ntitle: t\n---\n", 0, [], need_map=False)[0] == "archive" and ARC.verdict("---\ntitle: t\n---\n", 0, ["a1"], need_map=False)[0] == "wait")
 check("archive: (end) only the project whose sub-page still holds an open item is waiting", wait_keys() == {"projects/arc-hub"}, wait_keys())
 
+# which item files the archive check counts, and which it parses
+from stackshot.core import filecache as _fc, store as _cs
+def pin(n, status="open", **meta): item_file(n).write_text(json.dumps({"id": str(n), "subject": "pin-marker", "status": status, "metadata": {"project": "projects/pin-read", **meta}}))
+def counted(): return ARC.open_items_by_key(["projects/pin-read"], {})["projects/pin-read"]
+pin(970); pin(971, status="on_hold"); pin(972, status="completed"); pin(973, test=True)
+item_file(974).write_text("{"); item_file(975).write_text("[1]"); (T / "store/a/.976.json").write_text(item_file(970).read_text())
+check("archive: the count takes open and old-form held items; a completed, test, unreadable, non-object or hidden file is none", counted() == ["a970", "a971"], counted())
+pin(977)
+check("archive: an item written since the last count is in the next one", counted() == ["a970", "a971", "a977"], counted())
+fresh_ns, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next count is warm
+counted()
+parsed, loads = [], json.loads
+def counting(s, *a, **kw):
+    if "pin-marker" in str(s): parsed.append(s)
+    return loads(s, *a, **kw)
+json.loads = counting
+try: warm = counted()
+finally: json.loads, _fc.FRESH_NS = loads, fresh_ns
+check("archive: a warm count with an open item parses no unchanged file", warm == ["a970", "a971", "a977"] and not parsed, (warm, len(parsed)))
+read_items = _cs.read_items
+_cs.read_items = lambda *a, **kw: {} if kw.get("cached", True) else read_items(*a, **kw)
+try: confirmed = counted()
+finally: _cs.read_items = read_items
+check("archive: an empty answer from the kept parses is not taken: the files are read again", confirmed == ["a970", "a971", "a977"], confirmed)
+for f in (970, 971, 972, 973, 974, 975, 977): item_file(f).unlink()
+(T / "store/a/.976.json").unlink()
+
 # the dry-run tool: projects the rule covers that nothing archived
 import importlib.util as _ilu, io as _io, contextlib as _ctx
 _spec = _ilu.spec_from_file_location("archive_empty_projects", os.path.join(STACK, "stackshot/tools/archive_empty_projects.py")); AEP = _ilu.module_from_spec(_spec); _spec.loader.exec_module(AEP)

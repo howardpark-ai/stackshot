@@ -4,8 +4,8 @@ An event wait (wait_kind=event: a pull request merged or released, a machine onl
 already happened is refused (`_evwait_gate`, with the facts it reads before the item lock in `_evwait_preread` and the machine of a box_online wait in `_evw_box_spec`). An anchor wait is refused unless its anchor is on
 the project's list (`_anchor_wait_gate`); `_watch_anchor_seen` says what the anchors receiver already recorded on it, and `_machine_note` says which offline machine an open step names that nothing watches. `_watch_on_write` is what an
 update owes the watchers on the metadata it leaves, `_watch_answer` applies the owner's pick on a watcher's ask, and `_watch_close` is the server's own close of a wait he drops. The options of a decision are gated by
-`_gate_options` (the shape of options=[...]; the other decision gates are model/decision_gates.py's). The front-step rule's two writes (`_front_step_mark`, the clock; `_front_step_move`, the reword) and the delivery
-the ten-minute filing and dates passes send their messages through (`_filing_deliver`) are written here as the server's own bookkeeping; the passes that call them are still the surface's.
+`_gate_options` (the shape of options=[...]; the other decision gates are model/decision_gates.py's). The front-step rule's two writes (`_front_step_mark`, the clock; `_front_step_move`, the reword) are written here
+as the server's own bookkeeping; the passes that call them are in service/audit_ticks.py.
 
 A service module: it reads the store and the registry and writes an item only through `writes.save`, under the item lock. The page's words for a time and its time zone, the ask words, the link-free form of an id and the
 anchor texts are the surface's, reached through service/save_hooks.py, which also hands out the audit modules when a hook runs (audit/ sits outside the layers). A suite that replaces one of these sets it on this module
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import time
@@ -44,6 +43,7 @@ from stackshot.model import steps as _steps
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_kinds
 from stackshot.core import members as _members
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.decision_gates import _MOCKUP_ASK, _OPT_FORM
 from stackshot.model.decision_gates import long_link_hit as _dg_long_link_hit, long_link_refusal as _dg_long_link_refusal
@@ -52,7 +52,6 @@ from stackshot.router import routing as _routing
 from stackshot.service import checks as _checks
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import member_scope as _scope
-from stackshot.service import messaging as _messaging
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
@@ -64,6 +63,7 @@ from stackshot.waits import event_waits as _ew
 from stackshot.waits import named_wait as _nw
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- the options
@@ -110,7 +110,7 @@ def _gate_options(options: Any, links: bool = True) -> list[dict[str, Any]] | No
         return None
     if isinstance(options, str):
         t = options.strip()
-        if t.lower() in _hooks().ask_none() or not t:
+        if t.lower() in _ASK_NONE or not t:
             return []
         try:
             options = json.loads(t)
@@ -256,8 +256,8 @@ def _answered_spec(sp: "_ew.Spec", gid: str) -> "_ew.Spec":
     if g == gid:
         raise ToolError(f"Refused: {gid} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)")
     it = _svcstore._load(g)
-    meta = it.get("metadata") or {}
-    if it.get("status") != "open":
+    meta = meta_of(it)
+    if not is_open(it):
         raise ToolError(f"Refused: {g} is already {it.get('status')}, so no answer will come; nothing to wait for")
     if "decision" not in _needs_kinds(meta):
         raise ToolError(f"Refused: item_answered names {g}, which asks no decision now (needs is {_needs_kinds(meta) or 'empty'}), so no answer would come. Wait on its close with after=[{_gh.shown(g)}], or name the item that asks it")
@@ -342,10 +342,10 @@ def _machine_note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
     """The reply line of a write that leaves an open step naming a machine of the fleet that is offline now, while the item has no machine anchor for it and no box_online wait on it: a note naming the anchors
     call, never a refusal; none for a caller who does not run the instance (member_scope.restricted). A machine is named when a step has its fleet name or a hostname as a whole word (machine_anchor.names_in); only the item's open steps are read; once per write, every machine in one line.
     "" for a closed item, when nothing is named and when the machines cannot be read (a stderr line)."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
     try:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         texts = [s["text"] for s in _steps.view(meta, keeper=keeper or str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]
         if not texts:
             return ""
@@ -425,7 +425,7 @@ def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], mo
     """What an update owes the watchers, on the metadata as the write leaves it: a session's write ends the shown arrival (`woke`); a wait newly set, or whose awaited date or anchor moved,
     stamps its time (a notice older than that is not its arrival) and starts the chases over (they were about the old date); a wait cleared drops both. → the reply's lines."""
     note = ""
-    old = item_was.get("metadata") or {}
+    old = meta_of(item_was)
     if session_write:
         meta.pop("woke", None)
     kind = _watch.stored_kind(meta)
@@ -451,7 +451,7 @@ def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], mo
 
 def _watch_close(item: dict[str, Any], reason: str, now: float) -> None:
     """Close the item as not planned on the owner's answer to a watcher ask ("drop"): the server's own act, as checks.check_close: outcome dropped, the live fields cleared as a session's close clears them."""
-    meta = dict(item.get("metadata") or {})
+    meta = dict(meta_of(item))
     _steps.close_meta(meta, "dropped", NAME, now)       # a close marks the open steps, the server's own close included
     for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "cap_ok", "undelivered",
               *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
@@ -515,7 +515,7 @@ def _front_step_mark(gid: str, h: "str | None", now: float, mover: str = "") -> 
             meta.pop(_fs.CLOCK, None)
         else:
             first = _ac.first_open_step(meta)
-            if item.get("status") != "open" or not first or not mover or _fs.step_hash(first) != h or _fs.clock(meta, h, mover) is not None:
+            if not is_open(item) or not first or not mover or _fs.step_hash(first) != h or _fs.clock(meta, h, mover) is not None:
                 return False
             if _fs.still_holds(gid, item, _svcstore._load, mover, now):
                 return False
@@ -533,7 +533,7 @@ def _front_step_move(gid: str, h: str, opener: str, mover: str, hours: float, no
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
         meta = item.get("metadata")
-        if not isinstance(meta, dict) or item.get("status") != "open":
+        if not isinstance(meta, dict) or not is_open(item):
             return {"moved": False, "why": "the item is not open"}
         first = _ac.first_open_step(meta)
         if not first or _fs.step_hash(first) != h or _steps.opener(first) != opener:
@@ -567,12 +567,3 @@ def _front_step_move(gid: str, h: str, opener: str, mover: str, hours: float, no
                     f"\"{_clip_line(_steps.strip_opener(_steps.first_line(first)), 70)}\"")
         _writes.save(gid, item, note="front step moved to the mover")
         return {"moved": True, "why": "", "line": _steps.first_line(new_text)}
-
-
-def _filing_deliver(to: str, text: str, fyi: bool = False) -> "tuple[bool, str]":
-    """The ten-minute passes' message (filing and dates), sent from inside the server as a script's message to a session (the same function the `message` route calls); a refusal is a failed delivery, as the route's 400 is."""
-    _ar = _hooks().audit_mod("audit_run")
-    try:
-        return True, _messaging._message(to, text, _ar.SENDER, "server", os.uname().nodename, fyi)
-    except ToolError as e:
-        return False, str(e)

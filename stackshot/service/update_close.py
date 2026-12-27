@@ -10,6 +10,7 @@ from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.service import gates as _gates
 from stackshot.core.text import one_line
+from stackshot.model.item import meta_of
 
 
 CLOSE_REASON_DEFAULT = "closed with every step done (set by the server)"
@@ -45,7 +46,7 @@ def _close_default(gid: str, item_was: dict[str, Any], keeper: str, done: Any, d
     `tool`: the complete tool's own close, which takes no marks: its refusal names only what it takes."""
     if (outcome and reason and outcome_text) or superseded_by or outcome not in ("", "done"):
         return outcome, reason, outcome_text, "", "", []
-    m = item_was.get("metadata") or {}
+    m = meta_of(item_was)
     if extra or _gates.owner_waiting(m):
         return outcome, reason, outcome_text, "", "", []      # an argument outside the allow list, or an item that waits on the owner: the close as sent, refused as before
     try:

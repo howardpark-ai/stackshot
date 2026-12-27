@@ -21,6 +21,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
 from stackshot.model.ids import _CODE_FENCE, _CODE_SPAN, _without_mq_groups
 from stackshot.model.needs import _canon_needs, _needs_list, _needs_of, _needs_store
+from stackshot.model.item import is_open, meta_of
 
 
 def _path(gid: str) -> Path:
@@ -76,7 +77,7 @@ def _load_open(gid: str) -> dict[str, Any] | None:
     if _remembered_closed(p, st):
         return None
     it = _load(gid)
-    if it.get("status") == "open":
+    if is_open(it):
         return it
     _remember_closed(p, st)
     return None
@@ -95,7 +96,7 @@ def _legacy_needs(item: dict[str, Any]) -> bool:
         meta.pop("needs", None); changed = True
     ag = str(meta.pop("agent", "") or "").strip()
     if ag:
-        if item.get("status") == "open":          # a closed item's agent is a record, and a close carries no needs
+        if is_open(item):          # a closed item's agent is a record, and a close carries no needs
             _needs_store(meta, _canon_needs(_needs_of(meta) + [ag]))
         changed = True
     return changed
@@ -107,7 +108,7 @@ def _legacy_hold(item: dict[str, Any]) -> bool:
     if item.get("status") != "on_hold":
         return False
     item["status"] = "open"
-    item["metadata"] = {**(item.get("metadata") or {}), "hold": True}
+    item["metadata"] = {**(meta_of(item)), "hold": True}
     return True
 
 

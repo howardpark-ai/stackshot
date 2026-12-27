@@ -170,7 +170,6 @@ def needs_of(r):
     if isinstance(v, list): return [str(x).strip() for x in v if str(x).strip()]
     v = str(v or "").strip()
     return [v] if v else []
-NEEDS_KINDS = ("decision", "external")
 def needs_sessions(r): return [x for x in needs_of(r) if x.lower() not in NEEDS_KINDS]
 def needs_kind(r):
     """The lane: "call" when needs holds decision, else "relay" when it holds external (or, in the old one-word form, any other
@@ -681,6 +680,7 @@ from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says
@@ -763,7 +763,7 @@ class Board:
         PUB = _fleet.publisher()                                                 # the box that runs the server: first column, always live
         FLEET = fleet_names()                                                    # letter → fleet name
         TITLE = _bdm.site_title() or str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "stackshot")      # the board's record first (core/behind_door_members.py), the config for a board with none
-        _PKGS = list(_cfg.get("machines_panel", "packages") or [])
+        _PKGS = list(_cfg.MACHINES_PANEL_PACKAGES.value())
         PKG_ORDER = [x["name"] for x in _PKGS]                                   # rows of the Machines panel, top to bottom
         OWNER = {x["name"]: x["owner"] for x in _PKGS if x.get("owner")}         # the session with jurisdiction over a package; its card links to it
         ANCH_STATUS_FILE = str(_cfg.state("anchor-hub", "status.json")); VERSIONS_FILE = str(_cfg.state("site", "versions.json"))

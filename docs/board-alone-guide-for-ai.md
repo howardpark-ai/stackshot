@@ -56,7 +56,7 @@ Out of scope (mention only as later options): sala, gbrain, a hooks/rulebook lay
 | Python | system `python3` 3.12+ (CLI, hooks; the puller too when uv cannot run the server extra); server 3.12+ via uv | stackshot; stackshot/web/server.py; units/stackshot-puller.service.in |
 | Connector name | `Stackshot` (set on claude.ai) | [INSTALL.md](../INSTALL.md) step 5 |
 | Claude Code tool names | `mcp__claude_ai_Stackshot__<tool>` | [INSTALL.md](../INSTALL.md) step 5 |
-| Tools (12) | `brief get create update confirm complete anchors route message sessions rules bump_versions` | tests/tool_text.snapshot.json |
+| Tools (12) | `brief get create update confirm complete anchors route message sessions rules bump_versions` | tests/tool_text.snapshot/ |
 | Hooks written | 4 entries in `~/.claude/settings.json`: SessionStart, UserPromptSubmit, PostToolUse (matcher `mcp__.*`), Stop; scripts in `~/stackshot/client/hooks/` | stackshot |
 | Router | server runs `claude -p` (login shell, `--model sonnet`) for notices | example `[router]` |
 | Config reload | automatic on save (`stackshot-reload.path`); restart-only keys listed in `stackshot/core/config.py` RESTART_ONLY | `RESTART_ONLY` in stackshot/core/config.py |

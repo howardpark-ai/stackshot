@@ -12,16 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-MINUTES = 60.0          # [autospawn] idle_minutes: no real progress for this long
-BUSY_OVER = 6           # [autospawn] busy_over: the lead holds more than this many STARTED items
-PER_PROJECT = 3         # [autospawn] per_project: scoped engineers at once on one project's items (beyond the lead)
-TOTAL = 9               # [autospawn] total: scoped engineers at once; three projects can each reach per_project
-PER_PASS = 2            # [autospawn] per_pass: requests to sala one pass (one minute) may raise; the rest wait for the next pass
 GAP = 3600.0            # a refused or closed-door item is asked again at most once in this long
 PENDING_RETRY = 300.0   # a stuck spawn (a call that did not end in time) is asked once more after this long
 NEVER_UP = 1800.0       # an engineer asked for this long ago with no live session gives up its place (exit 0 only says the start was queued)
 PRIORITIES = ("p1", "p2")
-SALA_TIMEOUT = 30.0     # [autospawn] sala_timeout: seconds one `sala op spawn` may take (a longer call is a stuck one)
 STUCK = -1              # the private code of a call that did not end in sala_timeout: none of sala's (its exit codes are 0 to 255)
 
 
@@ -49,26 +43,6 @@ OTHER = Outcome("failed", False, GAP, False)            # sala missing or any ot
 
 def outcome(code: int | None) -> Outcome:
     return OUTCOMES.get(STUCK if code is None else code, OTHER)
-
-
-def minutes(raw: Any, default: float = MINUTES) -> float:
-    """A positive number from the setting, else `default`."""
-    try:
-        v = float(raw)
-        return v if v > 0 else default
-    except (TypeError, ValueError):
-        return default
-
-
-def count(raw: Any, default: int) -> int:
-    """A whole number of at least 1 from the setting, else `default` (a bool is no number)."""
-    if isinstance(raw, bool):
-        return default
-    try:
-        v = int(raw)
-        return v if v >= 1 else default
-    except (TypeError, ValueError):
-        return default
 
 
 def live(rec: dict[str, Any] | None) -> bool:

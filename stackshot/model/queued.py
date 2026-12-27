@@ -25,6 +25,7 @@ from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
 from stackshot.core import members as _members
+from stackshot.model.item import is_completed
 
 WINDOW_S = 3600.0       # an item has "no activity" past this many seconds
 _HOOKS: dict[str, Any] = {"is_front": None}      # the answer to who is a front agent (service/telling.py's front_keeper), for the readers that have no pass environment (the board's own rendering)
@@ -52,7 +53,7 @@ def _num(gid: str) -> int:
 
 def candidate(gid: str, item: dict[str, Any], mover: str, now: float) -> tuple[str, str, str, float]:
     """(gid, mover, project, activity time) of an on-agent item. The time is its `last_activity` record (0 when it has none), never later than `now`."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     return gid, str(mover or ""), str(meta.get("project") or ""), min(_la.at(item, now), now)
 
 
@@ -101,7 +102,7 @@ def reason(behind: str, shown: Callable[[str], str] = str) -> str:
 def eligible(row: dict[str, Any], mod: "_model.Model") -> bool:
     """Can this row be queued at all: open, on an agent, and its mover no member. `mod` is the reading before this rule. A reader of one item asks this first: a row that is not eligible is queued behind
     nothing, so the rest of the board need not be read for it."""
-    return row.get("status") != "completed" and mod.state == _model.ALIVE and bool(mod.mover) and not _members.is_member(mod.mover)
+    return not is_completed(row) and mod.state == _model.ALIVE and bool(mod.mover) and not _members.is_member(mod.mover)
 
 
 def board_queue(rows: Iterable[dict[str, Any]], base: Callable[[dict[str, Any]], "_model.Model"], now: float, is_front: Callable[[str, str], bool] | None = None, *, name_of: Callable[[str], str]) -> dict[str, str]:
@@ -112,7 +113,7 @@ def board_queue(rows: Iterable[dict[str, Any]], base: Callable[[dict[str, Any]],
         return {}
     cands = []
     for r in rows:
-        if r.get("status") == "completed":
+        if is_completed(r):
             continue
         try:
             mod = base(r)

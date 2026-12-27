@@ -707,17 +707,9 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="answerreach-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai"), ("fleet_names", f"{tmp}/names.tsv")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
     toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("state", "store/a", "fleet/a", "brain/projects", "transcripts/-home-x", "cli", "secrets"): (T / d).mkdir(parents=True)
     NAMES = ("demo-main", "demo-lead", "demo-side", "demo-builder", "demo-peer", "demo-keeper", "demo-solo")
     U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -1326,23 +1318,16 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
         toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
         toml = _instance.drop_members(toml) + f'\n[[members]]\nname = "Oliver"\nemails = ["{EMAIL}"]\n\n[[members]]\nname = "Pat <b>"\nemails = ["{EMAIL2}"]\n'
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-        return toml
+        return _env.write(tmp, toml)
 
 
     TOML = write_toml()
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "store/g", "fleet/a", "state", "brain/projects", "secrets", "locale"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     now = time.time()
@@ -1776,13 +1761,12 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         check("…and shown with that name", "Answered by Pat &lt;b&gt;, " in frame("a16")[0].text)
 
         # ---- 12. a read-only standby copy
-        real_ro = _ro.is_read_only
-        _ro.is_read_only = lambda: True
+        _ro._reload_for_test(True)
         try:
             res = get("/items/a1/answer-frame")
             check("on a standby copy the frame page keeps its headers under the banner", res.status_code == 200 and framing(res) == FRAMED and res.headers.get("cache-control") == "no-store" and 'id="aframe"' in res.text, (res.status_code, dict(res.headers)))
         finally:
-            _ro.is_read_only = real_ro
+            _ro._reload_for_test(False)
         uiprefs.set_frame_origins(EMAIL, []); uiprefs.set_frame_origins(EMAIL2, [])
         r = get("/items/a1/answer-frame")
         check("the person's list emptied again (read live): the page is gone", r.status_code == 404 and framing(r) == OURS and "zebraword" not in r.text, (r.status_code, framing(r)))

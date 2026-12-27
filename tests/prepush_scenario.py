@@ -23,11 +23,12 @@ ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(T), "XDG_CON
 # a stand-in `uv` for the lint ratchet alone (the real one would fetch ruff into this empty HOME): it records its words and exits
 # LINT_EXIT; any other use of uv goes to the real one, when there is one
 UVBIN = T / "uvbin"; UVBIN.mkdir()
-(UVBIN / "uv").write_text('#!/bin/sh\ncase "$*" in *tools/lint_ratchet.py*) echo "uv $*" >>"$LINT_CALLS"; echo "lint said ${LINT_EXIT:-0}"; exit "${LINT_EXIT:-0}";; esac\n'
+(UVBIN / "uv").write_text('#!/bin/sh\ncase "$*" in *tools/lint_ratchet.py*) echo "uv $*" >>"$LINT_CALLS"; echo "lint said ${LINT_EXIT:-0}"; exit "${LINT_EXIT:-0}";; *tools/type_ratchet.py*) echo "uv $*" >>"$TYPE_CALLS"; echo "types said ${TYPE_EXIT:-0}"; exit "${TYPE_EXIT:-0}";; esac\n'
                           + (f'exec "{shutil.which("uv")}" "$@"\n' if shutil.which("uv") else "exit 127\n"))
 (UVBIN / "uv").chmod(0o755)
 ENV["PATH"] = f"{UVBIN}:{ENV['PATH']}"
 ENV["LINT_CALLS"] = str(T / "lint-calls")
+ENV["TYPE_CALLS"] = str(T / "type-calls")
 
 def git(*args):
     r = subprocess.run(["git", *args], cwd=R, env=ENV, capture_output=True, text=True, timeout=60)
@@ -65,10 +66,10 @@ check("every whole-tree suite is a suite of this repository", all(os.path.isfile
 # ---- the fixture: main, with origin/main at the same commit
 R.mkdir()
 git("init", "-q", "-b", "main")
-for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", "tools/single_writer.py", "tools/lint_ratchet.py", "tools/example_toml_parts.py", ".githooks/pre-push", ".githooks/chain-global"):
+for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", "tools/single_writer.py", "tools/lint_ratchet.py", "tools/type_ratchet.py", "tools/example_toml_parts.py", "stackshot/web/snapshot_dir.py", ".githooks/pre-push", ".githooks/chain-global"):
     (R / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, f), R / f)
 write("tests/retired_terms.toml", '[[term]]\nretired = "gizmo"\nuse = "widget"\n\n[[scan]]\nfiles = ["docs/*.md"]\n')
-write("tests/tool_text.snapshot.json", "{}\n")
+write("tests/tool_text.snapshot/_connector.json", "{}\n")
 SERVER = '@mcp.tool()\ndef hello(name: str) -> str:\n    return "hello " + name\n'
 write("stackshot/web/server.py", SERVER)
 write("docs/notes.md", "A widget.\n")
@@ -151,6 +152,16 @@ check("a new lint finding fails the command, showing what the ratchet said", rc 
 NOUV = T / "nouv"; NOUV.mkdir(); (NOUV / "git").symlink_to(shutil.which("git"))
 rc, out = run(PATH=str(NOUV))
 check("no uv: the lint ratchet fails and says where to get it", rc == 1 and line(out, "lint ratchet") == "FAIL" and "docs.astral.sh/uv" in out, (rc, out))
+
+# ---- the type ratchet: run for a change of stackshot/model only, by CI's command
+check("no change of stackshot/model: the type ratchet is not run", not (T / "type-calls").exists(), out)
+branch("fix/types"); write("stackshot/model/a.py", "A = 1\n"); commit()
+rc, out = run()
+ran_as = (T / "type-calls").read_text().splitlines()
+check("a change of stackshot/model runs the type ratchet by CI's command, with the fork point as its base",
+      rc == 0 and line(out, "type ratchet") == "ok  " and ran_as == [f"uv run --locked --only-group tests python tools/type_ratchet.py check --base {base}"], (rc, ran_as, out))
+rc, out = run(TYPE_EXIT="1")
+check("a new type error fails the command, showing what the ratchet said", rc == 1 and line(out, "type ratchet") == "FAIL" and "types said 1" in out, (rc, out))
 
 # ---- the pick
 branch("fix/pick"); commit()
@@ -294,8 +305,8 @@ rc, out = push(older)
 check("no origin/main: a pushed commit with an older checker is not blocked", rc == 0, (rc, out))
 git("update-ref", "refs/remotes/origin/main", base)
 # a generator check that cannot run does not stop the push
-branch("fix/nocheck"); write(".github/single-writer-files", "tests/tool_text.snapshot.json\n")
-write("tools/tool_text.py", "raise SystemExit(2)\n"); write("tests/tool_text.snapshot.json", '{"new": 1}\n'); nocheck = commit()
+branch("fix/nocheck"); write(".github/single-writer-files", "tests/tool_text.snapshot/\n")
+write("tools/tool_text.py", "raise SystemExit(2)\n"); write("tests/tool_text.snapshot/_connector.json", '{"new": 1}\n'); nocheck = commit()
 rc, out = push(nocheck)
 check("a generator check that cannot run does not stop the push, and says so", rc == 0 and "could not judge" in out, (rc, out))
 git("checkout", "-q", "-f", "fix/hookhand")

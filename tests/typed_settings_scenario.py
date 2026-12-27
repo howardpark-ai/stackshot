@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr] and [waiting].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot] and [machines_panel].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -17,6 +17,10 @@ from stackshot.core import xlock  # noqa: E402
 from stackshot.service import answer_timeline as AT, ladder as LD, telling as TL  # noqa: E402
 from stackshot.service import background_want as BW, green_tick as GT  # noqa: E402
 from stackshot.waits import waiting as WT  # noqa: E402
+from stackshot.audit import stale_waits as SA  # noqa: E402
+from stackshot.core import registry_snapshot as RS  # noqa: E402
+from stackshot.service import anchor_offers as AO, pane_recovery as PR, stale_wait_close as SW  # noqa: E402
+from stackshot.service import autospawn as AU, canvas as CV, canvas_write as CW, checks as CK, terminal_prompt as TP  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -74,6 +78,40 @@ for key, accessor, default in (("cap_days", WT.cap_days, 7.0), ("dated_wait_min_
     reads("waiting", key, accessor, [(UNSET, default), (20, 20.0), (0.5, 0.5), ("2", 2.0), (True, 1.0), (0, default), (-1, default), ("x", default), ([2], default), (float("nan"), default)])
 reads("waiting", "cap_needs_owner", WT.cap_needs_owner, [(UNSET, True), (True, True), (1, True), ("yes", True), ("", True), (False, False), (0, False), ([], False), (" No ", False), ("off", False), ("0", False), ("false", False)])
 reads("waiting", "basis_weekday", WT.basis_weekday, [(UNSET, 0), (3, 3), (-1, -1), (6, 6), (2.9, 2), ("4", 4), ("2.5", 2), (True, 1), (7, 0), (-2, 0), ("x", 0), ([1], 0), (float("nan"), 0)])
+reads("autospawn", "enabled", AU.enabled, [(UNSET, False), (True, True), (False, False), (1, False), ("yes", False)])
+reads("autospawn", "idle_minutes", C.AUTOSPAWN_IDLE_MINUTES.value, [(UNSET, 60.0), (5, 5.0), (0.5, 0.5), ("7", 7.0), (True, 1.0), (0, 60.0), (-1, 60.0), ("x", 60.0), ([2], 60.0), (float("nan"), 60.0)])
+reads("autospawn", "busy_over", C.AUTOSPAWN_BUSY_OVER.value, [(UNSET, 6), (0, 0), (8, 8), ("7", 7), (2.9, 2), (-1, 0), (True, 6), ("x", 6), ([1], 6), (float("nan"), 6)])
+for key, setting, default in (("per_project", C.AUTOSPAWN_PER_PROJECT, 3), ("total", C.AUTOSPAWN_TOTAL, 9), ("per_pass", C.AUTOSPAWN_PER_PASS, 2)):
+    reads("autospawn", key, setting.value, [(UNSET, default), (5, 5), ("7", 7), (2.9, 2), (0, default), (-1, default), (True, default), ("x", default), ([1], default)])
+reads("autospawn", "sala", C.AUTOSPAWN_SALA.value, [(UNSET, ""), ("", ""), (" /opt/sala ", "/opt/sala"), (0, "")])
+reads("autospawn", "escalate_project", C.AUTOSPAWN_ESCALATE_PROJECT.value, [(UNSET, ""), (" projects/desk ", "projects/desk"), (False, "")])
+reads("autospawn", "sala_timeout", C.AUTOSPAWN_SALA_TIMEOUT.value, [(UNSET, 30.0), (0.5, 0.5), ("7", 7.0), (0, 30.0), ("x", 30.0)])
+for key, setting in (("projects", C.JOB_ALERT_PROJECTS), ("intervals", C.JOB_ALERT_INTERVALS)):
+    reads("job_alert", key, setting.value, [(UNSET, {}), ({"a": "b"}, {"a": "b"}), ("x", {}), ([1], {})])
+reads("job_alert", "fallback_project", C.JOB_ALERT_FALLBACK_PROJECT.value, [(UNSET, ""), (" made-up/page ", "made-up/page"), (0, "")])
+reads("job_alert", "grace_minutes", C.JOB_ALERT_GRACE_MINUTES.value, [(UNSET, 10.0), (0, 0.0), (2, 2.0), ("3", 3.0), (-1, 0.0), ("", 10.0), ("x", 10.0), ([1], 10.0)])
+reads("said", "transcripts", C.SAID_TRANSCRIPTS.value, [(UNSET, ("~/.claude/projects",)), ("/srv/a", ("/srv/a",)), (["/srv/a", "", 5], ("/srv/a", "5")), ([], ()), (7, ("~/.claude/projects",))])
+for key, setting in (("injected_prefixes", C.SAID_INJECTED_PREFIXES), ("injected_phrases", C.SAID_INJECTED_PHRASES)):
+    reads("said", key, setting.value, [(UNSET, ()), ("[note]", ("[note]",)), (["a", ""], ("a",)), (7, ())])
+reads("said", "injected_marker", C.SAID_INJECTED_MARKER.value, [(UNSET, ""), ("", ""), (" <!-- m --> ", " <!-- m --> "), (0, ""), (5, "5")])
+reads("terminal", "fallback_project", TP._terminal_fallback, [(UNSET, ""), (" projects/desk ", "projects/desk"), (0, "")])
+for key, accessor in (("import", CV.import_on), ("write", CW.write_on)):
+    reads("canvas", key, accessor, [(UNSET, False), (True, True), (False, False), (1, False), ("true", False)])
+reads("for_you", "slack_command", C.FOR_YOU_SLACK_COMMAND.value, [(UNSET, ""), ("", ""), (" post.sh ", "post.sh"), (0, "")])
+reads("step_proof", "live", C.STEP_PROOF_LIVE.value, [(UNSET, None), (True, True), (False, False), (0, False), ("false", True), ("", False)])
+reads("check", "github_minutes", CK.check_gh_every, [(UNSET, 300.0), ("", 300.0), (0, 0.0), (2, 120.0), ("3", 180.0), (True, 60.0), (-1, 0.0), ("x", 300.0), ([1], 300.0)])
+reads("stale_waits", "mode", SW.mode, [(UNSET, "report"), ("", "report"), (" CLOSE ", "close"), ("off", "off"), ("clsoe", "report"), (False, "report")])
+reads("stale_waits", "keeper", SW.keeper, [(UNSET, ""), (" my-keeper ", "my-keeper"), (0, "")])
+reads("stale_waits", "never_close", C.STALE_WAITS_NEVER_CLOSE.value, [(UNSET, []), (["a"], ["a"]), ("a", []), ({"a": 1}, [])])
+reads("stale_waits", "max_calls", SA.max_calls, [(UNSET, 10), (0, 0), (3, 3), (-1, 10), ("3", 10), (True, 10), (2.0, 10)])
+reads("stale_waits", "model", SA.model_name, [(UNSET, None), (" ", None), (" m ", "m")])
+reads("anchors", "offers", AO.enabled, [(UNSET, True), (False, False), (True, True), ("false", True), (0, True)])
+reads("caller_keys", "item_project", C.CALLER_KEYS_ITEM_PROJECT.value, [(UNSET, ""), (" ops/x ", "ops/x"), (0, "")])
+reads("glossary", "terms", C.GLOSSARY_TERMS.value, [(UNSET, ""), ("", ""), (" a ", " a "), (0, "")])
+reads("idle", "park_days", PR._idle_park_days, [(UNSET, 3), ("", 3), (7, 7), ("5", 5), (2.9, 2), (0, 1), (-4, 1), ("x", 3), ([1], 3)])
+reads("registry_snapshot", "max_age_seconds", RS.max_age, [(UNSET, 259200.0), (0, 0.0), (60, 60.0), (-1, 259200.0), ("60", 259200.0), (True, 259200.0), (float("nan"), 259200.0)])
+reads("machines_panel", "latest_lookups", C.MACHINES_PANEL_LATEST_LOOKUPS.value, [(UNSET, True), (True, True), (False, False), (0, 0), ("", "")])
+reads("machines_panel", "packages", C.MACHINES_PANEL_PACKAGES.value, [(UNSET, []), ([], []), ([{"name": "x"}], [{"name": "x"}])])
 def presence_notes(value):
     return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
 check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
@@ -90,7 +128,10 @@ def unused(cfg):
 
 example = tomllib.loads(pathlib.Path(os.path.dirname(SCR), "stackshot.example.toml").read_text(encoding="utf-8"))
 check("notes: the example config holds no unknown key", unused(example) == [], unused(example))
-COMMENTED = {("green_pr", "repos")}   # commented in the example: the scenarios patch [runners] repos by its `repos = []` line, which must stay the only one
+COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios patch [runners] repos by its `repos = []` line, which must stay the only one
+             *(("job_alert", k) for k in ("projects", "intervals", "fallback_project", "grace_minutes")), ("step_proof", "live"),   # optional there, so a copied example sets none of them
+             *(("stale_waits", k) for k in ("mode", "keeper", "never_close", "max_calls", "model")), ("registry_snapshot", "max_age_seconds"),   # not set there
+             ("machines_panel", "packages")}   # an array of tables there, not the default
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
         check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))
@@ -105,6 +146,13 @@ check("notes: the retired [ladder] keys stay unsaid", unused({"ladder": {"main_h
 got = unused({"ask": {"leave": 1}, "background_agent": {"max_opened": 1}, "green_pr": {"minute": 1}, "waiting": {"cap_day": 1}})
 check("notes: a misspelt ask, background agent, green pull request or waiting key is named", [line.split(" is not read")[0] for line in got] == ["[ask] leave", "[background_agent] max_opened", "[green_pr] minute", "[waiting] cap_day"], got)
 check("notes: the retired [waiting] keys stay unsaid", unused({"waiting": {"default_days": 3, "agent_hours": 3}}) == [], unused({"waiting": {"default_days": 3, "agent_hours": 3}}))
+slice5 = ("autospawn", "job_alert", "said", "terminal", "canvas", "for_you", "step_proof", "check")
+got = unused({t: {"no_such_key": 1} for t in slice5})
+check("notes: a misspelt key of the pass, job alert, trailer and canvas tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice5), got)
+slice6 = ["stale_waits", "anchors", "caller_keys", "glossary", "idle", "registry_snapshot", "machines_panel"]
+got = unused({table: {"no_such_key": 1} for table in slice6})
+check("notes: a misspelt key of the stale waits, offers, caller key, glossary, park, last-good copy and machines panel tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice6), got)
+check("notes: the retired [idle] hours and stuck_to and [machines_panel] ssh_hosts get no second line", unused({"idle": {"hours": 2, "stuck_to": "x"}, "machines_panel": {"ssh_hosts": {}}}) == [], unused({"idle": {"hours": 2, "stuck_to": "x"}, "machines_panel": {"ssh_hosts": {}}}))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))

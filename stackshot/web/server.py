@@ -277,7 +277,7 @@ def _start_background() -> list[str]:
         print("stackshot: read-only standby copy (STACKSHOT_READ_ONLY): no start-time passes, no background threads; writes go to the live board", file=sys.stderr, flush=True)
         return []
     try:
-        print(_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot.json"), file=sys.stderr, flush=True)     # a start is a release; a change in the tools' text since the last one becomes the brief's what-changed line
+        print(_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot"), file=sys.stderr, flush=True)     # a start is a release; a change in the tools' text since the last one becomes the brief's what-changed line
     except Exception as e:
         print(f"what changed: not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     _lap("tools text record")
