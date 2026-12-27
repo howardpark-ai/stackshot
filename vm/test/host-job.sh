@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The job for vm/test/testvm.sh that plays the VM host: libvirt is installed in the throwaway VM, vm/create.py makes two small
-# guests there, and the job checks what they reach, a reboot of the host, a rebuild of a system disk, rebuilds that must be refused,
-# the files' modes, a move by `adopt`, the removal, and creates and removals that fail or are killed.
+# guests there, and the job checks what they reach, a reboot and a power cut of the host, who owns a stopped guest's disks, a rebuild of a
+# system disk, rebuilds that must be refused, the files' modes, a move by `adopt`, the removal, and creates and removals that fail or are killed.
 # Its `verify` step (a held or imported VM of a passed run) makes the two guests again, checks what they reach and removes them.
 # Every address it uses is a stand-in made here. It changes the machine it runs on, so it refuses to run outside the test VM.
 #
@@ -9,7 +9,7 @@
 set -uo pipefail
 [ "$(hostname)" = testvm ] && [ "$(id -u)" = 0 ] || { echo "host-job: run me through vm/test/testvm.sh"; exit 2; }
 PHASE=${1:-1}
-# anything else would fall through to the second phase, which removes the guests
+# anything else would fall through to the last phase, which removes the guests
 [[ "$PHASE" =~ ^([0-9]+|verify)$ ]] || { echo "host-job: a phase number or verify, not $PHASE"; exit 2; }
 REPO=/var/tmp/repo
 IMAGE=/var/tmp/image.img
@@ -35,6 +35,7 @@ expect() { local want=$1 what=$2 got=0; shift 2; [ "$want" != ok ] || want=0; "$
 # refusal TEXT WHAT CMD...: the command refuses (exit 1) and gives this reason, not another
 refusal() { local says=$1 what=$2 out got=0; shift 2; out=$("$@" 2>&1) || got=$?
     if [ $got = 1 ] && grep -qF -- "$says" <<<"$out"; then pass "$what"; else fail "$what (exit $got)"; tail -5 <<<"$out"; fi; }
+V() { timeout 300 virsh -c qemu:///system "$@"; }
 get() { curl -gsS -m 6 -o /dev/null "$1"; }
 G() { local ip=$1; shift; ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "maint@$ip" "$@"; }
 listen() { systemd-run --quiet --collect --unit="$1" "${@:2}"; }
@@ -136,14 +137,15 @@ snapshot() {
       && echo '# nft tables' && timeout 60 nft list tables | sort \
       && echo '# links' && timeout 60 ip -br link | awk '$1 !~ /^v-/ {print $1}' | sort \
       && echo '# units' && find /etc/systemd/system | sort; } >"$1" || fail "the list of what the host holds could not be read ($1)"
-    # these two folders may not be there
-    { echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu 2>/dev/null | sort; } >>"$1"
+    # these folders may not be there
+    { echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu /var/lib/libvirt/qemu/save /etc/libvirt/hooks /etc/tmpfiles.d 2>/dev/null | sort; } >>"$1"
 }
 
 # the snapshot shows each thing create makes, so two equal snapshots mean something
 sees_one() {
     local x
-    for x in one ssvm-one 'table inet ssvm_one' ssvm1 /etc/systemd/system/stackshot-vm-one-firewall.service /var/lib/stackshot-vm/one; do
+    for x in one ssvm-one 'table inet ssvm_one' ssvm1 /etc/systemd/system/stackshot-vm-one-firewall.service /var/lib/stackshot-vm/one \
+             /etc/libvirt/hooks/qemu.d/stackshot-vm-one /etc/tmpfiles.d/stackshot-vm-one.conf; do
         grep -qx -- "$x" "$1" || return 1
     done
 }
@@ -192,6 +194,35 @@ private_files() {
     for f in tls.key relay.key user-data vm.json; do expect ok "$when: $f is root's" test "$(stat -c %U "$d/$f")" = root; done
 }
 
+# is_off VM WHEN: waits for it, whatever stopped it
+is_off() {
+    local n
+    for n in $(seq 90); do V list --name | grep -qx "$1" || break; sleep 2; done
+    expect ok "$2: $1 is off" test "$(V domstate "$1")" = "shut off"
+}
+disk_owners() { stat -c %U:%G /var/lib/stackshot-vm/"$1"/{os.qcow2,data.qcow2,seed.iso} | sort -u; }
+# held VM WHEN: the control of the check below, taken while the guest runs
+held() { expect ok "$2: control, the disks of $1 are the hypervisor's while it runs" test "$(disk_owners "$1" | cut -d: -f1)" = libvirt-qemu; }
+# roots_alone VM WHEN: a guest that is off leaves nothing with the hypervisor's user, the seed (it holds keys) included
+roots_alone() {
+    local vm=$1 when=$2 d=/var/lib/stackshot-vm/$1
+    echo "host-job: $when: the files of $vm (owner, mode):"
+    stat -c '    %U:%G %a %n' "$d"/*
+    expect ok "$when: every file of $vm is root's" test "$(stat -c %U:%G "$d"/* | sort -u)" = root:root
+    expect ok "$when: the disks and keys of $vm have mode 600" test "$(stat -c %a "$d"/{os.qcow2,data.qcow2,seed.iso,tls.key,relay.key,user-data,vm.json} | sort -u)" = 600
+}
+hook_lines() { journalctl -b --no-pager -o cat -t stackshot-vm | grep -cx "$1 is off: its disks are root's"; }
+# shuts_itself_down VM IP WHEN: from inside, as a user of the guest would: no command of ours is there to see it
+shuts_itself_down() {
+    local vm=$1 ip=$2 when=$3 lines
+    held "$vm" "$when"
+    lines=$(hook_lines "$vm")
+    G "$ip" 'sudo systemctl poweroff' >/dev/null 2>&1
+    is_off "$vm" "$when"
+    roots_alone "$vm" "$when"
+    expect ok "$when: libvirt's hook left one line in the journal" test "$(hook_lines "$vm")" = $((lines + 1))
+}
+
 # a rebuild that must not go ahead: the guest stays as it was, its system disk with it
 refused_rebuilds() {
     # the rebuild before this one gave the guest a new system disk, so it is marked again
@@ -204,26 +235,34 @@ refused_rebuilds() {
     refusal "nothing was rebuilt" "rebuild of a guest that does not stop is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --shutdown-wait 10 --apply
     expect ok "the paused guest goes on" virsh -c qemu:///system resume one
     wait_guest $ONE
+    expect ok "a guest is saved with its memory" V managedsave one
+    roots_alone one "saved with its memory"
+    refusal "saved with its memory" "rebuild of a guest that is saved with its memory is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
+    expect ok "the saved guest goes on" V start one
+    wait_guest $ONE
     expect ok "after the refused rebuilds: the system disk is the same one" G $ONE 'test -e /var/lib/maint/on-the-system-disk'
 }
 
 # as docs/user-vm.md moves a VM to another host; here the host it arrives on is the one it left, which holds nothing of it by then
 move_and_adopt() {
-    local n
-    virsh -c qemu:///system shutdown one >/dev/null
-    for n in $(seq 90); do virsh -c qemu:///system list --name | grep -qx one || break; sleep 2; done
-    expect ok "before the move: the guest is off" test "$(virsh -c qemu:///system domstate one)" = "shut off"
-    echo "host-job: the disks and keys of the stopped guest (owner, mode):"
-    stat -c '    %U:%G %a %n' /var/lib/stackshot-vm/one/*
-    expect ok "a stopped guest's disks are root's" test "$(stat -c %U /var/lib/stackshot-vm/one/os.qcow2 /var/lib/stackshot-vm/one/data.qcow2 | sort -u)" = root
+    local d=/var/lib/stackshot-vm/one
+    V shutdown one >/dev/null
+    is_off one "before the move"
+    roots_alone one "before the move"
     expect ok "the folder is archived" sh -c "umask 077 && tar --sparse -C /var/lib/stackshot-vm -cpf $WORK/one.tar one"
     expect ok "removed where it was" "${CREATE[@]}" remove one --apply
     install -d -m 755 /var/lib/stackshot-vm
     expect ok "the folder is unpacked" tar --sparse -C /var/lib/stackshot-vm -xpf "$WORK/one.tar"
     rm -f "$WORK/one.tar"
+    # as a copy that lost the owners and modes leaves it
+    chown -R nobody "$d" && chmod 644 "$d"/*
+    refusal "is not a folder that root owns" "adopt of a folder that is another account's is refused" "${CREATE[@]}" adopt one --apply
+    expect ok "... and leaves it as it was" test "$(stat -c %U:%a "$d"/* | sort -u)" = nobody:644
+    chown root:root "$d" && chmod 700 "$d"
     "${CREATE[@]}" adopt one --apply >"$WORK/adopt.log" 2>&1 && pass "adopt" || { fail "adopt"; tail -20 "$WORK/adopt.log"; }
     wait_guest $ONE
     marker "after adopt: the marker in /home is there, still the account's"
+    private_files "after adopt"
 }
 
 # shim TOOL MATCH THEN: a TOOL on the path that does its work and then, where its arguments hold MATCH, THEN
@@ -298,6 +337,11 @@ if [ "$PHASE" = 1 ]; then
     marker "the marker reads back as the account's"
     peer_listener
     matrix "first boot"
+    shuts_itself_down one $ONE "before any reboot of the host"
+    expect ok "it is started again" V start one
+    wait_guest $ONE
+    # the second guest is up when the host reboots, and is not started after it
+    expect ok "the second guest does not start with the host" V autostart --disable two
     nft delete table inet ssvm_one
     expect ok "control: with the rules gone the guest does reach the host" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
     systemctl restart stackshot-vm-one-firewall.service
@@ -314,7 +358,34 @@ if [ "$PHASE" = 1 ]; then
     systemctl start stackshot-vm-one-firewall.service stackshot-vm-two-firewall.service
     sleep 3
     expect 28 "started again, the guest is back and its rules with it" G $ONE "curl -sS -m 6 -o /dev/null http://$ONE_GW:7000"
+    # libvirt stopped with nftables.service, and nothing has started it again: the guests go down with the host with no libvirt to see it
+    expect 3 "libvirt is not running when the host reboots" systemctl is-active libvirtd.service
+    held one "before the host's reboot"
+    held two "before the host's reboot"
     sync
+    exit 100
+fi
+
+if [ "$PHASE" = 2 ]; then
+    standins
+    wait_guest $ONE
+    is_off two "after the host's reboot"
+    roots_alone two "after the host's reboot"
+    shuts_itself_down one $ONE "started by the host's reboot"
+    expect ok "both are started again" sh -c 'for vm in one two; do virsh -c qemu:///system start $vm || exit 1; done'
+    wait_guest $ONE
+    wait_guest $TWO
+    kill -9 "$(cat /run/libvirt/qemu/two.pid)"      # the hypervisor dies under it
+    is_off two "its hypervisor killed"
+    roots_alone two "its hypervisor killed"
+    expect ok "it is started again after that" V start two
+    wait_guest $TWO
+    # a power cut: a paused guest cannot shut down, so it is running when the host goes. The unit outlives the host's own shutdown, which
+    # testvm.sh asks for on exit 100, until it resets the machine
+    expect ok "the second guest is paused" V suspend two
+    held two "before the power cut"
+    sync
+    systemd-run --quiet --property=DefaultDependencies=no sh -c 'sleep 4; echo b >/proc/sysrq-trigger'
     exit 100
 fi
 
@@ -331,8 +402,15 @@ if [ "$PHASE" = verify ]; then
 fi
 
 standins
+is_off two "after a power cut"
+roots_alone two "after a power cut"
+expect ok "after a power cut: that was not the hook, which has not run for two" test "$(hook_lines two)" = 0
+expect ok "the second guest starts, and with the host again" sh -c 'virsh -c qemu:///system start two && virsh -c qemu:///system autostart two'
 wait_guest $ONE
 wait_guest $TWO
+# a hook the host's owner has: it stays as it is, and is still called
+printf '#!/bin/sh\necho "$1 $2" >>%s/own-hook.log\n' "$WORK" >/etc/libvirt/hooks/qemu && chmod 755 /etc/libvirt/hooks/qemu
+cp /etc/libvirt/hooks/qemu "$WORK/own-hook"
 expect ok "after the host's reboot: the rules' unit is active" systemctl is-active stackshot-vm-one-firewall.service
 peer_listener
 matrix "after reboot"
@@ -358,7 +436,13 @@ refused_rebuilds
 move_and_adopt
 peer_listener
 matrix "after adopt"
+shuts_itself_down one $ONE "after adopt"
+expect ok "the host's own hook is as it was" cmp /etc/libvirt/hooks/qemu "$WORK/own-hook"
+expect ok "... and was called for the guest" grep -qx "one release" "$WORK/own-hook.log"
+rm -f /etc/libvirt/hooks/qemu
+expect ok "the second guest is saved with its memory" V managedsave two
 
+# one is off and two is saved with its memory; `verify` removes two that run
 remove_guests
 failures
 finish
