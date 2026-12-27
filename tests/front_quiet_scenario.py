@@ -86,9 +86,7 @@ from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -98,7 +96,6 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 handoff_svc.CLI_SESSIONS = T / "cli"
 def cli_row(who, started=STARTED, status="idle"):

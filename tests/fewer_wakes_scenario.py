@@ -75,8 +75,6 @@ UPSTREAM = "https://github.com/example-upstream/tool/pull/11"        # an upstre
 (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": PR, "items": ["a40"]}, {"url": UPSTREAM, "items": ["a40"]}, {"url": R_BASE + "12", "items": ["a7"]}, {"url": R_BASE + "13", "items": ["a41"]},
                                                                  {"url": R_BASE + "14", "items": ["a42"]}, {"url": R_BASE + "16", "items": ["a43"]}]}))
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 def settle(until=30):
     end = time.time() + until
     while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()):
@@ -116,7 +114,7 @@ from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.anchors.anchorhub import core
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); pushes = _env.push_log(T)
 _web_page_debts._owing_note = lambda debtor: ""
 PRESENT = [True]    # a front agent Oliver is typing to now: the gate sends its close line (the held case is in front_quiet_scenario)
 _real_verdict = telling.front_verdict
