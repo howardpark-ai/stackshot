@@ -18,7 +18,9 @@ restart of its own.
 import http.client, http.server, json, os, pathlib, re, secrets, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.error, urllib.request
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance, _server_env
+import _scratch, _instance, _server_env, _no_units
+
+_no_units.stub()      # the board it serves and the checks it runs ask systemd about units
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="frontcall-"))
 fails, ran, skipped = [], [], []
