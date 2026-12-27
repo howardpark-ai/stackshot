@@ -31,6 +31,7 @@ from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
 STATES = ("doing", "your-call", "your-step", "outside", "blocked", "parked", "verifying")
 CARRY = {"doing": (), "your-call": (), "your-step": ("step",), "outside": ("party", "chase"),
@@ -50,7 +51,6 @@ STANDS_ON = {"doing": ("needs", "next"), "your-call": ("needs", "ask"), "your-st
              "blocked": ("after",), "parked": ("wake", "hold", "wait_basis"), "verifying": ("needs",)}    # the fields a stored state stands on besides its own carry fields: a write that touches none of them cannot unseat it
 LEGACY_STATES = {"queued": "doing"}        # a stored state no longer written: it loads as the state shown (a builder starts every item handed to it, so there is no waiting-in-line state any more)
 DROP_ON_CLOSE = ("state", *CARRY_FIELDS)
-_KINDS = ("decision", "external")
 _DATE_RX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

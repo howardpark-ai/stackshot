@@ -95,6 +95,7 @@ from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
 from stackshot.core import atomic as _atomic
 from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS as _NEEDS_KINDS
 
 RULINGS = _routing.RULINGS
 CALL_RULINGS = _routing.CALL_RULINGS
@@ -481,7 +482,6 @@ class Context:
         return list(seen.values())
 
 
-_NEEDS_KINDS = ("decision", "external")
 _BUILDER = _anc.BUILDER
 # A notice that needs the owner: it names a decision, says needs: decision, names the owner or an alias (case as written: a short lowercase alias is a prefix and a
 # host name everywhere), or carries [for <owner>]; the instance's own words for a decision too ([keywords.router] decision), and an alias in another script. Deliberately wide: a
