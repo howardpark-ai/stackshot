@@ -90,8 +90,10 @@ def unused(cfg):
 
 example = tomllib.loads(pathlib.Path(os.path.dirname(SCR), "stackshot.example.toml").read_text(encoding="utf-8"))
 check("notes: the example config holds no unknown key", unused(example) == [], unused(example))
+COMMENTED = {("green_pr", "repos")}   # commented in the example: the scenarios patch [runners] repos by its `repos = []` line, which must stay the only one
 for s in C.SETTINGS:
-    check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))
+    if (s.table, s.key) not in COMMENTED:
+        check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))
 got = unused({"runner": {"proces": "inline"}, "wait_guard": {"max_call": 1, "enabled": True}, "freshness": {"call_day": 2}})
 check("notes: a key no declaration holds is named with its table and the keys that are read", got == [
     "[runner] proces is not read by this version, so it is unused: the keys are process",
