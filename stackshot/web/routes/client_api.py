@@ -102,13 +102,19 @@ _Handler = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 _CLIENTS = _cfg.secrets("clients.json")     # {machine: {"sha256": <hex of its token>, "created": <iso>}}, written by client.py mint
 
 
+def _presented(authorization: str) -> str:
+    """The client token a header presents, "" when it presents none: a `Bearer` value of at least 32 characters."""
+    tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
+    return tok if len(tok) >= 32 else ""
+
+
 def _client_machine(authorization: str, request: Any = None) -> str:
     """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job`, `jobs` and `decision-time`: on every other route, and with no request, it is nobody's.
     A token that names a member (`mint --member`) is nobody's too while that member does not have this board (member_scope.has_board; a member registry that cannot be read refuses every such token), with a line in the access log."""
     import hashlib
     import hmac
-    tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
-    if len(tok) < 32:
+    tok = _presented(authorization)
+    if not tok:
         return ""
     h = hashlib.sha256(tok.encode()).hexdigest()
     try:
@@ -132,9 +138,12 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 
 def _token_gone(authorization: str) -> bool:
-    """Whether the token record was read and holds no such token. A record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    """Whether a token was presented and the token record was read and holds no such token. A header that presents none (a proxy dropped or replaced it), a record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
     import hashlib
-    h = hashlib.sha256(authorization[7:].strip().encode()).hexdigest()
+    tok = _presented(authorization)
+    if not tok:
+        return False
+    h = hashlib.sha256(tok.encode()).hexdigest()
     try:
         return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -914,7 +923,7 @@ async def client_api(request: Request):
     if not machine:
         # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
         if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
-            return PlainTextResponse("not accepted: the token record cannot be read, or still holds this token", status_code=401)
+            return PlainTextResponse("not accepted: no token was presented, or the token record cannot be read or still holds it", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
