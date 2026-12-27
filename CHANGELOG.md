@@ -6,6 +6,91 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.23 - 2026-12-27
+
+### Features
+
+- feat(server): the front door and sign-in service on Unix sockets (#1789)
+- feat(release): let [release] name the units that deploy and update checkouts (#1793)
+- feat(web): a list page for a board's canvases (#1795)
+- feat(agents-box): a reader for a key that may only read the agents' box (#1797)
+- feat(vm): issue and revoke the sign-ins of a user VM (#1800)
+- feat(audit): log board-rule refusals and report crossings once a day (#1826)
+- feat(message): a request from another board becomes an item through the front (#1830)
+- feat(front-door): per-member withheld tools and held connections, account chooser at sign-in (#1845)
+
+### Fixes
+
+- fix(translate): translate a bold label after an option letter apart from its text (#1784)
+- fix(create): a connected app's first item on a new personal board is accepted (#1785)
+- fix(ui): open the member's own board from the left menu on a page that names no board (#1787)
+- fix(translate): do not take Today's for a person's name (#1788)
+- fix(board-create): write the new board's address prefix (#1790)
+- fix(web): label only session addresses as session, and keep package rows off new boards (#1791)
+- fix(machines): leave out a machine with no name and nothing to show (#1792)
+- fix(release): let the deploy request pass a pre-push content check (#1794)
+- fix(web): answer /chat on a member's own board instead of sending them to the owner's chat (#1799)
+- fix(agentbox): keep a member's board off the owner's agents machine (#1801)
+- fix(brief): give each member the board head the web gives them (#1815)
+- fix(anchorhub): give each receiver its own trigger queue (#1817)
+- fix(personal-boards): name each new board's token check in the sign-in service (#1818)
+- fix(deploy): read one restart map in deploy and release (#1819)
+- fix(update): drop the server's backstop day with the last item wait (#1822)
+- fix(router): give every routed notice a 12-character id (#1825)
+- fix(web): tell sala's web server who visited on every relayed request (#1832)
+- fix(store): a store that cannot be listed fails the item reads again (#1833)
+- fix(agents-box): bound the reader's nesting, links and released-live script (#1835)
+- fix(projects): a rename follows an agent named only in the board's fields (#1843)
+- fix(agentbox): no ssh released.repos checkout on a withheld board (#1844)
+- fix(decision): option wording leaves the reader unnamed and stays a statement in Korean (#1846)
+- fix(web): show the provision-needed line to board admins only (#1848)
+- fix(clients): a command off the server host records no advertised commit (#1852)
+- fix(release): restart the board pullers after a remote deploy (#1855)
+- fix(get): print the numbered checklist always and name agents in step refusals (#1861)
+- fix(vm): refuse a sign-in for an agent that is not the member's own (#1862)
+- fix(web): draw a command inside the step that runs it (#1869)
+- fix(items): ask for a title that names the work, never a finished state (#1870)
+
+### Other
+
+- docs(changelog): v0.1.22 (#1786)
+- build(lint): fail CI on a new ruff finding (#1796)
+- test(jobs): cover an invited member's job view, refusals and removal (#1798)
+- test(layers): move module import rules into one import-graph suite (#1802)
+- perf(web): reuse connections to the private listener (#1804)
+- refactor(client-api): one verb table drives the client's writes (#1805)
+- refactor(model): move the ask parser and limits out of the web renderer (#1807)
+- refactor(update): pass one object through the update write (#1809)
+- chore(roster): count every read on the roster fallback's path (#1810)
+- refactor(service): the minute runner calls its ticks itself (#1811)
+- docs(ci): move the tests workflow's narrative to docs/ci.md (#1812)
+- test(browser): run four more browser checks in CI (#1813)
+- refactor(store): read the whole board through one cached reader (#1814)
+- refactor(config): declare the runner, wait guard and freshness settings once (#1816)
+- ci: start set on the real registry, client probe on Python 3.11 and Windows, skipped checks fail (#1820)
+- refactor(core): one shared helper each for file writes, state reads, child processes and text (#1823)
+- test(harness): build suite environments through one module (#1824)
+- refactor(tools): remove one-off data tools whose dry runs found nothing (#1827)
+- docs: move how releases and contributions work into docs pages (#1828)
+- refactor(install): one table for the timer pairs (#1829)
+- refactor(web): cut the import cycle between the runners page and its hosted section (#1836)
+- test(harness): one stand-in for the publisher (#1837)
+- refactor(client-api): the unknown-write reply names every write in the table (#1838)
+- refactor(create): pass one object through the create write (#1839)
+- test(harness): build 57 more suites' environment through tests/_env.py (#1840)
+- refactor(stall): call what sits below, keep only what is above in the hook table (#1841)
+- refactor(core): cut the readonly import cycle (#1847)
+- refactor(anchor-hub): save the watch state through one locked writer (#1849)
+- refactor(brief): read the board through the cached reader (#1850)
+- test(browser): run home_step_send_check in CI with page positions (#1851)
+- refactor(anchor-hub): share the trigger drain and poll schedule across receivers (#1853)
+- ci: a suite that says it left a check out fails in every form it uses (#1856)
+- test(suites): replace source-text reads in eight suites with behavior checks (#1857)
+- refactor(core): move the next batch of call sites onto the shared helpers (#1858)
+- test(release): pin what a release does, in order (#1860)
+- refactor(config): declare the steps, registry audit, board check and items API settings once (#1864)
+- refactor(service): drop the unread re-exports of update.py and three unused names (#1875)
+
 ## v0.1.22 - 2026-12-26
 
 ### Features
