@@ -3,6 +3,7 @@
 #   uv run stackshot <program> ...      run the command line (stackshot/cli.py); `uv run --extra server stackshot server` the board server
 #   python3 -m stackshot ...            the same on a box with no uv: the base install needs only the standard library (Python 3.12+)
 #   tests/run-suite <name>              a scenario suite, in the `tests` dependency group below
+#   uv run --locked --only-group tests pytest [tests/<name>_scenario.py | -k <name>]   the same suites under pytest (tests/conftest.py)
 #
 # The base install has no dependencies: client, puller, config and push must keep running on a machine with nothing but python3.
 # Each extra is what one program needs beyond that. To add or bump a dependency, edit this file and run `uv lock`.
@@ -43,6 +44,7 @@ tests = [
     "pillow>=11",
     "playwright==1.63.0",
     "psycopg[binary]>=3.2,<4",
+    "pytest>=9,<10",   # the one test runner: a suite is a pytest item (tests/_pytest_suites.py)
     "pyyaml",
     "ruff==0.16.10",    # tools/lint_ratchet.py
 ]
@@ -56,6 +58,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["stackshot"]
+
+# A suite is a script that pytest runs and never imports (tests/conftest.py)
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["*_scenario.py"]
+addopts = "-s -p no:cacheprovider"
 
 # The lint CI holds the tree to: a finding the base commit does not have fails (tools/lint_ratchet.py).
 [tool.ruff]

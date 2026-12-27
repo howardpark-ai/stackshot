@@ -91,7 +91,7 @@ def refusal(tool: str, args: Any, who: str) -> str:
     if not repos and not ids:
         return ""
     held = [_anc.anchor_id(_anc.split_fragment(str(e.get("url") or ""))[0]) or "" for es in _anc.load().values() for e in es if not restricted(str(e.get("by") or ""))]
-    own = [str(_cfg.get("github", "issues_repo") or ""), _live._own_repo(), *_live.released_named(), *(str(r) for r in _cfg.get("green_pr", "repos") or [])]
+    own = [str(_cfg.get("github", "issues_repo") or ""), _live._own_repo(), *_live.released_named(), *(str(r) for r in _cfg.GREEN_PR_REPOS.raw() or [])]
     allowed = {_repo(r) for r in own if r} | {_repo(re.split(r"[#@]", a[len("github:"):])[0]) for a in held if a.startswith("github:")}
     if new := sorted(repos - allowed):
         return _say(f"the repository {new[0]}", "An admin of the instance can anchor it first")

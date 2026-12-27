@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import sys
 import threading
@@ -14,7 +13,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import consent as _consent
@@ -31,8 +29,8 @@ from stackshot.model.needs import _needs_kinds
 from stackshot.projects import projects as _prj
 from stackshot.service import client_words as _client_words
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import readable_rows
 from stackshot.service import member_scope as _scope
-from stackshot.service import store as _svcstore
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
@@ -287,14 +285,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     → [{gid, owner, wake, by, at, subject}], oldest hold first."""
     rows = []
     sc = _anc.scope_ctx()
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
+    for gid, _p, it in readable_rows():
         _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
         if not _holders._is_held(it):
             continue
@@ -335,11 +326,12 @@ def _model_report(max_age: float = 60.0) -> "_mg.Report":
         if _GUARD_REPORT["rep"] is not None and now - float(_GUARD_REPORT["at"]) < max_age:
             return _GUARD_REPORT["rep"]
         items: dict[str, dict[str, Any]] = {}
-        for gid, _p in _item_files():
+        for gid, _p, it in readable_rows():                        # an unreadable file is not in the rows
             try:
-                items[gid] = _svcstore._load(gid)
-            except Exception:  # noqa: BLE001  — one unreadable item never stops the report
+                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)      # as `_load` reads one item
+            except Exception:  # noqa: BLE001  — one bad item never stops the report
                 continue
+            items[gid] = it
         rep = _mg.report(items, _mg.Ctx(now=now, label=_sr._session_label, shown=_gh.shown), one_mover=bool(_cfg.get("model", "one_mover", default=True)))
         _GUARD_REPORT.update(at=now, rep=rep)
         return rep
