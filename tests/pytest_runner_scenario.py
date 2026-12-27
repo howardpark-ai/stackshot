@@ -52,8 +52,8 @@ check("run: a quarantined suite that fails leaves the run green and pytest shows
 
 rc, out, marks = pytest("tests/a_scenario.py")
 check("pytest: a suite's file is run as a script, once, never imported", rc == 0 and marks == ["a __main__"] and "1 passed" in out, (rc, marks, out))
-rc, out, marks = pytest("tests", "-k", "a or bad")
-check("pytest: -k picks suites, and a failing one fails the run", rc == 1 and sorted(m.split()[0] for m in marks) == ["a", "bad", "bad"] and "1 failed, 1 passed" in out, (rc, marks, out))
+rc, out, marks = pytest("tests", "-k", "bad or once")
+check("pytest: -k picks suites, and a failing one fails the run", rc == 1 and sorted(m.split()[0] for m in marks) == ["bad", "bad", "once"] and "1 failed, 1 passed" in out, (rc, marks, out))
 
 _, listed, _ = call(sys.executable, "tests/suitemap.py", "list", cwd=SCR.parent)
 rc, out, _ = pytest("--collect-only", "-q", cwd=SCR.parent)
