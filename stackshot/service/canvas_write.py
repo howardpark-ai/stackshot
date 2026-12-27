@@ -32,6 +32,7 @@ from stackshot.service import canvas as _c
 from stackshot.service import decision_block as _decision
 from stackshot.service import page_marks_note as _options
 from stackshot.service import canvas_page as _page
+from stackshot.model.item import meta_of
 
 READ_CAP = 200_000       # what one read returns of a page (an MCP result is no place for 5 MiB); the rest is at the page's address
 WRITE_OFF = "the canvas writes are off ([canvas] write = false) until the pages are moved in; the reads (history, list, read) work"
@@ -117,7 +118,7 @@ def _is_decision(item: str) -> bool:
     """True when the item the page is for is one that needs a decision; an item that cannot be read is no decision."""
     from stackshot.service.store import _load
     try:
-        needs = (_load(item).get("metadata") or {}).get("needs") or []
+        needs = (meta_of(_load(item))).get("needs") or []
     except Exception:      # noqa: BLE001  (a missing or unreadable item: no notice, the page is saved all the same)
         return False
     return "decision" in needs
@@ -128,7 +129,7 @@ def _option_labels(item: str) -> list[str]:
     from stackshot.model import option_labels as _ol
     from stackshot.service.store import _load
     try:
-        stored = [str(o.get("label") or "").strip() for o in (_load(item).get("metadata") or {}).get("options") or [] if isinstance(o, dict)]
+        stored = [str(o.get("label") or "").strip() for o in (meta_of(_load(item))).get("options") or [] if isinstance(o, dict)]
     except Exception:      # noqa: BLE001  (a missing or unreadable item: nothing to compare with)
         return []
     return _ol.strip_letters(stored) if stored else []

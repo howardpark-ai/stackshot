@@ -95,6 +95,7 @@ from stackshot.waits import wait_list as _wl
 from stackshot.waits import wait_list_write as _wlw
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 # A write whose every argument is one of these is bookkeeping on the item, not work on it: it names no background agent in needs
@@ -117,7 +118,7 @@ _STATE_GIVEN = frozenset({"needs", "clear_needs", "agent", "status", "mover", "t
 def _asks_alone(item: dict[str, Any], meta: dict[str, Any], was_needs: list[str], ask: str, opts: Any, given: dict[str, Any]) -> bool:
     """Is this a question for the owner written with no state of its own: an ask or options (the item then holds an ask) on an open item that is not on his call and not in his hands,
     and a call that gives no needs, mover, wait, status or step? The server then adds the decision need, as needs=decision beside the ask would."""
-    return bool(item.get("status") == "open" and (ask or opts) and (ask or meta.get("ask")) and "decision" not in [str(x).lower() for x in was_needs]
+    return bool(is_open(item) and (ask or opts) and (ask or meta.get("ask")) and "decision" not in [str(x).lower() for x in was_needs]
                 and not (_STATE_GIVEN & (set(given) - ({"status"} if str(given.get("status") or "").strip().lower() == "open" else set()))) and not _members.is_member(_model.norm_who(meta.get("mover"))))
 
 
@@ -129,7 +130,7 @@ def _hands_on(gid: str, was: dict[str, Any], now_item: dict[str, Any], handed: A
         return True
     try:
         def undated(it: dict[str, Any]) -> dict[str, Any]:
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             return {**it, "gid": gid, "metadata": {k: v for k, v in m.items() if k not in ("wake", "until", "ask_by")}} if _wait_is_bare(m) else {**it, "gid": gid}
         to = _ho.detect(undated(was), undated(now_item), _session_label(writer) or writer, writer if _anc.is_id(writer) else "", _handoff.ho_derive, _handoff.ho_same)
         return bool(to) and not _members.is_member(to)
@@ -143,7 +144,7 @@ def _hands_on(gid: str, was: dict[str, Any], now_item: dict[str, Any], handed: A
 def _lost_sessions(was: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any] | None:
     """`was` with its needs as the ids a write stores, when `meta` has lost sessions from them and nothing else (a session left, the decision and external kinds as they were); else None."""
     ids = lambda m: [x if x.lower() in _NEEDS_KINDS else _anc.canonical(x) for x in _needs_of(m)]      # noqa: E731
-    had, left = ids(was.get("metadata") or {}), ids(meta)
+    had, left = ids(meta_of(was)), ids(meta)
     sessions_left = any(x.lower() not in _NEEDS_KINDS for x in left)
     kinds_kept = [x for x in had if x.lower() in _NEEDS_KINDS] == [x for x in left if x.lower() in _NEEDS_KINDS]
     if not (sessions_left and kinds_kept and len(left) < len(had) and left == [x for x in had if x in left]):
@@ -153,7 +154,7 @@ def _lost_sessions(was: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any] 
 
 def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open: Any) -> bool:
     """Is losing sessions from needs the one difference between the stored item `was` and `after`, the item as a save would leave it: every field and what the model derives from them (mover, state, wait)."""
-    named = _lost_sessions(was, after.get("metadata") or {})
+    named = _lost_sessions(was, meta_of(after))
     if named is None:
         return False
     rest = lambda it: {**it, "metadata": {k: v for k, v in it["metadata"].items() if k != "needs"}}      # noqa: E731
@@ -222,34 +223,34 @@ def update_unlocked(call: UpdateArgs) -> str:
     if status == "completed":
         _name_read(gid, item)          # a close read from a bare number or #N says which item it is: its group and title's first words
     answered_note = _answered_since_note(gid, item, call.sender)      # read now: the write below is the sender's too
-    had_hold = bool((item.get("metadata") or {}).get("hold"))      # read before the unfold, which stands a basis or the kind time in as a hold
+    had_hold = bool((meta_of(item)).get("hold"))      # read before the unfold, which stands a basis or the kind time in as a hold
     as_filed = json.loads(json.dumps(item))              # the item as its file has it, before the unfold
     held_step = None      # a refusal of his step on a write that drops names from needs: raised or let go by what the write would store, once that is complete
     was_until = _uw.unfold_item(item)                    # a stored until stands as the old working fields for this write's gates (until_write.py); it is folded back just before the save
     if was_until and clear_wake and _uw.kind_of(item["metadata"]) in ("", "time") and not had_hold:
         clear_hold = True                                # the date of a wait on the date alone is the whole wait: dropping it ends the wait, the hold it stands as goes with it
     item_was = json.loads(json.dumps(item))             # the item as it stood, for the state checks (a re-park, a decision asked again, a stale next)
-    waited_before = was_until or (_model.waits_stored(item_was.get("metadata") or {}) and not (item_was.get("metadata") or {}).get("hold"))      # the item waited before this write, on a stored until or on the old fields (a kind with an ask_by or a wake) with no hold beside them: a clear_wait drops the old date fields too, and never a hold that stands beside the wait
+    waited_before = was_until or (_model.waits_stored(meta_of(item_was)) and not (meta_of(item_was)).get("hold"))      # the item waited before this write, on a stored until or on the old fields (a kind with an ask_by or a wake) with no hold beside them: a clear_wait drops the old date fields too, and never a hold that stands beside the wait
     # The server's default end day for a wait goes only where this write would be refused for a wait with no end, and never while the item waits on the owner (gates.owner_waiting: as it
     # stood, read here, and as the write leaves it, read again before the save), when the item held an end before it (gates.holds_end: any value in until, wake or ask_by, the old ask_by
     # with no kind included: the server never replaces or pushes out an end), or when the call gives an end of its own or "none" for one, or clears or drops a wait or its end: `end_ok`.
     # Those writes are judged as before the default existed. Each default made below the model guards keeps the refusal it stands in for (`end_refusals`), which is raised after all if
     # the item as the write leaves it waits on the owner.
-    was_m = item_was.get("metadata") or {}
+    was_m = meta_of(item_was)
     drops_end = bool(wake or call.ask_by.strip() or clear_wake or clear_wait or clear_hold or clear_after or call.clear_recycle or wait_kind.strip().lower() in h.ask_none or _wlw.clearing(call.waits)
                      or (after is not None and (after == [] or (isinstance(after, str) and after.strip().lower() in h.ask_none))))
     end_ok = not drops_end and not _gates.holds_end(was_m) and not _gates.owner_waiting(was_m)
     end_refusals: list[str] = []
     end_day = ""                  # the day a wait_basis with no date ends on, which the server chose (below): marked as the server's once the wait is stored
-    meta = dict(item.get("metadata") or {})
+    meta = dict(meta_of(item))
     mark_was = str(meta.pop(_model.SERVER_END_KEY, "") or "")      # the end day an earlier write marked as the server's: set aside, so a mark in meta below is this write's own default; put back before the save
     old_ask = bool(str(meta.get("ask_by") or "").strip()) and not _watch.stored_kind(meta)      # an ask_by with no wait_kind, as stored before this write
     gives_wait = bool(wake or hold or after or call.waits or any(str(v or "").strip() for v in (call.ask_by, wait_kind, wait_anchor, wait_event)))
-    why_browser = _browser_wait.refusal([call.wait_reason, wait_basis, wait_event, step], sets_wait=bool(gives_wait or hold or until_wait or str(wait_basis or "").strip()) and item.get("status") == "open" and str(status or "").strip().lower() not in ("completed", "closed", "done"),
+    why_browser = _browser_wait.refusal([call.wait_reason, wait_basis, wait_event, step], sets_wait=bool(gives_wait or hold or until_wait or str(wait_basis or "").strip()) and is_open(item) and str(status or "").strip().lower() not in ("completed", "closed", "done"),
                                          skip=_browser_wait.stored_texts(was_m))      # a park, a wait or a hold that waits on a browser being connected (waits/browser_wait.py); a reason the item stores is no new one
     if why_browser:
         fc.add(why_browser)
-    if gives_wait and item.get("status") == "open" and _watch.dead_ask_by(meta, time.time()):
+    if gives_wait and is_open(item) and _watch.dead_ask_by(meta, time.time()):
         meta.pop("ask_by", None)                       # a passed ask_by with no kind was nobody's date: the wait this write gives never takes it as its own
     before = json.loads(json.dumps({k: meta.get(k) for k in ("next", "needs", "check", "after")}))   # what the mover is told of, as it stood
     ask_was = meta.get("ask")
@@ -328,10 +329,10 @@ def update_unlocked(call: UpdateArgs) -> str:
                 meta["wake"] = str(meta["wake"])[:10]
     model_set, model_drop = fc.call(_gates.gate_model_args, {"goal": call.goal, "mover": call.mover, "then": call.then, "wait_kind": wait_kind, "wait_anchor": wait_anchor, "wait_event": wait_event,
                                                   "ask_by": call.ask_by},
-                                    {"goal": call.clear_goal, "mover": call.clear_mover, "then": call.clear_then, "wait": clear_wait}, item_was.get("metadata") or {}, default=({}, set()))   # a bad value is refused before anything is written
+                                    {"goal": call.clear_goal, "mover": call.clear_mover, "then": call.clear_then, "wait": clear_wait}, meta_of(item_was), default=({}, set()))   # a bad value is refused before anything is written
     wait_args_bad = fc.count > n_wait_args      # the wait's own arguments (the waits list, wait_kind, ask_by, the mover) are refused: the park's reason, which reads what they would have stored, is not judged
     model_drop |= list_drop
-    if (wake and not clear_wait and list_plan is None and _uw.kind_of(item_was.get("metadata") or {}) == "anchor" and model_drop & {"wait_kind", "wait_anchor", "wait_event"}
+    if (wake and not clear_wait and list_plan is None and _uw.kind_of(meta_of(item_was)) == "anchor" and model_drop & {"wait_kind", "wait_anchor", "wait_event"}
             and not any(str(model_set.get(k) or "").strip() for k in ("wait_kind", "wait_anchor", "wait_event"))):      # "none" on any part of an anchor wait, beside a date: the whole wait becomes a check on that date
         model_drop |= {"wait_kind", "wait_anchor", "wait_event"}
     list_set = list_plan is not None and list_plan.kind == "list"
@@ -339,7 +340,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         model_set["wait_kind"], model_set["wait_mode"] = "list", list_plan.mode
         meta["waits"] = [dict(ln) for ln in list_plan.lines]
         model_drop |= {"wait_anchor", "wait_event"}
-        if _watch.stored_kind(item_was.get("metadata") or {}) == "item":
+        if _watch.stored_kind(meta_of(item_was)) == "item":
             meta.pop("after", None)              # the wait on the item's close was the single wait this list replaces
         for k_ in ("hold", "hold_set", "wait_basis"):
             meta.pop(k_, None)
@@ -371,7 +372,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             meta["after"] = got_after
         else:
             after_bad = True
-    if _wl.stored(item_was.get("metadata") or {}) and list_plan is None and (wait_kind.strip() or wait_anchor.strip() or wait_event.strip() or after_set):
+    if _wl.stored(meta_of(item_was)) and list_plan is None and (wait_kind.strip() or wait_anchor.strip() or wait_event.strip() or after_set):
         model_drop |= {"waits", "wait_mode"}     # a single wait written over a stored list replaces it, as a new list replaces a single wait: the lines and the mode go (what has arrived on them with them)
         if "wait_kind" not in model_set and "wait_kind" not in model_drop:
             meta.pop("wait_kind", None)          # …and so does its kind, list (popped here, not dropped as a clear of the wait is: the backstop day stays beside the new wait)
@@ -386,7 +387,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         if not owner_name:
             meta.pop("owner_name", None)
     debtor = h.session_id(call.sender or owner or _telling.holder(item))     # the writer owes the page; without a sender, the item's mover is the writer by rule
-    keeper_was = str((item_was.get("metadata") or {}).get("owner") or "")      # the creator as it stood: the writer of the legacy lines
+    keeper_was = str((meta_of(item_was)).get("owner") or "")      # the creator as it stood: the writer of the legacy lines
     next_writer = keeper_was if keeper_was and (call.sender.strip() == _ho.COLD or call.sender.strip().startswith("a script on ")) else debtor      # a line the server writes (the cold call's, a script's) is the keeper's, which a session can replace; a sender label is no session
     # a background agent's first write names it, before any gate on who may write (a step status) reads the needs list
     # only plain work names it: a write that sets needs (none included, or agent=), a hold or wake, or a recycle leaves needs as it says
@@ -515,7 +516,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     if head_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft_head (a close drops it); draft_head goes with an open item")
     if draft_set:      # a draft the write changes holds no link line: the link goes in links (draft_links.py); a draft sent as stored is not judged
-        for why in _gates.draft_link_faults(draft_set, str((item.get("metadata") or {}).get("draft") or ""), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
+        for why in _gates.draft_link_faults(draft_set, str((meta_of(item)).get("draft") or ""), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
             fc.add(why)
     if head_set:      # a head the write sets is judged against the draft and the links the item will hold after it
         for why in _gates.draft_head_faults(head_set, bool(draft_set or (not clear_draft and _draft.kept(item))), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
@@ -556,7 +557,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         item["description"] = description
     _row_text.check({"description": description, "ask": ask, "options": opts, "step": step, "next": next})      # the words the card draws: kept as written; where the card repairs them the reply says so
     open_keys = {_steps.key(s["text"]) for s in _steps.view(item_was.get("metadata"), keeper=keeper_was) if s["status"] == _steps.OPEN} if (was != "completed" or reopening) else set()      # the open steps as the item stood
-    was_meta = item_was.get("metadata") or {}
+    was_meta = meta_of(item_was)
     group = {k for k in was_meta.get("step_lines") or [] if isinstance(k, str)} if str(was_meta.get("step") or "").strip() else set()      # the keys of the lines the stored step was split into: they belong to it only while it is stored
     step_same = bool(group) and not step_lines and bool(state_given.get("step")) and _states.clean(state_given.get("step")) == _states.clean(was_meta.get("step"))      # the stored summary sent again: not a new step, so nothing of its split goes
     gone_keys = (open_keys & group) - {_steps.key(x) for x in step_lines} if group and call.route_record is None and not closing and not step_same and (step_withdrawn or state_given.get("step")) else set()      # the step is replaced (by a long or a short one) or withdrawn: the open lines of its old split go with it (a done one stays)
@@ -604,7 +605,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         else:
             meta.pop("step_lines", None)
     if step_lines and steps_on and not closing and not marks_bad:      # the long step sent as a line of his already (a session wrote `<owner>: <the step>` before): its actions replace it, so it is dropped, never left open beside them
-        long_k, rec_was = _steps.key(_hs.line_of(step_long, meta)), _hs.recorded(item_was.get("metadata") or {})
+        long_k, rec_was = _steps.key(_hs.line_of(step_long, meta)), _hs.recorded(meta_of(item_was))
         for i, s_ in enumerate(steps_old):
             if s_["status"] == _steps.OPEN and _steps.key(s_["text"]) == long_k and not (rec_was and _hs.same_line(s_["text"], rec_was)) and i not in drop_ix and i not in done_ix:      # the server's own line for the old step is made again from the new step on every save
                 drop_ix.append(i)
@@ -734,17 +735,17 @@ def update_unlocked(call: UpdateArgs) -> str:
             item["status"] = status
     if clear_hold and (hold or (wake and not (_wlw.passed(call.waits) and not _wlw.clearing(call.waits)))):      # (an until beside a list is the list's backstop day, no wake: the list's own refusal says the clear_hold, once)
         fc.add("Refused: clear_hold releases the item and drops its wake; it does not go with hold or wake")
-    if hold and item.get("status") == "completed":
+    if hold and is_completed(item):
         fc.add("Refused: a completed item cannot be parked; set it open first")
-    elif wake and item.get("status") == "completed" and not (_wlw.passed(call.waits) and not _wlw.clearing(call.waits)):      # (a park with its wake is one mistake, said by the park; a list beside its until on a closed item is one, said by the list)
+    elif wake and is_completed(item) and not (_wlw.passed(call.waits) and not _wlw.clearing(call.waits)):      # (a park with its wake is one mistake, said by the park; a list beside its until on a closed item is one, said by the list)
         fc.add("Refused: a completed item takes no wake; set it open first")
     if call.recycle and call.clear_recycle:
         fc.add("Refused: recycle and clear_recycle do not go together")
-    if call.recycle and item.get("status") == "completed":
+    if call.recycle and is_completed(item):
         fc.add("Refused: a completed item does not wait for a recycle; set it open first")
     if call.recycle:                   # waits for a pane recycle: the moment it was set decides whether a later recycle covers it
         meta["recycle"], meta["recycle_at"] = True, time.time()
-    if call.clear_recycle or item.get("status") == "completed":   # cleared by hand, or completed: the field goes (a recycle clears it in _recycled)
+    if call.clear_recycle or is_completed(item):   # cleared by hand, or completed: the field goes (a recycle clears it in _recycled)
         meta.pop("recycle", None); meta.pop("recycle_at", None)
     # Items kept showing "on hold" while their work was live, so everywhere:
     # a date with nothing beside it is a wait on that date alone (outside a hand-off it is folded into until below, and the item waits until then); in a write that hands the item on it stays the wake it was,
@@ -762,7 +763,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             _calls.fixed("wait-basis-dropped", f"wait_basis was dropped: the wake ({e_wake}) is {e_days:.0f} days out, within the {_wt.cap_days():g} days a wait may run, so the wake needs no basis; the wake is set as sent")
             wait_basis = ""
     wait_fixed = ""
-    if (wake or next_touch) and not (hold or clear_hold or clear_wake or filing_only or wait_basis or clear_wait_basis) and item.get("status") == "open":      # a wake alone that is the whole of the wait: parked by this write (_date_only_wait)
+    if (wake or next_touch) and not (hold or clear_hold or clear_wake or filing_only or wait_basis or clear_wait_basis) and is_open(item):      # a wake alone that is the whole of the wait: parked by this write (_date_only_wait)
         try:
             park_wake = str(h.parse_wake(wake) if wake else meta.get("wake") or "")
         except ToolError:
@@ -772,7 +773,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             if fixed_basis:
                 hold, wait_basis = True, fixed_basis
                 _sf.record(meta, _sf.WAKE_PARK, park_wake, h.wake_park_line(park_wake, fixed_basis), time.time())
-    if hold and not (clear_hold or clear_wake or clear_wait_basis or filing_only or said_l or str(wait_basis or "").strip()) and item.get("status") == "open":      # a hold with a wake and no reason, whose own words give it: the server takes them as the wait_basis
+    if hold and not (clear_hold or clear_wake or clear_wait_basis or filing_only or said_l or str(wait_basis or "").strip()) and is_open(item):      # a hold with a wake and no reason, whose own words give it: the server takes them as the wait_basis
         loose_basis, reason_fixed = _fix_loose_reason(item, meta, next_after, description or str(item.get("description") or ""), wake)
         if loose_basis:
             wait_basis, wait_fixed = loose_basis, wait_fixed + reason_fixed[0]
@@ -792,7 +793,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         elif clear_wake or clear_hold:
             fc.add("Refused: wait_basis goes with a wake; this call drops the wake")
         elif (b_frame := fc.call(_basis_frame, item, meta, status, wake, call.ask_by, wait_kind, hold, state_st)) is not None:
-            if (end_ok and not b_frame[1] and b_frame[0].get("status") != "completed" and (hold or after_set or wait_kind.strip().lower() in ("time", "item", "anchor"))
+            if (end_ok and not b_frame[1] and not is_completed(b_frame[0]) and (hold or after_set or wait_kind.strip().lower() in ("time", "item", "anchor"))
                     and (wait_kind.strip().lower() or _uw.kind_of(meta)) not in ("relay", "event")):
                 try:
                     _gates.gate_wait_basis(b_frame[0], basis_txt, "", held=b_frame[2])
@@ -850,7 +851,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                 for k in (*_model.WAIT_GROUP, "chases", "watch"):
                     meta.pop(k, None)
         meta.pop("hold_set", None)
-    if item.get("status") == "completed":   # completed: nothing is held or due any more
+    if is_completed(item):   # completed: nothing is held or due any more
         meta.pop("hold", None); meta.pop("wake", None); meta.pop("until", None); meta.pop("hold_set", None); meta.pop("cap_ok", None)
     if basis_ok:                  # the basis is bound to the wake it was given for; a different wake, no wake or a closed item drops it
         h.basis_put(meta, basis_ok, str(meta.get("wake") or basis_day), _session_label(debtor) or debtor or "unknown")
@@ -863,7 +864,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     hold_pre = bool(meta.get("hold"))     # the hold as this write leaves it, before the old rule below drops it beside a decision (the model guards refuse that pair instead)
     server_hold = False
     park_by_kind = ""             # a park with no date whose kind takes its own date below: the refusal it stands in for, raised there when no date comes
-    dropped_hold = item.get("status") == "open" and bool(meta.get("hold")) and _waits_decision(meta)
+    dropped_hold = is_open(item) and bool(meta.get("hold")) and _waits_decision(meta)
     if dropped_hold:              # an item waiting on the owner's call is never on hold: any write drops a stored flag (its date stays)
         meta.pop("hold", None); meta.pop("hold_set", None)
         h.state_end(meta, "parked")    # the park it stood in is gone with the hold (needs is not something parked stands on: the hold would only be stripped again)
@@ -890,7 +891,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                 hold, relay_hold = False, True
                 if not was_held:
                     meta.pop("hold", None); meta.pop("hold_set", None)
-        elif end_ok and fc.call(_gates._default_wait_end, {**item, "metadata": meta}, gid, False, item_was.get("metadata") or {}, default=""):      # a park with nothing to end it: the server's default backstop day, marked and told
+        elif end_ok and fc.call(_gates._default_wait_end, {**item, "metadata": meta}, gid, False, meta_of(item_was), default=""):      # a park with nothing to end it: the server's default backstop day, marked and told
             end_refusals.append(park_refusal)
             server_hold = bool(hold) and not meta.get("hold")      # the bare hold became a park on that day (its flag folded into the date): it ends a stored state as a hold with a date does
         else:
@@ -909,8 +910,8 @@ def update_unlocked(call: UpdateArgs) -> str:
     elif clear_check:
         meta.pop("check", None)
     handed: list[str] = []
-    if item.get("status") == "open" and not closing:
-        handed = _handoff_to(item.get("metadata") or {}, meta, next, call.sender.strip() or own_for)
+    if is_open(item) and not closing:
+        handed = _handoff_to(meta_of(item), meta, next, call.sender.strip() or own_for)
         legacy_goes = waited_before and not (wake or hold)      # the loop below drops the old date fields on a clear_wait in the same case
         stored_wake = _wait_as_stored(meta, model_set, model_drop, legacy_goes).get("wake")      # the wake as the call leaves it: a clear_wait takes the one a stored until stood as
         parked_end = _parked_with_end(meta, model_set, model_drop, legacy_goes)      # a parked item keeps its wait: the wait's end brings the new mover back, so it is the hand-off's backstop
@@ -939,7 +940,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             meta[k] = v
     if contact_new:
         meta["contact"] = contact_new
-    elif call.project and item.get("status") == "open" and call.project.strip().strip("/") != str((item_was.get("metadata") or {}).get("project") or "").strip().strip("/"):
+    elif call.project and is_open(item) and call.project.strip().strip("/") != str((meta_of(item_was)).get("project") or "").strip().strip("/"):
         moved_c = _contact_after_move(meta, call.project)           # re-filed under another project: the new project's -main agent, unless the contact is a front agent there too
         if moved_c:
             meta["contact"] = moved_c
@@ -1035,10 +1036,10 @@ def update_unlocked(call: UpdateArgs) -> str:
             if any(is_prev(x) for x in held):
                 _needs_store(meta, _canon_needs([new_mv if is_prev(x) else x for x in held], nm_now))
                 needs_replaced.append(new_mv)
-    picker_waited = was_until or _model.waits_stored(item_was.get("metadata") or {})      # the item waited before this write: only then does the owner's pick-up go with a clear_wait (an alive item's mover is its live mover)
+    picker_waited = was_until or _model.waits_stored(meta_of(item_was))      # the item waited before this write: only then does the owner's pick-up go with a clear_wait (an alive item's mover is its live mover)
     h.model_apply(meta, str(item.get("status") or ""), model_set, model_drop)   # goal, mover, then and the wait's fields: a filing edit
     _model.settle_picker_keys(meta, model_set, model_drop, picker_waited)      # the one save rule: a clear_wait never leaves his pick-up standing as the mover
-    if item.get("status") == "open" and picker_waited and (clear_wait or clear_hold) and not (relay_clear_hold and not clear_wait) and not (needs_set or clear_needs or call.agent.strip()):
+    if is_open(item) and picker_waited and (clear_wait or clear_hold) and not (relay_clear_hold and not clear_wait) and not (needs_set or clear_needs or call.agent.strip()):
         if any(x.lower() == "decision" or _members.is_member(x) for x in _needs_of(meta)) and "mover" not in model_set and "mover" not in model_drop and not _members.is_member(_model.norm_who(meta.get("mover"))):
             meta.pop("mover", None)      # an item that waits on his answer is his move, whoever picked it up: the agent stored as the picker goes with the wait, so it is no second mover beside him
     if clear_wait and "wait_kind" in model_drop and picker_waited and not (needs_set or clear_needs or call.agent.strip()) and any(x.lower() == "external" for x in _needs_of(meta)):
@@ -1051,17 +1052,17 @@ def update_unlocked(call: UpdateArgs) -> str:
                 meta.pop(k_, None)
     wait_note = ""
     if list_plan is not None:
-        wait_note += list_plan.note + _list_note(list_plan, meta, item.get("status") == "open")
-    elif _wlw.clearing(call.waits) and not _wl.stored(item_was.get("metadata") or {}):
+        wait_note += list_plan.note + _list_note(list_plan, meta, is_open(item))
+    elif _wlw.clearing(call.waits) and not _wl.stored(meta_of(item_was)):
         wait_note += "\n(waits=[] clears a list of waits; this item stores none, so nothing was cleared and its wait is as it was)"
     if relay_clear_hold:
         wait_note += "\n(clear_hold releases a park, and this relay or event wait holds no flag: it goes on waiting; clear_wait=true ends the wait)"
     gave_ask = bool(call.ask_by.strip()) and call.ask_by.strip().lower() not in h.ask_none
-    if bool(wake) != gave_ask and item.get("status") == "open":      # one date given: a date the item held before in the other working field (an unfolded until, or an older write's wake or ask_by) does not outlive it
+    if bool(wake) != gave_ask and is_open(item):      # one date given: a date the item held before in the other working field (an unfolded until, or an older write's wake or ask_by) does not outlive it
         meta.pop("ask_by" if wake else "wake", None)
-    if item.get("status") == "open" and "wait_kind" in model_set:
+    if is_open(item) and "wait_kind" in model_set:
         _uw.to_slot(meta)                                       # a date held for another kind moves to the field the new kind reads
-    if item.get("status") == "open" and "wait_kind" in model_set and _uw.needs_date(meta) and not meta.get("recycle") and not (meta.get("state") == "verifying" and meta.get("end")):
+    if is_open(item) and "wait_kind" in model_set and _uw.needs_date(meta) and not meta.get("recycle") and not (meta.get("state") == "verifying" and meta.get("end")):
         fb_d, _fb_how, fb_note = h.fallback_wait_date(meta, next_after, description or item.get("description"), meta.get("due"))      # a kind with no date is never refused: the item's own words, else a suggestion, else tomorrow
         meta[_uw.slot_of(_uw.kind_of(meta))] = fb_d
         if park_by_kind:      # a park with no date, refused before this default existed: the day is the server's, marked so; and refused after all should the write leave the item waiting on the owner
@@ -1072,7 +1073,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             meta["hold"] = True                                 # a wait on a time stands as a hold with its wake
         until_wait = True
         wait_note += fb_note
-    elif (h.model_guards_on() and item.get("status") == "open" and wake and "wait_kind" in model_set and _uw.kind_of(meta) == "time" and not basis_ok
+    elif (h.model_guards_on() and is_open(item) and wake and "wait_kind" in model_set and _uw.kind_of(meta) == "time" and not basis_ok
             and not _wt.basis_of(meta) and _wt.wake_value(meta) and not str(_wt.words_of(meta).get("quote") or "").strip()):
         q_why, q_text, q_src = h.owner_quote_on(item, said_l, _wt.cap_days())      # a park stated by wait_kind=time with a date this write gives (a date within the cap is not gated, so nothing recorded his words above): his checked words are its reason, as a hold's wake takes them
         if q_why and q_text:
@@ -1081,14 +1082,14 @@ def update_unlocked(call: UpdateArgs) -> str:
         fc.add(park_by_kind)
     if relay_hold:
         wait_note += "\n(a relay or event wait stores no park flag: the wait is itself the park, until its day " + (_uw._dated(call.ask_by) or _uw._dated(meta.get("ask_by"))) + "; it ends when the notice arrives or on that day)"
-    if clear_wait and item_was.get("status") == "open" and _mg.delivered_hold(item_was.get("metadata") or {}):      # the held close of a request item stores no wait to clear: it ends when the reply is drawn, or at the mover's next complete
-        fc.add(f"Refused: {_gh.shown(gid)} is held open by its close until the reply that carried the result is drawn ({(item_was.get('metadata') or {}).get('check')}); that is no stored wait, so clear_wait has nothing to clear. "
+    if clear_wait and is_open(item_was) and _mg.delivered_hold(meta_of(item_was)):      # the held close of a request item stores no wait to clear: it ends when the reply is drawn, or at the mover's next complete
+        fc.add(f"Refused: {_gh.shown(gid)} is held open by its close until the reply that carried the result is drawn ({(meta_of(item_was)).get('check')}); that is no stored wait, so clear_wait has nothing to clear. "
                "The server closes the item when the reply is drawn; to close it now, complete it again.")
     fc.call(_gates.gate_ask_on_wait, gid, item, meta, was_needs, closing)           # a decision asked of the owner on an item that still waits: the clear_wait hint
     watch_note = fc.call(h.watch_on_write, gid, item_was, meta, model_set, model_drop, debtor, call.sender.strip(), default="")   # the wait's record, the arrival that was shown
-    refiled = bool(call.project) and _pages.norm(call.project) != _pages.norm((item_was.get("metadata") or {}).get("project"))      # a project change: judged against the boards (an item already filed there is not)
+    refiled = bool(call.project) and _pages.norm(call.project) != _pages.norm((meta_of(item_was)).get("project"))      # a project change: judged against the boards (an item already filed there is not)
     fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled, sender=call.sender.strip())
-    lifted = "" if (ask or clear_ask or item.get("status") == "completed") else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
+    lifted = "" if (ask or clear_ask or is_completed(item)) else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
     led.lifted(meta)
     if lifted and own_links and meta.get("ask") != ask_was:                  # the ask this call sets by the first line of next is judged as an ask given as a parameter is
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
@@ -1145,7 +1146,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                 if work_spec.get("waiting") and not work_spec["remove"] and spec_w["state"] == "assigned":      # told only where the line is recorded so
                     _calls.fixed("work-waiting", "a status line has no waiting state, so it was stored as assigned (not in progress); if the item itself waits, say on what with until=<date>, after=[<item>] or wait_kind")
                 meta["steps"] = _steps.stored(cl_w)
-                work_note += "".join("\n" + w for w in _work.changes({"steps": (item_was.get("metadata") or {}).get("steps")}, meta)) or f"\n(work: \"{work_spec.get('text') or 'the status'}\" unchanged, already so)"
+                work_note += "".join("\n" + w for w in _work.changes({"steps": (meta_of(item_was)).get("steps")}, meta)) or f"\n(work: \"{work_spec.get('text') or 'the status'}\" unchanged, already so)"
                 if work_made:
                     work_note += f"\n(step added for {work_who}: {work_made})"
     if closing and call.step_proof is not None:
@@ -1161,31 +1162,31 @@ def update_unlocked(call: UpdateArgs) -> str:
             fc.call(_gates.gate_step_gap, meta, steps_new, steps_old)         # a step that delivers a pull request, followed by another session's step, needs its proof
     elif call.step_proof is not None:
         fc.add(f"Refused: {_gh.shown(gid)} is closed and its checklist is the record of what was done; reopen it (status=open with a next) before giving a step a proof")
-    asked = lifted + ("" if item.get("status") == "completed" or ask_bad else h.ask_owed(meta)) + ask_note   # a needs=decision item left without an ask (a completion never needs one; an ask that was sent but is not in the form is that fault already); then what the server did with a question written alone
+    asked = lifted + ("" if is_completed(item) or ask_bad else h.ask_owed(meta)) + ask_note   # a needs=decision item left without an ask (a completion never needs one; an ask that was sent but is not in the form is that fault already); then what the server did with a question written alone
     read_meta = {**meta, "ask": ask_sent.strip()} if ask_bad else meta      # what the checks that read the ask's words see: the ask as sent when it is not in the form (it is stored by no write: the call is refused), else the item as it would be stored
     asking = bool(ask) or ask_bad
-    if item.get("status") != "completed" and not closing and (asking or meta.get("ask") != ask_was):   # only a call that writes or changes the ask
+    if not is_completed(item) and not closing and (asking or meta.get("ask") != ask_was):   # only a call that writes or changes the ask
         if ask_bad:       # the checks that read the ask's parts (one decision, an open question, the Recommend part, his own action) cannot be judged on an ask that is not in the form: the alternatives, the design link and the mockup read its words and still run
             fc.skip("the checks of the ask's parts (one decision, an open question, the Recommend part, his own action)", "they read the parts of the ask, which is not in the form (above)")
         else:
             fc.call_family(*_faults.DECISION, _dg._gate_one_decision, meta, item.get("description") or "", bool(lifted) and not ask)
-    if item.get("status") != "completed" and (asking or (description and not reformat) or needs_set or opts is not None):   # only a call that writes what it reads
+    if not is_completed(item) and (asking or (description and not reformat) or needs_set or opts is not None):   # only a call that writes what it reads
         if opts_bad:      # the checks that read the options cannot be judged: the list they would read is refused above (the ones that read the ask and the text still run)
             fc.skip("the checks that the decision's wording fits its options (alternatives named, an open question, the Recommend part)", "they read the options, which are refused above")
         else:
             fc.call_family(*_faults.DECISION, _dg._gate_alternatives, read_meta, item.get("description") or "")
-    if item.get("status") != "completed" and not closing and (asking or meta.get("ask") != ask_was or opts is not None
+    if not is_completed(item) and not closing and (asking or meta.get("ask") != ask_was or opts is not None
                                                                or (needs_set and "decision" not in [str(x).lower() for x in was_needs])):   # a write that sets the ask or the options, or puts the item on his call: an open question needs options
         if not opts_bad and not ask_bad:
             fc.call_family(*_faults.DECISION, _dg._gate_open_question, meta)
             fc.call_family(*_faults.DECISION, _dg._gate_recommend_stance, meta)       # the same writes: no options and a Recommend that is no yes or no
         fc.call(_dg._gate_design_link, read_meta)                                # the same writes: a design, plan or proposal asked about is linked in the ask (its own fault)
-    if item.get("status") != "completed" and not closing and (asking or (description and not reformat) or next_touch or needs_set or opts is not None):   # a write that sets the ask or the text it is read against
+    if not is_completed(item) and not closing and (asking or (description and not reformat) or next_touch or needs_set or opts is not None):   # a write that sets the ask or the text it is read against
         fc.call(_dg._gate_mockup, read_meta, item.get("description") or "")      # a mockup named or linked in the text rides on the ask too (its own fault, like the design link: no other fix of the wording changes it, so it is not held back by theirs)
-    if item.get("status") != "completed" and not closing and (ask or needs_set or opts is not None or next_touch):   # his own action asked as a decision: only a call that writes what it reads
+    if not is_completed(item) and not closing and (ask or needs_set or opts is not None or next_touch):   # his own action asked as a decision: only a call that writes what it reads
         if not ask_bad:
             fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, next_only=not (ask or needs_set or opts is not None))
-    if item.get("status") != "completed" and (ask or opts):
+    if not is_completed(item) and (ask or opts):
         asked += _dg._options_note(meta) + _dg._actor_note(meta, options=bool(opts), ask=bool(ask))
     hold_note = ""
     if ((hold and (meta.get("hold") or server_hold) and meta.get("state") in _states.STATES and meta["state"] != "parked")
@@ -1199,12 +1200,12 @@ def update_unlocked(call: UpdateArgs) -> str:
     if call.route_record is not None:
         _hs.route_writes(meta, call.route_record["own"], call.route_record["sent"], "step" in state_given)      # before the save settles his step: the line the server kept for the step before is not reworded away
     elif step_withdrawn or state_given.get("step"):
-        _hs.route_replaced(meta, str(meta.get("owner") or ""), state_given.get("step") or "", str((item_was.get("metadata") or {}).get("step") or ""))      # before the save drops lines: a step a session replaced or withdrew is not one a wait dropped
+        _hs.route_replaced(meta, str(meta.get("owner") or ""), state_given.get("step") or "", str((meta_of(item_was)).get("step") or ""))      # before the save drops lines: a step a session replaced or withdrew is not one a wait dropped
     desc_note = ""
     mover_named = "mover" in model_set or "mover" in model_drop or filing_only or _writes.reformat()      # a write that names the mover, or only files (rename, priority, re-bullet): the server flips nothing for it
     unnamed: list[str] = []      # the server's naming of the writer, taken back below: the step hand-over of this write still judges with it
     save_ctx = _writes.QUIET if (filing_only or _writes.reformat()) else (_writes.NAMED if mover_named else _writes.PLAIN)
-    if item.get("status") == "open":      # the state checks, on the item as this write leaves it (they refuse, or mark, before anything is saved)
+    if is_open(item):      # the state checks, on the item as this write leaves it (they refuse, or mark, before anything is saved)
         as_set = lambda xs: {x.lower() if x.lower() in _NEEDS_KINDS else x for x in xs}      # noqa: E731  — needs compared as stored names and kinds, whatever the order
         if naming_added and not needs_replaced and as_set(x for x in _needs_of(meta) if x not in naming_added) == as_set(pre_named) and _sc.owner_facing(item_was):
             # On the owner's move a background agent's plain edit names nobody: in needs beside his decision or his move the agent would read as the one to take
@@ -1222,26 +1223,26 @@ def update_unlocked(call: UpdateArgs) -> str:
                 before["needs"] = told_base
                 unnamed, naming_added, name_commit = naming_added, [], lambda: ""
         item_now = {**item, "metadata": meta}
-        if done_ix and steps_on and _model.stood_his(item_now, lambda i_: h.after_open(i_.get("metadata") or {})):      # N4: while the item, as this write leaves it, waits on him, only his answer ticks his step (a call that also ends what asks him is no refusal: it withdraws the ask and the step goes with it)
-            _why = _hs.refuse_done(steps_old, done_ix, _hs.recorded(item_was.get("metadata") or {}), h.owner_want(meta), item_was.get("metadata") or {})
+        if done_ix and steps_on and _model.stood_his(item_now, lambda i_: h.after_open(meta_of(i_))):      # N4: while the item, as this write leaves it, waits on him, only his answer ticks his step (a call that also ends what asks him is no refusal: it withdraws the ask and the step goes with it)
+            _why = _hs.refuse_done(steps_old, done_ix, _hs.recorded(meta_of(item_was)), h.owner_want(meta), meta_of(item_was))
             if _why:
                 fc.add(f"Refused: {_why}")
         if _writes.session_next() and steps_new is not None and any(x["status"] == _steps.OPEN for x in steps_old) and not any(x["status"] == _steps.OPEN for x in steps_new) \
-                and not _model.stood_his(item_now, lambda i_: h.after_open(i_.get("metadata") or {})):      # N6: a session's write that takes the last open step off an item that stays open (his server-made step counts; a close is exempt)
+                and not _model.stood_his(item_now, lambda i_: h.after_open(meta_of(i_))):      # N6: a session's write that takes the last open step off an item that stays open (his server-made step counts; a close is exempt)
             fc.add(f"Refused: this write leaves {_gh.shown(gid)} open with no open step in next: {_nr.NO_STEP_FIX_HELD if meta.get('hold') else _nr.NO_STEP_FIX}")
         mover_note = h.owner_state_mover(item_now, meta, mover_named, item_was)      # a bookkeeping write (rename, priority, re-bullet) flips nothing; his state makes him the mover: before the guards read the item
         if "then" in model_set or not (filing_only or _writes.reformat()):
             mover_note += h.then_stands({**item, "metadata": meta}, meta)      # a `then` beside an agent is dropped with a note, also when the write names the mover itself (the mover step above leaves that write alone) and when the write only sets the `then` (a model field, so a filing write)
         if not (filing_only or _writes.reformat()):
             mover_note += h.owner_then_default(item_was, meta, str(item.get("status") or ""), call.sender.strip(), "then" in model_set or "then" in model_drop, call.mover.strip())      # D9: then defaults to the agent doing the work, not to the front agent that relayed the ask
-        wake_changed = bool(wake) and meta.get("wake") != (item_was.get("metadata") or {}).get("wake")      # re-sending the wake the item carries sets nothing
+        wake_changed = bool(wake) and meta.get("wake") != (meta_of(item_was)).get("wake")      # re-sending the wake the item carries sets nothing
         watch_ok = fc.call(_gates.gate_sender_watch, gid, item_now, call.sender.strip(), handed=handed, watch_reason=call.watch_reason, default="") if wake_changed else ""   # a front agent's own wake or until date on an alive item another session moves
         if watch_ok:
             meta["watch_reason"] = watch_ok[:300]
         elif wake_changed or not meta.get("wake"):
             meta.pop("watch_reason", None)      # a reason belongs to the wake it was given for: another wake without one, or no wake, drops it
         fc.call(_gates.gate_decision_again, item_was, meta, was_needs, ask_was, gid, str(item.get("description") or ""))
-        if _writes.session_next() and h.model_guards_on() and not (reopening or _writes.reformat()) and item_was.get("status") == "open":
+        if _writes.session_next() and h.model_guards_on() and not (reopening or _writes.reformat()) and is_open(item_was):
             fc.call_depending("the check that the clock is not renewed without progress", "it reads his words in said, which is refused above", said_bad,
                               _gates.gate_clock_renewal, item_was, meta, gid, steps_old, steps_new, description, said_l, call.sender, list_end_words)      # no clock renewal without progress: a session's write only
         fc.call_depending("the check that a park is not renewed without progress", "it reads his words in said, which is refused above", said_bad,
@@ -1263,9 +1264,9 @@ def update_unlocked(call: UpdateArgs) -> str:
         desc_note = fc.call(_gates.gate_model, item_now, None if full_judgement else touched_m, gid, needs=[x for x in _needs_of(meta) if x not in naming_added], hold=hold_pre, desc_set=bool(description.strip()),
                             next_text=next_judged if next_touch else None, windows_text=next_judged if next_touch else "", defers_text=next_judged if next_touch else "",
                             until_wait=until_wait or (was_until and not (wake or hold or clear_wait_basis or str(wait_basis or "").strip())), date_given=bool(wake), hold_given=bool(hold), basis_kept=bool(wake) and not str(wait_basis or "").strip() and _gates.basis_held({**item, "status": status or item.get("status")}, hold=hold, verifying=state_st == "verifying"),
-                            old_end_ok=gave_ask or not (reopening or touched_m & _mg.WAIT_SETTING), date_ends=old_ask and bool(wake), before=item_was.get("metadata") or {}, end_default=end_ok, said_in=said_l, work_text=work_judged, default="")   # the write guards of the item model; his lines' Windows check judges only the lines this write sets; a wait on an until carries no snooze reason
+                            old_end_ok=gave_ask or not (reopening or touched_m & _mg.WAIT_SETTING), date_ends=old_ask and bool(wake), before=meta_of(item_was), end_default=end_ok, said_in=said_l, work_text=work_judged, default="")   # the write guards of the item model; his lines' Windows check judges only the lines this write sets; a wait on an until carries no snooze reason
         desc_note += mover_note
-        fc.call(h.anchor_wait_gate, item_was.get("metadata") or {}, meta, gid)      # an anchor wait newly set or moved: its anchor must be on the project's list already (after the model guards)
+        fc.call(h.anchor_wait_gate, meta_of(item_was), meta, gid)      # an anchor wait newly set or moved: its anchor must be on the project's list already (after the model guards)
         if next_touch or state_st or state_given.get("step") or needs_set or clear_needs or call.agent.strip():      # only a write that touches next, the state, needs or the step; any other keeps the note. After the model guards, so their more specific refusals (a command in his line) come first
             if not _writes.terminal_row():      # the terminal prompt's repair path (a script's own row, orphan case) is exempt as on create
                 try:
@@ -1301,7 +1302,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             fc.call_depending(*_faults.MOVER_FRONT_STEP, fc.marked(_faults.MOVER), _gates.gate_front_step, gid, item_now, steps_before, steps_new, call.sender.strip() or debtor)     # a new or reworded step that opens with a front agent on an item another session moves: nothing could wake it for the step
     kept_legacy_wake = False
     backstop = False                       # a bare date beside a hand-off, kept as the wake it was (below)
-    if item.get("status") == "open" and (was_until or wake or hold or call.ask_by.strip() or until_wait):
+    if is_open(item) and (was_until or wake or hold or call.ask_by.strip() or until_wait):
         if _wt.after_of(meta) and not _uw.kind_of(meta) and not clear_after and (after_set or had_hold or bool(h.after_open(meta))) and _uw.date_of(meta):
             meta["wait_kind"] = "item"                   # a date beside an after link with no kind is that wait's backstop (as ask_by was); create does the same
         kept_legacy_wake = bool(meta.get("wake")) and not until_wait and (bool(wake) or not was_until)      # the wake as the old parameter (or an older write) gave it keeps the legacy-wake note; a date passed as until never does
@@ -1310,9 +1311,9 @@ def update_unlocked(call: UpdateArgs) -> str:
         read_failed: list[bool] = []
         backstop = bool(_uw.date_of(meta)) and _wait_is_bare(meta) and _hands_on(gid, item_was, {**item, "metadata": meta}, handed, call.sender.strip() or debtor or "", read_failed)
         could_hand_on = bool(wake or hold or call.ask_by.strip() or until_wait or next_touch or needs_set or clear_needs or "mover" in model_set or "mover" in model_drop or call.agent.strip())      # a write that names a date or could hand the item on (next, needs, the mover, an agent); a write of anything else (a description, a contact) cannot, so a failed reading changes nothing it must say
-        if backstop and read_failed and was_until and _wait_is_bare(item_was.get("metadata") or {}):
+        if backstop and read_failed and was_until and _wait_is_bare(meta_of(item_was)):
             backstop = False               # the reading failed on an item a bare until already parks: that wait is left untouched (not ended by a hand-off nobody could read), and the reply says so
-            old_d, new_d = _uw.date_of(item_was.get("metadata") or {}), _uw.date_of(meta)
+            old_d, new_d = _uw.date_of(meta_of(item_was)), _uw.date_of(meta)
             if could_hand_on:
                 wait_note += (f"\n(the hand-off reading failed, so the wait until {old_d} is kept as it was; if this write hands the item on, send it again)" if new_d == old_d
                               else f"\n(the hand-off reading failed, so the date is stored as the wait until {new_d}, not as a backstop (it was until {old_d}); if this write hands the item on, send it again)")
@@ -1323,25 +1324,25 @@ def update_unlocked(call: UpdateArgs) -> str:
             kept_legacy_wake = False
             if gave_ask and meta.get("ask_by") and not meta.get("wake") and not _uw.kind_of(meta) and h.model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING:
                 meta["wake"] = meta.pop("ask_by")      # the write leaves the item waiting (needs external), and the wake pass reads an ask_by only beside a relay or event kind: the backstop is stored where it is read
-            if was_until and _wait_is_bare(item_was.get("metadata") or {}):
-                wait_note += (f"\n(the item was waiting until {_uw.date_of(item_was.get('metadata') or {})}: this hand-off ends that wait. The date stays as the hand-off's backstop, and the item is active in the new mover's lane)")
+            if was_until and _wait_is_bare(meta_of(item_was)):
+                wait_note += (f"\n(the item was waiting until {_uw.date_of(meta_of(item_was))}: this hand-off ends that wait. The date stays as the hand-off's backstop, and the item is active in the new mover's lane)")
         else:
             _uw.fold(meta)                 # every gate above judged the wait in the words of the old fields; it is stored as the one date, until, and none of them
-            if str(meta.get("wait_kind") or "").strip().lower() == _wl.LIST and not _wl.valid(meta) and (list_set or _wl.valid(item_was.get("metadata") or {})):
+            if str(meta.get("wait_kind") or "").strip().lower() == _wl.LIST and not _wl.valid(meta) and (list_set or _wl.valid(meta_of(item_was))):
                 fc.add(f"Refused: this write would leave {_gh.shown(gid)} with a wait on a list that does not hold ({_wl.problem(meta) or 'no backstop day'}). A list needs its backstop day: "
                                 "pass until=<date>, or clear_wait=true to end the wait")
-            if _wl.valid(meta) and str(meta.get("until") or "") != _uw.date_of(item_was.get("metadata") or {}):      # the backstop day this write leaves a list (whichever parameter gave it: until, ask_by, a clear that let it through) is judged as until alone is: no open time line later than it
+            if _wl.valid(meta) and str(meta.get("until") or "") != _uw.date_of(meta_of(item_was)):      # the backstop day this write leaves a list (whichever parameter gave it: until, ask_by, a clear that let it through) is judged as until alone is: no open time line later than it
                 fc.call(_gates.gate_time_lines, [(i, ln["until"]) for i, ln in enumerate(_wl.lines(meta), 1) if ln["kind"] == "time" and not _wl.arrived(ln)], str(meta["until"]))
         if keep_hold:
             meta["hold"] = True
             if kept_hold_set:
                 meta["hold_set"] = kept_hold_set
-    if end_day and item.get("status") == "open":
+    if end_day and is_open(item):
         meta[_model.SERVER_END_KEY] = end_day      # the day a park's wait_basis named, taken for the date the call left out: the server's, marked so
         if _model.server_end(meta):
             _calls.fixed("wait-end-defaulted", f"the park came with a wait_basis and no date, so the server stored {end_day}, the date the basis names, as its end; "
                          "it is a day set by the server: its mover replaces it with the real day (until=YYYY-MM-DD)")
-    if item.get("status") == "open" and _model.server_end(meta) and not _wt.stored_until(meta) and _uw.date_of(meta):
+    if is_open(item) and _model.server_end(meta) and not _wt.stored_until(meta) and _uw.date_of(meta):
         _uw.fold(meta)                     # the end this write's default stored beside the call's own fields (gates._default_wait_end) is stored as every end is: the one date, until
     if mark_was and not meta.get(_model.SERVER_END_KEY):
         meta[_model.SERVER_END_KEY] = mark_was      # an earlier write's mark, kept while the end is still that day (below)
@@ -1356,16 +1357,16 @@ def update_unlocked(call: UpdateArgs) -> str:
     if held_step is not None and fc.found:
         raise held_step
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
-    if (call.wait_reason.strip() or meta.get("wait_reason")) and item.get("status") == "open" and not closing:      # the reason a bare until was accepted with stands for that wait only
+    if (call.wait_reason.strip() or meta.get("wait_reason")) and is_open(item) and not closing:      # the reason a bare until was accepted with stands for that wait only
         _model.keep_wait_reason({**item, "metadata": meta}, call.wait_reason, h.after_open)
     elif closing:
         meta.pop("wait_reason", None)
     pending_ = _park_step.take_pending()      # the line of a park the tool turned into a step of its own (no wait is stored then)
-    if not closing and item.get("status") == "open" and _writes.session_next():      # every park gets the server's own line, with the writer's `happened` or without it, so a park is never silent
+    if not closing and is_open(item) and _writes.session_next():      # every park gets the server's own line, with the writer's `happened` or without it, so a park is never silent
         try:
             if pending_:
                 _timeline.add(meta, pending_, timeline_by, time.time())
-            after_ = lambda i_: h.after_open(i_.get("metadata") or {})      # noqa: E731
+            after_ = lambda i_: h.after_open(meta_of(i_))      # noqa: E731
             w_was = _model.derive(item_was, time.time(), after_).wait
             w_now = _model.derive({**item, "metadata": meta}, time.time(), after_).wait
             if w_now is not None and w_now.kind in ("time", "relay") and not pending_ and (w_was is None or (w_was.kind, w_was.until, w_was.event) != (w_now.kind, w_now.until, w_now.event)):
@@ -1374,7 +1375,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             print(f"park line: {gid} not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if held_step is not None:
         would_be = _writes.settled(gid, {**item, "metadata": meta}, as_filed, debtor, save_ctx, next if next_touch else "")
-        if not _only_drops_sessions(as_filed, would_be, lambda i_: h.after_open(i_.get("metadata") or {})):
+        if not _only_drops_sessions(as_filed, would_be, lambda i_: h.after_open(meta_of(i_))):
             _park_step.set_pending(pending_)      # the write made again in its place (step_settle.py) still owes this line
             raise held_step
     item["metadata"] = meta
@@ -1410,7 +1411,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             else:
                 loose = not (description or needs_set or clear_needs or status or due or clear_due)   # only next, after, or the hold and its wake
                 told = _telling.writer_charge(meta.get("project", ""), gid, debtor, stew, what, loose)
-                if item.get("status") == "completed" and was != "completed" and h.scoped_anchors(meta.get("project", ""), gid):
+                if is_completed(item) and was != "completed" and h.scoped_anchors(meta.get("project", ""), gid):
                     relayed = bool(_telling.pilot_relay(meta.get("project", ""), gid, item, what, debtor, stew, role,   # the keeper still gets this notice when anchors were scoped to the item; it owes nothing for them: the close's own reply lists the anchors the close ended (anchor_sweep.on_close)
                                                 tail=f"no page update is owed by you ({_session_label(debtor)} writes it); this notice is for the anchors scoped to {_gh.shown(gid)}"))
     h.publish()
@@ -1434,11 +1435,11 @@ def update_unlocked(call: UpdateArgs) -> str:
         t_ = _telling.tell_owner(gid, item, what_, debtor, heard=heard); told += t_; owner_told = owner_told or _telling.owner_reached(t_, relayed)
         told += _telling.tell_observers(gid, item, what_, debtor)                      # observers hear a reopen
         told += _asweep.reopen_note(gid, str(meta.get("project") or ""))      # the anchors its close ended do not come back: the reply names the restore call on the routing log lines (anchor_sweep.reopen_note)
-    elif "decision" in _needs_kinds(meta) and "decision" not in was_needs and item.get("status") == "open":
+    elif "decision" in _needs_kinds(meta) and "decision" not in was_needs and is_open(item):
         t_ = _telling.tell_owner(gid, item, f"now needs {_mgates.asked_member(meta)}'s call" + (f" (ask: {meta['ask']})" if meta.get("ask") else "")
                          + "".join(f"; {ln}" for ln in h.render_option_lines(item)) + ", set", debtor, decision=True, heard=heard)
         told += t_; owner_told = owner_told or bool(t_)    # a move to decision is never pushed to a front agent mover (the board shows it), so its quiet line counts
-    if item.get("status") == "open":   # a session newly named in needs gets one notice
+    if is_open(item):   # a session newly named in needs gets one notice
         if not (closing or reopening):
             try:
                 told += _telling.tell_handback(gid, item, was_needs, debtor, heard)   # a front agent mover hears an item handed back to it alone; nothing else wakes it
@@ -1471,7 +1472,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         chg = ""                          # the reply already says it once
     told += chg
     told += _telling.handoff_notify(gid, item)     # step 2: the new mover of a hand-off this write recorded is told, unless a notice above did
-    if done_ix and steps_new is not None and item.get("status") == "open" and not (closing or reopening or needs_set or call.agent.strip() or "mover" in model_set or "mover" in model_drop):
+    if done_ix and steps_new is not None and is_open(item) and not (closing or reopening or needs_set or call.agent.strip() or "mover" in model_set or "mover" in model_drop):
         told += _handover_by_hand(gid, [_steps.first_line(steps_new[i]["text"]) for i in done_ix], unnamed)      # a step marked done by hand: the session the next step names is handed the item, as a ticked step does
         item = {**_load(gid), "gid": gid}
     notes = _reply_notes.after_save(gid, item, item_was, keeper=keeper_was, sender=call.sender, description=description, desc_sent=desc_sent, subject_sent=subject_sent, reformat=reformat)
@@ -1479,8 +1480,8 @@ def update_unlocked(call: UpdateArgs) -> str:
         hint += (f"\n(note: {_gh.shown(gid)} waits on {_mgates.asked_member(meta)}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
     return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + (_brief_text.folded_note(brief_set) if brief_set else "") + (_gates.happened_hint(call.sender.strip(), happened_set) if done_ix or closing else "") + _language_mix_note(item, item_was, call.sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
-                                                                 cmd=item.get("status") == "open" and bool(ask or next_judged or needs_set),
-                                                                 ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + notes.written + wait_note + notes.unwatched + (_doing_wait_note(meta, next_judged, busy=call.busy_note) if item.get("status") == "open" else "") + (_wait_tells(call.sender, [wait_basis, wait_event, call.wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or call.waits))) if item.get("status") == "open" else "") + _retired_note(call.expected_by, call.expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (call.sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if item.get("status") == "open" else "")
+                                                                 cmd=is_open(item) and bool(ask or next_judged or needs_set),
+                                                                 ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + notes.written + wait_note + notes.unwatched + (_doing_wait_note(meta, next_judged, busy=call.busy_note) if is_open(item) else "") + (_wait_tells(call.sender, [wait_basis, wait_event, call.wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or call.waits))) if is_open(item) else "") + _retired_note(call.expected_by, call.expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (call.sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if is_open(item) else "")
             + answered_note + named + told + owing + h.nag(debtor) + _size_notice.note(gid, item, keeper_was))
 
 

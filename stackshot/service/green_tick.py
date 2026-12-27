@@ -70,6 +70,7 @@ from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
+from stackshot.model.item import is_open, meta_of
 
 DEFAULT_MINUTES = 30.0
 REALARM_S = 3600.0          # one notice per pull request per hour
@@ -314,7 +315,7 @@ def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str, 
     """The History line on the item and, for a session that is no front agent, the notice (`notify` False writes the line only, with its reason). → whether the item was saved."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             return False
         meta = item.setdefault("metadata", {})
         front = bool(who) and _telling.front_keeper(who, str(meta.get("project") or ""))[0]
@@ -600,9 +601,9 @@ def _next_flags(now: float, st: dict[str, Any]) -> list[str]:
             it = _load_open(gid)
             if it is None:
                 continue
-            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or _holders._is_held(it):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or _holders._is_held(it):
                 continue      # a wait is stored (or the item is the owner's): the line has its wait
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             m = WAITS_FOR_PR.search(str(meta.get("next") or ""))
             if not m:
                 continue

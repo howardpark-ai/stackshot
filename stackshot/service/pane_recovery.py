@@ -37,6 +37,7 @@ from stackshot.service import writes as _writes
 from stackshot.service import agents as _agents
 from stackshot.service import audit_notice as _notice
 from stackshot.waits import stall as _stall
+from stackshot.model.item import is_open, meta_of
 
 
 
@@ -139,7 +140,7 @@ def _recovery_log(gid: str, quiet: str, why: str, tried: str, outcome: str, to: 
     try:
         with _writes.ITEM_LOCK:
             item = _svcstore._load(gid)
-            if item.get("status") != "open":
+            if not is_open(item):
                 return
             _recovery_note(item, time.time() if now is None else now, quiet, why, tried, outcome, to)
             role = _RECOVERY_ROLE.get(kind, _RECOVERY_ROLE["fleet"])
@@ -158,7 +159,7 @@ def _recovery_tell(gid: str, item: dict[str, Any], quiet: str, why: str, tried: 
     without it the target is read here on `quiet`. Never raises."""
     to, outcome, kind = "", "failed", "fleet"
     try:
-        to, kind, _bl_less = target if target is not None else _recovery_target(str((item.get("metadata") or {}).get("project") or ""), quiet)
+        to, kind, _bl_less = target if target is not None else _recovery_target(str((meta_of(item)).get("project") or ""), quiet)
         to_id = (_session_id(to) or to) if to else ""
         if not to:
             outcome = "nobody"
@@ -167,7 +168,7 @@ def _recovery_tell(gid: str, item: dict[str, Any], quiet: str, why: str, tried: 
             outcome = "self"
             print(f"recovery: {gid} {quiet} is quiet and is the fleet's builder itself; nobody else to ask", file=sys.stderr, flush=True)
         else:
-            meta = item.get("metadata") or {}
+            meta = meta_of(item)
             if kind == "main":
                 text = (f"[stackshot] {_gh.shown(gid)} \"{_anc.notice_title(item)}\" ({meta.get('project') or ''}) has gone quiet: {quiet} is its mover and is not working it, and the project lists no builder to take it. "
                         f"Why: {_clip_line(why, 300)}. What the ladder tried: {tried}. Please decide what it needs: bring the session back, message {quiet}, or hand the item on (update mover=<session>). "

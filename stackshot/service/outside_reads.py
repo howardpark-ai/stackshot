@@ -49,6 +49,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import messaging as _messaging
 from stackshot.service import pr_link as _pr_link
 from stackshot.service import released as _released
+from stackshot.model.item import meta_of
 
 READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
 WRITES = ("keys-approve", "client-mint", "delivery-points")
@@ -206,7 +207,7 @@ def _delivery(key: str) -> dict[str, Any]:
     name_key = _pr_link.key(create=False)
     for r in rows:
         gid = _norm_id(r["item"])
-        meta = json.loads((store / gid[0] / (gid[1:] + ".json")).read_text(encoding="utf-8")).get("metadata") or {}
+        meta = meta_of(json.loads((store / gid[0] / (gid[1:] + ".json")).read_text(encoding="utf-8")))
         told = [str(x)[len("merged "):] for x in (meta.get("released_told") or []) if str(x).startswith("merged ")]
         r["live_lines"] = [[m[1] or "", int(m[2]), e.get("at")] for e in (meta.get("timeline") or []) if e.get("by") == _inst.NAME
                            for m in [_LIVE.match(str(e.get("text") or ""))] if m]

@@ -69,6 +69,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 MACHINE_PREFIX = _keys.PASS_MACHINE      # a pass stands in for a machine's name as "pass:<fingerprint>"; a machine name never holds a colon (client.py mint)
 PASS_PREFIX = "ssp_"               # what a pass token starts with, so a bearer is told from a machine token at a glance
@@ -225,8 +226,8 @@ def _marked_items() -> dict[str, list[tuple[str, dict[str, Any]]]]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        fp = str((it.get("metadata") or {}).get("caller_key") or "")
-        if it.get("status") == "open" and fp:
+        fp = str((meta_of(it)).get("caller_key") or "")
+        if is_open(it) and fp:
             out.setdefault(fp, []).append((gid, it))
     return out
 
@@ -351,7 +352,7 @@ def _entry_item(fp: str, entry: dict[str, Any]) -> list[tuple[str, dict[str, Any
         it = _svcstore._load(gid)
     except (OSError, ValueError, ToolError, IndexError):
         return []
-    return [(gid, it)] if it.get("status") == "open" and str((it.get("metadata") or {}).get("caller_key") or "") == fp else []
+    return [(gid, it)] if is_open(it) and str((meta_of(it)).get("caller_key") or "") == fp else []
 
 
 def _settle_entry(fp: str, entry: dict[str, Any]) -> None:

@@ -38,6 +38,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import jobs as _jobs
+from stackshot.model.item import is_open, meta_of
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
@@ -288,9 +289,9 @@ def held_names(strict: bool = False) -> tuple[frozenset[str], frozenset[str]]:
             if strict:
                 raise
             continue
-        if item.get("status") != "open":
+        if not is_open(item):
             continue
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         held = [meta.get("mover"), meta.get("then"), meta.get("contact"), *_nd._needs_of(meta), *_nd._observers_of(meta), *_nd._tell_him_of(meta),
                 *(_st.opener(line) for line, _writer in _nl.resolve(meta, str(meta.get("owner") or "")))]
         refs.update(str(x) for x in held if x)

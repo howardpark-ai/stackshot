@@ -34,6 +34,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 
 # A close carries how the item ended, like an issue tracker's closed issue. Before, a completed
@@ -101,7 +102,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
                 said_hits.append(("a checked said entry", one_line(e.get("quote")), f"{_model.item_name(item.get('metadata'))}'s words, an Acked-by said entry checked against a transcript"))
         except (TypeError, ValueError):
             continue
-    answers = (item.get("metadata") or {}).get("answers")
+    answers = (meta_of(item)).get("answers")
     clock = _wt.clock_of(item, now) if item else 0.0
     ans_hits: list[tuple[str, str, str]] = []
     for a in answers if isinstance(answers, list) else []:
@@ -172,8 +173,8 @@ def _cap_words_entry(gid: str, spec: dict[str, Any], item: dict[str, Any]) -> tu
     metadata.answers, it is his own words (kind decision or comment, via board or github, a GitHub one with its comment id and url; the words are what
     he typed, else the option he pressed and its line: waiting.answer_words), and it reads as a park (what he typed: waiting.park_words; a button: park_words or a
     "wait" word, waiting.answer_parks, which the migration's park_quote takes too). → (the wake, the entry). Run once before the store's history is read and again under the item lock."""
-    meta = item.get("metadata") or {}
-    if item.get("status") != "open":
+    meta = meta_of(item)
+    if not is_open(item):
         raise ToolError(f"Refused: {_gh.shown(gid)} is not open; words are recorded for an open item's wake")
     wake = str(_wt.wake_value(meta) or "")
     if not wake:
@@ -223,7 +224,7 @@ def _record_cap_words(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     prior = _wt.prior_state_ts(gid, wake0) if read_prior else None
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
-        meta = dict(item.get("metadata") or {})
+        meta = dict(meta_of(item))
         wake, hit = _cap_words_entry(gid, spec, item)
         text = _wt.answer_words(hit)
         now_t = time.time()      # as _owner_words_on, but his answer usually comes just BEFORE the session's move on it: waiting.entry_pairs
@@ -276,7 +277,7 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         raise ToolError("Refused: old (the description the rewrite was made from) and description (the rewrite) are required strings")
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open; a closed item is left alone")
         cur = str(item.get("description") or "")
         if cur.strip() == new.strip():

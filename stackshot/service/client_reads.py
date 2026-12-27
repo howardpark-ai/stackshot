@@ -67,6 +67,7 @@ from stackshot.service.projects import _agent_name, _projects_list
 from stackshot.service.store import _legacy_needs, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import meta_of
 
 
 NO_SUCH_READ = "no such read"       # what the client API answers (404) to a verb no branch of _client_get took; the route reads it to tell a verb it handled from a guess
@@ -528,7 +529,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
         return r
     entries = []
     for gid, p, it in _open_items():
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         try:
             e = _next_edge(m, now, soon_s)
         except Exception:  # noqa: BLE001  — a date that cannot be read drops the view at once: it is built again at the next read
@@ -570,12 +571,12 @@ def _scope_ctx() -> tuple[dict, dict, dict]:
 
 def _item_scope(it: dict[str, Any], sc: tuple[dict, dict, dict]) -> str:
     """An item's group: the scope of the board row its page rolls up to (`anchors.item_scope`, shared with the text renderer's `Board.item_scope`; the home page keeps its own copy of the rule), so it is one of the names in [project_scopes] order."""
-    return _anc.item_scope(it.get("metadata") or {}, *sc)
+    return _anc.item_scope(meta_of(it), *sc)
 
 
 def _item_row(gid: str, p: Any, it: dict[str, Any], ctx: "_agents._WaitCtx", queue: dict[str, str] | None = None, sc: tuple[dict, dict, dict] | None = None) -> dict[str, Any]:
     """An open item's row of the items list, without the asking session's `roles` and `role`. `sc` is `_scope_ctx()`, read once by the caller that builds many rows."""
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     try:
         su = float(it.get("state_updated") or 0) or None
     except (TypeError, ValueError):
@@ -584,7 +585,7 @@ def _item_row(gid: str, p: Any, it: dict[str, Any], ctx: "_agents._WaitCtx", que
         up = float(it.get("updated") or 0) or None    # any write, a filing edit too (a priority or subject edit moves only this; an ask-only write on an open item adds the decision need, a state change)
     except (TypeError, ValueError):
         up = None
-    st_, st_derived = _states.of(it, lambda i_: _item_read._after_open(i_.get("metadata") or {}))     # the item's stored state, or the one derived from its fields (not sent)
+    st_, st_derived = _states.of(it, lambda i_: _item_read._after_open(meta_of(i_)))     # the item's stored state, or the one derived from its fields (not sent)
     return {"gid": gid, "shown": _gh.shown(gid), "subject": _tl.bare(it.get("subject")), "needs": _hooks().shown_needs(_needs_of(m)),
             **({"state": st_, "state_fields": _states.carry_of(it)} if not st_derived else {}),      # only an item that stores a state carries it: the word an item reads as is not sent
             "contact": _contacts._contact_label(dict(it, gid=gid)),
@@ -610,7 +611,7 @@ def _back_on(item: dict[str, Any]) -> str | None:
     A stored date is a wall-clock day of the instance's own time zone, with or without a time of day, so its first ten characters are the day and nothing is converted. None when the item is not waiting, its wait ends on no date or
     the reading fails (the queue is not read: a queued item's wait has no date)."""
     try:
-        end = _hooks().home_end_of(_model.view(item, _item_read._model_of(item), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {})))
+        end = _hooks().home_end_of(_model.view(item, _item_read._model_of(item), after_open=lambda i_: _item_read._after_open(meta_of(i_))))
     except Exception:  # noqa: BLE001  — a reading that fails gives no day, never a failed answer
         return None
     return str(end).strip()[:10] if end else None
@@ -649,7 +650,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
     sc = _scope_ctx()
     found: list[tuple[float, dict[str, Any]]] = []
     for gid, p, it in _open_items():
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         contact = _contacts._contact_of(m, lead=True)
         observers = _observers_of(m)
         if not ((contact and is_me(contact)) or any(is_me(o) for o in observers)):
@@ -671,7 +672,7 @@ def _client_test_items() -> tuple[int, str, str]:
     for gid, it in sorted(_store.read_items(test=True, must_list=True).items(), key=lambda t: (t[0][0], int(t[0][1:]))):      # the store's order, by number: items written at one time keep it
         if not _store.is_test(it):
             continue
-        rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((it.get("metadata") or {}).get("project") or ""),
+        rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((meta_of(it)).get("project") or ""),
                      "url": _gh.item_link(base, gid) or _gh.item_path(gid), "updated": float(it.get("updated") or 0)})
     rows.sort(key=lambda r: -r["updated"])
     return 200, "application/json", json.dumps({"items": rows}, ensure_ascii=False)
@@ -709,7 +710,7 @@ def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
 def _basis_wait_of(item: dict[str, Any]) -> bool:
     """Is the open item a doing item the board lists as waiting for a wake that states its reason (dated_wait.basis_wait)? The end-of-turn board question skips it like a held one."""
     try:
-        return _dw.basis_wait(item, time.time(), lambda i_: _item_read._after_open(i_.get("metadata") or {})) is not None
+        return _dw.basis_wait(item, time.time(), lambda i_: _item_read._after_open(meta_of(i_))) is not None
     except Exception:  # noqa: BLE001
         return False
 
@@ -719,7 +720,7 @@ def _item_list(item: dict[str, Any], queue: dict[str, str] | None = None) -> str
     rule for an item it cannot place (a failed reading, or a dead one) is Agents at work (home.classify), so the field is never empty: the items sheet groups as the page does."""
     try:
         it = dict(item, gid=str(item.get("gid") or item.get("id") or ""))
-        vw = _saidwait.overlay(it, _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {})))
+        vw = _saidwait.overlay(it, _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_))))
         which = _hooks().home_list_of(_queued.overlay(vw, (_hooks().queue_map() if queue is None else queue).get(it["gid"], "")))     # a doing item with a far wake and every step dated is listed as waiting, and one queued behind its mover's other item
     except Exception:  # noqa: BLE001
         which = ""
@@ -771,7 +772,7 @@ def _client_item_facts(key: str, ids: str) -> tuple[int, str, str]:
         if not isinstance(it, dict):
             continue
         _legacy_needs(it)
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         mover = _item_mover(it)
         th_ = _then_label_raw(dict(it, gid=g))
         row = {"status": str(it.get("status") or ""), "shown": _gh.shown(g),

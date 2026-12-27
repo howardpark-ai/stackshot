@@ -42,6 +42,7 @@ from stackshot.service import canvas as _canvas
 from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_completed
 
 LANG = "ko"
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
@@ -89,7 +90,7 @@ def item_roles(item: dict[str, Any]) -> dict[str, str]:
     answered or completed decision: what they speak of may have happened."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     found: list[tuple[Any, str]] = [(s, "choice") for s in _shown_labels(item)]
-    if item.get("status") != "completed":
+    if not is_completed(item):
         steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
         opts = meta.get("options") if isinstance(meta.get("options"), list) else []        # the open decision's
         found += [(o.get("line"), "line") for o in opts if isinstance(o, dict)]
@@ -352,7 +353,7 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
     """Is this item an open decision whose Korean is not all stored yet (subject, ask, step, brief, option labels and lines, reference link labels)? A reader then gets the whole item in English, never some fields in Korean and the rest not: the translator stores
     a string at a time, so for a while an item's ask is Korean and its options are not. A string the translator would not send (code, a link, a name) needs no Korean. `have` is the item's cache, read when not given."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") == "completed" or not isinstance(meta.get("options"), list) or not meta["options"]:
+    if is_completed(item) or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
     shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
     have = cached(gid) if have is None else have
@@ -375,7 +376,7 @@ def short_labels(item: dict[str, Any]) -> set[str]:
 def _links_missing(gid: str, item: dict[str, Any]) -> bool:
     """Is this an open item with a reference link label that should be in Korean and is not stored?"""
     labels = _link_labels(item)
-    if not labels or item.get("status") == "completed":
+    if not labels or is_completed(item):
         return False
     short, have = short_labels(item), cached(gid)
     return any((wants(s) or s in short) and kept(have, s) is None for s in labels)
@@ -1250,7 +1251,7 @@ def backfill(translator: Translator) -> None:
     for gid, path in _cstore._item_files():
         item = _load(path)
         if item is not None:
-            items.append((item.get("status") == "completed", gid, path, item))
+            items.append((is_completed(item), gid, path, item))
     items.sort(key=lambda t: t[0])         # stable: open before closed
 
     def one(gid: str, item: dict[str, Any]) -> None:
