@@ -187,6 +187,12 @@ def part_client():
     check("a mint refused for a name that has a token is logged as name_taken", any(x["reason"] == "name_taken" and x["actor"] == "cli" for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines())), (rc, out))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
+    def _logged(event, key, name):
+        return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
+    rc, out = _cli("mint", "box-first")
+    check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
+    check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
     _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
     rc, out = _cli("revoke", "--", "-h")

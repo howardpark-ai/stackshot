@@ -710,14 +710,14 @@ class HasToken(ValueError):
     """A mint of a name that has a token, without --rotate."""
 
 
-def _log_command_mint(name: str, reason: str = "") -> None:
-    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a rotate. The name only, never a token."""
+def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> None:
+    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a mint. The name only, never a token."""
     from stackshot.core import access_log, behind_door_settings      # at the call: this module runs on boxes with no server
     board = behind_door_settings.settings().board
     if reason:
         access_log.event("client_access_refused", "refused", actor="cli", board=board, reason=reason, tool="client-mint", detail={"name": name})
     else:
-        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": True})
+        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
 
 
 def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
@@ -729,7 +729,7 @@ def command_mint(name: str, rotate: bool, member: str = "", operations: bool = F
     except ValueError as e:
         _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
         raise
-    if had: _log_command_mint(name)
+    _log_command_mint(name, rotated=had)
     return path, had
 
 
@@ -783,6 +783,15 @@ def revoke(machine: str) -> bool:
     try: os.remove(os.path.join(TOKENS, machine + ".token"))
     except FileNotFoundError: pass
     return True
+
+
+def command_revoke(machine: str) -> bool:
+    """`revoke` for a command line (`client.py revoke`, vm/keys.py), with its access log line when there was a token. The name only, never a token."""
+    had = revoke(machine)
+    if had:
+        from stackshot.core import access_log, behind_door_settings      # at the call, as in `_log_command_mint`
+        access_log.event("client_token_revoked", actor="cli", board=behind_door_settings.settings().board, detail={"machine": machine})
+    return had
 
 
 def server_url() -> str:
@@ -2896,7 +2905,7 @@ def main(argv: list[str]) -> int:
             print(str(e), file=sys.stderr); return 1
         print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
-        print("revoked" if revoke(argv[2]) else "no token for that machine"); return 0
+        print("revoked" if command_revoke(argv[2]) else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":
