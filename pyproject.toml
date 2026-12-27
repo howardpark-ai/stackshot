@@ -58,6 +58,10 @@ build-backend = "hatchling.build"
 packages = ["stackshot"]
 
 # The lint CI holds the tree to: a finding the base commit does not have fails (tools/lint_ratchet.py).
+[tool.ruff]
+# Python scripts with no suffix: ruff finds only *.py on its own (tests/lint_ratchet_scenario.py fails on one not listed here)
+extend-include = ["bin/stackshot", "tools/prepush"]
+
 [tool.ruff.lint]
 select = ["E9", "F", "B", "RUF100"]
 # codes the tree's `noqa` comments name for rules not selected here: without this RUF100 calls every such comment unused, new ones included

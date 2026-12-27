@@ -224,7 +224,7 @@ def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str],
     """One state: the home page's heading (state_fold) with the count over every board of `reads` that answered, then one sub-section per board that holds rows in this state (fold_block, the scope group's markup,
     open, key `home.<section id>.<board>`), the board's rows as its own list drew them. A state no board holds anything in is its heading with the count 0 (UNKNOWN while a board has no data) and nothing under it. With one board on the page there
     is no sub-section: its rows sit under the heading."""
-    from stackshot.web.ui import groups as _grp, render as _r
+    from stackshot.web.ui import groups as _grp, render_chrome as _chrome
     sid = _ANCHOR[which]
     shown = [rd for rd in reads if rd.data is not None and rd.data["counts"][which]]
     blocks = []
@@ -232,7 +232,7 @@ def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str],
         rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
         inner = _kit.rows(rows)
         blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
-    return _r.state_fold(sid, _kit.title(_KIND[which]), _count(sum(rd.data["counts"][which] for rd in shown), reads), "".join(blocks), which)
+    return _chrome.state_fold(sid, _kit.title(_KIND[which]), _count(sum(rd.data["counts"][which] for rd in shown), reads), "".join(blocks), which)
 
 
 _KEY = re.compile(r'data-key="([^"]*)"')
@@ -256,7 +256,7 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
     `closed.new.<board>`, `closed.completed.<board>`), as the state sections of `body` nest boards. The rows are the board's own (home_rows.py `landed` and `closed` lists), placed as `place` places a home row; each
     close's Clear form posts to that close's board (`own_of`: this server's `/landed/clear`, another board's `/<name>/landed/clear` at the edge), and a board's Clear all carries that board's keys only. A board that sends
     no New rows (an older release) or more closes than it sent keeps a link to its own Closed page (`closed_of(name)`), where the rest is; a board that did not answer is its grey section with the same link."""
-    from stackshot.web.ui import groups as _grp, render as _r
+    from stackshot.web.ui import groups as _grp, render_chrome as _chrome
     own = {rd.name: own_of(rd.name) for rd in reads}
     new_blocks, done_blocks, n_new, n_done = [], [], 0, 0
 
@@ -288,8 +288,8 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
             rows = [m for m in rows if m]
             pg = pager(rd, shut) if len(reads) == 1 else ""      # one board: its Last 14 days list in pages (the pager); a combination keeps the link to the board's own page
             done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _kit.rows(rows) + (pg or (link(rd, "boards.closed.older") if len(rows) < shut else ""))))
-    new_sec = f'<section id="new" class="lnew">{_r.new_head(_count(n_new, reads))}' + ("".join(new_blocks) or none("lnote", "closed.new_none")) + "</section>"
-    done_sec = f'<section id="completed" class="lcompleted">{_r.completed_head(_count(n_done, reads))}' + ("".join(done_blocks) or none("empty", "page.none")) + "</section>"
+    new_sec = f'<section id="new" class="lnew">{_chrome.new_head(_count(n_new, reads))}' + ("".join(new_blocks) or none("lnote", "closed.new_none")) + "</section>"
+    done_sec = f'<section id="completed" class="lcompleted">{_chrome.completed_head(_count(n_done, reads))}' + ("".join(done_blocks) or none("empty", "page.none")) + "</section>"
     off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if rd.data is None)
     return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + notice(reads, when) + new_sec + done_sec + off + "</div>"
 

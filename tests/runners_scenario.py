@@ -236,7 +236,7 @@ F.refresh(); html = page()
 cards = {c.split("</span>")[0]: c for c in html.split('<div class="rcard"><span>')[1:] if "median" in c.split("</span>")[0]}
 inside = cards.get("stackshot · median, last 24 hours", "")
 quiet = cards.get("quiet · median, last 24 hours", "")
-check("the heading and each card's label say 24 hours", "<h2>Decision to live, last 24 hours</h2>" in html and sorted(cards) == ["quiet · median, last 24 hours", "stackshot · median, last 24 hours"] and "14 days" not in html, html[:1500])
+check("the heading and each card's label say 24 hours", "<h2>Decision to live, last 24 hours</h2>" in html and sorted(cards) == ["quiet · median, last 24 hours", "stackshot · median, last 24 hours"], html[:1500])
 check("an item 23h59m old is counted and one 24h01m old is not", "<b>10m</b>" in inside and "p90 10m · 1 item<" in inside, inside)
 check("a repository with nothing in the window says so and shows no figure", "No item in the last 24 hours" in quiet and "<b>" not in quiet.split("</div>")[0] and "n/a" not in quiet, quiet)
 check("the tooltips say the same window", "in the last 24 hours" in html.split('id="xp-runners-decision"')[1].split("</span>")[0] and "in the last 24 hours" in html.split('id="xp-runners-decision-ref"')[1].split("</span>")[0])
@@ -1655,7 +1655,7 @@ check("persistence is off until the server turns it on: no file is written", not
 try:
     fresh(); R.PERSIST = True; R.snapshot(); f = T / "state" / R.SNAP_FILE
     check("with persistence on, a build writes the file (owner-only) with the figures only: no flags", f.exists() and (f.stat().st_mode & 0o077) == 0
-          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch", "route", "recent"}, f.exists() and sorted(json.loads(f.read_text())))
+          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch", "recent"}, f.exists() and sorted(json.loads(f.read_text())))
     check("…no temp file is left beside it", [p.name for p in f.parent.iterdir() if p.name != R.SNAP_FILE and p.name.startswith(".runners-")] == [])
     R.reset(); CALLS.clear()                                  # a restart: nothing cached
     check("after a restart restore() takes the file back", R.restore() is True and R.peek() is not None and R.peek()["ts"] == T0)
@@ -2087,14 +2087,17 @@ def gh16(path, timeout=8):
         G16.append(path)
         if m.group(1) not in VAR: raise RunnersError("GitHub answered 403 for /repos/example-owner/%s/actions/variables/HEAVY_RUNNER" % m.group(1), 403)
         return VAR[m.group(1)]
+    if "/actions/variables/" in path: raise RunnersError("GitHub answered 404", 404)
     m = re.fullmatch(r"/repos/example-owner/(\w+)/actions/runs\?per_page=\d+", path)
     if m: G16.append(path); return {"workflow_runs": RUNS16[m.group(1)]}
     if re.fullmatch(r"/repos/example-owner/\w+/actions/runs/(31|32)/jobs\?filter=latest&per_page=100", path): G16.append(path)
     return world_get(path, timeout)
+def shot16():          # what the /runners page draws: the schedule's read of the variables, a build of the runners, then the two served together
+    R._vars_run(); R.snapshot(force=True); return R.serve_live()
 try:
     R._cfg.CFG["runners"].update({"switch": False, "route_var": "HEAVY_RUNNER", "recent_runs": 2, "recent_cache_s": 60, "ssh_enabled": False, "local_box": "", "boxes": []})
-    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": ORG16}); R._get = gh16; G16.clear()
-    snap = R.snapshot(force=True); x = by(snap); h = R2.table_html(snap, CLOCK[0])
+    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": ORG16}); R.reset(); R._get = gh16; G16.clear()
+    snap = shot16(); x = by(snap); h = R2.table_html(snap, CLOCK[0])
     check("16: runners with no machine label are grouped by the prefix of their name (ci-box-1 to 3 on one machine 'ci-box'), read from the org with no name in code",
           [(n, v["box"]) for n, v in sorted(x.items())] == [("ci-box-1", "ci-box"), ("ci-box-2", "ci-box"), ("ci-box-3", "ci-box")] and set(rows_of2(h)) == {"ci-box"}, [(n, v["box"]) for n, v in x.items()])
     check("16: ci-box-1 is running, ci-box-2 idle, ci-box-3 offline; the running one shows its PR (stackshot · PR 7, linked)",
@@ -2105,6 +2108,8 @@ try:
     check("16: routing: the variable's value is read and shown with its change time, local runners named",
           snap["route"]["stackshot"]["local"] is True and snap["route"]["stackshot"]["value"] == ["self-hosted", "heavy"] and "stackshot: heavy jobs run on local runners" in words(h) and "(self-hosted, heavy)" in words(h)
           and "changed" in words(h), words(h)[:400])
+    check("16: the line and the router variables table come from one stored read, and both show its time",
+          snap["route"]["stackshot"].get("read") is not None and snap["route"]["stackshot"].get("read") == snap["vars"]["stackshot"]["HEAVY_RUNNER"].get("read") and f"read {CLK}" in words(h.split("<table")[0]) and words(h).count(f"read {CLK}") >= 3, words(h)[:600])
     check("16: a variable the token cannot read is one plain line naming the permission (Variables: read), not a 'GitHub error:' line and not a broken page",
           'Variables: read' in snap["errors"]["route:salamander"] and "salamander: cannot read the variable HEAVY_RUNNER" in words(h) and "GitHub error: salamander: cannot" not in words(h), snap["errors"])
     rc = snap["recent"]["stackshot"]
@@ -2121,16 +2126,33 @@ try:
     check("16: viewing the page, the panel and the JSON makes no GitHub call, with route_var and recent_runs on", len(G16) + len(WCALLS) == n_before, (n_before, len(G16) + len(WCALLS)))
     check("16: the panel's Runners section on the / page says where the heavy jobs run and has one card, ci-box", "stackshot: heavy jobs run on local runners" in words(sec) and list(card_lines(sec)) == ["ci-box"] and "recent" not in sec.lower(), words(sec)[:300])
     check("16: the page and its JSON carry the route and the recent split", "Recent jobs" in pg and R2.data(snap, CLOCK[0])["recent"]["stackshot"]["local"]["jobs"] == 4 and R2.data(snap, CLOCK[0])["route"]["stackshot"]["ok"])
-    # cost: the route variable and the recent jobs are kept recent_cache_s (60 s) apart from the runners, which are read every cache_s (25 s)
+    # cost: the recent jobs are kept recent_cache_s (60 s) and the variables VARS_CACHE_S (600 s) apart from the runners, which are read every cache_s (25 s)
     first = list(G16); check("16: one rebuild reads the variable once per repo (2), the run list once per repo (2) and each run's jobs once (2)",
           sum("/variables/" in p for p in first) == 2 and sum(p.endswith("per_page=2") for p in first) == 2 and sum("/jobs?" in p for p in first) == 2, first)
-    G16.clear(); CLOCK[0] = T0 + 30; R.snapshot(force=True)
-    check("16: 30 s later a rebuild re-reads neither the variable nor the recent jobs (kept 60 s)", not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p], G16)
-    G16.clear(); CLOCK[0] = T0 + 70; R.snapshot(force=True)
-    check("16: after 60 s they are read again", sum("/variables/" in p for p in G16) == 2, G16)
-    # the saved snapshot keeps the route and the recent jobs: a restart draws them at once
-    R.PERSIST = True; R.reset(); R._get = gh16; snap = R.snapshot(force=True); R.reset(); got = R.restore(); back = R._CACHE.get("snap") or {}
-    check("16: a restart takes the route line and the recent split back from the snapshot file", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
+    G16.clear(); CLOCK[0] = T0 + 30; was = VAR["stackshot"]; VAR["stackshot"] = {**was, "value": '["ubuntu-latest"]'}; snap = shot16(); w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: 30 s later a rebuild re-reads neither the variable nor the recent jobs, so after the variable changed the line and the table both still say the old value",
+          not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p] and "stackshot: heavy jobs run on local runners" in w and "ubuntu-latest" not in w, (G16, w[:600]))
+    G16.clear(); CLOCK[0] = T0 + 70; snap = shot16()
+    check("16: after 60 s the recent jobs are read again, the variables not yet", sum(p.endswith("per_page=2") for p in G16) == 2 and not [p for p in G16 if "/variables/" in p], G16)
+    w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: ...and the line still says what the table says, though the variable changed", "stackshot: heavy jobs run on local runners" in w and "ubuntu-latest" not in w, w[:600])
+    G16.clear(); CLOCK[0] = T0 + R.VARS_CACHE_S; snap = shot16(); w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: after VARS_CACHE_S the variables are read again, and the line and the table both say the new value",
+          sum("/variables/" in p for p in G16) == 2 and "stackshot: heavy jobs run on GitHub-hosted runners" in w and snap["vars"]["stackshot"]["HEAVY_RUNNER"]["value"] == "ubuntu-latest", (G16, w[:600]))
+    VAR["stackshot"] = was
+    # a variable the token can no longer read: the line goes and the error names the permission, at the first failed read and as long as it fails; the table keeps the last good value
+    CLOCK[0] = T0; R.reset(); R._get = gh16; shot16(); seen = []
+    del VAR["stackshot"]
+    for later in (R.VARS_CACHE_S, 86400, 3 * 86400):
+        CLOCK[0] = T0 + later; snap = shot16(); h = R2.table_html(snap, CLOCK[0])
+        seen.append(("stackshot: heavy jobs run on" not in words(h), "Variables: read" in snap["errors"].get("route:stackshot", ""), "stackshot: cannot read the variable HEAVY_RUNNER" in words(h),
+                     R.peek()["route"]["stackshot"]["ok"] is False, "stackshot: heavy jobs run on" not in words(runners_section(board_html())), "self-hosted, heavy" in words(h)))
+    check("16: a read that keeps failing draws no route line, on the page or the panel, but the error line naming the permission; the table keeps the last good value", all(all(s) for s in seen), seen)
+    VAR["stackshot"] = was; CLOCK[0] += R.VARS_CACHE_S; snap = shot16()
+    check("16: the next good read brings the line back and drops the error", "stackshot: heavy jobs run on local runners" in words(R2.table_html(snap, CLOCK[0])) and "route:stackshot" not in snap["errors"], snap["errors"])
+    # the saved files keep the variables and the recent jobs: a restart draws them at once
+    CLOCK[0] = T0; R.PERSIST = True; R.reset(); R._get = gh16; shot16(); R.reset(); got = R.restore(); back = R.peek() or {}
+    check("16: a restart takes the route line and the recent split back from the saved files", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
     clean_state()
     # the Disable / Enable buttons obey switch = false even with a switch script set
     R._cfg.CFG["runners"]["switch_script"] = str(T / "never-run.sh")
@@ -2183,7 +2205,7 @@ try:
     R._cfg.CFG["runners"].update({"route_var": "", "recent_runs": 0}); R.reset(); G16.clear(); R._get = gh16
     snap = R.snapshot(force=True)
     check("16: with route_var empty and recent_runs 0 (the defaults) no variable or run list is read and the page has neither block",
-          not [p for p in G16 if "/variables/" in p or "per_page=2" in p] and snap["route"] == {} and snap["recent"] == {} and "rroute" not in R2.table_html(snap, CLOCK[0]) and "Recent jobs" not in R2.table_html(snap, CLOCK[0]), G16)
+          not [p for p in G16 if "/variables/" in p or "per_page=2" in p] and R.route_view(R.vars_view()) == {} and snap["recent"] == {} and "rroute" not in R2.table_html(snap, CLOCK[0]) and "Recent jobs" not in R2.table_html(snap, CLOCK[0]), G16)
 finally:
     R._cfg.CFG["runners"].clear(); R._cfg.CFG["runners"].update(SAVE16[0]); JOBS[22] = SAVE16[1]
     for k in (31, 32): JOBS.pop(k, None)

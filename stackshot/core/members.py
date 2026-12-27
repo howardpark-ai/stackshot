@@ -224,6 +224,19 @@ def is_instance_admin_email(address: Any) -> bool:
     return bool(address) and any(str(address) in p.emails for p in instance_admins())
 
 
+def runs_instance(person: Person) -> bool:
+    """Whether `person` of this board also runs the instance's main board: True on the main board and on a board of its own, where there is one set of admins."""
+    return getattr(_cfg.CFG, "instance", None) is None or any(is_instance_admin_email(e) for e in person.emails)
+
+
+def is_machine_admin_viewer(name: Any) -> bool:
+    """`is_admin_viewer` for Machines and Runners, which are the instance's admins' alone: an admin of one board of the instance is not enough."""
+    if not is_admin_viewer(name):
+        return False
+    n = _one_line(name)
+    return runs_instance(next((p for p in members() if p.name == n), members()[0]))
+
+
 def is_admin_viewer(name: Any) -> bool:
     """Whether the page drawn for the viewer `name` (board_home.viewer: "" for the page every member shares) is the admin's. A viewer is named only on a board of several members, so "" is
     the one member of a one-member board (the admin), or nobody signed in / an address no member has on a board of several (not the admin)."""

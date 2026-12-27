@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import proc as _proc
 from stackshot.projects import project_registry as pr
 from stackshot.projects import projects as prj
 
@@ -69,7 +70,7 @@ def git_env() -> dict:
 def _git(repo: Path, *args: str) -> tuple[int, bytes]:
     env = git_env()
     try:
-        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env, timeout=GIT_TIMEOUT)
+        r = _proc.git(repo, *args, env=env, timeout=GIT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise _err(409, f"git could not be run in {repo}: {e}") from None
     return r.returncode, r.stdout

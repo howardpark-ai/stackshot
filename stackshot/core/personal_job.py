@@ -34,6 +34,7 @@ from stackshot.core import frontdoor_config as fc
 from stackshot.core import frontdoor_files as files
 from stackshot.core import frontdoor_signin_config as sc
 from stackshot.core import local_socket
+from stackshot.core import proc as _proc
 
 DESTINATION = re.compile(r"[a-z0-9][a-z0-9_-]*")
 DOOR_UNIT = "stackshot-frontdoor.service"
@@ -184,7 +185,7 @@ def add_verify_url(config: Path, name: str, url: str) -> bool:
 
 def _run(*argv: str) -> None:
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+        r = _proc.run(argv, text=True, timeout=600, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise JobError(f"{' '.join(argv)}: {type(e).__name__}") from None
     if r.returncode:

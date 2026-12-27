@@ -327,9 +327,9 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
     font = str(_cfg.get("instance", "font_css") or "")
     # `counts_later` (the `/` shell's full view): the numbers need every item classified, so the item is sent first and the page asks for them
     header, keep = board.page_header(chips=chips, counts=_unread_counts(board) if counts_later else None), ""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    if _mb.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
-        header = header.replace(f'href="{esc(_mb.own_home())}#', 'href="/#').replace(f'href="{esc(_mb.own_closed())}"', 'href="/closed"')
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    if _mbl.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
+        header = header.replace(f'href="{esc(_mbl.own_home())}#', 'href="/#').replace(f'href="{esc(_mbl.own_closed())}"', 'href="/closed"')
         keep = f"<script>{_KEPT_SCOPE_JS}</script>"
     if framed and chips:
         header = _fragment.bare_top(header)
