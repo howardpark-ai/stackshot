@@ -294,11 +294,11 @@ STAGE 1, NO TOKEN (`signals`). Cheap signals ORDER the work and never limit it: 
 date is past or far off while every other step of the item is done. Every waiting item is judged, the most suspect first, within the per-run cap of calls.
 
 STAGE 2, ONE MODEL CALL PER CHANGED ITEM (`run`; the call and the reading of its answer are audit/stale_waits_judge.py). The evidence pack (`build_pack`) is the item's description, steps, wait fields and timeline, the Current state and the last timeline lines of its
-project page, and the state of every item it cites. The cache (<state>/stale-waits-cache.json, key = a digest of the pack) makes a call only when the pack changed or the last call is older than
+project page, and the state of every item it cites. The cache (`<state>/stale-waits-cache.json`, key = a digest of the pack) makes a call only when the pack changed or the last call is older than
 CACHE_DAYS days (or a DEFUNCT verdict of a closing board is due for its second look). The verdict is DEFUNCT, REWORD, LIVE or UNCLEAR with ONE quoted evidence line; a quote that is not in the pack
 (whitespace aside) downgrades the verdict to UNCLEAR. A failed call is logged and the run goes on.
 
-ACTING. `[stale_waits] mode`: "report" (the default; any other word but "close" or "off" reads as report) logs every verdict to <state>/stale-waits.jsonl and sends the digest; "close" also completes an
+ACTING. `[stale_waits] mode`: "report" (the default; any other word but "close" or "off" reads as report) logs every verdict to `<state>/stale-waits.jsonl` and sends the digest; "close" also completes an
 item whose verdict is DEFUNCT on two runs at least 12 hours apart (the server's `stale-wait-close` write: service/stale_wait_close.py), with the reason and quote as outcome text and a timeline line.
 `[stale_waits] keeper`: a board whose record is kept by one named session: the check never closes there, it messages that session. REWORD, UNCLEAR and (where nothing closes) DEFUNCT go into ONE digest
 message per board, new findings only, nothing when nothing is new. It goes to the keeper, else to a builder this board names that is a live agent of this board (`recipient`). A finding counts as told only
