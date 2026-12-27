@@ -1,8 +1,7 @@
-"""tests/_refusal_cases_model.py: made-up inputs for the refusals worded in stackshot/model/ (tests/refusal_golden_scenario.py)."""
+"""tests/_refusal_cases_model.py: made-up inputs for the refusals worded in stackshot/model/, the write guards' own cases aside (tests/_refusal_cases_rules.py)."""
 from __future__ import annotations
 
 import contextlib
-import itertools
 import types
 
 ASK = "Decide: ship the thing now · Recommend: yes · Stakes: a week of delay · By: no date"
@@ -39,94 +38,12 @@ def two_members():
 
 
 def run(env) -> None:
-    for group in (_guards, _fields, _decisions, _members, _values, _steps, _commands, _drafts, _passes):
+    for group in (_fields, _decisions, _members, _values, _steps, _commands, _drafts, _passes):
         try:
             group(env)
         except Exception as e:  # noqa: BLE001  — a case whose setup broke must not hide the others
             env.case(f"model/group{group.__name__}", lambda: None)
             print(f"FAIL group {group.__name__}: {type(e).__name__}: {e}")
-
-
-# ------------------------------------------------------------------------------------------------------------ model_guards
-def _guards(env) -> None:
-    from stackshot.model import model_guards as mg
-    H, day = env.owner, env.day
-    ids = itertools.count(100)
-
-    def guard(name, key, *, near=False, subject=None, desc=None, kw=None, **meta):
-        it = env.item(next(ids), "open", subject, desc, **meta)
-
-        def fn():
-            probs = mg.check(it, mg.Ctx(shown=lambda g: f"board#{g}"), gid="700", **(kw or {}))[0]
-            said = mg.refusal(probs) if probs else ""
-            assert key in [p.key for p in probs], f"wanted the guard {key}, got {[p.key for p in probs]}: {said}"
-            return said
-
-        env.case(name, fn, near=near)
-
-    guard("alarm/subject", "alarm", subject="Killed job restarted")
-    guard("alarm/next", "alarm", next="home-front: find the leak")
-    guard("description/paragraph", "description", desc="word " * 70)
-    guard("description/block", "description", desc=("word " * 44) + "\n\n" + ("word " * 44))
-    guard("filler/next", "filler", next="home-front: TBD")
-    guard("filler/ask", "filler", needs=["decision"], ask="Decide: TBD · Recommend: yes · Stakes: none · By: no date")
-    guard("filler/goal", "filler", goal="tbd")
-    guard("next-windows/pane-line", "next_windows", next=f"{H}: ! git pull")
-    guard("next-windows/command", "next_windows", next=f"{H}: run `ls -la /srv/demo` in the terminal")
-    guard("paste-unboxed", "paste_unboxed", next=f"{H}: paste demo@example.com into the sign-up form")
-    guard("next-unnamed/plain", "next_unnamed", next="fix the thing")
-    guard("next-unnamed/label", "next_unnamed", next="Status: the thing is half done")
-    guard("next-unnamed/label-no-space", "next_unnamed", next="Status:done")
-    guard("next-unnamed/no-space", "next_unnamed", next="home-front:fix the thing")
-
-    named = {"named_open": lambda ref: "55"}
-    guard("next-defers/session", "next_defers", next=f"home-front: merge it after {REF}55 lands", kw=named)
-    guard("next-defers/creating-two", "next_defers", next=f"home-front: merge it after {REF}55 and {REF}56 land", kw={**named, "creating": True})
-    guard("next-defers/decision", "next_defers", next=f"home-front: merge it after {REF}55 lands", needs=["decision"], ask=ASK, kw=named)
-    guard("next-wait", "next_wait", next="home-front: wait until the vendor replies")
-    guard("work-wait", "work_wait", kw={"work_text": "waiting for the vendor to reply"})
-
-    guard("second-mover/two-sessions", "second_mover", needs=["home-front", "home-stew"])
-    guard("second-mover/decision-and-session", "second_mover", needs=["decision", "home-front"], ask=ASK)
-    guard("decision-hold", "decision_hold", needs=["decision"], ask=ASK, hold=True)
-    guard("mover-state", "mover_state", needs=["decision"], ask=ASK, mover="home-front")
-    guard("owner-mover/update", "owner_mover", mover=H)
-    guard("owner-mover/create", "owner_mover", mover=H, kw={"creating": True})
-    guard("owner-mover/date-beside", "owner_mover", mover=H, kw={"date_given": True})
-    guard("owner-mover/step-state-no-step", "owner_mover", mover=H, state="your-step", next=f"{H}: press the button")
-
-    guard("mover/gone", "mover", mover="home-lost")
-    guard("mover/unknown", "mover", mover="home-nobody")
-    guard("mover/none", "mover", owner="", project="", next="")
-    env.case("mover-problem/no-one", lambda: mg.Ctx().mover_problem("", ""))
-    env.case("mover-problem/gone", lambda: mg.Ctx().mover_problem("home-lost", "projects/alpha"))
-    env.case("mover-problem/unknown", lambda: mg.Ctx().mover_problem("home-nobody", "projects/alpha"))
-
-    guard("wait-input/time", "wait_input", wait_kind="time")
-    guard("wait-input/anchor", "wait_input", wait_kind="anchor")
-    guard("wait-input/anchor-no-event", "wait_input", wait_kind="anchor", wait_anchor="https://github.com/example/repo/pull/1")
-    guard("wait-input/item", "wait_input", wait_kind="item")
-    guard("wait-input/item-no-kind", "wait_input", state="blocked")
-    guard("wait-input/event", "wait_input", wait_kind="event", wait_event="whenever it happens")
-    guard("wait-input/relay", "wait_input", wait_kind="relay")
-    guard("post-wake/gone", "post_wake", near=True, wait_kind="time", until=day(5), mover="home-lost")
-    guard("post-wake/none", "post_wake", near=True, wait_kind="time", until=day(5), owner="", project="", next="")
-
-    given = {"date_given": True}
-    held = {"date_given": True, "hold_given": True}
-    guard("snooze/near", "snooze", near=True, wait_kind="time", until=day(3), kw=given)
-    guard("snooze/park", "snooze", near=True, wait_kind="time", until=day(10), hold=True, kw=held)
-    guard("snooze/too-far-for-a-basis", "snooze", near=True, wait_kind="time", until=day(400), hold=True, kw=held)
-    guard("snooze/quote-without-wait-words", "snooze", near=True, wait_kind="time", until=day(3), cap_ok={"wake": day(3), "quote": "please look into it"}, kw=given)
-    said = [{"tag": "Acked-by", "checked": False}, {"tag": "Acked-by", "checked": True, "ts": 1}, {"tag": "Noted"}, {"kind": "acted"}, {"tag": "Acked-by", "checked": True, "ts": 4102444800}]
-    guard("snooze/said-not-recorded", "snooze", near=True, wait_kind="time", until=day(3), kw={**given, "said_in": said})
-    guard("no-end/anchor", "no_end", wait_kind="anchor", wait_anchor="https://github.com/example/repo/pull/1", wait_event="the merge")
-    guard("no-end/relay", "no_end", wait_kind="relay", wait_event="the vendor")
-    guard("refusal/two-problems", "filler", subject="Killed job restarted", goal="tbd")
-
-    env.case("line-hint/label", lambda: mg.line_hint("Status: done"))
-    env.case("line-hint/label-no-space", lambda: mg.line_hint("Status:done"))
-    env.case("line-hint/no-space", lambda: mg.line_hint("home-front:do it"))
 
 
 # ------------------------------------------------------------------------------------------------------------ field_gates, canvas, consent, holders, ids

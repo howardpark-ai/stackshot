@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import itertools
 import time
-from collections import Counter
 
 from _refusal_cases_model import ASK, setting
 

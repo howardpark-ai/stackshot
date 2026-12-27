@@ -1,14 +1,22 @@
-"""tests/_refusal_sites.py: every place in the source that words a write refusal, read with `ast` (tests/refusal_golden_scenario.py).
+"""tests/_refusal_sites.py: the places in the source that word a write refusal, read with `ast` (tests/refusal_golden_scenario.py).
 
-A site is one of:
-  raise    a `raise` of a refusal class (REFUSALS), or of any other class with a sentence
-  helper   a call with a sentence to a function that refuses with the message it is given (`bad`, `_refuse`, `_refused`: `_raisers` finds them)
-  answer   a refusal answered without a raise: a 4xx status beside a sentence, or a sentence under the key "error" or "refused"
-  refused  a string that starts "Refused", or a `Refused(...)` / `HisStepRefusal(...)` call
-  words    a sentence a refusal is built from, written away from the raise: a `return` of a sentence from a function whose name says it judges (JUDGES) or whose result reaches a
-           raise (`_sources`), a sentence passed to the guard collectors (`add("key", ...)`, `miss.append(...)`), or a module constant whose name says it is refusal text (CONSTANTS)
+In the folders AREAS, a site is one of these, and a string that is none of them is not listed and not held:
+  raise    a `raise` of a refusal class (REFUSALS), or of any other class with a word
+  helper   a call with a word to a function that refuses with the message it is given (`bad`, `_refuse`, `skip`: `_raisers` finds them)
+  answer   a refusal answered without a raise: a status of STATUSES beside a word, or a word under the key "error" or "refused"
+  refused  a string that starts "Refused", or a refusal class called with a word away from its raise
+  words    what a refusal is built from, away from where it is given:
+             a `return` with a word from a function whose name says it judges (JUDGES), or of a phrase from any other function whose result reaches a refusal (`_sources`)
+             a phrase put into a local name that one of the above says, or that a judging function returns: assigned, looped over, appended (`_said_names`)
+             what is passed to the guard collectors (`add("key", ...)`, `miss.append(...)`)
+             a module constant whose name says it is refusal text (CONSTANTS), or a phrase in one that a refusal says
 
-A worded error is taken whatever its class, so a new refusal class cannot go unlisted; a few internal errors are listed with the refusals.
+A phrase is two words or more. No raise, helper call, answer or judging return is left out for being short: "bad signature" and "forbidden" are listed as a paragraph is. So a code word, an
+internal error or a content type that stands where a refusal's words stand is listed too.
+
+Near a refusal and not listed: the key of a lookup and the format of a date (LOOKUPS: the "name" of `row.get("name")`); a lone word (a state, a key, a file name) in a local name, in a
+constant, or returned by a function whose name does not say it judges; a phrase put into a local name of such a function; what a comparison or a lambda holds; what is only printed or logged;
+and the constants named in ELSEWHERE.
 
 A site's wording is its literal parts in source order with `{}` for each computed part, so it reads the same under every Python version."""
 from __future__ import annotations
@@ -18,18 +26,21 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# the folders whose refusals answer a write: the board, a project page, the registry, a canvas or a file (audit/ and health/ word findings about stored items: they refuse no write)
-AREAS = ("model", "service", "web", "projects", "registry", "waits", "anchors", "router", "fleet", "core", "github", "notify")
-REFUSALS = frozenset({"ToolError", "Refused", "CreateError", "HisStepRefusal", "RuleRefused", "JobError", "InviteError", "StepError", "AddressError", "HoldRefused", "FileError",
-                      "EventWaitError", "NextFormError", "BrainServerError", "CopyError", "ProofError"})
-BUILDERS = frozenset({"Refused", "HisStepRefusal"})
-JUDGES = re.compile(r"(problem|refus|_why|why_|reason|_fault|fault_|_gap$|_error$|_check$|^check_|_gate$|^gate_|^_?bad_|_complaint|_hint$)", re.I)
+# the folders (or single files) whose refusals answer a write: the board, a project page, the registry, a canvas or a file, and the answers of the audit's own run. The rest of audit/ and
+# health/ word findings about stored items and refuse no write; frontdoor/, tools/ and cli.py are not read
+AREAS = ("model", "service", "web", "projects", "registry", "waits", "anchors", "router", "fleet", "core", "github", "notify", "audit/audit.py")
+REFUSALS = re.compile(r"(Error|Refused|Refusal)$")
+CLASS = re.compile(r"^_*[A-Z]")
+REFUSERS = re.compile(r"^_*(refused?|skip|call_depending|call_family)$")
+OPENS = re.compile(r"\s*refused\b.*[ {]", re.I | re.S)
+JUDGES = re.compile(r"(problem|refus|_why|why_|reason|(?<!de)fault|_gap$|_error$|_check$|^check_|_gate$|^gate_|^_?bad_|_complaint|_hint$)", re.I)
 CONSTANTS = re.compile(r"(REFUS|_HINT|_WHY|_ERROR|_PROBLEM)")
-ERRORS = re.compile(r"(^_*[A-Z]|Error$)")
-STATUSES = frozenset({400, 401, 403, 404, 405, 409, 411, 413, 415, 422, 423, 429, 503})
+STATUSES = frozenset({400, 401, 403, 404, 405, 408, 409, 410, 411, 413, 415, 422, 423, 429, 500, 502, 503, 504, 507})
 STATUS_NAMES = frozenset({"BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "UNPROCESSABLE_ENTITY", "TOO_MANY_REQUESTS", "SERVICE_UNAVAILABLE"})
 ANSWER_KEYS = frozenset({"error", "refused"})
-MESSAGE_PARAMS = frozenset({"why", "msg", "message", "reason", "what", "text"})
+MESSAGE_PARAMS = frozenset({"why", "msg", "message", "reason", "what", "text", "because"})
+ELSEWHERE = frozenset({("waits/browser_wait.py", "FORM")})      # constants left out by name: the self_wait suite checks this text word for word
+LOOKUPS = {"get": 1, "pop": 1, "getattr": 2, "encode": 2, "decode": 2, "strftime": 2}      # a call that looks a value up or formats it → how many of its first arguments are keys and formats, not words
 
 
 def _name(f: ast.AST) -> str:
@@ -53,17 +64,24 @@ def wording(node: "ast.AST | None") -> str:
     if isinstance(node, ast.BoolOp):
         return "{" + "|".join(wording(v) for v in node.values) + "}"
     if isinstance(node, ast.Call):
-        parts = [wording(a) for a in node.args] + [wording(k.value) for k in node.keywords]
-        if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, (ast.Constant, ast.JoinedStr)):
-            parts.insert(0, wording(node.func.value))
-        parts = [p for p in parts if _has_words(p)]
-        return "{" + ",".join(parts) + "}" if parts else "{}"
-    if isinstance(node, (ast.GeneratorExp, ast.ListComp)):
-        return wording(node.elt)
-    if isinstance(node, (ast.Tuple, ast.List)):
-        parts = [p for p in (wording(e) for e in node.elts) if _has_words(p)]
-        return "{" + ",".join(parts) + "}" if parts else "{}"
+        said = [node.func.value] if isinstance(node.func, ast.Attribute) else []
+        return _group([*said, *node.args[LOOKUPS.get(_name(node.func), 0):], *(k.value for k in node.keywords)])
+    if isinstance(node, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
+        over = _group([g.iter for g in node.generators])
+        return wording(node.elt) + (over if _has_words(over) else "")
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return _group(node.elts)
+    if isinstance(node, ast.Dict):
+        return _group(node.values)
+    if isinstance(node, (ast.Subscript, ast.Starred, ast.Await, ast.NamedExpr)):
+        return wording(node.value)
     return "{}"
+
+
+def _group(nodes: "list[ast.expr]") -> str:
+    """The worded ones of several expressions, as one part."""
+    parts = [p for p in (wording(n) for n in nodes) if _has_words(p)]
+    return "{" + ",".join(parts) + "}" if parts else "{}"
 
 
 def _inner(node: ast.AST) -> str:
@@ -76,9 +94,9 @@ def _has_words(text: str) -> bool:
     return bool(re.search(r"[A-Za-z\uAC00-\uD7A3]{2,}", text))
 
 
-def _sentence(text: str) -> bool:
-    """Is it a sentence a person reads (words with spaces), not a key, a code word or a format?"""
-    return len(re.findall(r"[A-Za-z]{2,}", text)) >= 4 and " " in text.strip()
+def _phrase(text: str) -> bool:
+    """Is it more than a lone word (a state, a key, a file name)?"""
+    return _has_words(text) and " " in text.strip()
 
 
 class Site:
@@ -100,12 +118,16 @@ def _raisers(tree: ast.Module) -> "set[str]":
             continue
         a = f.args
         params = MESSAGE_PARAMS & {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs}
+        if params and REFUSERS.search(f.name):
+            out.add(f.name)
         for n in ast.walk(f):
             e = n.exc if isinstance(n, ast.Raise) else n.value if isinstance(n, ast.Return) else None
-            if isinstance(e, ast.Call) and ERRORS.search(_name(e.func)):
+            if isinstance(e, ast.Call) and (isinstance(n, ast.Raise) or REFUSALS.search(_name(e.func))):
+                said = _parts(e)
+            elif isinstance(e, ast.Call) and CLASS.search(_name(e.func)):
                 said = e.args
             elif isinstance(n, ast.Return) and e is not None:
-                said = [v for d in ast.walk(e) if isinstance(d, ast.Dict) for k, v in zip(d.keys, d.values) if isinstance(k, ast.Constant) and k.value in ANSWER_KEYS]
+                said = [v for d in ast.walk(e) if isinstance(d, ast.Dict) for k, v in zip(d.keys, d.values, strict=True) if isinstance(k, ast.Constant) and k.value in ANSWER_KEYS]
             else:
                 continue
             if any(isinstance(x, ast.Name) and x.id in params for v in said for x in ast.walk(v)):
@@ -114,20 +136,27 @@ def _raisers(tree: ast.Module) -> "set[str]":
 
 
 def _said(nodes: "list[ast.expr]") -> str:
-    """The sentences among these expressions."""
-    return " | ".join(w for w in (wording(a) for a in nodes) if _sentence(w))
+    """The worded ones among these expressions."""
+    return " | ".join(w for w in (wording(a) for a in nodes) if _has_words(w))
+
+
+def _parts(node: "ast.Call | ast.Tuple") -> "list[ast.expr]":
+    """The arguments of a call, by position and by name, or the parts of a tuple."""
+    return [*node.args, *(k.value for k in node.keywords)] if isinstance(node, ast.Call) else node.elts
 
 
 def _is_status(node: ast.AST) -> bool:
+    if isinstance(node, ast.IfExp):
+        return _is_status(node.body) or _is_status(node.orelse)
     return isinstance(node, ast.Constant) and type(node.value) is int and node.value in STATUSES or isinstance(node, ast.Attribute) and node.attr in STATUS_NAMES
 
 
 def _answer(node: ast.AST) -> str:
-    """The sentence of a refusal answered without a raise, or ""."""
+    """The words of a refusal answered without a raise, or ""."""
     if isinstance(node, ast.Dict):
-        return _said([v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value in ANSWER_KEYS])
+        return _said([v for k, v in zip(node.keys, node.values, strict=True) if isinstance(k, ast.Constant) and k.value in ANSWER_KEYS])
     if isinstance(node, (ast.Call, ast.Tuple)):
-        parts = [*node.args, *(k.value for k in node.keywords)] if isinstance(node, ast.Call) else node.elts
+        parts = _parts(node)
         if any(_is_status(x) for x in parts):
             return _said(parts)
     return ""
@@ -162,18 +191,43 @@ def _reached(nodes: "list[ast.expr]", made: "dict[str, set[str]]") -> "set[str]"
 def _refused_with(n: ast.AST, raisers: "set[str]") -> "list[ast.expr]":
     """What this node refuses with: the arguments of a raise, of a raiser or of a 4xx answer, and the values under "error" or "refused"."""
     if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call):
-        return n.exc.args
+        return _parts(n.exc)
     if isinstance(n, ast.Dict):
-        return [v for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value in ANSWER_KEYS]
+        return [v for k, v in zip(n.keys, n.values, strict=True) if isinstance(k, ast.Constant) and k.value in ANSWER_KEYS]
     if isinstance(n, (ast.Call, ast.Tuple)):
-        parts = [*n.args, *(k.value for k in n.keywords)] if isinstance(n, ast.Call) else n.elts
+        parts = _parts(n)
         if isinstance(n, ast.Call) and _name(n.func) in raisers or any(_is_status(x) for x in parts):
             return parts
     return []
 
 
+def _put(n: ast.AST) -> "tuple[list[ast.expr], ast.expr | None]":
+    """The targets a statement puts a value into, and the value: an assignment, a loop, an append or an extend."""
+    if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+        return (n.targets if isinstance(n, ast.Assign) else [n.target]), n.value
+    if isinstance(n, ast.For):
+        return [n.target], n.iter
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("append", "extend") and isinstance(n.func.value, ast.Name) and n.args:
+        return [n.func.value], n.args[0]
+    return [], None
+
+
+def _names(nodes: "list[ast.expr]") -> "set[str]":
+    return {x.id for n in nodes for x in ast.walk(n) if isinstance(x, ast.Name)}
+
+
+def _said_names(f: "ast.FunctionDef | ast.AsyncFunctionDef", raisers: "set[str]") -> "set[str]":
+    """The local names a function refuses with (or returns, where it judges), and the names their words are put together from."""
+    nodes, judges = list(ast.walk(f)), JUDGES.search(f.name)
+    out = set().union(*(_names(_refused_with(n, raisers)) for n in nodes), *(_names([n.value]) for n in nodes if judges and isinstance(n, (ast.Return, ast.Yield)) and n.value is not None))
+    puts = [(_names(to), _names([value])) for to, value in map(_put, nodes) if value is not None and _has_words(wording(value))]
+    while new := set().union(*(value for to, value in puts if to & out)) - out:
+        out |= new
+    return out
+
+
 def _sources(trees: "list[ast.Module]", raisers: "set[str]") -> "set[str]":
-    """The functions whose result reaches a refusal, and the functions those return (one call further): their sentences are refusal words."""
+    """The functions whose result reaches a refusal, and the functions those return (one call further): what they return is refusal words."""
     out: set[str] = set()
     returns: dict[str, set[str]] = {}
     for f in (f for t in trees for f in ast.walk(t) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))):
@@ -188,57 +242,75 @@ def _sources(trees: "list[ast.Module]", raisers: "set[str]") -> "set[str]":
     return out.union(*(returns.get(name, set()) for name in out))
 
 
-def _sites_in(path: str, tree: ast.Module, raisers: "set[str]", sources: "set[str]") -> "list[Site]":
+def _sites_in(path: str, tree: ast.Module, raisers: "set[str]", sources: "set[str]", constants: "set[str]") -> "list[Site]":
     out: list[Site] = []
 
     def add(node: ast.AST, scope: "list[str]", kind: str, words: str) -> None:
         out.append(Site(path, ".".join(scope) or "<module>", kind, words, node.lineno, node.end_lineno or node.lineno))
 
-    def walk(node: ast.AST, scope: "list[str]") -> None:
+    def feeds(scope: "list[str]", words: str) -> bool:
+        """Is what this function returns or collects a part of a refusal?"""
+        return bool(scope) and (_has_words(words) if JUDGES.search(scope[-1]) or scope[0] == "check" else scope[-1] in sources and _phrase(words))
+
+    def walk(node: ast.AST, scope: "list[str]", names: "set[str]") -> None:
         for ch in ast.iter_child_nodes(node):
-            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                walk(ch, scope + [ch.name])
+            if isinstance(ch, ast.ClassDef):
+                walk(ch, scope + [ch.name], names)
                 continue
-            if isinstance(ch, ast.Raise) and isinstance(ch.exc, ast.Call) and (_name(ch.exc.func) in REFUSALS or _said(ch.exc.args)):
-                add(ch, scope, "raise", " | ".join(wording(a) for a in ch.exc.args))
+            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                walk(ch, scope + [ch.name], names | _said_names(ch, raisers))
                 continue
-            if isinstance(ch, ast.Call) and _name(ch.func) in BUILDERS:
-                add(ch, scope, "refused", " | ".join(wording(a) for a in ch.args))
+            if isinstance(ch, ast.Raise) and isinstance(ch.exc, ast.Call) and (REFUSALS.search(_name(ch.exc.func)) or _said(_parts(ch.exc))):
+                add(ch, scope, "raise", " | ".join(wording(a) for a in _parts(ch.exc)))
                 continue
-            if isinstance(ch, (ast.Constant, ast.JoinedStr, ast.BinOp)) and wording(ch).startswith("Refused") and not isinstance(node, ast.Expr):
+            if isinstance(ch, ast.Call) and REFUSALS.search(_name(ch.func)) and _said(_parts(ch)):
+                add(ch, scope, "refused", " | ".join(wording(a) for a in _parts(ch)))
+                continue
+            if isinstance(ch, (ast.Constant, ast.JoinedStr, ast.BinOp)) and OPENS.match(wording(ch)) and not isinstance(node, ast.Expr):
                 add(ch, scope, "refused", wording(ch))
                 continue
-            if isinstance(ch, ast.Call) and _name(ch.func) in raisers and _said(ch.args):
-                add(ch, scope, "helper", " | ".join(wording(a) for a in ch.args))
+            if isinstance(ch, ast.Call) and _name(ch.func) in raisers and _said(_parts(ch)):
+                add(ch, scope, "helper", " | ".join(wording(a) for a in _parts(ch)))
                 continue
             if _answer(ch):
                 add(ch, scope, "answer", _answer(ch))
                 continue
-            if scope and isinstance(ch, ast.Return) and ch.value is not None and (JUDGES.search(scope[-1]) or scope[-1] in sources) and _sentence(wording(ch.value)) and not wording(ch.value).startswith("Refused"):
+            if isinstance(ch, (ast.Return, ast.Yield)) and ch.value is not None and feeds(scope, wording(ch.value)) and not OPENS.match(wording(ch.value)):
                 add(ch, scope, "words", wording(ch.value))
                 continue
             if isinstance(ch, ast.Call) and isinstance(ch.func, (ast.Name, ast.Attribute)) and _name(ch.func) in ("add", "append") and ch.args and path.startswith(("model/", "waits/")):
-                said = " | ".join(w for w in (wording(a) for a in ch.args) if _sentence(w))
-                if said and scope and (JUDGES.search(scope[-1]) or scope[-1] in sources or scope[0] == "check"):
+                said = _said(ch.args)
+                if feeds(scope, said):
                     add(ch, scope, "words", said)
                     continue
             if not scope and isinstance(ch, (ast.Assign, ast.AnnAssign)):
                 targets = ch.targets if isinstance(ch, ast.Assign) else [ch.target]
-                if any(CONSTANTS.search(_name(t)) for t in targets) and ch.value is not None and _sentence(wording(ch.value)):
-                    add(ch, scope, "words", wording(ch.value))
+                w = wording(ch.value)
+                if any((path, _name(t)) in ELSEWHERE for t in targets):
                     continue
-            walk(ch, scope)
+                if any(CONSTANTS.search(_name(t)) and _has_words(w) or _name(t) in constants and _phrase(w) for t in targets):
+                    add(ch, scope, "words", w)
+                    continue
+            to, value = _put(ch)
+            if value is not None and _names(to) & names and _phrase(wording(value)):
+                add(value, scope, "words", wording(value))
+                if not isinstance(ch, ast.For):
+                    continue
+                ch = ast.Module(body=[*ch.body, *ch.orelse], type_ignores=[])
+            walk(ch, scope, names)
 
-    walk(tree, [])
+    walk(tree, [], set())
     return out
 
 
 def sites(root: pathlib.Path = ROOT) -> "list[Site]":
     """Every refusal site of the package, in path and source order."""
-    trees = {p.relative_to(root / "stackshot").as_posix(): ast.parse(p.read_text(encoding="utf-8")) for area in AREAS for p in sorted((root / "stackshot" / area).rglob("*.py"))}
+    found = [p for a in (root / "stackshot" / area for area in AREAS) for p in ([a] if a.suffix == ".py" else sorted(a.rglob("*.py")))]
+    trees = {p.relative_to(root / "stackshot").as_posix(): ast.parse(p.read_text(encoding="utf-8")) for p in found}
     raisers = set().union(*(_raisers(t) for t in trees.values()))
     sources = _sources(list(trees.values()), raisers)
+    constants = {n for t in trees.values() for f in ast.walk(t) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in _said_names(f, raisers) if n.isupper()}
     out: list[Site] = []
     for path, tree in trees.items():
-        out += _sites_in(path, tree, raisers, sources)
+        out += _sites_in(path, tree, raisers, sources, constants)
     return sorted(out, key=lambda s: (s.path, s.first))

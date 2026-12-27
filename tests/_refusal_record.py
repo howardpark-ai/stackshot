@@ -1,4 +1,5 @@
-"""tests/_refusal_record.py: runs one refusal case on the real code and notes which refusal sites it went through (tests/refusal_golden_scenario.py)."""
+"""tests/_refusal_record.py: runs one refusal case on the real code and keeps what it gave: the text, the write guards' whole verdict, and the refusal sites it went through
+(tests/refusal_golden_scenario.py)."""
 from __future__ import annotations
 
 import datetime
@@ -21,14 +22,18 @@ def public(text: str) -> str:
     return re.sub(r"\b([A-Za-z][\w-]*)#(\d+)", r"<\1 item \2>", text)
 
 
+BROKEN = object()      # what a case that broke gives back
+
+
 class Recorder:
-    def __init__(self, tmp: str, zone_offset: float) -> None:
-        self.tmp, self.offset = tmp, zone_offset
-        self.sites = _rs.sites()
+    def __init__(self, tmp: str, zone_offset: float, trace: bool = True) -> None:
+        self.tmp, self.offset, self.trace = tmp, zone_offset, trace
+        self.sites = _rs.sites() if trace else []
         self.files: dict[str, set[int]] = {}
         for s in self.sites:
             self.files.setdefault(ROOT + s.path, set()).update(range(s.first, s.last + 1))
         self.texts: dict[str, str] = {}
+        self.rules: dict[str, dict[str, Any]] = {}      # rule → case → the verdict of the write guards
         self.reached: dict[int, list[str]] = {}
         self.failed: list[str] = []
         self._hits: set[tuple[str, int]] = set()
@@ -62,34 +67,66 @@ class Recorder:
             text = re.sub(r"\b\d+ days out\b", "<n> days out", text)      # counted from the clock's hour, not the date
         return public(text)
 
+    def _run(self, name: str, fn: Callable[[], Any]) -> Any:
+        """What `fn` gives back, or the message of the refusal it raises; BROKEN when it raises anything else."""
+        self._hits = set()
+        old, old_thread = sys.gettrace(), threading.gettrace()
+        if self.trace:
+            sys.settrace(self._trace)
+            threading.settrace(self._trace)
+        try:
+            return fn()
+        except BaseException as e:  # noqa: BLE001  — a refusal is raised; anything else is a broken case
+            if any(k.__name__ == "ToolError" or k.__module__.startswith("stackshot.") and _rs.REFUSALS.search(k.__name__) for k in type(e).__mro__):
+                return str(e)
+            return self._fail(name, f"{type(e).__name__}: {e}\n{''.join(traceback.format_tb(e.__traceback__)[-3:])}")
+        finally:
+            if self.trace:
+                sys.settrace(old)
+                threading.settrace(old_thread)
+
+    def _fail(self, name: str, why: str) -> Any:
+        self.failed.append(name)
+        print(f"FAIL case {name}: {why}")
+        return BROKEN
+
+    def _reach(self, name: str, text: str) -> None:
+        for i, s in enumerate(self.sites):
+            if self._went_through(s, text):
+                self.reached.setdefault(i, []).append(name)
+
     def case(self, name: str, fn: Callable[[], Any], near: bool = False) -> None:
         """Run `fn` (a call into the product code with made-up input) and keep the refusal it gives: the message of the refusal it raises, or the sentence(s) it returns."""
         if name in self.texts or name in self.failed:
             raise SystemExit(f"two refusal cases are called {name}")
-        self._hits = set()
-        old, old_thread = sys.gettrace(), threading.gettrace()
-        sys.settrace(self._trace)
-        threading.settrace(self._trace)
-        try:
-            out = fn()
-        except BaseException as e:  # noqa: BLE001  — a refusal is raised; anything else is a broken case
-            if not any(k.__name__ in _rs.REFUSALS for k in type(e).__mro__):
-                self.failed.append(name)
-                print(f"FAIL case {name}: {type(e).__name__}: {e}\n{''.join(traceback.format_tb(e.__traceback__)[-3:])}")
-                return
-            out = str(e)
-        finally:
-            sys.settrace(old)
-            threading.settrace(old_thread)
+        out = self._run(name, fn)
+        if out is BROKEN:
+            return
         text = _said(out)
         if not text:
-            self.failed.append(name)
-            print(f"FAIL case {name}: nothing was refused (got {out!r:.300})")
+            self._fail(name, f"nothing was refused (got {out!r:.300})")
             return
         self.texts[name] = self._normal(text, near)
-        for i, s in enumerate(self.sites):
-            if self._went_through(s, text):
-                self.reached.setdefault(i, []).append(name)
+        self._reach(name, text)
+
+    def rule(self, rule: str, name: str, fn: Callable[[], Any], refused: bool) -> None:
+        """Run the write guards on one made-up write (`fn` gives back what `check` does: its problems and the broad wait words) and keep the whole verdict: each problem with its key and field, in order,
+        or "accepted". `refused` is what the case is there to show: `rule` refuses this write, or no rule does."""
+        cases = self.rules.setdefault(rule, {})
+        full = f"{rule}: {name}"
+        if name in cases or full in self.failed:
+            raise SystemExit(f"two cases are called {full}")
+        out = self._run(full, fn)
+        if out is BROKEN:
+            return
+        problems, broad = out
+        keys = [p.key for p in problems]
+        if (rule not in keys) if refused else keys:
+            self._fail(full, f"wanted {'a refusal by ' + rule if refused else 'no refusal'}, got {[(p.key, p.text) for p in problems]}")
+            return
+        said = [f"{p.key}{f' ({p.field})' if p.field else ''}: {p.text}" for p in problems]
+        cases[name] = [self._normal(x, False) for x in said or ["accepted"]] + ([f"broad words: {', '.join(broad)}"] if broad else [])
+        self._reach(full, "\n".join(said))
 
     def _went_through(self, s: "_rs.Site", text: str) -> bool:
         chunks = [c for c in re.split(r"[{}|]|\n", s.words) if len(c.strip()) >= 6]
