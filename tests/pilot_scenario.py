@@ -11,28 +11,20 @@ delivered. The router's holding is switched off here (router_live.holds), so a n
 router_live_scenario covers the holding itself.
 
     tests/run-suite pilot        → exit 0 / 1"""
-import json, os, re, sys, time, pathlib, tempfile, logging, datetime, threading
+import json, os, re, sys, time, pathlib, logging, datetime, threading
 BID_A = 9189
 BID_B = 9190
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="pilottest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
 toml = toml.replace('pattern_review = "off"', 'pattern_review = "shadow"', 1)      # this suite reads the findings log, which only a pattern review other than off keeps
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml   # a lane record in the temp dir (the example has none)
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml   # and a limit watch
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
 toml, n = re.subn(r"(?m)^tell_owner = true", "tell_owner = false", toml); assert n == 1   # the owner's notice of another session's change has its own section at the end; the checks before it count pushes without it
 toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1   # [model] guards off: this suite is about the notices, its ~280 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the notices, its writes replace next wholesale (a step that leaves next unmarked reads as dropped); the checklist has its own suite: checklist
 toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1      # the anchors here are Gmail and Drive: the hub delivers those only to a personal board
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")   # the session and machine state is a fixture under fleet/
+_env.write(tmp, toml, prefixes=True, require_marks=False, rulebook=False, rules=False)   # never the host's sala store (session links off); the fixtures' subjects; this suite is about the notices, its writes replace next wholesale (a step that leaves next unmarked reads as dropped); the checklist has its own suite: checklist; the session and machine state is a fixture under fleet/
 S, A, B, X = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "sala"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text(json.dumps({S: {"name": "work-osprey", "machine": "a", "url": "", "seen": "x"}, A: {"name": "work-osprey-main", "machine": "a", "url": "", "seen": "x"},
@@ -95,9 +87,9 @@ hub.bindings = core.load_bindings()
 ev = lambda anc, who, text: hub.event(anc, {"title": f"L {anc[:6]}", "who": who, "text": text, "url": "https://u/x", "ts": "1"}, kind="slack" if anc.startswith("slack") else "gmail" if anc.startswith("gmail") else "drive")
 ev("gmail:1111111111111111", "Dana", "hello there"); ev("slack:C0000000001", "Eve", "channel talk"); ev("slack:C0000000002", "Bob", "beta talk"); ev("drive:AAAAAAAAAAAAAAAAAAAAAAAAA", "Dana", 'changed "doc"')
 check("four deliveries", len(out) == 4, out)
-m = re.search(r" — for work-osprey-main · notice ([0-9a-f]{6})$", out[0][1]); check("pilot notice carries target and id", out[0][0] == S and bool(m), out[0])
-check("project-wide target", out[1][0] == S and re.search(r" — project-wide · notice [0-9a-f]{6}$", out[1][1]), out[1])
-check("beta's notice text carries its target and id like any project's", out[2][0] == B and re.fullmatch(r'\[anchor\] Slack L slack:: new message from Bob: "beta talk" → https://u/x — project-wide · notice [0-9a-f]{6}', out[2][1]), out[2])
+m = re.search(r" — for work-osprey-main · notice ([0-9a-f]{12})$", out[0][1]); check("pilot notice carries target and id", out[0][0] == S and bool(m), out[0])
+check("project-wide target", out[1][0] == S and re.search(r" — project-wide · notice [0-9a-f]{12}$", out[1][1]), out[1])
+check("beta's notice text carries its target and id like any project's", out[2][0] == B and re.fullmatch(r'\[anchor\] Slack L slack:: new message from Bob: "beta talk" → https://u/x — project-wide · notice [0-9a-f]{12}', out[2][1]), out[2])
 nid = m.group(1) if m else ""
 c = routing.counts(["projects/alpha", "projects/alpha/sub"]); check("pilot counts: 3 in, 3 pending", (c["in"], c["pending"], c["passed"]) == (3, 3, 0), c)
 c = routing.counts(["projects/beta"]); check("beta counts: 1 in, 1 pending (a one-session page is the router's like the rest)", (c["in"], c["pending"]) == (1, 1), c)
@@ -108,7 +100,7 @@ from stackshot.web.routes import client_api as _rt_client
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc, recycle as recycle_svc
-from stackshot.service import released as released_svc
+from stackshot.service import released as released_svc, released_live as rlive_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import page_debt as _page_debt_svc
@@ -123,7 +115,6 @@ from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.model import decision_gates as _dg
-from stackshot.service import migrations as migsvc
 from stackshot.service import checks as checks_svc
 from stackshot.service import wakes as wakes_svc
 from stackshot.service import runner as runner_svc
@@ -149,7 +140,7 @@ def setwk_(m, w):
     if "until" in m: m["until"] = w
     else: m["wake"] = w
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 PRESENT = [True]    # a front agent Oliver is typing to now: the gate sends; the held case has its own check (front_quiet_scenario)
 _real_verdict = telling.front_verdict
 telling.front_verdict = lambda gid, owner, kind: ("send", "") if PRESENT[0] else _real_verdict(gid, owner, kind)
@@ -183,7 +174,7 @@ def wait_push(n):
 res = _update_svc._update("a1", next="call the vendor", sender="work-osprey-main")
 check("agent told it was charged to the keeper", "charged to the keeper work-osprey" in res and "[nag]" not in res, res)
 owed = _web_page_debts._owed_load(); check("ledger: the keeper owes projects/alpha", list(owed.get("projects/alpha", {})) == [S], owed)
-p = wait_push(1); check("keeper notified of the board write", len(p) == 1 and p[0][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — the page update is yours as its keeper · notice [0-9a-f]{6}$", p[0][1])
+p = wait_push(1); check("keeper notified of the board write", len(p) == 1 and p[0][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — the page update is yours as its keeper · notice [0-9a-f]{12}$", p[0][1])
       and "#task-" not in p[0][1], p)
 check("board write in the routing log", any(x["kind"] == "board" and x["pilot"] for x in routing.read("projects/alpha")))
 res = _update_svc._update("a1", next="keeper edits", sender="work-osprey"); check("the keeper's own write is not relayed", "charged to the keeper" not in res and len(wait_push(1)) == 1, res)
@@ -854,7 +845,7 @@ check("item rows: nothing expands inline on the project page or the board: no de
       and "It lives here" not in _ns_a and '<li class="irow hrow" id="task-a-60" data-st="you">' in _ns_a)
 # the home page's folds: only Your move open, every other fold closed, each with its own key (the defaults are Your move open, every other fold closed; a stored choice wins, tests/fold_memory_scenario.py)
 _top = re.findall(r'<section id="([a-z-]+)"><details class="fold" data-fold="([a-z-]+)"( open)?><summary><h2[ >]', qh)
-check("top sections: Your move and Queued for release are open by default, Agents at work and Waiting closed, each keyed by its own id; Machines and the Anchor hub sit in the panel; For you is hidden (ui_render._SHOW_FOR_YOU)",
+check("top sections: Your move and Queued for release are open by default, Agents at work and Waiting closed, each keyed by its own id; Machines and the Anchor hub sit in the panel; there is no For you section",
       all(a == b for a, b, _o in _top) and [(a, o) for a, _b, o in _top if a not in ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")] == [("your-move", " open"), ("agents-at-work", ""), ("queued-release", " open"), ("waiting-list", "")]
       and "for-you" not in {a for a, _b, _o in _top} and len({b for _a, b, _o in _top}) == len(_top), _top)
 check("top sections: the side panel's sections render open (Machines, Runners, Anchor hub when there are receivers, Audit, and Projects), each keyed by its own id; the main column's fold state is as in the board item",
@@ -867,7 +858,7 @@ check("top sections: the heading is the summary, the old plain h2 is gone, no fo
 _mn = qh[qh.find('<main id="top">'):qh.find("</main>")]; _pn = qh[qh.find('<aside id="panel"'):qh.find("</aside>")]
 check("panel: one aside after the main column holds Machines, and none of it is in the main column",
       qh.count('<aside id="panel"') == 1 and qh.find("</main>") < qh.find('<aside id="panel"') and '<section id="machines">' in _pn and all(x not in _mn for x in ('id="machines"', 'id="runners"', 'id="anchorhub"')), _pn[:300])
-check("panel: the main column starts at the counts, then the four lists (For you is hidden), right after the title bar, with no For you section or jump link left",
+check("panel: the main column starts at the counts, then the four lists (no For you), right after the title bar, with no For you section or jump link left",
       re.findall(r'<(?:section|nav)\b[^>]*?\bid="([a-z-]+)"', _mn)[:6] == ["counts", "your-move", "agents-at-work", "queued-release", "waiting-list"] and "for-you" not in _mn and "For you" not in _mn and "#for-you" not in qh[qh.find("<body"):],
       re.findall(r'<(?:section|nav)\b[^>]*?\bid="([a-z-]+)"', _mn)[:8])
 check("panel: pinned on load: the body is rendered with panel-pin, the title bar's button expanded with 'Hide summary panel', the panel, edge and scrim in the markup",
@@ -1409,30 +1400,6 @@ check("session-start line: held counted in open and in the list the model puts t
 check("session-start line: the same words when none is on hold, and nothing about holds", re.fullmatch(r"Board: \d+ open \(\d+ your move, \d+ on agents, \d+ waiting\), \d+ completed in 14d(?: · \d+ stale)?\.", bq.brief().splitlines()[0])
       and "on hold" not in bq.brief(), bq.brief())
 
-# the start-time migration: legacy status on_hold files are read as held before it and rewritten as open + hold by it, clocks untouched
-for i_, w_ in ((91, D(3)), (92, "")):
-    d_ = {"id": str(i_), "subject": f"[home] legacy {i_}", "description": "Held the old way.", "status": "on_hold",
-          "metadata": {"owner": B, "project": "projects/beta", "needs": "external", **({"wake": w_} if w_ else {})}, "updated": 1234.0, "state_updated": 1200.0}
-    (T / f"store/a/{i_}.json").write_text(json.dumps(d_))
-check("legacy: before the migration, _load reads it as open + hold", _service_store._load("a91")["status"] == "open" and _service_store._load("a91")["metadata"].get("hold") is True
-      and json.loads((T / "store/a/91.json").read_text())["status"] == "on_hold")
-check("legacy: before the migration, its wake is on the minute loop's list", "a91" in [g for g, *_ in wakes_svc.wake_rows()])
-bl_ = ui_render.Board(str(T / "store"))
-check("legacy: before the migration, the board draws it held, never on others", {"a91", "a92"} <= {r["gid"] for r in bl_.held} and not {"a91", "a92"} & {r["gid"] for r in bl_.n_relay})
-check("legacy: before the migration, the brief tool lists it on hold", "a91 [open · parked]" in _wt_brief.stackshot_brief().partition("\n\nParked (")[2])
-_err = io.StringIO()
-with contextlib.redirect_stderr(_err):
-    mig = migsvc.migrate_holds()
-l91, l92 = rd("a91"), rd("a92")
-check("migration: every legacy item rewritten as open + hold, its wake kept, its other fields as they were", mig == ["a91", "a92"]
-      and l91["status"] == l92["status"] == "open" and hd_(l91["metadata"]) is True and hd_(l92["metadata"]) is True
-      and wk_(l91["metadata"]) == D(3) and "wake" not in l92["metadata"] and l91["metadata"].get("needs") == "external", (mig, l91, l92))
-check("migration: neither clock moves", (l91["updated"], l91["state_updated"], l92["updated"], l92["state_updated"]) == (1234.0, 1200.0, 1234.0, 1200.0), (l91, l92))
-check("migration: one stderr line per item", _err.getvalue().count("migrate: ") == 2
-      and f"migrate: a91 status on_hold → open + metadata.hold (wake {D(3)}), clocks unchanged — [home] legacy 91" in _err.getvalue()
-      and "migrate: a92 status on_hold → open + metadata.hold (wake none), clocks unchanged" in _err.getvalue(), _err.getvalue())
-check("migration: a second run finds nothing", migsvc.migrate_holds() == [])
-
 # ---- 16b. a wake alone is no hold (items kept showing while their work was live). hold=true parks, as before; a wake without it leaves the item in its lane,
 # and at its moment the owner and the sessions in its needs are told once and the wake goes. An item that needs decision is never on hold.
 for i in (30, 25, 34, 31, 35, 36, 37): item(i, "projects/beta", B)
@@ -1662,27 +1629,27 @@ res = _update_svc._update(g8, priority="p3", sender="home-beta"); check("options
 res = _update_svc._update(g8, options=[dict(OA, label="Acme"), dict(OB, label="Bolt")], sender="home-beta")
 check("options: a Recommend part that does not name the recommended label → a reply note, accepted", "(note: the ask's Recommend part does not name the recommended option, “Acme”" in res and rd(g8)["metadata"]["options"][0]["label"] == "Acme", res)
 res = _update_svc._update(g8, options=[OA, OB], sender="home-beta"); check("options: …naming it ends the note", "(note: the ask's Recommend" not in res, res)
-# option labels and the ask line name who acts; a bare you/I/me/my gets a reply note, never a refusal
-YOU_OPTS = [{"label": "Flag, you approve", "line": "Flag it; Oliver approves it.", "recommended": True}, {"label": "Oliver decides", "line": "Hold until Oliver answers.", "recommended": False}]
+# option labels and the ask line name who acts; a bare you/I/me/my gets a reply note, never a refusal. The member asked is never the named subject of an option
+YOU_OPTS = [{"label": "Flag, you approve", "line": "Flag it; Pat approves it.", "recommended": True}, {"label": "Pat decides", "line": "Hold until Pat answers.", "recommended": False}]
 YOU_ASK = "Decide: flag or hold · Recommend: Flag, you approve · Stakes: a day either way · By: no date"
-NAMED_ASK = "Decide: flag or hold · Recommend: Flag, Oliver approves · Stakes: a day either way · By: no date"
+NAMED_ASK = "Decide: flag or hold · Recommend: Flag, Pat approves · Stakes: a day either way · By: no date"
 res = mk(needs="decision", ask=NAMED_ASK, options=YOU_OPTS); gy = gid_of(res)
 check("actor: a create whose option label says \"you\" succeeds and the reply notes that label, once",
       "created" in res and rd(gy)["metadata"]["options"][0]["label"] == "Flag, you approve" and res.count("name who acts") == 1
       and "(note: option “Flag, you approve” says “you”: name who acts" in res, res)
-res = mk(needs="decision", ask=YOU_ASK, options=[dict(YOU_OPTS[0], label="Flag, Oliver approves"), YOU_OPTS[1]]); gy2 = gid_of(res)
+res = mk(needs="decision", ask=YOU_ASK, options=[dict(YOU_OPTS[0], label="Flag, Pat approves"), YOU_OPTS[1]]); gy2 = gid_of(res)
 check("actor: …and an ask line that says \"you\" is noted the same way, the item still created",
       "created" in res and rd(gy2)["metadata"]["ask"] == YOU_ASK and "(note: the ask line says “you”: name who acts" in res and "(note: option" not in res, res)
-res = mk(needs="decision", ask=NAMED_ASK, options=[dict(YOU_OPTS[0], label="Flag, Oliver approves"), YOU_OPTS[1]])
+res = mk(needs="decision", ask=NAMED_ASK, options=[dict(YOU_OPTS[0], label="Flag, Pat approves"), YOU_OPTS[1]])
 check("actor: labels and an ask that name who acts get no note", "created" in res and "name who acts" not in res, res)
-res = mk(needs="decision", ask="Decide: reply “I agree” or not · Recommend: Say, say `my call` · Stakes: none · By: no date", options=[dict(YOU_OPTS[0], label="Say \"you\" back"), dict(YOU_OPTS[1], label="Oliver decides, i.e. now")])
+res = mk(needs="decision", ask="Decide: reply “I agree” or not · Recommend: Say, say `my call` · Stakes: none · By: no date", options=[dict(YOU_OPTS[0], label="Say \"you\" back"), dict(YOU_OPTS[1], label="Pat decides, i.e. now")])
 check("actor: you/I inside quotes or backticks, and \"i.e.\", are not noted", "created" in res and "name who acts" not in res, res)
 res = _update_svc._update(gy2, ask=NAMED_ASK, options=YOU_OPTS, sender="home-beta")
 check("actor: an update that sets options with a \"you\" label notes it, and the write goes through",
       "Refused" not in res and rd(gy2)["metadata"]["options"][0]["label"] == "Flag, you approve" and "(note: option “Flag, you approve” says “you”" in res, res)
 res = _update_svc._update(gy2, ask=YOU_ASK.replace("you approve", "I will approve"), sender="home-beta")
 check("actor: an update that sets only the ask notes the ask line and not the stored labels", "(note: the ask line says “I”" in res and "(note: option" not in res, res)
-res = _update_svc._update(gy2, ask=NAMED_ASK, options=[dict(YOU_OPTS[0], label="Flag, Oliver approves"), YOU_OPTS[1]], sender="home-beta")
+res = _update_svc._update(gy2, ask=NAMED_ASK, options=[dict(YOU_OPTS[0], label="Flag, Pat approves"), YOU_OPTS[1]], sender="home-beta")
 check("actor: …naming who acts ends the note", "name who acts" not in res and "Refused" not in res, res)
 # option lines and the wider word list (we/our/us): the same reply note, never a refusal; quoted words, whole-word matching, the abbreviation
 def opt_pair(label, line):
@@ -1691,7 +1658,7 @@ def actor_hits(label, line):
     return _dg._actor_note({"options": opt_pair(label, line)}, ask=False)
 res = actor_hits("I unpublish", "you click Unpublish")
 check("actor: the real case (label \"I unpublish\", line \"you click Unpublish\") is noted once for that option, with an example",
-      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and f"\u201c{_own_members.first_name()} unpublishes\u201d instead of \u201cI unpublish\u201d" in res, res)
+      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and "\u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d" in res and f"leave the subject out when it is {_own_members.first_name()}" in res, res)
 res = actor_hits("Pat unpublishes", "you click Unpublish")
 check("actor: a named label with a \"you\" line is noted as the option's line", "the line of option \u201cPat unpublishes\u201d says \u201cyou\u201d: name who acts" in res, res)
 for word in ["I", "I'm", "I'll", "I've", "me", "my", "mine", "myself", "we", "we'll", "our", "ours", "us", "you", "your", "yours", "you'll", "yourself"]:
@@ -1718,7 +1685,7 @@ res = _dg._actor_note({"options": opt_pair("I a", "you b") + [{"label": "Third: 
 check("actor: the module holds the word-list names", all(hasattr(_dg, n) for n in ("_OPT_PRONOUN_RX", "_ACTOR_EXAMPLE", "_PRONOUN_HEAD", "_PRONOUN_TAIL")), "")
 check("actor: at most three option notes, one per option", res.count("name who acts") == 3, res)
 res = _dg._actor_note({"ask": "Decide: do you ship it", "options": opt_pair("I a", "you b") + [{"label": "Third: me", "line": "x"}, {"label": "Fourth: my", "line": "y"}]})
-check("actor: three option notes fill the cap and the ask-line note still comes after them", res.count("name who acts") == 4 and res.rstrip().endswith("name who acts, e.g. " + f"\u201c{_own_members.first_name()} unpublishes\u201d instead of \u201cI unpublish\u201d.)") and "the ask line says \u201cyou\u201d" in res.split("\n")[-1], res)
+check("actor: three option notes fill the cap and the ask-line note still comes after them", res.count("name who acts") == 4 and res.rstrip().endswith("e.g. \u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d.)") and "the ask line says \u201cyou\u201d" in res.split("\n")[-1], res)
 res = actor_hits("", "you click Unpublish")
 check("actor: an option with an empty label is named by its place, not by empty quotes", "the line of option 1 says \u201cyou\u201d" in res and "\u201c\u201d" not in res, res)
 res = mk(needs="decision", ask=NAMED_ASK, options=opt_pair("Flag", "you approve it, we wait")); gl = gid_of(res)
@@ -1729,15 +1696,17 @@ check("actor: …and naming who acts in the line ends the note", "name who acts"
 res = _update_svc._update(gl, options=opt_pair("Flag", "we approve it"), ask="Decide: flag or hold \u00b7 Recommend: the slim one \u00b7 Stakes: a day either way \u00b7 By: no date", sender="home-beta")
 check("actor: the Recommend-part note still works beside the actor note",
       "(note: the ask's Recommend part does not name the recommended option" in res and "(note: the line of option" in res and "Refused" not in res, res)
-check("actor: the options parameter, which both tools carry, carries the option rule", "Name who acts in every option, label and line" in _wt_text._T.param("OPTIONS") and "a role" in _wt_text._T.param("OPTIONS"), "")
+OPTION_TEXT = _wt_text._T.param("OPTIONS")
+check("actor: the options parameter, which both tools carry, says what happens, names others who act and never the member asked, and names an account by service and sign-in",
+      all(s in OPTION_TEXT for s in ("says what happens", "anyone else who acts", "a role", "service and sign-in")) and "Name who acts in every option" not in OPTION_TEXT, OPTION_TEXT)
 # Korean first person in an option label or line (and the ask line): the same reply note, never a refusal; whole words only
 for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00", "\uc800\ud76c\uac00", "\ub098\ub294", "\ub098\ub3c4", "\ub098\ub97c", "\ub098\uc758", "\ub098\uc5d0\uac8c", "\uc800\uc5d0\uac8c", "\ub0b4\uac8c", "\uc6b0\ub9ac", "\ub098"]:
     lab = actor_hits("Pat \ub9cc\ub4e4\uae30", f"{word} \ub9cc\ub4e0\ub2e4")
     lab2 = actor_hits(f"{word} \ub9cc\ub4e0\ub2e4", "Pat builds it")
     check(f"actor ko: \"{word}\" is noted in a line and in a label", "name who acts" in lab and "name who acts" in lab2 and f"says \u201c{word}\u201d" in lab2, (lab, lab2))
 res = actor_hits("\ub0b4\uac00 \ub9cc\ub4e4\uae30", "Pat \ud655\uc778")
-check("actor ko: the real case (label \"\ub0b4\uac00 \ub9cc\ub4e4\uae30\") is noted once, with a Korean example naming the member",
-      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and f"\u201c{_own_members.first_name()} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
+check("actor ko: the real case (label \"\ub0b4\uac00 \ub9cc\ub4e4\uae30\") is noted once, with a Korean example that names no subject",
+      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and "\u201cweb-builder\uac00 \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
 check("actor ko: the ask line is read too, the we-words only in an option",
       "the ask line says \u201c\uc81c\uac00\u201d" in _dg._actor_note({"ask": "Decide: \uc81c\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []})
       and _dg._actor_note({"ask": "Decide: \uc6b0\ub9ac\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []}) == "" and "says \u201c\uc6b0\ub9ac\uac00\u201d" in actor_hits("Pat \ub9cc\ub4e4\uae30", "\uc6b0\ub9ac\uac00 \ub9cc\ub4e0\ub2e4"), "")
@@ -2829,7 +2798,7 @@ check("past the grace it moves", _page_debt_svc._pilot_fallback_tick() == 1)
 e = _web_page_debts._owed_load().get("projects/alpha", {}); p = wait_push(n0 + 1)
 check("re-marked to the keeper, dropped from the writer", list(e) == [S] and "moves" not in e[S] and e[S].get("settle") == "any", e)
 check("the keeper gets the board notice, saying who left it undone",
-      len(p) == n0 + 1 and p[-1][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — work-osprey-main left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{6}$", p[-1][1]), p[-1:])
+      len(p) == n0 + 1 and p[-1][0] == S and re.match(r"\[board\] a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 — work-osprey-main left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{12}$", p[-1][1]), p[-1:])
 check("and the routing log has the line, linked to the item page, never the card's store-id anchor",
       sum(1 for x in routing.read("projects/alpha") if x["kind"] == "board" and x.get("label") == "board a1" and x.get("url") == "https://stackshot.example.com/items/a1") >= 2
       and not any("#task-" in str(x.get("url")) for x in routing.read("projects/alpha")))
@@ -2848,16 +2817,16 @@ check("debt digest: three debts past the grace move in one tick; the keeper gets
       k == 3 and len(new) == 2 and len(mS) == 1 and len(mB) == 1, new)
 check("debt digest: the message counts them and lists each with its item, writer, link and notice id",
       mS and mS[0].startswith("[board] 2 page updates are yours as its keeper: their writers left them undone past 30 min.\n")
-      and re.search(r"^- a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 · notice [0-9a-f]{6}$", mS[0], re.M)
-      and re.search(r"^- a40 changed \(description\) by work-osprey-x — work · item 40 \(projects/alpha\) → https://stackshot\.example\.com/items/a40 · notice [0-9a-f]{6}$", mS[0], re.M), mS)
+      and re.search(r"^- a1 changed \(next\) by work-osprey-main — work · item 1 \(projects/alpha\) → https://stackshot\.example\.com/items/a1 · notice [0-9a-f]{12}$", mS[0], re.M)
+      and re.search(r"^- a40 changed \(description\) by work-osprey-x — work · item 40 \(projects/alpha\) → https://stackshot\.example\.com/items/a40 · notice [0-9a-f]{12}$", mS[0], re.M), mS)
 check("debt digest: the one at 30 min was not held for a later digest: moved in this tick, the writer's dropped, the keeper's marked",
       X not in _web_page_debts._owed_load().get("projects/alpha", {}) and S in _web_page_debts._owed_load().get("projects/alpha", {}), _web_page_debts._owed_load())
-check("debt digest: one alone keeps its old text", mB and re.match(r"\[board\] a3 changed \(next\) by work-osprey-x — .* — work-osprey-x left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{6}$", mB[0]), mB)
+check("debt digest: one alone keeps its old text", mB and re.match(r"\[board\] a3 changed \(next\) by work-osprey-x — .* — work-osprey-x left its page update undone past 30 min, so it is yours as its keeper · notice [0-9a-f]{12}$", mB[0]), mB)
 check("debt digest: the one inside the grace stays with its writer, and holds nothing back", A in _web_page_debts._owed_load().get("projects/alpha/sub", {}), _web_page_debts._owed_load())
-rd5 = [n for n in routing.read("projects/alpha") if mS and n["id"] in re.findall(r"notice ([0-9a-f]{6})", mS[0])]
+rd5 = [n for n in routing.read("projects/alpha") if mS and n["id"] in re.findall(r"notice ([0-9a-f]{12})", mS[0])]
 check("debt digest: each debt has its own routing-log line, the two sharing one batch id; the audit counts the message once",
       len(rd5) == 2 and rd5[0].get("batch") and rd5[0].get("batch") == rd5[1].get("batch") and _turns(rd5) == 1, rd5)
-rb5 = [n for n in routing.read("projects/beta") if mB and n["id"] in re.findall(r"notice ([0-9a-f]{6})", mB[0])]
+rb5 = [n for n in routing.read("projects/beta") if mB and n["id"] in re.findall(r"notice ([0-9a-f]{12})", mB[0])]
 check("debt digest: the other keeper's notice, sent alone, carries no batch id", len(rb5) == 1 and "batch" not in rb5[0] and _turns(rd5 + rb5) == 2, rb5)
 n0 = len(wait_push(0))
 k = _page_debt_svc._pilot_fallback_tick(now=t5 + 61); p = wait_push(n0 + 1)
@@ -3061,18 +3030,15 @@ w5 = [m for m in p[n0:] if f" {a5_} woke" in m[1]]
 check("after: the release tells the session named in needs, not the owner", len(w5) == 1 and w5[0][0] in xs and f"{a6_}, the last item it waited on, closed (done) by home-beta" in w5[0][1]
       and not [m for m in p[n0:] if m[0] == B], p[n0:])
 check("after: create takes it too", rd(mk2(after=[a5_]))["metadata"].get("after") == [a5_])
-# the migration: an item stored before (needs a word, the linked agent under agent) reads as a list, and the start step rewrites the open ones once
+# an item stored before (needs a word, the linked agent under agent) reads as a list, and the file stays as stored
 (T / "store/a/90.json").write_text(json.dumps({"id": "90", "subject": "[home] old 90", "description": "x", "status": "open", "metadata": {"owner": "home-beta", "project": "projects/beta", "needs": "decision", "agent": "home-beta-ops", "ask": ASK}, "updated": 1.0, "state_updated": 1.0}))
 (T / "store/a/91.json").write_text(json.dumps({"id": "91", "subject": "[home] old 91", "description": "x", "status": "completed", "metadata": {"owner": "home-beta", "project": "projects/beta", "needs": "external", "agent": "home-beta-ops", "outcome": "done"}, "updated": 1.0, "state_updated": 1.0}))
 check("legacy: a one-word needs and an agent read as the list, in memory", _service_store._load("a90")["metadata"].get("needs") == ["decision", "home-beta-ops"] and "agent" not in _service_store._load("a90")["metadata"], _service_store._load("a90")["metadata"])
 check("legacy: a closed item's needs reads as a list too; its agent is not carried into it", _service_store._load("a91")["metadata"].get("needs") == ["external"] and "agent" not in _service_store._load("a91")["metadata"], _service_store._load("a91")["metadata"])
 check("legacy: render reads both shapes", render.needs_of({"metadata": {"needs": "external"}}) == ["external"] and render.needs_kind({"metadata": {"needs": "external"}}) == "relay"
       and render.needs_kind({"metadata": {"needs": ["home-beta-ops"]}}) == "" and render.needs_kind({"metadata": {"needs": ["home-beta-ops", "decision"]}}) == "call" and render.needs_sessions({"metadata": {"needs": ["decision", "home-beta-ops"]}}) == ["home-beta-ops"])
-mig = migsvc.migrate_needs()
-check("migration: the start step rewrites the open item, clocks untouched, and leaves the closed one as a record", "a90" in mig and "a91" not in mig and rd("a90")["metadata"].get("needs") == ["decision", "home-beta-ops"] and "agent" not in rd("a90")["metadata"] and rd("a90")["updated"] == 1.0
-      and rd("a91")["metadata"].get("needs") == "external" and rd("a91")["metadata"].get("agent") == "home-beta-ops", (mig, rd("a90"), rd("a91")))
-check("migration: idempotent", migsvc.migrate_needs() == [])
-check("migration: get shows the migrated item's needs; the hub's name line not, since a session is named", "\nneeds: decision, home-beta-ops\n" in _wt_get.stackshot_get("a90") and "keeper:" not in _wt_get.stackshot_get("a90"), _wt_get.stackshot_get("a90"))
+check("legacy: reading rewrites no file, the closed item keeps its agent as a record", rd("a90")["metadata"].get("agent") == "home-beta-ops" and rd("a91")["metadata"].get("needs") == "external" and rd("a91")["metadata"].get("agent") == "home-beta-ops", (rd("a90"), rd("a91")))
+check("legacy: get shows the read needs; the hub's name line not, since a session is named", "\nneeds: decision, home-beta-ops\n" in _wt_get.stackshot_get("a90") and "keeper:" not in _wt_get.stackshot_get("a90"), _wt_get.stackshot_get("a90"))
 for i in (90, 91): (T / f"store/a/{i}.json").unlink()
 (T / "store/projects.json").write_text(_reg_b)
 _stored_roles.backfill((T / "store/projects.json").parent)
@@ -3373,8 +3339,8 @@ _stored_roles.backfill((T / "store/projects.json").parent)
 # logged with no recipient and marked log_only, ruled merged by `stackshot (auto)`, a comment on the open items anchored to the
 # PR, no page owed; the item waiting on the PR still closes on its pr_merged check and releases the item after it; the keeper
 # stays on the routing page (the keeper's daily digest of automatic rulings is gone); a red result is held for the router like any message
-check("release: this checkout's own repository is read from its origin remote", released_svc._own_repo() != "", released_svc._own_repo())
-released_svc._OWN_REPO[:] = ["example-owner/stackshot"]      # the fixture's repo, whatever remote the checkout running the test has
+check("release: this checkout's own repository is read from its origin remote", rlive_svc._own_repo() != "", rlive_svc._own_repo())
+rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]      # the fixture's repo, whatever remote the checkout running the test has
 PRU = "https://github.com/example-owner/stackshot/pull/113"
 def item47(i, **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.",
@@ -3389,7 +3355,7 @@ _ghs.enabled = lambda: True; _ghs.on_change = lambda gid, before, after, name=""
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
 _ghs.enabled, _ghs.on_change = _ge, _goc
 time.sleep(0.3)
-m47 = re.search(r"notice ([0-9a-f]{6}) on projects/alpha", str(body.get("result")))
+m47 = re.search(r"notice ([0-9a-f]{12}) on projects/alpha", str(body.get("result")))
 check("green release: answered as logged, not delivered, ruled by stackshot (auto), kept on the routing page",
       st == 200 and m47 and "not delivered" in body["result"] and "ruled merged by stackshot (auto)" in body["result"] and "it stays on the routing page" in body["result"] and "digest" not in body["result"], (st, body))
 nid47 = m47.group(1) if m47 else ""
@@ -3414,7 +3380,7 @@ wait_push(0)
 
 # a red result, and the cases that cannot go log-only, are held for the router like any message to a project (nothing is delivered here)
 def held47(body, k0):      # the notice id of a message held for the router, or ""
-    m = re.match(r"held for the router — the router rules notice ([0-9a-f]{6}) ", str(body.get("result")))
+    m = re.match(r"held for the router — the router rules notice ([0-9a-f]{12}) ", str(body.get("result")))
     return m.group(1) if m and len(wait_push(0)) == k0 else ""
 n0 = len(wait_push(0))
 RED = "[release] PR #114 FAILED at deploy: healthz did not answer · log /x/pr-114.log"
@@ -3442,9 +3408,9 @@ for why, extra in (("another sender", {"sender": "size-watch"}), ("a sender that
     nx = held47(body, k0)
     check(f"green with {why}: not log-only, held for the router, waiting for a ruling",
           st == 200 and nx and not next(n for n in routing.read("projects/alpha") if n["id"] == nx).get("ruling") and not next(n for n in routing.read("projects/alpha") if n["id"] == nx).get("log_only"), body)
-k0 = len(wait_push(0)); _or = released_svc._OWN_REPO[:]; released_svc._OWN_REPO[:] = [""]
+k0 = len(wait_push(0)); _or = rlive_svc._OWN_REPO[:]; rlive_svc._OWN_REPO[:] = [""]
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
-released_svc._OWN_REPO[:] = _or
+rlive_svc._OWN_REPO[:] = _or
 check("a checkout whose own repository cannot be read sends nothing log-only: held for the router", held47(body, k0) != "", body)
 # release.sh --repo reports another repository's release too: log-only when [released.repos] lists that repository, and for no other
 _rel47 = _cfg.CFG.get("released"); _cfg.CFG["released"] = {"repos": {"Example-Owner/Second": {"checkout": "/srv/demo/second"}}}
@@ -3466,7 +3432,7 @@ for n in routing.read("projects/alpha"):
 
 # the daily digest of automatic rulings is gone with the keeper: a ruling by stackshot (auto) stays on the routing page, and route() overrules it
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN.replace("PR #113", "PR #115"), "sender": "release", "release": "green", "pr": PRU.replace("113", "115")})
-nid47c = re.search(r"notice ([0-9a-f]{6})", body["result"]).group(1)
+nid47c = re.search(r"notice ([0-9a-f]{12})", body["result"]).group(1)
 res = _wt_route._route(nid47c, "passed", to="work-osprey-main", reason="the owner should hear of this one", sender="work-osprey")
 nc = next(n for n in routing.read("projects/alpha") if n["id"] == nid47c)
 check("overrule: route() on an automatic ruling records the keeper's own, which wins",
@@ -3480,6 +3446,7 @@ check("the digest machinery is gone: no _digest_tick, no _digest_rows, no digest
 # releases the held item scoped to its anchor, as the keeper's own `merged` would
 import types as _types
 from stackshot.anchors.anchorhub import github as ghr
+ghr.PULL_MAX_AGE = 0      # the fixtures here change a pull request's payload without moving its issue's `updated_at` (a push on GitHub moves it): every look reads the pull request
 _cfg.CFG["pilot"]["own_repos"] = ["example-owner/stackshot", "example-org/*"]
 PR48, HUB48, FOR48, BETA48 = ("https://github.com/example-owner/stackshot/pull/116", "https://github.com/example-org/board-repo",
                               "https://github.com/example-upstream/tool/pull/77", "https://github.com/example-owner/stackshot/pull/117")
@@ -3526,7 +3493,7 @@ if isinstance(ln, dict): auto48.append(ln["id"])
 def delivered48(name, anchor, etype, text, kind="github-state", who="kim", to=S):
     got, ln = ev48(anchor, etype, text, who=who, kind=kind)
     check(f"{name}: delivered as before, with its notice id, waiting for the keeper's ruling", len(got) == 1 and got[0][0] == to and got[0][1].startswith("[anchor] GitHub ")
-          and isinstance(ln, dict) and ln["to"] == to and not ln.get("log_only") and not ln.get("ruling") and (to != S or re.search(r" · notice [0-9a-f]{6}$", got[0][1])), (got, ln))
+          and isinstance(ln, dict) and ln["to"] == to and not ln.get("log_only") and not ln.get("ruling") and (to != S or re.search(r" · notice [0-9a-f]{12}$", got[0][1])), (got, ln))
     return ln
 delivered48("own repo, a comment", A48, "comment", "looks good to me", kind="github")
 delivered48("own repo, a review", AH48, "review", "review approved on #12 \"a board change\"")
@@ -3821,22 +3788,22 @@ try:
     check("pr_merged, no table: the ref is kept exactly as written", checks_svc.check_ref(f"{OLD49}#8") == f"{OLD49}#8" and checks_svc.check_dead(f"pr_merged {OLD49}#8", {f"{NEW49}#8": {"dead": "x"}}) == "")
 
     # release-green, log-only: origin old and PR new, and the reverse
-    moved49(TBL49); released_svc._OWN_REPO[:] = [OLD49]
+    moved49(TBL49); rlive_svc._OWN_REPO[:] = [OLD49]
     check("release green ok: origin old, PR new", released_svc._release_green_ok("release", newpr49(113)) and released_svc._release_green_ok("release", oldpr49(113)))
-    released_svc._OWN_REPO[:] = [NEW49]
+    rlive_svc._OWN_REPO[:] = [NEW49]
     check("release green ok: origin new, PR old (and new)", released_svc._release_green_ok("release", oldpr49(113)) and released_svc._release_green_ok("release", newpr49(113)))
     check("release green ok: still only release's own report of a PR of this repo", not released_svc._release_green_ok("size-watch", newpr49(113)) and not released_svc._release_green_ok("release", "https://github.com/someone/else/pull/113")
           and not released_svc._release_green_ok("release", "") and not released_svc._release_green_ok("release", f"https://github.com/{NEW49}/issues/113"))
     GREEN49 = "[release] PR #113 merged and deployed — a change — main at 0606060, restarted: stackshot.service, healthz ok · log /x/pr-113.log"
     for origin49, pr49, what49 in ((OLD49, newpr49(113), "origin old, PR new"), (NEW49, oldpr49(113), "origin new, PR old")):
-        released_svc._OWN_REPO[:] = [origin49]; n0 = len(wait_push(0))
+        rlive_svc._OWN_REPO[:] = [origin49]; n0 = len(wait_push(0))
         st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN49, "sender": "release", "release": "green", "pr": pr49})
         check(f"green release, {what49}: logged, not delivered, ruled merged by stackshot (auto)", st == 200 and str(body.get("result")).startswith("logged, not delivered") and "ruled merged by stackshot (auto)" in body["result"]
               and len(wait_push(0)) == n0, (st, body))
-    moved49(None); released_svc._OWN_REPO[:] = [OLD49]; n0 = len(wait_push(0))
+    moved49(None); rlive_svc._OWN_REPO[:] = [OLD49]; n0 = len(wait_push(0))
     st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN49, "sender": "release", "release": "green", "pr": newpr49(113)})
     check("green release, no table: origin old, PR new is not this repo's PR, held for the router as before", not str(body.get("result")).startswith("logged, not delivered"), body)
-    released_svc._OWN_REPO[:] = ["example-owner/stackshot"]
+    rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]
     for n in routing.read("projects/alpha"):
         if n.get("pilot") and not n.get("ruling"): routing.rule(n["id"], "dropped", reason="done with the [github.moved] checks", by="work-osprey")
     wait_push(0)
@@ -3921,7 +3888,7 @@ try:
               [(e.anchor, e.etype) for e in evs49])
 finally:
     ghr.subprocess, ghr.threading, ghr.time = _gsub, _gthr, _gtime
-    moved49(None); released_svc._OWN_REPO[:] = ["example-owner/stackshot"]; _cfg.CFG["pilot"]["own_repos"] = []; _cfg.CFG.get("anchor_hub", {}).pop("direct", None)
+    moved49(None); rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]; _cfg.CFG["pilot"]["own_repos"] = []; _cfg.CFG.get("anchor_hub", {}).pop("direct", None)
     (T / "store/anchors.json").write_text(_anc49)
 
 # ---- the owner hears what another session changed ([board] tell_owner; a builder's `next` on another

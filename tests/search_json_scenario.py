@@ -9,7 +9,7 @@ address; the limit and its cap; a short or too wide query; a board that does not
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="search-json-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -37,10 +37,6 @@ for f in (T / "secrets").iterdir():
     f.chmod(0o600)
 
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "ada")
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
@@ -66,9 +62,7 @@ token_file = "{tmp}/secrets/main-token"
 '''
 for n, p in PORTS.items():
     toml += f'\n[[frontdoor.backends]]\nname = "{n}"\nurl = "http://127.0.0.1:{p}/mcp"\ntoken_file = "{tmp}/secrets/{n}-token"\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / d).mkdir(parents=True)
 BUILD_S = "00000000-0000-4000-8000-000000000001"
 now = time.time(); H = 3600; D = 86400
@@ -116,9 +110,9 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.web.ui import render as _render
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 with _writes.ITEM_LOCK:
     for k in ["1", "2", "3", *map(str, range(100, 205))]:
         _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
@@ -271,6 +265,21 @@ try:
         check("/frontdoor/search: a member gets this board's rows, links without the board's address, limited", d.get("total") == mine_total and len(d.get("results", [])) == 3 and all(x["href"].startswith(("/items/", "/projects/")) for x in d["results"] if x["kind"] != "session") and "board" not in d["results"][0], (r.status_code, d))
         from stackshot.web import search_json as _sj
         check("... and its answer passes the asking server's own check", _sj.checked(d) is not None, d)
+
+        # ------------------------------------------------------------ a session's machine is for who runs the instance
+        def session_rows(data):
+            return [(x["id"], x["line"]) for x in data.get("results", []) if x["kind"] == "session" and x.get("board", "main") == "main"]
+
+        for label, ask, told in (("admin", lambda q: found(q, ADA), True), ("member", lambda q: found(q, DEE), False),
+                                 ("admin through the front door", lambda q: get("/frontdoor/search?q=" + q, headers=head("ada")).json(), True),
+                                 ("member through the front door", lambda q: get("/frontdoor/search?q=" + q, headers=head("dee")).json(), False)):
+            by_name, by_machine = session_rows(ask("quokka-build")), session_rows(ask("box-a"))
+            want = "box-a" if told else ""
+            check(f"{label}: a session is found by its name{', with its machine' if told else ' and shows no machine'}", by_name == [("quokka-build", want)], by_name)
+            check(f"{label}: a search by the machine's name {'finds' if told else 'does not find'} the session", bool(by_machine) == told, by_machine)
+        for who, told in ((ADA, True), (DEE, False)):
+            r = get("/main/search?q=quokka-build&f=1&when=all&kind=session", who)
+            check(f"the /search page of {who}: the session row {'names' if told else 'does not name'} its machine", r.status_code == 200 and "quokka-build" in r.text and ("box-a" in r.text) == told, (r.status_code, "box-a" in r.text))
 finally:
     for s in stands:
         s.stop()

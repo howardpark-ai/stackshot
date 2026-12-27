@@ -1,55 +1,21 @@
 """move_pages.py — move a project's pages from one gbrain brain to another, same slugs, byte for byte (on the brain host, or where the CLI reaches the brain: a local-engine brain by its database settings, a thin client by its client secret).
 
-A page is never retyped: each is read from the source brain and put into the target brain as it stands, its timeline and metadata with it. The
-source keeps every page until a pointer replaces it, and nothing is ever deleted on the source. The default is a dry run: nothing is written
-anywhere (no brain, no manifest, no ledger) until `--apply`.
+A page is never retyped, nothing is ever deleted on the source, and the default is a dry run: nothing is written until `--apply`.
 
     move_pages.py --from-home DIR --to-home DIR [--from-env FILE] [--to-env FILE] --phase plan|copy|verify|stub --prefix SLUG [--apply] [options]
     move_pages.py ... --phase stub --to-mirror URL --restub [--apply]   rewrite the link of a pointer page this tool already stubbed
     move_pages.py ... --undo-copy [--apply]     delete from the TARGET the pages the ledger lists (never the source)
 
-Phases (run in this order, each one repeatable):
-    plan    list the pages, their sizes, timeline-row and facts-row counts, the links that point outside the moved set and the mirror-URL count; writes nothing
-    copy    put each page into the target and read it back (batches of 25, a read-back after each). A page the target already holds with the same content is
-            skipped; a page whose source changed since the manifest is put again; a page that stands in the target and is not ours is refused. A source page that is already a pointer page (type: redirect) and was not stubbed by this tool is skipped by copy, verify and stub. Re-run after a
-            failure: the finished pages are skipped.
-    verify  source against target: pages, bytes, timeline rows and facts rows in total, and the body of each page byte for byte (frontmatter and trailing newlines left out: the brain stamps its own keys and trims trailing blank lines). A page that matches is
-            marked verified in the manifest (with --apply).
-    stub    only a page whose copy verified and whose source revision still equals the manifest's: the source page becomes a short pointer to the new
-            brain. Its timeline section (marker, heading and every dated row) is kept as it stands and the "Moved to" row follows the last one, because the brain
-            refuses a put that would drop timeline rows. A page that changed since the copy is refused and reported (copy it again, verify again).
-            The brain refuses a put that shrinks a page over 256 KB to under half (page_shrink_refused); the stub then retries once with --allow-shrink (the revision guard stays) and says so, because the page is a verified copy.
-            --restub (only with --phase stub and --to-mirror): a page the manifest marks `stubbed` is not skipped but gets its pointer's link rewritten to --to-mirror (the label is the target page's
-            name or title); nothing else in the pointer changes, its timeline rows included. A page that is not stubbed is left alone. The live pointer is read first: one that already carries the
-            link is not put again. The manifest entry records `restubbed` (the URL), so a second run skips the page. A dry run (the default) writes nothing.
-
-Which pages: the slugs of the SOURCE brain's own list that are `--prefix` (required: the project's top page) or stand under it, compared with the
-project record's page keys (pages the record lacks and record keys with no page are reported). `--keep SLUG` (repeatable) leaves a page out;
-`--only SLUG` (repeatable) and `--limit N` narrow a run to part of the set (the moved set for the link report stays the whole set); with --restub, N counts the pages put or marked, not the pages listed.
-
-Links: slugs stay the same, so a [[wikilink]] between moved pages stays valid. A [[link]] or a notes-repo mirror URL that points at a page
-outside the moved set is only listed, never changed; mirror URLs inside a moved page stay as written (they are history).
-
---from-env / --to-env name env files with the database settings of each brain (read into the CLI's environment, never printed).
-
-A brain that is a THIN CLIENT of a remote gbrain (the main brain on a client box: its CLI refuses `gbrain call <tool>` with `requires_local_engine` and forwards only the named commands) can be the SOURCE.
-The side is recognised by that refusal and its later calls go straight to the named commands: `list --slug-prefix P --sort slug --limit 100 --offset N --json` (the page list, with each page's source_id),
-`get SLUG --include-content --content-only --json` (the page; `get SLUG --json` for one too large for one response, which the CLI then pages),`timeline SLUG --limit N --json` (the timeline rows) and `put SLUG [--expected-revision REV]` (the stub). The client secret comes from the
-`secret_file` of the configured brain ([gbrain] or [[brains]]) whose `home` is the side's `--from-home` / `--to-home`, read at each call through brains.prepare as rename_page does, and never printed; a thin
-side with no readable secret is refused. A thin client's timeline answer can be cut at 100 rows: a page that reaches it is compared by its text only (verify says so). If a list names no source_id for a page,
-the multi-source guard cannot check that page: a dry run says so, and `--apply` is refused unless `--assume-default-source` takes those pages as the default source's. `--undo-copy` deletes through
-`call delete_page`, which a thin client refuses: use it on a local-engine target.
---manifest FILE (default <state>/move-pages/manifest.json) keeps what was copied and verified; the ledger of every put is beside it
-(<manifest>.ledger.jsonl). --mirror-dir DIR also writes each page, once it reads back from the target, to DIR/<slug>.md (a dry run lists the files; a rerun writes the same bytes;
-verify compares the files with the target). --to-mirror URL (with {slug}) and --to-name NAME are what the stub says about the new place.
+See docs/project-modules.md, "move_pages.py": the phases and every option.
 """
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import argparse, datetime, hashlib, json, os, re, subprocess, sys, time
+import argparse, datetime, hashlib, json, os, re, sys, time
 from collections import namedtuple
 from stackshot.core import config as _cfg
+from stackshot.core import proc as _proc
 from stackshot.projects import rename_page as _rp      # the page read, the thin-client rule and the page splitter are rename_page's: one reader for every move
 from stackshot.projects import brains as _brains       # the client secret of a thin-client brain: read from its secret_file, never printed
 
@@ -100,7 +66,7 @@ def gb(side, args, stdin=None):
     Returns (exit code, output) with every secret and env-file value blanked out of the output."""
     env, extra, why = side_env(side)
     if why: return 2, why
-    r = subprocess.run([_rp.G, *args], input=stdin, capture_output=True, text=True, cwd=os.path.expanduser("~"), env=env, timeout=120)
+    r = _proc.run([_rp.G, *args], input=stdin, text=True, cwd=os.path.expanduser("~"), env=env, timeout=120)
     out = _brains.redact((r.stdout or "") + (r.stderr or ""), env)
     for v in extra.values():
         if len(v) >= 4: out = out.replace(v, "***")

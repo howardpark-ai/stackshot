@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import sys
 import threading
@@ -14,7 +13,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import consent as _consent
@@ -31,13 +29,13 @@ from stackshot.model.needs import _needs_kinds
 from stackshot.projects import projects as _prj
 from stackshot.service import client_words as _client_words
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import readable_rows
 from stackshot.service import member_scope as _scope
-from stackshot.service import store as _svcstore
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import wait_fixes as _wait_fixes
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load
+from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
@@ -45,6 +43,7 @@ from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _session_id
 from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _MODEL_PAGE, _T
+from stackshot.model.item import is_open, meta_of
 
 _main_agent = None      # set by register: the server's own, looked up at each call
 
@@ -52,7 +51,7 @@ _main_agent = None      # set by register: the server's own, looked up at each c
 def _off_map_note_item(sender: str, item_id: str, project: str = "") -> str:
     """_off_map_note for a write to an item: the project the write names, else the item's own."""
     try:
-        proj = project or str((_load(_norm_id(item_id, bare=True)).get("metadata") or {}).get("project") or "")
+        proj = project or str(meta_of(_load(_norm_id(item_id, bare=True))).get("project") or "")
     except Exception:  # noqa: BLE001  — an item that does not read had no write to note
         return ""
     return _off_map_note(sender, proj)
@@ -287,18 +286,11 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     → [{gid, owner, wake, by, at, subject}], oldest hold first."""
     rows = []
     sc = _anc.scope_ctx()
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+    for gid, _p, it in readable_rows():
+        _legacy_needs(it); _ip.read_through(it)
         if not _holders._is_held(it):
             continue
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         if _wait_fixes._hold_held_by(gid, meta):
             continue
         owner = _telling.holder(it)
@@ -335,11 +327,12 @@ def _model_report(max_age: float = 60.0) -> "_mg.Report":
         if _GUARD_REPORT["rep"] is not None and now - float(_GUARD_REPORT["at"]) < max_age:
             return _GUARD_REPORT["rep"]
         items: dict[str, dict[str, Any]] = {}
-        for gid, _p in _item_files():
+        for gid, _p, it in readable_rows():                        # an unreadable file is not in the rows
             try:
-                items[gid] = _svcstore._load(gid)
-            except Exception:  # noqa: BLE001  — one unreadable item never stops the report
+                _legacy_needs(it); _ip.read_through(it)      # as `_load` reads one item
+            except Exception:  # noqa: BLE001  — one bad item never stops the report
                 continue
+            items[gid] = it
         rep = _mg.report(items, _mg.Ctx(now=now, label=_sr._session_label, shown=_gh.shown), one_mover=bool(_cfg.get("model", "one_mover", default=True)))
         _GUARD_REPORT.update(at=now, rep=rep)
         return rep
@@ -373,7 +366,7 @@ def _mover_lines(item: dict[str, Any]) -> list[str]:
 def _shown_waiting_note(item: dict[str, Any], mod: "_model.Model") -> str:
     """The tail of the `model:` line for a stored doing item the board lists as waiting (model.view: a wake with every open step dated for that day or later, a wake on a held doing item, or a still-future wake that carries a wait_basis):
     ` · the board lists it as waiting until <time> (<why>)`, "" for every other item. The stored state stays doing, and `model: alive` is what the guards and the router read."""
-    vw = _model.view(item, mod, after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}))
+    vw = _model.view(item, mod, after_open=lambda i_: _item_read._after_open(meta_of(i_)))
     if vw is mod or vw.state != _model.WAITING or mod.state != _model.ALIVE or not vw.wait:
         return ""
     return f" · the board lists it as waiting until {vw.wait.until}" + (f" ({vw.wait.basis})" if vw.wait.basis else "")
@@ -395,13 +388,13 @@ def _model_lines(item: dict[str, Any], short: bool = False) -> list[str]:
     try:
         mod = _item_read._model_of(item)
         shown_as = _shown_waiting_note(item, mod)
-        if mod.state == _model.WAITING and _model.server_end(item.get("metadata") or {}):
-            shown_as += f" (end date {_model.server_end(item.get('metadata') or {})} set by the server; its mover replaces it with the real day)"
+        if mod.state == _model.WAITING and _model.server_end(meta_of(item)):
+            shown_as += f" (end date {_model.server_end(meta_of(item))} set by the server; its mover replaces it with the real day)"
         if short:
             return [_model.words(mod, _sr._session_label, _gh.shown, derived=False, when=_arrival_when) + shown_as] if mod.state != _model.DEAD else []
         got = _watching.anchor_matches(item) if mod.wait and mod.wait.kind == "anchor" else None      # an open anchor wait: how many notices came since its stamp (read from the routing log, nothing stored)
         mline = _watch.matches_line(*got, when=_arrival_when, unwatched=_watching.anchors_unwatched(item), consent=_consent.of(item.get("metadata")), channel=_watching.anchors_unwatched_channel(item)) if got else ""
-        extra = [x for x in (_watch.chases_line(item.get("metadata") or {}, _sr._session_label), _watch.woke_line(item.get("metadata") or {}, _sr._session_label), mline) if x and item.get("status") == "open"]
+        extra = [x for x in (_watch.chases_line(meta_of(item), _sr._session_label), _watch.woke_line(meta_of(item), _sr._session_label), mline) if x and is_open(item)]
         return [_model.words(mod, _sr._session_label, _gh.shown, when=_arrival_when) + shown_as] + extra + [f"model conflict: {c}" for c in mod.conflicts]
     except Exception as e:  # noqa: BLE001
         print(f"model: {item.get('gid') or item.get('id')} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

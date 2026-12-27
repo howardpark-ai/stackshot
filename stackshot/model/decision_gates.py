@@ -22,12 +22,12 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _needs_kinds
 from stackshot.waits import watchers as _watch
-from stackshot.web import render as _rmod
+from stackshot.model import ask_shape as _ask
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 
-_OPT_FORM = (f'options=[{{"label": "<a short name>", "line": "<one sentence, at most {_rmod.OPTION_LINE_MAX} characters>", "recommended": true}}, '
-             f'{{"label": …, "line": …, "recommended": false}}, …] ({_rmod.OPTIONS_MIN}–{_rmod.OPTIONS_MAX} entries, exactly one recommended)')
+_OPT_FORM = (f'options=[{{"label": "<a short name>", "line": "<one sentence, at most {_ask.OPTION_LINE_MAX} characters>", "recommended": true}}, '
+             f'{{"label": …, "line": …, "recommended": false}}, …] ({_ask.OPTIONS_MIN}–{_ask.OPTIONS_MAX} entries, exactly one recommended)')
 _OPT_RELAUNCH = (" If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own "
                  "within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), "
                  "else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).")
@@ -67,7 +67,7 @@ def _gate_open_question(meta: dict[str, Any]) -> None:
         return
     raise ToolError(f"Refused: this ask lists no options and its Decide part is an open question (\u201c{_clip_line(decide, 90)}\u201d). "
                     f"The item page would show Yes / No under it, which cannot answer it. "
-                    f"Give {_rmod.OPTIONS_MIN}\u2013{_rmod.OPTIONS_MAX} options, each an answer {_mgates.asked_word(meta)} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {_OPT_FORM}. "
+                    f"Give {_ask.OPTIONS_MIN}\u2013{_ask.OPTIONS_MAX} options, each an answer {_mgates.asked_word(meta)} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {_OPT_FORM}. "
                     "Or reword the Decide part as a yes/no (pass ask=\u201cDecide: whether to \u2026 \u00b7 Recommend: yes or no \u00b7 Stakes: \u2026 \u00b7 By: \u2026\u201d on the update) with a Recommend part that answers yes or no." + _OPT_RELAUNCH)
 
 
@@ -101,30 +101,30 @@ _MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`\n]*`")      # a markdown lin
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
     """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page a /mockup/<n> page or the board's /canvas/<n> page) while its ask names none."""
-    if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")) or _cf.current(meta):      # the canvas field is the decision's page: drawn on its own line under the question
+    if "decision" not in _needs_kinds(meta) or _ask.mockup_hit(meta.get("ask")) or _cf.current(meta):      # the canvas field is the decision's page: drawn on its own line under the question
         return
     opts = " ".join(f'{o.get("label") or ""} {o.get("line") or ""}' for o in meta.get("options") or [] if isinstance(o, dict))
     for where, text in (("description", description), ("next", str(meta.get("next") or "")), ("options", opts)):
-        hit = _rmod.mockup_hit(text)
+        hit = _ask.mockup_hit(text)
         if hit:
             board_canvas = _cf.first_link(hit)
             if board_canvas:      # the board's own canvas: its field, never a link in the ask
                 raise ToolError(f"Refused: this needs=decision item links canvas {board_canvas[1]} in its {where}. Pass canvas={board_canvas[1]} (the board draws it on its own line right under the question) and keep the link out of the ask.")
             raise ToolError(f"Refused: this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
                             f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_mgates.asked_word(meta)} opens the design from the question he answers: "
-                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
+                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_ask.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
     for where, text in (("ask", str(meta.get("ask") or "")), *(("description", description), ("next", str(meta.get("next") or "")), ("options", opts))):
         m = _MOCKUP_WORD_RX.search(_MD_LINK_RX.sub(" ", text))
         if m:
             kind, num = m.group(1).lower(), m.group(2)
             if kind == "canvas":      # a canvas of the board is named by its field, never by a link or a number in words
                 raise ToolError(f"Refused: this needs=decision item names canvas {num} in its {where} in words. Pass canvas={num} (the board draws \"Canvas {num} · <title>\" on its own line right under the question) and take the words out of the {where}.")
-            base = _rmod.board_canvas_base()
+            base = _ask.board_canvas_base()
             link = f"https://{base}/canvas/{num}" if kind == "canvas" and base else "<the mockup link>"
             form = "the board's own address of that canvas" if link != "<the mockup link>" else "the page's own URL, the address of the mockup or artifact page, not its number"
             raise ToolError(f"Refused: this needs=decision item names {kind} {num} in its {where} in words, with no link in its ask. {_mgates.asked_word(meta).capitalize()} cannot open a number: "
                             f"put the link itself in the ask's Decide part ({form}), {_MOCKUP_ASK.replace('<the mockup link>', link)}, so he opens the design from the question he answers: "
-                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK.replace('<the mockup link>', link)} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
+                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK.replace('<the mockup link>', link)} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_ask.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
 
 
 # ----------------------------------------------------------------------------- a decision's link is a short decision page
@@ -344,7 +344,7 @@ def _one_decision_kind(meta: dict[str, Any], description: str) -> tuple[str, str
     ask = str(meta.get("ask") or "")
     if not ask.strip():
         return "", ""
-    pa = _rmod.parse_ask(ask) or {}
+    pa = _ask.parse_ask(ask) or {}
     decide, rec = pa.get("decide", ask), pa.get("recommend", "")
     if len(re.findall(r"\bDecide:", ask)) > 1 or len(re.findall(r"\bRecommend:", ask)) > 1:
         return "many", "has more than one Decide or Recommend part, so it asks several decisions"
@@ -466,7 +466,7 @@ def _gate_design_link(meta: dict[str, Any]) -> None:
     art = "an" if noun[0] in "aeiou" or noun.startswith("rfc") else "a"      # an rfc, an options page
     raise ToolError(f"Refused: this ask names {art} {noun} to approve or pick but carries no link to it. Link the {noun} in the ask: a page {_mgates.asked_word(meta)} can open, not a path on a machine or a summary "
                     f"(a page in the project's brain or a doc; a link only in the description does not count). Put {shape} in the Decide part, with a short link text so the whole ask stays "
-                    f"within {_rmod.ASK_MAX} characters: ask=\"Decide: whether to approve the {noun} {shape} · Recommend: … · Stakes: … · By: …\".")
+                    f"within {_ask.ASK_MAX} characters: ask=\"Decide: whether to approve the {noun} {shape} · Recommend: … · Stakes: … · By: …\".")
 
 
 # ----------------------------------------------------------------------------- his own step is not a decision
@@ -531,7 +531,7 @@ _yes_no_options = _ar.yes_no_options
 def _own_action_lines(meta: dict[str, Any]) -> list[str]:
     """The `<owner>:` lines of next a session wrote: the server's own step for an ask or a your-step is left out."""
     mine = {_steps.owner_key(_hs.recorded(meta))}
-    pa = _rmod.parse_ask(str(meta.get("ask") or ""))
+    pa = _ask.parse_ask(str(meta.get("ask") or ""))
     if pa:
         mine.add(_steps.owner_key(_hs.line_of(pa["decide"], meta)))
     return [ln for ln in _nl.split(meta.get("next")) if _hs.is_named(ln) and _steps.owner_key(ln) not in mine]
@@ -557,7 +557,7 @@ def _own_action_ask(meta: dict[str, Any], next_only: bool = False) -> str:
     if opts and not yes_no and not go:              # options that name alternatives: a real choice
         return ""
     ask = str(meta.get("ask") or "")
-    pa = _rmod.parse_ask(ask)
+    pa = _ask.parse_ask(ask)
     decide = pa["decide"] if pa else ask
     if _OWN_ALT_RX.search(decide):                   # an alternative or an open question anywhere: a real choice
         return ""
@@ -601,8 +601,9 @@ def _options_note(meta: dict[str, Any]) -> str:
     return f"\n(note: the ask's Recommend part does not name the recommended option, \u201c{rec}\u201d; name it there so the two agree.)"
 
 
-# Option labels, option lines and the ask line name who acts (the owner, a session's name, a role), never a bare "you" or "I" (an option
-# such as "A: flag, you approve" can be read as the session approving). An option's label and line also say neither "we" nor "us".
+# The ask line and an option never say a bare "you" or "I" (an option such as "A: flag, you approve" can be read as the session approving). An option's label and
+# line also say neither "we" nor "us". An option says what happens: a session or another person who acts is named, the member asked (who reads the card) is not named
+# as the one who acts, and an account is named by its service and sign-in, never by a person's name.
 # A note in the reply, never a refusal. English, plus the Korean first-person words (see _KO_PRONOUN_RX); text inside double quotes or backticks is skipped (a person's quoted words).
 _QUOTED_RX = re.compile(r"`[^`]*`|\"[^\"]*\"|\u201c[^\u201d]*\u201d")
 _PRONOUN_TAIL = r"(?:['\u2019](?:ll|re|ve|d|m))?(?![\w/'\u2019-])(?!\.\w)"
@@ -628,8 +629,30 @@ _ROMAN_END_RX = re.compile(r"\s*(?:$|[,;:.!?)\]/&\u2013\u2014-]|(?:and|or|to|vs\
 _ROMAN_SEP = r"\s*(?:[,/&-]|and|or|to)\s*"
 _ROMAN_AFTER_RX = re.compile(r"\s*(?:[,/&-]|and\b|or\b|to\b)\s*(?:II|III|IV|V)\b")
 _ROMAN_BEFORE_RX = re.compile(r"\b(?:II|III|IV)" + _ROMAN_SEP + r"$")
-_ACTOR_EXAMPLE = "\u201c{who} unpublishes\u201d instead of \u201cI unpublish\u201d"
-_ACTOR_EXAMPLE_KO = "\u201c{who} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "{who} makes it" instead of "I make it"
+_ACTOR_EXAMPLE = "\u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d"
+_ACTOR_EXAMPLE_KO = "\u201cweb-builder\uac00 \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "web-builder makes it" instead of "I make it"
+# A name is the subject where it opens a clause and a verb or a colon follows (Korean: a subject particle follows). "Ask <name> first", "<name>'s calendar" and "<name> and Pat" are not.
+_CLAUSE_HEAD = r"(?:^|[.;:!?,(\u2013\u2014]|\b(?:then|and|but|so|or|if|until|when|while|once|after|before|unless)\b)\s*"
+_SUBJECT_TAIL = r"(?:\s*:|\s+(?!(?:and|or)\b)(?-i:[a-z])|\s*(?:\ub2d8)?(?:\uc774|\uac00|\uc740|\ub294|\uaed8\uc11c)(?![\uac00-\ud7a3]))"
+# "<name>'s account", "the <name> account" and the Korean forms; a text that gives an address has named the sign-in.
+_ACCOUNT_TAIL = r"(?:['\u2019]s\s+(?:[\w-]+\s+)?|\s+)(?:account|sign-in|login|mailbox|inbox|profile)\b|(?:\s*\ub2d8)?(?:\uc758)?\s*\uacc4\uc815"
+
+
+# Three phrasings the option translation gets wrong in Korean, whoever the subject is, each with a wording it gets right.
+# X is a product or a workspace ("Notion", "Google Drive", "the Acme workspace"), never a day, a month or a language.
+_PRODUCT = (r"((?:(?:[Tt]he\s+)?(?:[A-Z][\w.&-]*\s+){0,2}[Ww]orkspace"
+            r"|(?!(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|January|February|March|April|May|June|July|August|September|October|November|December|English|Korean|PR)\b)"
+            r"[A-Z][A-Za-z0-9]*(?:\.[a-z]+)?(?:\s+[A-Z][A-Za-z0-9]*)?)(?![\w'\u2019-]))")
+# "hold" and "connect" count only after a subject, so "Hold Slack" and "Connect on the workspace" do not.
+# "holds X" counts only where X ends its phrase: "holds Google keys" and "holds Notion's token" are ordinary uses.
+_PHRASINGS = (
+    (re.compile(r"(?:\b[Hh]olds|(?<=\w )hold)\s+" + _PRODUCT + r"(?=\s*(?:$|[.,;:!?)\u2014]|(?:for\s+(?:now|the\s+moment)|until|till|as\s+(?:is|it\s+is)|and|but|while)\b))"),
+     "which reads in Korean as having or running it: to say it is left as it is, write \u201cleaves {x} alone\u201d."),
+    (re.compile(r"(?:\b[Cc]onnects|(?<=\w )connect)\s+on\s+" + _PRODUCT),
+     "which can read in Korean as connecting to it or through it, and can drop who acts: write \u201cdoes the connecting in {x}\u201d."),
+    (re.compile(r"\b[Aa]dds?\s+it\s+(?:in|into)\s+" + _PRODUCT),
+     "which can lose what is added in Korean: name it, e.g. \u201cadds the key to {x}\u201d."),
+)
 
 
 def _roman_one(text: str, start: int, end: int) -> bool:
@@ -649,31 +672,56 @@ def _bare_pronoun(text: str, rx: re.Pattern[str] = _BARE_PRONOUN_RX) -> str:
     return m.group(0) if m else ""
 
 
-def _example(word: str, who: str, eg: str) -> str:
-    """The note's example: the Korean one for a Hangul hit, else the English `eg`."""
-    return _ACTOR_EXAMPLE_KO.format(who=who) if re.search(r"[\uac00-\ud7a3]", word) else eg
+def _example(word: str) -> str:
+    """The note's example: the Korean one for a Hangul hit, else the English one."""
+    return _ACTOR_EXAMPLE_KO if re.search(r"[\uac00-\ud7a3]", word) else _ACTOR_EXAMPLE
+
+
+def _names_rx(names: Any, head: str, tail: str) -> re.Pattern[str] | None:
+    """`head`, one of `names` in any case as a whole word, then `tail`; None with no name (a board that names nobody)."""
+    either = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(head + r"(?<![A-Za-z0-9_-])(?:" + either + r")(?:" + tail + ")", re.I) if either else None
+
+
+def _option_note(label: str, line: str, name: str, who: str, subject: re.Pattern[str] | None, account: re.Pattern[str] | None) -> str:
+    """The one note about an option, its label read before its line: a bare pronoun, else the member asked named as the one who acts, else an account named by a person's name,
+    else a phrasing the translation gets wrong (_PHRASINGS); "" for none."""
+    texts = [(label, "option"), (line, "the line of option")]
+    for text, part in texts:
+        if w := _bare_pronoun(text, _OPT_PRONOUN_RX):
+            return f"{part} {name} says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w)}."
+    for text, part in texts:
+        if subject and subject.search(_QUOTED_RX.sub(" ", text)):
+            return f"{part} {name} names {who} as the one who acts: {who} reads this card, so say what happens, e.g. \u201cConnect the account\u201d instead of \u201c{who} connects the account\u201d."
+    for text, part in texts:
+        if account and "@" not in label + line and account.search(_QUOTED_RX.sub(" ", text)):
+            return f"{part} {name} names an account by a person's name: name the service and the sign-in, e.g. \u201cthe ChatGPT account dana@example.com\u201d."
+    for text, part in texts:
+        for rx, why in _PHRASINGS:
+            if m := rx.search(_QUOTED_RX.sub(" ", text)):
+                return f"{part} {name} says \u201c{m[0]}\u201d, " + why.format(x=m[1])
+    return ""
 
 
 def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) -> str:
-    """Reply notes when an option's label or line, or the ask line, says you/I/me/my (an option also we/our/us) without naming who acts, else "";
-    one note per option (its label first, else its line), at most three of them, and the ask line's note always besides."""
+    """Reply notes for an option's label or line (see _option_note) and for an ask line that says you/I/me/my, else ""; one note per option, at most three of them,
+    and the ask line's note always besides."""
     out: list[str] = []
     ask_out: list[str] = []
     who = _mgates.asked_word(meta)
-    eg = _ACTOR_EXAMPLE.format(who=who)
     if options:
+        member = _members.person_of(who)
+        subject = _names_rx(member.names if member else (), _CLAUSE_HEAD, _SUBJECT_TAIL)
+        account = _names_rx(_members.names(), "", _ACCOUNT_TAIL)
         for n, o in enumerate(meta.get("options") or [], 1):
             if not isinstance(o, dict):
                 continue
             label, line = str(o.get("label") or ""), str(o.get("line") or "")
-            w, part = _bare_pronoun(label, _OPT_PRONOUN_RX), "option"
-            if not w:
-                w, part = _bare_pronoun(line, _OPT_PRONOUN_RX), "the line of option"
-            if w:
-                name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
-                out.append(f'\n(note: {part} {name} says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
+            name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
+            if note := _option_note(label, line, name, who, subject, account):
+                out.append(f"\n(note: {note})")
     if ask:
         w = _bare_pronoun(str(meta.get("ask") or ""))
         if w:
-            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
+            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w)}.)')
     return "".join(out[:3] + ask_out)

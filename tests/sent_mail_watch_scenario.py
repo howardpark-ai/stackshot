@@ -23,7 +23,7 @@ import json, logging, os, pathlib, re, subprocess, sys, threading, time
 import _stored_roles
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="sentmail-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -31,24 +31,17 @@ BOARD = "https://board.example.org"
 
 def write_toml():
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                      (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"'),
                      (r'(?m)^self_emails = \[\]', 'self_emails = ["oliver@example.com", "oliver.alt@example.com"]')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, person=True)
 
 
 write_toml()
 (T / "github.token").write_text("test-token\n")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 HIM = "00000000-0000-4000-8000-000000000001"
 AGENT = "00000000-0000-4000-8000-000000000002"       # home-agent: a background agent of the project
@@ -111,7 +104,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web import answers as answers_mod
 from stackshot.notify import foryou_rows as _fy
 from stackshot.service import telling
-_web_publish._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 
 # the REAL telling path, with only the push script replaced by one that logs what it was asked to deliver (the front gate and the roles are the real ones)
@@ -267,8 +260,19 @@ check("5 thread: the answer is not counted as his words (the store attributes on
 check("5 thread: no pending answer is filed for escalation, and the For you list does not count it as an answer of his", answers_mod._answers_load() == {} and _fy.watched(rd(101))[0] is False, (answers_mod._answers_load(), _fy.watched(rd(101))))
 check("5 thread: the History sentence is the server's, not his: the stored note says the server ticked the step on a mail he sent",
       "ticked by the server" in answers_mod._answer_note(a) and "answer:" not in answers_mod._answer_note(a), answers_mod._answer_note(a))
-src_ui = (pathlib.Path(STACK) / "stackshot/web/ui/render_item.py").read_text(encoding="utf-8"); src_rd = (pathlib.Path(STACK) / "stackshot/web/render.py").read_text(encoding="utf-8")
-check("5 thread: both History renderers fall back to the server's sentence when an answer has no text of his", 'a.get("server_note")' in src_ui and 'a.get("server_note")' in src_rd)
+import html as _html
+from stackshot.web import render as _render_old
+from stackshot.web.ui import render as _render_ui
+_after = rd(101); _before = json.loads(json.dumps(_after)); del _before["metadata"]["answers"]
+def history_answers(renderer):
+    """The History's answer entries for the server-ticked item, drawn by `renderer` from the two versions around the tick."""
+    bd = renderer.Board(str(T / "store"))
+    row = next(r for r in bd.rows if r["gid"] == "a101")
+    bd.item_versions = lambda r: [(now0 - 100, _before), (now0, _after)]
+    return [_html.unescape(ev["html"]) for ev in bd.item_log(row)[0] if ev["kind"] == "answer"]
+_drawn = {m.__name__: history_answers(m) for m in (_render_ui, _render_old)}
+check("5 thread: both History renderers fall back to the server's sentence when an answer has no text of his",
+      all(len(x) == 1 and a.get("server_note") in x[0] for x in _drawn.values()), _drawn)
 reset("on"); item(101); spool(row("m1", tid=THREAD, to=(("Oliver", "oliver@example.com"),)), row("m2", tid=THREAD, to=()))
 tick()
 check("5 thread: a mail on the thread to nobody but himself, or to nobody, is no reply", len(open_steps(101)) == 1 and not rd(101)["metadata"].get("answers"), counts())
@@ -472,12 +476,12 @@ with MATCH._LOCK: stale = [k for k, v in MATCH._RESULTS.items() if v[0] == "yes"
 check("9 thread: the answer of the abandoned call, when it comes at last, is thrown away (it ticks nothing)", not stale and len(open_steps(101)) == 1 and not rd(101)["metadata"].get("answers"), (stale, rd(101)["metadata"].get("answers")))
 # the runner is not blocked: a held board and a read-only copy run nothing at all
 reset("on"); item(101); spool(row("g2", tid=THREAD))
-_h, _r = MATCH._watch.holding, MATCH._ro.is_read_only
+_h = MATCH._watch.holding
 MATCH._watch.holding = lambda: True
 o1 = tick()
-MATCH._watch.holding = _h; MATCH._ro.is_read_only = lambda: True
+MATCH._watch.holding = _h; MATCH._ro._reload_for_test(True)
 o2 = tick()
-MATCH._ro.is_read_only = _r
+MATCH._ro._reload_for_test(False)
 check("9 held: a held board and a read-only standby copy run nothing: no tick, no call, the spool untouched, no file written", o1 == [] and o2 == [] and spooled() == ["g2"] and not SM.watch_path().exists() and len(open_steps(101)) == 1, (o1, o2, spooled()))
 
 # ---- 10. a question beside the step

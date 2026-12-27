@@ -31,19 +31,12 @@ merged in code; rejudge counts the passes to a front agent, router against keepe
 import json, os, re, sys, time, pathlib, tempfile, logging, subprocess
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="routertest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True, keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
 S, A, B, X, G = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333",
                  "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555")
 D = "66666666-6666-4666-8666-666666666666"
@@ -115,6 +108,7 @@ def check(name, cond, got=None):
 
 os.environ.update(ANTHROPIC_API_KEY="test-not-a-real-key", ANTHROPIC_AUTH_TOKEN="tok-test", ANTHROPIC_BASE_URL="http://invalid.test", ANTHROPIC_FOO="x", CLAUDE_CODE_USE_BEDROCK="1", ANTHROPIC_CUSTOM_HEADERS="x-test: 1", CLAUDE_CODE_ENTRYPOINT="cli")
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.anchors import anchors as a
+from stackshot.core import lines as _jl
 import shadow_harness as H; from stackshot.router import router_live
 from stackshot.web import server
 from stackshot.service import messaging as _messaging
@@ -122,7 +116,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 def router_cfg(**kw): _cfg.CFG["router"] = {"shadow": True, "command": [sys.executable, str(T / "fake_claude.py")], "timeout_seconds": 20, **kw}
 def rec(project, kind, text, **kw):
     """A notice the way anchor-hub and the server record one: delivered to the keeper, pilot."""
@@ -157,7 +151,7 @@ before = routing_bytes(); pushes = push_log.read_text() if push_log.exists() els
 fake("good", json.dumps([{"id": i, "ruling": "merged", "target": "", "reason": f"canned {i}", "for_owner": False} for i in (n_chat, n_board, m_a4, m_a5, m_two, m_none)]))
 out = H.tick()
 check("one call for alpha, one for gamma; the rest settled in code (the gate placed the gmail thread notices); the two people's notices the answers left out are held at once, no second try", out == {"coded": 6, "called": 8, "calls": 2, "fallback": 2, "retry": 0}, out)
-cl = calls(); cr = {c["project"]: c for c in router._read(router.calls_path())}
+cl = calls(); cr = {c["project"]: c for c in _jl.records(router.calls_path())}
 check("a person's notice the answer left out is held at once for the page's background agent (a fallback line), with no try counted", n_repeat1 in shadow() and n_other in shadow() and (not router.attempts_path().exists() or json.loads(router.attempts_path().read_text()) == {}), (set(shadow()),))
 out = H.tick()
 check("the second tick has nothing left: no call, no second try", out == {"coded": 0, "called": 0, "calls": 0, "fallback": 0, "retry": 0}, out)
@@ -230,11 +224,11 @@ check("…and goes to -main on the second", sh[bd]["source"] == "fallback" and "
 def failing(mode, status, why, timeout=20, text=""):
     nid = rec("projects/alpha", "board", f"completed: [home] item 7 ({mode})", label="board a7", who="work-osprey-main", target="for work-osprey-main")
     fake(mode, text); router_cfg(timeout_seconds=timeout); before_n = len(calls()); t0 = time.time(); H.tick(); took = time.time() - t0
-    c1 = router._read(router.calls_path())[-1]
+    c1 = _jl.records(router.calls_path())[-1]
     check(f"{mode}: the first failure is recorded as {status} and leaves the notice unjudged, with its try counted", c1["status"] == status and c1["notices"] == 1 and c1["retry"] == 1 and c1["fallback"] == 0 and c1["ruled"] == 0
           and nid not in shadow() and json.loads(router.attempts_path().read_text()).get(nid) == 1 and len(calls()) == before_n + 1, (c1, set(shadow()) & {nid}))
     H.tick()
-    c = router._read(router.calls_path())[-1]; ln = shadow()[nid]
+    c = _jl.records(router.calls_path())[-1]; ln = shadow()[nid]
     check(f"{mode}: the second failure is recorded too", c["status"] == status and c["notices"] == 1 and c["fallback"] == 1 and c["ruled"] == 0 and c["retry"] == 0 and len(calls()) == before_n + 2, c)
     check(f"{mode}: only then the notice goes to -main in the shadow log, for Oliver, with the reason", (ln["source"], ln["ruling"], ln["target"], ln["for_owner"]) == ("fallback", "passed", "work-osprey-main", True) and why in ln["reason"] and ln["call"] == c["call"]
           and nid not in json.loads(router.attempts_path().read_text()), ln)
@@ -252,7 +246,7 @@ except OSError: alive = False
 check("timeout: the process was killed", not alive, pid)
 router_cfg(command=[str(T / "no-such-command")])
 nid = rec("projects/alpha", "board", "completed: [home] item 7 (no command)", label="board a7", who="work-osprey-main", target="for work-osprey-main"); H.tick(); H.tick()
-c = router._read(router.calls_path())[-1]
+c = _jl.records(router.calls_path())[-1]
 check("a command that cannot start (the shell reports 127) is a failed call, and the notice goes to -main", c["status"] == "exit" and c["exit"] == 127 and shadow()[nid]["source"] == "fallback", c)
 
 # a first failure followed by a good answer: the notice is judged by the call, nothing falls back

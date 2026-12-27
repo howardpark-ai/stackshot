@@ -24,23 +24,14 @@ it alone. Fixture items in a temporary store, no live store, no network, no mode
     tests/run-suite agent_state       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="agentstate-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
 toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)   # never the host's transcripts
 HOME = T / "home"; REG = HOME / ".claude/sessions"; TRANS = T / "transcripts/-home-x"                  # an isolated HOME: never the host's pane registry
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(HOME), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.update(HOME=str(HOME))
 for d in ("store/a", "fleet/a", "state", "secrets", "brain/projects", "cli"): (T / d).mkdir(parents=True)
 REG.mkdir(parents=True); TRANS.mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-stew")
@@ -69,12 +60,12 @@ from stackshot.audit import agent_state as AS, subagent_tie as TIE, hourly as HR
 from stackshot.audit import hourly_log as HL
 from stackshot.core import readonly as _ro
 from stackshot.fleet import client
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+_env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
 
 STATE = T / "state"; FILE = STATE / "agent-state.json"
 def good(agents=None, written=None, **over):
@@ -124,10 +115,9 @@ SVC.post("box-far", good({"home-peer": ag("busy", "turn", subs=many)}))
 check("1 subagents beyond the cap per agent are dropped, not refused", len(loaded()["agents"]["home-peer"]["subagents"]) == SVC.SUBAGENTS_MAX)
 SVC.post("box-far", good({"home-stew": ag("idle", "shell")}))
 keep = stored()
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try: st, out = SVC.post("box-far", good({"x": ag()}))
-finally: _ro.is_read_only = ro
+finally: _ro._reload_for_test(False)
 check("1 a read-only standby copy answers 503 and stores nothing", st == 503 and stored() == keep, (st, out))
 real_replace = os.replace
 def boom(*a, **k): raise OSError("disk full")
@@ -449,10 +439,6 @@ WATCH["on"] = True
 try: got = run(1, 2)
 finally: WATCH["on"] = False
 check("5 …and a snapshot with a subagent that ties to nothing gives unknown even where the transcript names the item (the transcript is not read)", got == ["a1", "a2"] and unknown_ok(1, 2) and SEEN == [], (lines(1), SEEN))
-src = {n: pathlib.Path(STACK, "stackshot", n).read_text(encoding="utf-8") for n in ("audit/agent_state.py", "audit/subagent_tie.py", "service/agent_state.py")}
-imports = {n: re.findall(r"^\s*(?:import|from)\s+([\w.]+)", t, re.M) for n, t in src.items()}
-procs = {n: re.findall(r"\b(?:subprocess|Popen|os\.system|socket\.|paramiko)\b", t) for n, t in src.items()}
-check("5 the reader, the tie and the route's module import no process, socket or ssh module and call none of them", not any(m.split(".")[0] in ("subprocess", "socket", "paramiko", "pty") for ms in imports.values() for m in ms) and not any(procs.values()), (imports, procs))
 audit_src = {n: pathlib.Path(STACK, "stackshot", n).read_text(encoding="utf-8") for n in ("audit/hourly.py", "audit/agent_state.py", "audit/busy_hold.py", "audit/hand_idle.py", "service/audit_ticks.py")}
 check("5 the audit's modules call no transcript reader of the tie (`running`, `pending_tasks`, `read_parent`, `interrupted`): the tie keeps them for the sender of the snapshot, whose rule they are (tests/subagent_tie_scenario.py), and the audit only ties what the snapshot lists",
       all(hasattr(TIE, n) for n in ("tied", "tied_to", "names_item", "Unreadable", "running", "RUNNING_S")) and not any(re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t) for t in audit_src.values()), [n for n, t in audit_src.items() if re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t)])

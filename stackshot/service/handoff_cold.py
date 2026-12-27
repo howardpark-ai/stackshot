@@ -5,8 +5,8 @@ ask the owner. This module builds the call, runs it in a thread of its own (`han
 The stall ladder's cold call is the same call with a narrower offer (hand to a session or close, never ask the owner): `stall_cold_kept` ends it when the answer names the mover the item already has, and
 `stall_cold_no_taker` when it names no one. A write the server refuses is made once more (`handoff_write`); refused twice, the fleet's builder is asked to recover the session (`handoff_recover`).
 
-`COLD_RUNNER` is where a test puts a callable that answers in place of a real call, and `HO_COLD_THREADS` holds the calls started (one at a time board-wide; a test joins them). What the call still reaches in
-server.py (the update write, the gates and limits a close is held to, the stall pass's state) comes through `Hooks` in service/handoff_hooks.py.
+`COLD_RUNNER` is where a test puts a callable that answers in place of a real call, and `HO_COLD_THREADS` holds the calls started (one at a time board-wide; a test joins them). The call reaches the update write, the
+stall pass's state and the page store on their owner modules (imported at the call: they import this module), and the session ids through `Hooks` in service/handoff_hooks.py.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
@@ -20,6 +20,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import cold_call as _cold
@@ -38,6 +39,7 @@ from stackshot.service.store import _load, _shown_ids
 from stackshot.waits import handoff as _ho
 from stackshot.waits import ladder as _ladder
 from stackshot.waits import stall as _stall
+from stackshot.model.item import is_open, meta_of
 
 
 HO_COLD_THREADS: list[threading.Thread] = []       # the cold calls started (a test joins them)
@@ -66,8 +68,9 @@ def handoff_agents(project: str) -> list[dict[str, str]]:
 
 
 def handoff_page_state(project: str) -> str:
+    from stackshot.service import projects as _projects_svc      # at the call: it imports this module
     try:
-        content, _rev = _hooks().page_io().get(project)
+        content, _rev = _projects_svc._page_io().get(project)
         span = _page_debt.section_span(content or "")
         if span:
             return (content or "")[span[0]:span[1]].strip()
@@ -87,10 +90,11 @@ def handoff_cold(gid: str, cold_at: float) -> None:
     line), unless the item is still open with the same hand-off record (the cold call's own stamp, `cold_at`, unchanged), not taken, and with the same mover.
     The stall ladder's cold call (the record carries `stall`) never asks <owner>: it is offered hand_to and close only (cold_call.STALL_RUBRIC), an ask_owner, a none, an answer
     it could not give or a write the item refused is never written, and `stall_cold_no_taker` sends the item on to the builder. Never raises."""
+    from stackshot.service import update as _update_svc      # at the call: it imports this module
     try:
         with _writes.ITEM_LOCK:
             item = _load(gid)
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         rec0 = _ho.record_of(item) or {}
         mover0 = str(rec0.get("to") or "")
         exclude = [x for x in (mover0, rec0.get("from"), rec0.get("origin"), *(rec0.get("tried") or [])) if x and not _members.is_member(x)]
@@ -100,7 +104,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
         msg = _cold.build_message(_gh.shown(gid), item, handoff_page_state(project), agents, _cfg.tz(), time.time(), _members.first_name())
         status, ans, note, res = _cold.run(msg, COLD_RUNNER, stall=stall)
         try:
-            _router._append(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
+            append_record(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
                                                    "duration_s": res.get("duration_s"), "usage": res.get("usage") or {}, "cost_usd": res.get("cost_usd"), "note": _clip_line(note, 200)})
         except Exception:  # noqa: BLE001  — the log is an extra
             pass
@@ -114,7 +118,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
             cur = _load(gid)
             r = _ho.record_of(cur)
             why = ""
-            if cur.get("status") != "open":
+            if not is_open(cur):
                 why = "it is no longer open"
             elif not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
                 why = "its hand-off record is no longer the one the call was asked about"
@@ -139,17 +143,17 @@ def handoff_cold(gid: str, cold_at: float) -> None:
                 return
             def write() -> None:                         # one attempt, built from the item as it stands now (a retry re-reads it), not as the call began
                 cur = _load(gid)
-                cmeta = cur.get("metadata") or {}
+                cmeta = meta_of(cur)
                 with _writes.cold_write():      # the cold call's own write, flagged by the server: its ask links what it links (a script cannot make a decision page); the flag is the thread's own, never a sender label a tool call passes
                     if ans["action"] == "hand_to":
                         kinds = [k for k in _needs_kinds(cmeta) if k != "decision"]
                         to_front = _telling.front_keeper(ans["to"], str(cmeta.get("project") or ""))[0]      # a user-facing agent is never named in needs (only a mover): the item goes to it by mover=
-                        _hooks().update(gid, needs=[*kinds] if to_front else [*kinds, ans["to"]], sender=_ho.COLD, **({"mover": ans["to"]} if (cmeta.get("mover") or to_front) else {}),
+                        _update_svc._update(gid, needs=[*kinds] if to_front else [*kinds, ans["to"]], sender=_ho.COLD, **({"mover": ans["to"]} if (cmeta.get("mover") or to_front) else {}),
                                 **({"clear_needs": True} if to_front and not kinds else {}))      # a stored doing or verifying state stands on a session in needs, and a front agent is never named there: the write drops the state (_state_apply) and the item reads as derived
                     elif ans["action"] == "close":
-                        _hooks().update(gid, status="completed", outcome=ans["outcome"], reason=_fg._fit(_shown_ids(ans["reason"]), _fg._close_reason_max()), outcome_text=ans["outcome_text"], sender=_ho.COLD)     # the model's reason is cut to the limit after its ids are expanded (g7 to board#N, which _update does), never refused
+                        _update_svc._update(gid, status="completed", outcome=ans["outcome"], reason=_fg._fit(_shown_ids(ans["reason"]), _fg._close_reason_max()), outcome_text=ans["outcome_text"], sender=_ho.COLD)     # the model's reason is cut to the limit after its ids are expanded (g7 to board#N, which _update does), never refused
                     else:
-                        _hooks().update(gid, needs=["decision"], ask=ans["ask"], options=ans["options"], next=f"{_members.first_name()}: answer the ask on the item", clear_next=True, sender=_ho.COLD,    # his item's next is this line alone, as before: the server's own write wipes the others
+                        _update_svc._update(gid, needs=["decision"], ask=ans["ask"], options=ans["options"], next=f"{_members.first_name()}: answer the ask on the item", clear_next=True, sender=_ho.COLD,    # his item's next is this line alone, as before: the server's own write wipes the others
                                 **({"clear_mover": True} if cmeta.get("mover") else {}))      # a stored mover would stay the mover beside decision
             refused, how = handoff_write(gid, f"the cold call's {ans['action']}", write)
             if refused:                                  # refused twice, or an error inside the write: the item is not returned to its sender over a write stackshot's own ladder could not make; the fleet's builder is asked, with the text
@@ -175,28 +179,29 @@ def stall_cold_kept(gid: str, cold_at: float, mover: str, reason: str) -> None:
     """the stall ladder's cold call named the session that already moves the item as the right one: the item stays with it. Nothing is handed on, the builder is not asked and the owner is not
     asked about (an idle pane is not a lost item: the mover may be waiting on something, and the call has judged the item its own). The cold step ends, the History line says so, the episode is marked
     `kept` (stall.spent: the pass leaves the item alone for a day, or until anyone writes or confirms it), and the mover is told once, with how to store a wait the server watches. Never raises."""
+    from stackshot.service import stall as _stallsvc      # at the call: it imports this module
     try:
         now = time.time()
         why = _clip_line(reason, 140)
         with _writes.ITEM_LOCK:
             item = _load(gid)
             r = _ho.record_of(item)
-            if item.get("status") != "open" or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
+            if not is_open(item) or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
                 return
             _ho.end_cold(item, "done", now, "the cold call named its mover as the one to keep it" + (f": {why}" if why else ""))
             meta = item.setdefault("metadata", {})
             _stall.note(meta, now, "the cold call named its mover as the one to keep it" + (f" ({why})" if why else "") + ": left with it")
             _writes.save(gid, item, note="stall: the cold call kept it with its mover")
-            ver, conf = _hooks().stall_ver(item), _hooks().stall_confirm(item, mover)
+            ver, conf = _stallsvc.stall_ver(item), _stallsvc.stall_confirm(item, mover)
             untaken = float(r.get("at") or 0) if r and not r.get("taken_at") else None
             project = str(meta.get("project") or "")
             subject = _anc.notice_title(item)
-        with _hooks().stall_lock():
-            st = _hooks().stall_load()
+        with _stallsvc.STALL_LOCK:
+            st = _stallsvc.stall_load()
             rec = _ladder.episode(st.get(gid), mover, ver, _handoff.ho_same, conf, untaken)      # on the one ladder it stays there (`via`), and the ask is not sent again
             rec["kept"] = now
             st[gid] = rec
-            _hooks().stall_save(st)
+            _stallsvc.stall_save(st)
         if not _telling.front_keeper(mover, project)[0]:          # no item notice wakes a front agent
             _telling.tell_woken(gid, _hooks().session_id(mover) or mover,
                         f"[stackshot] {_gh.shown(gid)} \"{subject}\" is still yours: a fresh session read it and judged you the right one" + (f" ({why})" if why else "") + ". "
@@ -218,7 +223,7 @@ def stall_cold_no_taker(gid: str, cold_at: float, why: str, failed: bool) -> Non
         with _writes.ITEM_LOCK:
             item = _load(gid)
             r = _ho.record_of(item)
-            if item.get("status") != "open" or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
+            if not is_open(item) or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
                 return
             _ho.end_cold(item, "failed" if failed else "done", now, "the cold call named no taker" + (f": {reason}" if reason else ""))
             _stall.note(item.setdefault("metadata", {}), now, "the cold call named no taker" + (f" ({reason})" if reason else "") + ": to the builder")
@@ -256,7 +261,7 @@ def handoff_recover(gid: str, why: str) -> None:
         with _writes.ITEM_LOCK:
             item = _load(gid)
             r = _ho.record_of(item)
-            if item.get("status") != "open" or not r or r.get("taken_at") or r.get("recovery_at"):
+            if not is_open(item) or not r or r.get("taken_at") or r.get("recovery_at"):
                 return
             frm = str(r.get("to") or "")
         _handoff.handoff_exec([_ho.Step("recover", gid, why, frm)], now, verify=False)

@@ -10,7 +10,7 @@ question, or its options are the answers. These functions read an item's metadat
   recommend_missing(meta)    the recommended option's label when the ask's Recommend part does not name it, else ""
   yes_no_buttons(meta)       the page draws a Yes/No (or Approve/Decline) pair under the ask: no options stored, or options that are only such a pair
 
-Stdlib plus render.py (the ask's shape) and config.py ([keywords.ask_options])."""
+Stdlib plus ask_shape.py (the ask's shape) and config.py ([keywords.ask_options])."""
 from __future__ import annotations
 
 import re
@@ -18,8 +18,8 @@ import unicodedata
 from typing import Any
 
 from stackshot.core import config as _cfg  # [keywords.ask_options]: the refusal words and particles of the instance's own language
+from stackshot.model import ask_shape  # the ask's form and the stored options as the page reads them
 from stackshot.model import option_labels as _ol  # the letter an option's label repeats from its badge, dropped on read
-from stackshot.web import render
 
 
 # Words that name alternatives. Narrow on purpose: a yes/no ask ("Decide: whether to ship · Recommend: ship …") must pass. The
@@ -55,7 +55,7 @@ def alternatives(meta: dict[str, Any], description: str) -> str:
         m = ALT_RX.search(text or "")
         if m:
             return m.group(0)
-    pa = render.parse_ask(ask)
+    pa = ask_shape.parse_ask(ask)
     m = ALT_LIST_RX.search(pa["decide"]) if pa else None
     if m:
         return m.group(0)
@@ -68,7 +68,7 @@ OPEN_Q_LEAD_RX = re.compile(r"[\s\"'`“”‘’(\[{<«]*(?:what|which|how|who|
 def decide_of(meta: dict[str, Any]) -> str:
     """The Decide part of the item's ask without its "Decide:" head; a misshaped ask is read up to its first " · "."""
     ask = str(meta.get("ask") or "")
-    pa = render.parse_ask(ask)
+    pa = ask_shape.parse_ask(ask)
     decide = pa["decide"] if pa else ask.split(" · ", 1)[0]
     return re.sub(r"^\s*decide\s*:\s*", "", decide, flags=re.I).strip()
 
@@ -103,7 +103,7 @@ def recommend_stance(recommend: str) -> bool:
 def recommend_not_stance(meta: dict[str, Any]) -> str:
     """The Recommend part of an ask that is not a yes or a no, "" when it is one. Only for an item with no options (with options, the Recommend names an option: recommend_mismatch's) and an ask in form
     (an ask that does not split into Decide and Recommend is the shape gate's)."""
-    pa = render.parse_ask(str(meta.get("ask") or ""))
+    pa = ask_shape.parse_ask(str(meta.get("ask") or ""))
     if meta.get("options") or not pa or recommend_stance(pa["recommend"]):
         return ""
     return pa["recommend"]
@@ -124,8 +124,8 @@ def yes_no_options(meta: dict[str, Any]) -> bool:
 
 
 def valid_options(meta: dict[str, Any]) -> list[dict[str, Any]]:
-    """The item's options as the page reads them (render.options_of): [] when none are stored or the list is misshaped (one option, no single recommended one, a recommended that is not a boolean, a label or line missing)."""
-    return render.options_of({"metadata": meta})
+    """The item's options as the page reads them (ask_shape.options_of): [] when none are stored or the list is misshaped (one option, no single recommended one, a recommended that is not a boolean, a label or line missing)."""
+    return ask_shape.options_of({"metadata": meta})
 
 
 def yes_no_buttons(meta: dict[str, Any]) -> bool:
@@ -198,7 +198,7 @@ def recommend_mismatch(meta: dict[str, Any]) -> str:
     "Wide, not Narrow" names Wide. A Recommend that names the recommended option and another with no "not" between ("Narrow over Wide") is left alone, and so is one that says there is no pick ("none, your call",
     "either"). No valid options, a yes/no pair or no ask in form: "" (not this check's)."""
     opts = valid_options(meta)
-    pa = render.parse_ask(str(meta.get("ask") or ""))
+    pa = ask_shape.parse_ask(str(meta.get("ask") or ""))
     if not opts or not pa or yes_no_buttons(meta):
         return ""
     text = pa["recommend"]
@@ -239,7 +239,7 @@ def recommend_missing(meta: dict[str, Any]) -> str:
     A label that stands in the text only right after a word of [keywords.ask_options] `refusals`, or right before a word of `refusals_after`, is not named (with none set, nothing changes: the substring alone decides; a particle after the label is a substring match already)."""
     shown = valid_options(meta)      # the labels as the card shows them (a letter its badge draws is not part of the name), a letter-only label by that letter
     rec = next((_ol.listed(o["label"], i) for i, o in enumerate(shown) if o["recommended"]), "") or next((o["label"] for o in meta.get("options") or [] if isinstance(o, dict) and o.get("recommended") is True), "")
-    pa = render.parse_ask(str(meta.get("ask") or ""))
+    pa = ask_shape.parse_ask(str(meta.get("ask") or ""))
     if not rec or not pa or (_norm(rec).casefold() in _norm(pa["recommend"]).casefold() and not _refused_only(rec, pa["recommend"])):
         return ""
     return rec

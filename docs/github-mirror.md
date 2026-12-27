@@ -6,25 +6,25 @@ What this page covers: mirroring items to GitHub issues, the write and read budg
 issue in `[github] issues_repo`, which gives it its number. The server's save calls the hook; a queue on disk (`<state>/github/queue/`)
 and a worker thread carry the writes, paced under GitHub's limits, and an outage only delays them. **An issue carries the item's subject
 (the title), whether it is open or closed (with the close reason) and its description (the body: a marker line that maps issue to item, the
-description, and one footer line linking the item's page), and nothing else** (the store's files are the backup, and
+description, for a closed item with an outcome text an `## Outcome` section holding it, and one footer line linking the item's page), and nothing else** (the store's files are the backup, and
 issues are a mirror; people read the board instead). There are no history comments, no labels (`on hold` included), no typed
-issue fields (owner, needs, project, priority, due, wake), no blocked-by links, and no Next, Ask, Options, Draft or Outcome in the body. The
+issue fields (owner, needs, project, priority, due, wake), no blocked-by links, and no Next, Ask, Options, Draft or property line in the body. The
 store's files are the backup (the publisher pushes them to a repository you choose), and the item page's History is the store's git, with the mirror on
-or off. A change to a field the issue does not carry makes no job and so no GitHub call at all (`ghsync.mirrored`, `on_change`); what older
+or off. Nothing here is on the write path: every item write goes through the server, which calls `on_change()` after the file is saved. A worker drains the queue in order, at most one write every `[github] min_interval_seconds` and `hourly_budget` an hour; an outage leaves the jobs where they are and the worker tries again later, and a refusal moves the job to `failed/` with the reason. A change to a field the issue does not carry makes no job and so no GitHub call at all (`ghsync.mirrored`, `on_change`); what older
 versions wrote to GitHub (comments, labels, field values) stays as it is, nothing is cleaned up. With the mirror on, an `update`, `confirm` or `complete` that names no
 `sender` is refused instead of being credited to the item's mover (`stackshot/fleet/client.py recycle-due` names its script). `stackshot/github/ghmigrate.py` moves a store's open items onto issues #1 onward (old ids
-stay as aliases: `/items/<old id>` redirects); `[github] issue_ids` makes a new item's id its issue number, written
-`<board name>#<n>`. A create while GitHub is down, or when the hour's write budget leaves no room within a few seconds (`ghsync.CREATE_WAIT`, so a create never hangs behind a backlog of updates), is not refused: the item gets a temporary id under `[github] local_letter`
-(`l1`, `l2`, …, never reused), its create waits in the queue, ahead of every other job, and when GitHub answers or the budget has room the worker creates the issue,
+stay as aliases: `/items/<old id>` redirects; the items go in id order, their files move to the issue letter, and a second run creates nothing, because the map `<store>/github.json` (each item's issue number and old id, `resolve()`) and the marker in each issue body (`marker()`) say what exists); `[github] issue_ids` makes a new item's id its issue number, written
+`<board name>#<n>` (the store keeps it as `<letter><n>`, `g7` under `g/7.json`, and `norm()` reads `board#N`, `#7` and `g7` as that id). A create while GitHub is down, or when the hour's write budget leaves no room within a few seconds (`ghsync.CREATE_WAIT`, so a create never hangs behind a backlog of updates), is not refused: the item gets a temporary id under `[github] local_letter`
+(`l1`, `l2`, …, never reused; the counter `local_last` is in the map), its create waits in the queue, ahead of every other job, and when GitHub answers or the budget has room the worker creates the issue,
 re-keys the item to its number (the old id an alias, `after` lists and anchor scopes following, as in the migration) and
-tells the mover the new id. A temporary id is written `board-tmp-<machine>#<n>` (`<machine>` is `[instance] machine`,
+tells the mover the new id (`rekey()`, then `on_rekey`). A temporary id is written `board-tmp-<machine>#<n>` (`<machine>` is `[instance] machine`, default `local`,
 e.g. `<board name>#N`) and its page is `/items/board-tmp-<machine>-<n>`, which redirects to the issue-numbered item once
-it is re-keyed; the tools read either form, and `l<n>`, as the item. Both switches are off by default.
+it is re-keyed; the tools read either form, and `l<n>`, as the item (`href_id()`, `norm()`). Both switches are off by default.
 The merge window: the updates of an issue that already exists wait `[github] merge_seconds` (300) in the queue, counted from the
 oldest one, and go out together as one PATCH of the issue (title, body and state). A create, and a close or reopening (with whatever waits beside it), go at
 once. The window is read off the jobs' timestamps on disk, so a restart in the middle keeps every pending update. One ledger,
-`<state>/github/budget.json` (a file locked with `flock`, shared by the server and anchor-hub), counts every call of the host's one token
-in the last hour: writes under `hourly_budget`, reads under `read_budget`, a `304` never. The server's reads (runners page, side
+`<state>/github/budget.json` (a file locked with `flock`, shared by the server and anchor-hub), counts every call of the host's one token (5,000 REST calls an hour)
+in the last hour: writes under `hourly_budget` (250), reads under `read_budget` (1500), a `304` never. The server's reads (runners page, side
 panel, merged-PR checks, the comment reader) and anchor-hub's `gh api` calls are in it. Each call also carries a caller tag (the optional `by` key of the
 file, beside the unchanged `w` and `r` lists): `done_check`, `step_proof` and `event_wait` for the three merged-PR readers, `ghsync` for the mirror,
 `comments` for the comment reader, `receivers` for anchor-hub, `release` (reserved for the release script's path), and `other` for a call with no tag, an unknown tag, or one a
@@ -52,6 +52,7 @@ and they leave the `catching up` count. A pass in which every look fails is no a
 full read that seeds it. The start-up rescan names an anchor from its saved resolution (a conditional read of its issue, a `304`), and does not ask one that is
 closed or merged at all, so the board's label of a finished anchor (its title, its last-activity age) can stay as it was until the next restart after the
 anchor changes; the poll drops that saved label when it sees the anchor change. A finished anchor, a closed issue or pull request (merged or not), is not read one by one.
+A look at an open pull request reads its issue first and the pull request itself only when the issue's `updated_at` has moved, when its last read failed, or once it is `PULL_MAX_AGE` (an hour) old: the pull request's payload carries the whole base repository, so GitHub answers it with a counted `200` after any push to that repository. Its check runs are asked in every look. What moves no `updated_at` of the pull request (its repository archived) is therefore seen up to an hour late.
 GitHub ties an ETag to the token it was given, and an App's installation token is renewed every hour, so after each renewal every conditional read of a finished anchor (its CI, issue and
 comments: three reads) would be a full, counted `200` again. Instead each pass asks each repository that has a finished anchor for the issues and pull requests changed since the last pass:
 one list read (`GET /repos/<repo>/issues?state=all&since=…&sort=updated&direction=asc&per_page=100`, paged when more than 100 changed; the first page is conditional, so a repository that did not change

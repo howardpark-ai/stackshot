@@ -9,7 +9,7 @@ Each sign-in that opens a stream: the board's browser cookie, the session made f
 import asyncio, contextvars, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="stream-removal-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -17,10 +17,6 @@ ADA, BEA, DEE = "ada@example.invalid", "bea@example.invalid", "dee@example.inval
 MEMBERS = T / "members.json"
 
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "ada")
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
@@ -44,9 +40,7 @@ name = "barn"
 url = "http://127.0.0.1:8011/mcp"
 token_file = "{tmp}/secrets/barn-token"
 '''
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, timezone=None)
 for d in ("store", "fleet", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 
 fails, ran = [], []
@@ -64,7 +58,7 @@ from stackshot.web import server, live as _live, stopping as _stopping, all_boar
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import board_pages as _bp, canvas as _cv, my_boards as _mb, ui_api as _ui_api
 
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on a live host
+_env.sign_in("google")      # the sign-in is asked for, as on a live host
 app = server.mcp.http_app()
 
 # ------------------------------------------------------------------------------------------------ what the streams show, changeable

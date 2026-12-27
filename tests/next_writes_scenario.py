@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite next_writes  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_next_rules():
@@ -32,23 +32,17 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
         toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                          (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml)
 
 
     write_toml()
     (T / "github.token").write_text("test-token\n")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -100,7 +94,6 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.service import writes
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
@@ -110,10 +103,10 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         j_ = json.loads(p_.read_text()); m_ = j_["metadata"]
         if m_.get("next", "").startswith("home-agent:"):
             m_["next_by"] = [[AGENT, NL.key_of(m_["next"])]]; p_.write_text(json.dumps(j_))
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -332,7 +325,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     check("N7: the note says a step is an action and sends results to the project page", "project page" in _notes_tool._report_note("home-agent: merged to main") and "never a status" in _notes_tool._report_note("home-agent: merged to main"), None)
 
     # ---- internal writers are not judged: only the two tools mark a session's write
-    check("the flag is off outside the tools", not getattr(writes.SESSION_NEXT, "on", False), None)
+    check("the flag is off outside the tools", not writes.session_next(), None)
     # the older model guard (next_unnamed) judges every write while [model] guards is on, the server's own among them: these checks run with it off so that the rule under test is N1/N3/N6
     _ng = noguards(); _ng.__enter__()
     try:
@@ -362,7 +355,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     except ToolError as e:
         check("internal: _wt_create._create with an unnamed line is not refused", False, str(e))
     refused("a refused tool call leaves the flag off again", lambda: mk(next="build it"), "names no one")
-    check("…the flag is off after a tool call, refused or not", not getattr(writes.SESSION_NEXT, "on", False), None)
+    check("…the flag is off after a tool call, refused or not", not writes.session_next(), None)
     _ng.__exit__(None, None, None)
     upd(47, needs="decision", ask=ASK, options=OPTS)
     r = answer_svc._answer("a47", "Ship", "", "")
@@ -399,15 +392,8 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="nextwritertest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about whose lines are in next, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about whose lines are in next, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     MAIN, GEN, ENG = "falcon-main", "heron-engineer", "falcon-engineer"
     NAMES = (MAIN, GEN, ENG)
@@ -444,7 +430,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture sessions the guards would judge; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -587,7 +573,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     upd(g7, GEN, next=A1)
     got = _wt_get.stackshot_get(g7)
     check("get shows the lines as one list, as before", f"next:\n{K1}\n{A1}" in got, got[-400:])
-    check("…with no writer shown: the text after `next:` is the lines and nothing else", "next_by" not in got and got.split("next:\n", 1)[1].strip() == f"{K1}\n{A1}" and U[GEN] not in got, got[-400:])
+    check("…with no writer shown: the `next:` block is the lines and nothing else", "next_by" not in got and got.split("next:\n", 1)[1].split("\nchecklist:")[0].strip() == f"{K1}\n{A1}" and U[GEN] not in got, got[-400:])
     g8 = create("  - home-x: indented bullet\n\n  - home-y: another\n")
     check("a text with one writer is stored exactly as written (blank lines, indents, trailing newline)", nx(g8) == "  - home-x: indented bullet\n\n  - home-y: another\n", repr(nx(g8)))
     upd(g8, MAIN, next="  - home-z: replaced\n")

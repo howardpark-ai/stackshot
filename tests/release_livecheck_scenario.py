@@ -27,7 +27,7 @@ ROOT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-livecheck-"))
 SRC = (STACK / "release.sh").read_text()
 BLOCK = re.search(r"^# --- the live check after a release \(begin.*?^# --- the live check after a release \(end\) ---$", SRC, re.S | re.M).group(0)
 FUNCS = "\n".join(re.search(pat, SRC, re.S | re.M).group(0) for pat in (r"^q_log\(\) \{[^\n]*$", r"^q_locked\(\) \{.*?^\}$", r"^read_good\(\) \{.*?^\}$",
-                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$"))
+                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$", r"^stage_event\(\) \{.*?^\}$"))
 GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "RELEASE_", "STACKSHOT_"))}
 
@@ -50,7 +50,7 @@ DRIVER = '''set -uo pipefail
 D="$RT_DIR"; HERE="$RT_DIR/co"; cd "$HERE"
 LOCK_FILE="$D/deploy.lock"; LAST_GOOD="$D/last-good"; LOGDIR="$D/releases"; QUEUE="$LOGDIR/queue"; REPORT_TO=projects/example
 trace() { :; }
-OTHER="${RT_OTHER:-}"; E="${RT_E:-}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
+OTHER="${RT_OTHER:-}"; ENGINE="${RT_ENGINE:-$D/co}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
 say() { echo "SAY $*"; }
 tell() { printf '%s\\n' "$1" >> "$D/tell.log"; }
 @FUNCS@
@@ -79,8 +79,8 @@ def world(name, cfg=None, live="stub"):
     (co / "stackshot/fleet/client.py").write_text(CLIENT_STUB)
     (co / "tools/live_check.py").write_text(LIVE_STUB if live == "stub" else (STACK / "tools/live_check.py").read_text())
     if live != "stub":      # the real check reads its rule from its own checkout (stackshot/tools/unit_freshness.py) and asks deploy.sh what restarts
-        (co / "stackshot/tools").mkdir()
-        for rel in ("stackshot/__init__.py", "stackshot/tools/__init__.py", "stackshot/tools/unit_freshness.py", "deploy.sh"):
+        (co / "stackshot/tools").mkdir(); (co / "units").mkdir(exist_ok=True)
+        for rel in ("stackshot/__init__.py", "stackshot/tools/__init__.py", "stackshot/tools/unit_freshness.py", "deploy.sh", "units/restart-map.toml"):
             (co / rel).write_text((STACK / rel).read_text())
     (d / "bin").mkdir()
     (d / "bin/uv").write_text(UV_STUB)
@@ -425,7 +425,7 @@ r = run(d, "live_line", "7", MERGE)
 check("live_line, this repository, no live check that passed: no call", r.returncode == 0 and not uv_calls(d) and "live line" not in r.stdout, (r.stdout, uv_calls(d)))
 d = world("live-line-other")
 head = git(d, "rev-parse", "HEAD")
-r = run(d, "live_line", "7", MERGE, RT_OTHER=1, RT_E=f"{d}/engine/")
+r = run(d, "live_line", "7", MERGE, RT_OTHER=1, RT_ENGINE=f"{d}/engine")
 check("live_line, another repository (--repo, no live check), after its deploy: one `released --checked <the checkout's HEAD>` call through the engine's client",
       r.returncode == 0 and len(uv_calls(d)) == 1 and uv_calls(d)[0].endswith(f"{d}/engine/stackshot/fleet/client.py released --pr https://github.com/example-owner/other/pull/7 --sha {MERGE} --checked {head}") and "live line of PR #7" in r.stdout, (r.stdout, uv_calls(d)))
 d = world("live-line-other-fail")

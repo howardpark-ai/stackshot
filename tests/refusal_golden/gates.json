@@ -1,0 +1,428 @@
+{
+ "gates/after-closed": [
+  "ToolError: Refused: <item 1> is already completed (done); after names open items that must close first"
+ ],
+ "gates/after-loop": [
+  "ToolError: Refused: a loop: <item 2> itself waits on <item 1> (after), so <item 1> cannot wait on <item 2>"
+ ],
+ "gates/after-loop-in-list": [
+  "ToolError: Refused: a loop: <item 2> itself waits on <item 1>, so <item 1> cannot wait on <item 2>; take <item 2> out of waits[2] or end its wait on <item 1> first"
+ ],
+ "gates/after-missing": [
+  "ToolError: Refused: after names a999, which does not exist"
+ ],
+ "gates/after-not-a-list": [
+  "ToolError: Refused: after is a list of item ids (or one comma-separated string)"
+ ],
+ "gates/after-self": [
+  "ToolError: Refused: <item 1> cannot wait on itself"
+ ],
+ "gates/ask-by-past": [
+  "ToolError: Refused: on a relay or event wait ask_by is its ask-by day, YYYY-MM-DD with no time of day, and a day falls due at 00:00 of that day: <today+0> is already past (got '<today+0>'); give tomorrow at the earliest, ask_by=<today+1>"
+ ],
+ "gates/ask-by-past-timed": [
+  "ToolError: Refused: on a relay or event wait ask_by is its ask-by day, YYYY-MM-DD with no time of day, and a day falls due at 00:00 of that day: <today-1> is already past (got '<today-1>T09:00'); give tomorrow at the earliest, ask_by=<today+1>"
+ ],
+ "gates/ask-on-wait-anchor": [
+  "ToolError: Refused: <item 1> still waits on an anchor event (https://github.com/example/repo/pull/1); pass clear_wait=true with this update to drop the wait and ask Oliver, or keep the wait and do not ask Oliver."
+ ],
+ "gates/ask-on-wait-event": [
+  "ToolError: Refused: <item 1> still waits on a fleet event (pr_merged 1); pass clear_wait=true with this update to drop the wait and ask Oliver, or keep the wait and do not ask Oliver."
+ ],
+ "gates/ask-on-wait-item": [
+  "ToolError: Refused: <item 1> still waits on another item's close; pass clear_wait=true with this update to drop the wait and ask Oliver, or keep the wait and do not ask Oliver."
+ ],
+ "gates/ask-on-wait-list": [
+  "ToolError: Refused: <item 1> still waits on several things; pass clear_wait=true with this update to drop the wait and ask Oliver, or keep the wait and do not ask Oliver."
+ ],
+ "gates/ask-on-wait-relay": [
+  "ToolError: Refused: <item 1> still waits on news only Oliver relays (the vendor); pass clear_wait=true with this update to drop the wait and ask Oliver, or keep the wait and do not ask Oliver."
+ ],
+ "gates/ask-on-wait-time": [
+  "ToolError: Refused: <item 1> still waits on a time; pass clear_wait=true with this update to drop the wait and ask Oliver, or keep the wait and do not ask Oliver."
+ ],
+ "gates/basis-completed": [
+  "ToolError: Refused: a completed item waits for nothing; wait_basis goes with an open item's wake"
+ ],
+ "gates/basis-no-date": [
+  "ToolError: Refused: wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day (<today+40>) to 30 days after it: it names no date as YYYY-MM-DD. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; a date years off, or one that is not on the calendar, is a way around the rule. The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". Send the same call again with wait_basis=\"the vendor ships the fix <today+40>\", the date being the day the wait ends"
+ ],
+ "gates/basis-not-needed": [
+  "ToolError: Refused: wait_basis is not needed: this wake (<today+3>) is <n> days out, within the 7 days a wait may run ([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none"
+ ],
+ "gates/basis-short": [
+  "ToolError: Refused: wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got 4"
+ ],
+ "gates/basis-too-far": [
+  "ToolError: Refused: wait_basis stands for a wake at most 365 days from now, and this wake (<today+400>) is <n> days out. A wait that long is not a basis for the cap but a date to set again nearer the time"
+ ],
+ "gates/basis-without-wake": [
+  "ToolError: Refused: wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or Oliver's words give) and the basis with it"
+ ],
+ "gates/basis-wrong-date": [
+  "ToolError: Refused: wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day (<today+40>) to 30 days after it: none of its dates (2020-01-01) falls from the wake day <today+40> to 30 days after it (<today+70>): the basis is the outside date the wait is for; the wake may come up to 30 days before it (an early check), not more. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; a date years off, or one that is not on the calendar, is a way around the rule. The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". Send the same call again with wait_basis=\"<what the wait stands on> <today+40>\", the date being the day the wait ends"
+ ],
+ "gates/brief-long": [
+  "ToolError: Refused: brief is at most 2000 characters (got 2001); say less, and link a document for the rest"
+ ],
+ "gates/brief-not-string": [
+  "ToolError: Refused: brief is a string, the item's brief written as lines: Question, Recommendation, Next, Risk when there is a real one"
+ ],
+ "gates/brief-owed": [
+  "ToolError: Refused: a decision put to him needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, Next (what happens once he answers, with real names and numbers), Risk (only when there is a real one); at most 2000 characters. It is the item's own field (not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.) This call also needs happened=<one sentence, at most 160 characters, on what happened and why, in the language he reads>; add it beside the brief. This call also needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line)."
+ ],
+ "gates/brief-owed-happened": [
+  "ToolError: Refused: a decision put to him needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, Next (what happens once he answers, with real names and numbers), Risk (only when there is a real one); at most 2000 characters. It is the item's own field (not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.) This call also needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line)."
+ ],
+ "gates/brief-searched-owed": [
+  "ToolError: Refused: a decision put to him needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line). Add or fix it in the brief in this same call. If an earlier decision of his already settles the question, raise no new ask. Nothing was written."
+ ],
+ "gates/brief-stale": [
+  "ToolError: Refused: the item's brief was written for an earlier step, and this write changes the step (or his next line) and leaves the brief as it is, so he would read the new step over the old brief. Fix it in this same call, either way: write a brief for the new step (brief=<text>), or clear the old one (clear_brief=true). Nothing was written."
+ ],
+ "gates/brief-timeline-owed": [
+  "ToolError: Refused: a decision put to him needs happened=, and this call passes none. Add happened=<one sentence, at most 160 characters, on what happened and why, in the language he reads> to this same call; the item's timeline shows it to him. Nothing was written. This call also needs a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found. The brief has no Searched: line with text after it (it starts its own line)."
+ ],
+ "gates/brief-with-clear": [
+  "ToolError: Refused: clear_brief drops the item's brief; it does not go with a new one"
+ ],
+ "gates/busy-hold": [
+  "ToolError: Refused: this item is being moved now: a subagent of home-front is running is running on it, so it is not paused. Keep it in hand and write where its step stands (work=<one line>, state in progress) instead of a park. Park it only once nothing of yours is running on it."
+ ],
+ "gates/busy-release": [
+  "ToolError: Refused: this item is being moved now: a release of PR #7 is running, so it is not paused. Keep it in hand and write where its step stands (work=<one line>, state in progress), or wait on it by name: update(wait_kind=\"event\", wait_event=\"pr_released <n>\" or \"pr_merged <n>\", until=<the day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>, mover=<who takes it then>). Park it only once nothing is running on it."
+ ],
+ "gates/cap-past": [
+  "ToolError: Refused: a wait runs at most 7 days from the item's last move ([waiting] cap_days), and this until (<today+400>) is <n> days out. A longer one needs Oliver's words behind it: ask Oliver to answer on the item (his answer there counts until the item moves again); or, when his words are in your own transcript on this box, pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}] (checked against the transcript, a message from the last 7 days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a until within 7 days and set it again then."
+ ],
+ "gates/close-nothing": [
+  "ToolError: Refused: closing <item 1> needs outcome, reason, outcome_text; accepted form: complete(item_id=\"<item 1>\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too. If this tool shows no outcome, reason, outcome_text or superseded_by parameter, this session's cached tool list predates them: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__complete if you have it, else close through the Portal: portal_codemode_execute with codemode.stackshot_complete({item_id, outcome, reason, outcome_text, superseded_by})."
+ ],
+ "gates/close-nothing-no-default": [
+  "ToolError: Refused: closing <item 1> needs outcome, reason, outcome_text; accepted form: complete(item_id=\"<item 1>\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too. The outcome has no default here. If this tool shows no outcome, reason, outcome_text or superseded_by parameter, this session's cached tool list predates them: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__complete if you have it, else close through the Portal: portal_codemode_execute with codemode.stackshot_complete({item_id, outcome, reason, outcome_text, superseded_by})."
+ ],
+ "gates/close-others-step": [
+  "ToolError: Refused: a1 is not closed and nothing is ticked. To close it now, mark that step in the closing call itself: update(item_id=..., status=\"completed\", outcome=..., reason=..., outcome_text=..., sender=..., dropped=[1]) (done=[1] when its work was done; the complete tool takes no marks). Otherwise leave the item open: ask the session that owes it to finish, or mark your own steps with update (done=[n]). A close ticks only the steps you wrote or that open with your name, and a step another session still owes stays open. Still open and not yours: 1. home-front: step 1 (owed by home-front)."
+ ],
+ "gates/close-others-steps": [
+  "ToolError: Refused: a1 is not closed and nothing is ticked. To close it now, mark those steps in the closing call itself: update(item_id=..., status=\"completed\", outcome=..., reason=..., outcome_text=..., sender=..., dropped=[1, 2, 3, 4, 5, 6, 7]) (done=[1, 2, 3, 4, 5, 6, 7] when their work was done; the complete tool takes no marks). Otherwise leave the item open: ask the session that owes them to finish, or mark your own steps with update (done=[n]). A close ticks only the steps you wrote or that open with your name, and a step another session still owes stays open. Still open and not yours: 1. home-front: step 1 (owed by home-front); 2. home-front: step 2 (owed by home-front); 3. home-front: step 3 (owed by home-front); 4. home-front: step 4 (owed by home-front); 5. home-front: step 5 (owed by home-front) and 2 more."
+ ],
+ "gates/close-reason-long": [
+  "ToolError: Refused: the reason is 1080 characters and the limit is 120. Shorten it to the end state reached and why the item closed; the detail goes in the outcome_text bullets (and the project page's timeline). Send reason=\"the thing shipped to every machine, the thing shipped to every machine, the thing shipped to every machine, the thing\""
+ ],
+ "gates/close-reason-two-lines": [
+  "ToolError: Refused: reason is one line: the end state reached and why the item closed"
+ ],
+ "gates/close-state-handling": [
+  "ToolError: Refused: closing <item 1> needs outcome_text; accepted form: complete(item_id=\"<item 1>\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too. <item 1> is marked `State handling:`, so its outcome_text also needs the live data read: add a line to outcome_text that starts `Live data read:` and says what you read in the real data behind the screen (a count, a row id, a time; at least 10 letters or digits after the colon), e.g. `- Live data read: 14 rows in the orders table at 09:12`."
+ ],
+ "gates/close-superseded-by-missing": [
+  "ToolError: Refused: superseded_by names a999, which does not exist; name the item that replaces <item 1>"
+ ],
+ "gates/close-superseded-by-self": [
+  "ToolError: Refused: <item 1> cannot be superseded by itself"
+ ],
+ "gates/close-superseded-by-with-done": [
+  "ToolError: Refused: superseded_by goes with outcome=superseded, not done"
+ ],
+ "gates/close-unknown-outcome": [
+  "ToolError: Refused: outcome must be one of done | dropped | superseded — got 'fixed'"
+ ],
+ "gates/close-unrecorded": [
+  "ToolError: Refused: outcome unrecorded means the item closed before the model with no outcome in its record; only the migration writes it. A close says how it ended: done | dropped | superseded"
+ ],
+ "gates/contact-empty": [
+  "ToolError: Refused: contact=(empty) is not a front agent of projects/beta, and the project lists none of its own."
+ ],
+ "gates/contact-unknown": [
+  "ToolError: Refused: contact=home-nobody is not a front agent of projects/alpha, and the project lists none of its own."
+ ],
+ "gates/decision-again-answered": [
+  "ToolError: Refused: Oliver answered <item 1> 10 min ago (<moment>), and this write puts it back on his call with the same ask line: one ask per decision, and he is not asked again within 60 minutes of his answer. Act on his answer (write the next step), or, if a new question is open, pass the new ask line in this same write (ask=…): a question that has changed is a new ask"
+ ],
+ "gates/decision-again-question": [
+  "ToolError: Refused: Oliver asked a question on <item 1> 10 min ago (<moment>) that the item does not answer yet (its description is the one the question was asked under), and this write puts the decision back with the same ask line. Answer the question there first: rewrite the description with the answer, saying it answers the question (description=…), in this write or an earlier one. The same ask line is then accepted at once"
+ ],
+ "gates/door-front": [
+  "ToolError: Refused: home-front is the board's front agent and takes no part in `needs`: its one direct door is its back session, team-back. Name team-back instead (or leave the field out); what only the person can decide reaches him on the board, and team-back passes on to home-front what he must hear."
+ ],
+ "gates/draft-head-no-gmail-link": [
+  "Refused: draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it"
+ ],
+ "gates/draft-head-without-draft": [
+  "Refused: draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out"
+ ],
+ "gates/draft-long": [
+  "ToolError: Refused: draft is at most 20000 characters (got 20001); a longer text goes in a document, and the step links it"
+ ],
+ "gates/draft-not-string": [
+  "ToolError: Refused: draft is a string, the text exactly as Oliver is to paste it"
+ ],
+ "gates/draft-refused": [
+  "ToolError: Refused: a1: the made-up draft rule says no."
+ ],
+ "gates/draft-with-clear": [
+  "ToolError: Refused: clear_draft drops the draft; it does not go with a new one"
+ ],
+ "gates/front-mover": [
+  "ToolError: Refused: home-front is a user-facing agent of projects/alpha, and mover=home-front from another session hands it an item it gets no notice of (the server sends a front agent no hand-off notice, so the item would sit handed and not taken). Hand build work to the project's builder, team-back (mover=team-back); for a check or an answer only home-front can give, message(to='projects/alpha') with the first line \"For home-front, ...\"."
+ ],
+ "gates/front-mover-no-builder": [
+  "ToolError: Refused: mover=home-front names home-front, a front agent of projects/alpha, for an item of projects/alpha, and home-stew has no builder to hand it to, so the item stays with its current mover. A live session some project page lists may name a live front agent of projects/alpha in mover= (told by a hand-off notice) or then= (told by the owner's answer or the wake); this call was refused because home-nobody is not a session any project page lists. To ask home-front for a check or an answer, message(to='projects/alpha') with the first line \"For home-front, ...\"."
+ ],
+ "gates/front-mover-no-sender": [
+  "ToolError: Refused: then=home-beta-front names home-beta-front, a front agent of projects/beta, for an item of projects/beta, and home-beta-front has no builder to hand it to, so the item stays with its current mover. A live session some project page lists may name a live front agent of projects/beta in mover= (told by a hand-off notice) or then= (told by the owner's answer or the wake); this call was refused because the call names no sender. To ask home-beta-front for a check or an answer, message(to='projects/beta') with the first line \"For home-beta-front, ...\"."
+ ],
+ "gates/front-step-other-sender": [
+  "ToolError: Refused: the step \"home-front: check the page\" opens with home-front, a user-facing agent of projects/alpha: it gets no work notice and its own wakes are refused, so nothing would wake it for the step, and team-back moves <item 1>. Put an open step before it (the step hand-over moves the item to home-front when that one is done), hand home-front the item with mover=home-front, or ask home-front with a message to projects/alpha whose first line starts \"For home-front,\"."
+ ],
+ "gates/front-step-own-sender": [
+  "ToolError: Refused: the step \"home-front: check the page\" opens with home-front, a user-facing agent of projects/alpha: it gets no work notice and its own wakes are refused, so nothing would wake it for the step, and team-back moves <item 1>. Put an open step before it (the step hand-over moves the item to home-front when that one is done), hand home-front the item with mover=home-front, or ask home-front with a message to projects/alpha whose first line starts \"For home-front,\"."
+ ],
+ "gates/handoff-no-pane": [
+  "ToolError: Refused: <item 1> cannot be handed to home-beta-bg: no pane of it is in the heartbeat, so the hand-off would never be read. The project's background agent home-other has a pane: hand it to home-other (needs=[\"home-other\"]) and it takes it from there."
+ ],
+ "gates/happened-long": [
+  "ToolError: Refused: happened is one sentence of at most 160 characters (got 499); say what happened and why in fewer words"
+ ],
+ "gates/happened-not-string": [
+  "ToolError: Refused: happened is a string, one sentence on what happened and why"
+ ],
+ "gates/metadata-ambiguous-project": [
+  "ToolError: Refused: metadata.project = 'alpha' is ambiguous — it names projects/alpha and projects/beta; write the full key"
+ ],
+ "gates/metadata-date": [
+  "ToolError: Refused: metadata.flavor must be YYYY-MM-DD (+04) — got 'soon'"
+ ],
+ "gates/metadata-enum": [
+  "ToolError: Refused: metadata.flavor must be one of ['sweet', 'sour'] — got 'bitter'"
+ ],
+ "gates/metadata-list": [
+  "ToolError: Refused: metadata.flavor must be a list"
+ ],
+ "gates/metadata-needs-not-list": [
+  "ToolError: Refused: metadata.needs is a list"
+ ],
+ "gates/metadata-required": [
+  "ToolError: Refused: metadata.flavor is required"
+ ],
+ "gates/metadata-string": [
+  "ToolError: Refused: metadata.flavor must be a string"
+ ],
+ "gates/metadata-unknown-project": [
+  "ToolError: Refused: metadata.project = 'projects/no-such-page' names no page. Every board item belongs to a project page (gbrain projects/<slug>, or infra/<slug> for a machine/service item, written as the bare slug or the full key); create the page first, then the item. Existing project slugs: alpha, beta. Infra pages: "
+ ],
+ "gates/model-clear-goal-with-value": [
+  "ToolError: Refused: clear_goal drops goal; it does not go with a new goal"
+ ],
+ "gates/model-clear-wait-with-kind": [
+  "ToolError: Refused: clear_wait drops wait_kind, wait_anchor, wait_event, ask_by; it does not go with a new wait_kind. The new wait_kind takes the place of the stored kind: send this call again without clear_wait, and for wait_anchor and wait_event, which the item stores and would keep beside the new kind, send the new wait's own value or wait_anchor=\"none\" and wait_event=\"none\" to drop them"
+ ],
+ "gates/model-clear-wait-with-one-kept": [
+  "ToolError: Refused: clear_wait drops wait_kind, wait_anchor, wait_event, ask_by; it does not go with a new wait_kind. The new wait_kind takes the place of the stored kind: send this call again without clear_wait, and for wait_anchor, which the item stores and would keep beside the new kind, send the new wait's own value or wait_anchor=\"none\" to drop it"
+ ],
+ "gates/model-field-long": [
+  "ToolError: Refused: goal is one line of at most 300 characters (got 400)"
+ ],
+ "gates/model-problems": [
+  "Refusals: Refused: 2 problems. (1) subject uses \"Killed\": Oliver reads this, so say what happened in everyday words (stopped), and write the line again. Put file names, commands and code in backticks. (2) goal holds a placeholder ('tbd'): write the real goal, or leave it out until it is known."
+ ],
+ "gates/model-unjudged": [
+  "ToolError: Refused: the guards could not judge this write (RuntimeError); the migration makes none that they have not judged"
+ ],
+ "gates/needs-front-agent": [
+  "ToolError: Refused: home-front is a front agent of projects/alpha, and needs names a background agent or this project's keeper, which projects/alpha lacks. To hand home-front the item set mover=home-front (it is told); for its part of a plan open its own item and link it with after=[home-front's item]."
+ ],
+ "gates/needs-kind-not-allowed": [
+  "ToolError: Refused: needs 'external' is not allowed here; the kinds are ['decision']"
+ ],
+ "gates/needs-not-a-list": [
+  "ToolError: Refused: needs is a list of decision, external and session names (or one comma-separated string)"
+ ],
+ "gates/needs-other-front-agent": [
+  "ToolError: Refused: home-beta-front is a user-facing agent of projects/beta, and needs names a background agent of any project, or this project's keeper; a user-facing agent's part is its own item, linked with after=[home-beta-front's item]. For projects/alpha: team-back, home-other"
+ ],
+ "gates/needs-unknown": [
+  "ToolError: Refused: home-nobody is not a background agent of any project, nor this project's keeper; needs names one of those (for projects/alpha: team-back, home-other), decision, or external"
+ ],
+ "gates/observers-not-a-list": [
+  "ToolError: Refused: observers is a list of session names (or one comma-separated string)"
+ ],
+ "gates/observers-unknown": [
+  "ToolError: Refused: observer 'home-nobody' names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists"
+ ],
+ "gates/owner-step-create": [
+  "ToolError: Refused: the first line of next is Oliver's step ('Oliver: press the button') but the item's state is doing, an agent's, so his step would sit hidden under it (<item 1>). Set needs=decision with an ask (a create stores no state or step), or open next with the agent who takes the step. Nothing was written. The item model: docs/design."
+ ],
+ "gates/owner-step-other-writer": [
+  "HisStepRefusal: Refused: the first line of next is Oliver's step ('Oliver: press the button') but the item's state is doing, an agent's, so his step would sit hidden under it (<item 1>). That line was written by home-front, not by this write's sender. Drop the step (dropped=[its number], or step='none'), or pass clear_next=true, or pass step=<his step in one line> if it is truly his step. Mark it done only when Oliver's own words for it are recorded on the item. Nothing was written. The item model: docs/design."
+ ],
+ "gates/owner-step-update": [
+  "HisStepRefusal: Refused: the first line of next is Oliver's step ('Oliver: press the button') but the item's state is doing, an agent's, so his step would sit hidden under it (<item 1>). Pass step=<his step in one line>, or needs=decision with an ask; or open next with the agent who takes the step. Nothing was written. The item model: docs/design."
+ ],
+ "gates/project-of-another-board": [
+  "Refused: project projects/gamma is on board board-b: pass board=\"board-b\" if that is your own board (an agent writes only on its own board); for another board's work send a `message` (board=\"board-b\", to=\"projects/gamma\")"
+ ],
+ "gates/renewal-decision": [
+  "ToolError: Refused: a1 would have its clock pushed out (wake <today+5> → <today+10>) with its reason and its open steps exactly as they were: moving a date forward is not progress, and an item that keeps being re-dated is how work sits unseen. Change something real in the same write: mark a step done or dropped (done=[…], dropped=[…]), write the next step, or state the new reason (a new description). An item on Oliver's decision cannot be held, so the date stays as it is until a step or the reason changes. A wait_reason does not count. The item model: docs/design"
+ ],
+ "gates/renewal-event": [
+  "ToolError: Refused: a1 would have its clock pushed out (wake <today+5> → <today+10>) with its reason and its open steps exactly as they were: moving a date forward is not progress, and an item that keeps being re-dated is how work sits unseen. Change something real in the same write: mark a step done or dropped (done=[…], dropped=[…]), write the next step, or state the new reason (a new description), or change what the wait stands on (a different wait_event or wait_anchor, or after=[…] naming another item). The event-wait form is already in use, so a later until alone is only a later date. A wait_reason does not count. The item model: docs/design"
+ ],
+ "gates/renewal-list-end": [
+  "ToolError: Refused: the made-up list ends before its date, or change something real in the same write: mark a step done or dropped (done=[…], dropped=[…]), write the next step, or state the new reason (a new description)."
+ ],
+ "gates/renewal-new-shape-again": [
+  "ToolError: Refused: a1 has had its clock pushed out 9 times in a row on a change of what its wait stands on alone (wake <today+5> → <today+10>), and this would be the 3rd: a wait that keeps taking a new shape is a wait that keeps moving, not progress. Change something real in the same write: mark a step done or dropped (done=[…], dropped=[…]), write the next step, or state the new reason (a new description). Only a step, the reason, Oliver's own new words or a hand-off to another session resets the count. The item model: docs/design"
+ ],
+ "gates/renewal-parked": [
+  "ToolError: Refused: a1 would have its clock pushed out (wake <today+5> → <today+10>) with its reason and its open steps exactly as they were: moving a date forward is not progress, and an item that keeps being re-dated is how work sits unseen. Change something real in the same write: a new wait_basis (what the wait now rests on, with its date), or mark a step done or dropped (done=[…], dropped=[…]), write the next step, or state the new reason (a new description). If it waits on something that happens in the fleet, use the event-wait form (wait_kind=\"event\", wait_event=<the event>, until=<the backstop day>, mover=<who takes it when it happens>) instead. A wait_reason does not count. The item model: docs/design"
+ ],
+ "gates/renewal-plain": [
+  "ToolError: Refused: a1 would have its clock pushed out (wake <today+5> → <today+10>) with its reason and its open steps exactly as they were: moving a date forward is not progress, and an item that keeps being re-dated is how work sits unseen. Change something real in the same write: mark a step done or dropped (done=[…], dropped=[…]), write the next step, or state the new reason (a new description). If the item now waits, say what on: park it (until=YYYY-MM-DD with wait_kind=\"time\" and wait_basis=<what the date is, with its date>), or, for something that happens in the fleet, use the event-wait form (wait_kind=\"event\", wait_event=<the event>, until=<the backstop day>, mover=<who takes it when it happens>). A wait_reason does not count. The item model: docs/design"
+ ],
+ "gates/repark-wake": [
+  "ToolError: Refused: a1 was re-parked 9 times in a row with nothing else changed, and this is the third move of its wake (<today+5> → <today+10>). A wait that keeps moving is not a wait: bring it to Oliver instead with needs=decision and an ask (keep it parked, drop it, or change the plan), or change something real on the item first (only a change to hold, wake, needs, after or the wait resets the count: an edit of next, the description or the basis text does not). When Oliver has just said to park it again, his words lift this: pass said=[…] with them, or ask him to answer on the item"
+ ],
+ "gates/said-acted-absent": [
+  "ToolError: Refused: said[0] (Done-by): no message 00000000-0000-4000-8000-000000000109 in the transcript of 00000000-0000-4000-8000-0000000000aa; msg is the `uuid` field of his message's transcript entry, and session is the session he said it in (the front session when his words reached you relayed)"
+ ],
+ "gates/said-acted-hook": [
+  "ToolError: Refused: said[0] (Done-by): attachment entry 00000000-0000-4000-8000-000000000108 in the transcript of 00000000-0000-4000-8000-0000000000aa is not a message Oliver sent: it is a hook_additional_context attachment (context a hook added to the turn), not a message he sent; only a queued_command attachment with origin human counts"
+ ],
+ "gates/said-acted-other-text": [
+  "ToolError: Refused: said[0] (Done-by): the quote is not in the queued message's prompt (whitespace aside, the quote is cut verbatim from the text he sent) (entry 00000000-0000-4000-8000-000000000106 in the transcript of 00000000-0000-4000-8000-0000000000aa)"
+ ],
+ "gates/said-acted-queued-peer": [
+  "ToolError: Refused: said[0] (Done-by): attachment entry 00000000-0000-4000-8000-000000000107 in the transcript of 00000000-0000-4000-8000-0000000000aa is not a message Oliver sent: it is a queued_command whose origin is peer, not human"
+ ],
+ "gates/said-acted-typed": [
+  "ToolError: Refused: said[0] (Done-by): entry 00000000-0000-4000-8000-000000000100 in the transcript of 00000000-0000-4000-8000-0000000000aa cannot prove Oliver did a step: it is a user entry, not an attachment entry; a typed message of his is cited as his words (a tag, no kind)"
+ ],
+ "gates/said-not-a-list": [
+  "ToolError: Refused: said: a list of objects, said=[{tag: Acked-by | Suggested-by | Reported-by, quote: his sentences cut verbatim, msg: the uuid of his message, session: where he said it (optional)}], or, to prove he did his steps from a message he sent while the session worked (a queued_command attachment entry, origin human), {kind: acted, quote: a piece of its text verbatim, msg: the uuid of the attachment entry, session (optional)}"
+ ],
+ "gates/said-text-not-found": [
+  "ToolError: Refused: said: no message of Oliver's own in the transcript of 00000000-0000-4000-8000-0000000000aa holds that text (whitespace aside), and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item (the item shows an answer as '<button> — <note>': quote the note alone or that whole line; an answer already stored as the words of an earlier wait is not counted twice), or pass said as a list of objects, said=[{tag: Acked-by | Suggested-by | Reported-by, quote: his sentences cut verbatim, msg: the uuid of his message, session: where he said it (optional)}], or, to prove he did his steps from a message he sent while the session worked (a queued_command attachment entry, origin human), {kind: acted, quote: a piece of its text verbatim, msg: the uuid of the attachment entry, session (optional)}"
+ ],
+ "gates/said-unknown-shape": [
+  "ToolError: Refused: said[0]: tag must be one of Acked-by | Suggested-by | Reported-by — got 'Nope'"
+ ],
+ "gates/said-words-absent": [
+  "ToolError: Refused: said[0] (Acked-by): no message 00000000-0000-4000-8000-000000000109 in the transcript of 00000000-0000-4000-8000-0000000000aa; msg is the `uuid` field of his message's transcript entry, and session is the session he said it in (the front session when his words reached you relayed)"
+ ],
+ "gates/said-words-agent": [
+  "ToolError: Refused: said[0] (Acked-by): message 00000000-0000-4000-8000-000000000102 in the transcript of 00000000-0000-4000-8000-0000000000aa is not Oliver's own: it is a assistant entry, not a user message"
+ ],
+ "gates/said-words-injected": [
+  "ToolError: Refused: said[0] (Acked-by): message 00000000-0000-4000-8000-000000000105 in the transcript of 00000000-0000-4000-8000-0000000000aa is text a tool typed into the pane, not Oliver's own: it starts with '[auto-note]' ([said] injected_prefixes)"
+ ],
+ "gates/said-words-meta": [
+  "ToolError: Refused: said[0] (Acked-by): message 00000000-0000-4000-8000-000000000104 in the transcript of 00000000-0000-4000-8000-0000000000aa is not Oliver's own: it is a meta entry (isMeta), not his typed message"
+ ],
+ "gates/said-words-other-text": [
+  "ToolError: Refused: said[0] (Acked-by): the quote is not in the message (whitespace aside, the quote is cut verbatim from his words) (message 00000000-0000-4000-8000-000000000100 in the transcript of 00000000-0000-4000-8000-0000000000aa)"
+ ],
+ "gates/said-words-peer": [
+  "ToolError: Refused: said[0] (Acked-by): message 00000000-0000-4000-8000-000000000103 in the transcript of 00000000-0000-4000-8000-0000000000aa is not Oliver's own: its origin is peer, not human"
+ ],
+ "gates/said-words-tool": [
+  "ToolError: Refused: said[0] (Acked-by): message 00000000-0000-4000-8000-000000000101 in the transcript of 00000000-0000-4000-8000-0000000000aa is not Oliver's own: it is a tool result"
+ ],
+ "gates/self-wait-dated-step": [
+  "ToolError: Refused: a wait on your own item needs its reason: this write sets a step dated <today+3>, and a wait that names no blocker is how ready work sits idle until its date. Pass wait_reason=<what the step waits on that is not available now, at least 15 characters> with the same call (a reply, a build or test still running, a window the work needs, a resource that is down). If nothing blocks the step, do it now and write the next step instead of waiting. To wait, send the same call again: next=\"<your next, as you sent it>\", wait_reason=\"<what the step waits on that is not available now>\". A wait that stands on a date outside the work is a park instead: until=\"YYYY-MM-DD\", wait_kind=\"time\" and wait_basis=\"<what happens> YYYY-MM-DD\" (a park of the wait cap's days or less needs his recorded words: within them a wait_reason on a bare until is the way)."
+ ],
+ "gates/self-wait-until": [
+  "ToolError: Refused: a wait on your own item needs its reason: this write sets an until date <today+3>, and a wait that names no blocker is how ready work sits idle until its date. Pass wait_reason=<what the step waits on that is not available now, at least 15 characters> with the same call (a reply, a build or test still running, a window the work needs, a resource that is down). If nothing blocks the step, do it now and write the next step instead of waiting. To wait, send the same call again: until=\"<today+3>\", wait_reason=\"<what the step waits on that is not available now>\". A wait that stands on a date outside the work is a park instead: until=\"YYYY-MM-DD\", wait_kind=\"time\" and wait_basis=\"<what happens> YYYY-MM-DD\" (a park of the wait cap's days or less needs his recorded words: within them a wait_reason on a bare until is the way)."
+ ],
+ "gates/session-of-another-board": [
+  "ToolError: Refused: an item of this board names only this board's own sessions (the sessions listing shows them), members and outside parties."
+ ],
+ "gates/state-step-and-supplies": [
+  "ToolError: Refused: step is a step for the person it names and supplies says what another item gives this one (a wait on that item): pass one of them"
+ ],
+ "gates/state-step-long": [
+  "ToolError: Refused: step at most 300 characters on one line (900 now); it is a summary, and what the owner runs goes in lines of next that start with his name"
+ ],
+ "gates/state-step-long-unsplit": [
+  "ToolError: Refused: step at most 300 characters on one line (900 now); it is a summary, and what the owner runs goes in lines of next that start with his name (the server did not split it into lines of next: a line names no one)"
+ ],
+ "gates/state-supplies-long": [
+  "ToolError: Refused: supplies is one line of at most 300 characters — got 900"
+ ],
+ "gates/state-withdraw-with-supplies": [
+  "ToolError: Refused: step=\"none\" withdraws the step and supplies sets a wait on another item: pass one of them"
+ ],
+ "gates/step-ahead": [
+  "ToolError: Refused: his step opens with '<today+45> 09:00', a time he cannot act on before then, so it would sit on his move now (<item 1>). Park it without his words: give the item to the session itself (mover=<this session>) with until=<the day> and wait_reason (at least 15 characters; a bare until with no wait_kind for a day within the wait cap of 7 days; for a later day wait_kind=\"time\" with wait_basis naming the date YYYY-MM-DD), a next line of the session's own to raise his step shortly before it, and raise it at the wake with step=. Or, if he can act now, write the step without the time. Nothing was written. The item model: docs/design."
+ ],
+ "gates/step-command": [
+  "ToolError: Refused: a1: description: it holds a `! ` line (\"- ! git pull\"), a command typed into a session's pane, and the board takes none; a command for Oliver goes inside the \"Oliver:\" line of next of the step that runs it, written \"In PowerShell:\" `ssh -t box-a '<command>'`, never in the description."
+ ],
+ "gates/step-gap": [
+  "ToolError: Refused: step 1 (home-front: merge PR #7 and post the note) delivers #7 and another session's step follows: split it so `merge PR #7` is a step of its own (it ticks itself), or, if the PR landing finishes the step, add step_proof=[{\"step\": 1, \"proof\": \"pr_merged #7\"}] (another repository's PR: pr_merged <owner>/<repo>#<n>)"
+ ],
+ "gates/tell-him-unrecorded": [
+  "ToolError: Refused: tell_him records that Oliver asked a front agent to tell him about this item, so the write carries his own words: said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}], checked against the transcript (an unchecked one is not enough). Without it nothing is recorded; tell_him=\"none\" takes an ask back without it."
+ ],
+ "gates/transcript-unread": [
+  "ToolError: Refused: said: the transcript of home-front could not be read from the box the sessions run on (the made-up reader gave no answer); the entry is not stored unchecked in its place. Send the same call again in a minute; if it keeps failing, Oliver needs to know that box is not reachable."
+ ],
+ "gates/until-past": [
+  "ToolError: Refused: until must be in the future (+04)"
+ ],
+ "gates/until-shape": [
+  "ToolError: Refused: until is YYYY-MM-DD or YYYY-MM-DDTHH:MM (+04), a real date (got 'soon')"
+ ],
+ "gates/waits-clash": [
+  "ToolError: Refused: waits is a wait on a list and does not go with wait_kind, until: put each thing waited on in a line of waits and the backstop day in until (waits=[{\"kind\": \"anchor\", \"anchor\": \"<url>\", \"event\": \"<what is expected there>\"}, {\"kind\": \"item\", \"after\": \"<board name>#N\"}], wait_mode=\"all\", until=\"YYYY-MM-DD\" (kinds time | anchor | item | relay | event; 2 to 8 lines; until is the backstop day)); clear_wait=true ends a wait on its own"
+ ],
+ "gates/waits-date-after-backstop": [
+  "ToolError: Refused: waits[2] is a date (<today+9>) later than the backstop day <today+5>, so it could never arrive before the item comes back: give an earlier date or a later until"
+ ],
+ "gates/waits-item-missing": [
+  "ToolError: Refused: waits[1]: after names a999, which does not exist"
+ ],
+ "gates/waits-line-refused": [
+  "ToolError: Refused: waits[1]: the made-up gate of this line says no"
+ ],
+ "gates/waits-mode-unknown": [
+  "ToolError: Refused: wait_mode is all or any (got 'some')"
+ ],
+ "gates/waits-mode-with-clear": [
+  "ToolError: Refused: wait_mode does not go with a clear of the list (waits=[])"
+ ],
+ "gates/waits-mode-without-list": [
+  "ToolError: Refused: wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)"
+ ],
+ "gates/waits-no-backstop": [
+  "ToolError: Refused: a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits"
+ ],
+ "gates/waits-not-json": [
+  "ToolError: Refused: waits is not valid JSON; pass a list of lines, waits=[{\"kind\": \"anchor\", \"anchor\": \"<url>\", \"event\": \"<what is expected there>\"}, {\"kind\": \"item\", \"after\": \"<board name>#N\"}], wait_mode=\"all\", until=\"YYYY-MM-DD\" (kinds time | anchor | item | relay | event; 2 to 8 lines; until is the backstop day)"
+ ],
+ "gates/waits-one-line": [
+  "ToolError: Refused: a list holds 2 to 8 lines (got 1); one wait is written with wait_kind and its fields, not with waits"
+ ],
+ "gates/waits-repeat": [
+  "ToolError: Refused: waits[2] repeats waits[1] (the same relay line twice); give each wait once"
+ ],
+ "gates/waits-time-past": [
+  "ToolError: Refused: waits[1]: a time line's until must be in the future (+04)"
+ ],
+ "gates/waits-time-shape": [
+  "ToolError: Refused: waits[1]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a real date (got 'soon')"
+ ],
+ "gates/waits-with-single-wait": [
+  "ToolError: Refused: waits is a wait on a list and does not go with wait_kind: put each thing waited on in a line of waits and the backstop day in until (waits=[{\"kind\": \"anchor\", \"anchor\": \"<url>\", \"event\": \"<what is expected there>\"}, {\"kind\": \"item\", \"after\": \"<board name>#N\"}], wait_mode=\"all\", until=\"YYYY-MM-DD\" (kinds time | anchor | item | relay | event; 2 to 8 lines; until is the backstop day)); clear_wait=true ends a wait on its own"
+ ],
+ "gates/watch-handed-off": [
+  "ToolError: Refused: a front agent does not watch handed-off work itself (no wake or poll it sets): the result lands through stackshot when the mover closes the item or hands it back to you. <item 1> is moved by team-back, so your date is refused: team-back's close or hand-back reaches you through stackshot (a done `check` is allowed, and so is a park: until with wait_kind=\"time\" and wait_basis; within the wait cap's days it needs his recorded words). The date you may set is until on a wait, which the server watches. If no push exists, pass watch_reason=<why no push reaches you> with the same call: it is recorded on the item and the call goes through."
+ ],
+ "gates/watch-reason-short": [
+  "ToolError: Refused: watch_reason 'because' is too short to name why no push exists (at least 15 characters)"
+ ],
+ "gates/work-writer": [
+  "ToolError: Refused: the status of a step on a1 is written by its mover (home-front) or a session named in its needs (team-back); home-other is neither. Have its mover name you in needs (needs=[…, 'home-other']), or pass the step to it."
+ ]
+}

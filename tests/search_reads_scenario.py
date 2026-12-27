@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite search_reads  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_search():
@@ -32,19 +32,12 @@ or rebuilt, and lets a code bug through.
     SALA = "https://sala.example.org/#s={name}"
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
     toml = toml.replace('session_view = ""', f'session_view = "{SALA}"', 1); assert "sala.example.org" in toml                  # live session names drawn as their sala links
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True)
     os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.org", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.org")
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     STORE = T / "store"
@@ -92,7 +85,7 @@ or rebuilt, and lets a code bug through.
     from stackshot.web import publish as _web_publish
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import search as ui_search, render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
 
     SEL = lambda q: {k: [x["key"] for x in v] for k, v in search.query(q).items() if v}      # {kind: [keys]} of a query
@@ -273,7 +266,7 @@ or rebuilt, and lets a code bug through.
     olds = con.execute("select count(*) from stamp where kind='item' and key in (%s)" % ",".join(f"'a{i}'" for i in range(30, 38))).fetchone()[0]
     check("5: a re-key of more than a tenth (the Board as big as the stamps) drops the old rows and takes the new", olds == 0 and con.execute("select count(*) from stamp where kind='item'").fetchone()[0] == have and SEL(f"number {100 + 35}").get("item") == [f"a{100 + 35}"] and not SEL("number 35").get("item"), (olds, r5))
 
-    def _boom(ws): raise _sq.DatabaseError("database disk image is malformed")
+    def _boom(ws, held=None): raise _sq.DatabaseError("database disk image is malformed")
     _rq = search.find; search.find = _boom
     with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         c.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -287,7 +280,7 @@ or rebuilt, and lets a code bug through.
     check("1: only a damaged file is damage: a bare DatabaseError and the named OperationalErrors; a ProgrammingError, an IntegrityError, a lock or any other error is not",
           search._corrupt(_sq.DatabaseError("x")) and search._corrupt(_sq.OperationalError("no such table: doc")) and search._corrupt(_sq.OperationalError("database disk image is malformed"))
           and not any(search._corrupt(e) for e in (_sq.ProgrammingError("x"), _sq.IntegrityError("x"), _sq.OperationalError("database is locked"), _sq.InterfaceError("x"), ValueError("x"), _sq.NotSupportedError("x"))))
-    def _bug(ws): raise _sq.ProgrammingError("a code bug")
+    def _bug(ws, held=None): raise _sq.ProgrammingError("a code bug")
     search.find = _bug
     try:
         ui_search.results_html(ui_render.Board(str(STORE)), "quokka"); _raised = False
@@ -363,18 +356,12 @@ Covers:
     SALA = "https://sala.example.org/#s={name}"
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('session_view = ""', f'session_view = "{SALA}"', 1); assert "sala.example.org" in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.org", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.org")
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     STORE = T / "store"
@@ -430,7 +417,7 @@ Covers:
     from stackshot.web import publish as _web_publish
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import search as s2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
 
     fresh = lambda: render.Board(str(STORE))

@@ -7,10 +7,11 @@ deploy.sh runs) in a repository of its own; `stackshot --version`; /healthz?form
 server's own serverInfo; deploy.sh fetching with --tags and writing the file after the checkout moves.
 
     tests/run-suite version        → exit 0 / 1"""
-import asyncio, json, logging, os, pathlib, re, shutil, subprocess, sys, time
+import asyncio, contextlib, io, json, logging, os, pathlib, re, shutil, subprocess, sys, time
+from unittest import mock
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="versiontest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -110,16 +111,10 @@ check("--help lists --version", r.returncode == 0 and "--version" in r.stdout, r
 
 # ---- 6. the server: /healthz?format=json and serverInfo
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "member-a")
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 logging.disable(logging.CRITICAL)
 from stackshot.web import server
@@ -154,14 +149,70 @@ check("the server's own initialize answer carries serverInfo.version: this check
 check("…and it is never fastmcp's own library version (the default when none is given)", real.version != __import__("fastmcp").__version__, real.version)
 
 # ---- 7. deploy.sh and the puller read the same file
-dep = pathlib.Path(STACK, "deploy.sh").read_text(encoding="utf-8")
-check("deploy.sh fetches with --tags", "fetch --quiet --tags origin main" in dep)
-i_merge = dep.index('[ -n "$ROLLBACK" ] || $G merge --ff-only --quiet "$NEW"'); i_write = dep.index("python3 -m stackshot.version --write", i_merge); i_restart = dep.index("./install.sh units --force-host | sed")
-check("deploy.sh writes the version file after the checkout moves and before the units and the restarts, and a failed write is a WARNING, not an exit", i_merge < i_write < i_restart and "WARNING: the version file was not written" in dep[i_write:i_write + 400])
-pl = pathlib.Path(STACK, "stackshot/fleet/puller.py").read_text(encoding="utf-8")
-check("the puller reloads from version.py too, and its two fetches of origin bring tags", '"stackshot/version.py"' in pl and pl.count('["fetch", "--quiet", "--tags", "origin"]') == 2)
-check("the puller's report names stackshot_version, and the server keeps it", '"stackshot_version"' in pl and '"stackshot_version"' in pathlib.Path(STACK, "stackshot/fleet/clients.py").read_text(encoding="utf-8"))
-check(".gitignore holds the version file", "stackshot/_version.txt" in pathlib.Path(STACK, ".gitignore").read_text().split())
+# the real deploy.sh in a throwaway checkout of its own origin, with stand-ins for systemd, curl, uv, install.sh and the config; they write what they are asked to one log
+def put(root, rel, text):
+    p = root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text); return p
+LOG = T / "deploy.log"
+W = repo("work")
+for rel in ("deploy.sh", "units/scope.sh", "units/restart-map.toml", ".gitignore", *("stackshot/" + f for f in ("__init__.py", "paths.py", "core/__init__.py", "core/nowindow.py", "version.py"))):
+    put(W, rel, pathlib.Path(STACK, rel).read_text(encoding="utf-8"))
+put(W, "stackshot/core/config.py", 'import sys\ndef runner_process(): return "inline"\nif __name__ == "__main__" and sys.argv[1:] == ["get", "server.port"]: print(1)\n')
+put(W, "install.sh", '#!/bin/sh\nprintf "install %s version=%s\\n" "$1" "$(cat stackshot/_version.txt 2>/dev/null)" >> "$DEPLOY_LOG"\n')
+for f in ("deploy.sh", "install.sh"):
+    (W / f).chmod(0o755)
+bin_ = T / "stubs"
+for name, body in (("systemctl", 'echo "systemctl $*" >> "$DEPLOY_LOG"\n'), ("curl", ""), ("uv", "")):
+    put(bin_, name, "#!/bin/sh\n" + body + "exit 0\n").chmod(0o755)
+git(W, "add", "-A"); git(W, "commit", "-q", "-m", "base")
+Box = T / "box"; git(T, "clone", "-q", "--no-tags", str(W), str(Box)); git(Box, "config", "remote.origin.tagOpt", "--no-tags")      # only a fetch that asks for tags brings one
+(T / "deployhome").mkdir()
+DENV = {**{k: v for k, v in GITENV.items() if not k.startswith(("STACKSHOT_", "DEPLOY_"))}, "HOME": str(T / "deployhome"), "DEPLOY_LOG": str(LOG),
+        "PATH": os.pathsep.join([str(bin_), os.path.dirname(sys.executable), os.environ["PATH"]])}
+def deploy(n, tag=None):
+    put(W, "stackshot/web/m.py", f"{n}\n"); git(W, "add", "-A"); git(W, "commit", "-q", "-m", f"server change {n}")
+    if tag: git(W, "tag", tag)
+    LOG.write_text("")
+    r = subprocess.run(["bash", str(Box / "deploy.sh")], capture_output=True, text=True, env=DENV, timeout=120)
+    return r, LOG.read_text().splitlines()
+def at(log, start):
+    return next((i for i, ln in enumerate(log) if ln.startswith(start)), -1)
+
+r, log = deploy(1, tag="v9.0.0")
+check("deploy.sh fetches with --tags", r.returncode == 0 and git(Box, "tag", "--list", "v9.0.0") == "v9.0.0", (r.returncode, r.stdout, r.stderr[-600:]))
+i_units, i_restart = at(log, "install units "), at(log, "systemctl --user restart stackshot.service")
+check("deploy.sh writes the version file after the checkout moves and before the units and the restarts", 0 <= i_units < i_restart and "version=v9.0.0-0-g" in log[i_units], (log, r.stdout))
+(Box / "stackshot" / "_version.txt").unlink(); (Box / "stackshot" / "_version.txt").mkdir()      # a write that cannot succeed
+r, log = deploy(2)
+check("…and a failed write is a WARNING, not an exit", r.returncode == 0 and "WARNING: the version file was not written" in r.stderr and 0 <= at(log, "install units ") < at(log, "systemctl --user restart stackshot.service"), (r.returncode, r.stdout, r.stderr[-600:], log))
+
+from stackshot.fleet import clients, puller
+check("the puller reloads from version.py too", "stackshot/version.py" in puller._RELOAD_FILES, puller._RELOAD_FILES)
+
+# its two fetches of origin, with git stood in: every call but the ones named here succeeds
+def fetches(fn, answers):
+    asked = []
+    def fake(args, *a, **k):
+        asked.append(args)
+        return (answers.get(args[0], 0), "", "stopped here")
+    with mock.patch.object(puller, "_git", fake), mock.patch.object(puller, "head", lambda: "a" * 12), mock.patch.object(puller, "_clean", lambda: ""), mock.patch.object(puller, "_take_repo", lambda repo, to: (False, "")):
+        fn()
+    return [a for a in asked if a[0] == "fetch"]
+got = [fetches(lambda: puller._stranded("b" * 40), {"merge-base": 1, "fetch": 1}), fetches(lambda: puller._update_checkout("b" * 40), {"cat-file": 1, "fetch": 1})]
+check("the puller's two fetches of origin bring tags", all(f == [["fetch", "--quiet", "--tags", "origin"]] for f in got), got)
+
+# what the puller posts, and what the server keeps of it
+V.write(E)
+posted = []
+def post(what, body, timeout=0):
+    posted.append(body); return 500, {}
+with mock.patch.object(puller, "CHECKOUT", str(E)), mock.patch.object(puller, "sessions", lambda *a: []), mock.patch.object(puller, "gbrain_version", lambda: ""), mock.patch.object(puller, "cli_version", lambda recs: ""), mock.patch.object(puller._client, "post", post), contextlib.redirect_stderr(io.StringIO()):
+    puller.once(str(T / "registry"), None, 0, dry=True)
+reported = posted[0]["facts"].get("stackshot_version") if posted else None
+check("the puller's report names stackshot_version", reported == V.read(E) and reported.startswith("v3.1.4"), posted)
+kept = clients.checkin("testbox", [], {"stackshot_version": "v3.1.4"})
+shown = [json.loads(p.read_text()).get("stackshot_version") for p in clients.VIEW.glob("*/machine.json")]
+check("…and the server keeps it", kept.get("stackshot_version") == "v3.1.4" and shown == ["v3.1.4"], (kept, shown))
+check(".gitignore holds the version file", V.write(R) is not None and put(R, ".gitignore", pathlib.Path(STACK, ".gitignore").read_text()) and "stackshot/_version.txt" in git(R, "ls-files", "--others", "--ignored", "--exclude-standard").split())
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

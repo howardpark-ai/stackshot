@@ -12,21 +12,13 @@ a listed never_named agent and a message that names no item (no line, as before)
 (`_message`) carrying the same line; a waiting item; the way the line points (update, mover=<agent>) working; the tool text saying it.
 
     tests/run-suite message_naming        → exit 0 / 1"""
-import contextlib, datetime, io, json, os, re, sys, pathlib, logging, threading, time
+import contextlib, datetime, io, json, os, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="msgnamingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, sessions="sala")   # the fixture registry, never the host's sala store
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "sala/a", "brain/projects", "secrets", "state"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -68,7 +60,7 @@ import subprocess
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import message as _wt_message
-_web_publish._publish = lambda: None
+_env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 def _fake_run(cmd, *a, **kw):
@@ -445,7 +437,7 @@ STORES_NOTHING = {"busy_note", "clear_needs", "clear_then", "expected_by", "expe
 # parameters that take the step itself out of the way, so no step is hidden: these writes land without this exception, as before
 TAKES_THE_STEP = {"clear_next", "done", "dropped", "step"}
 import inspect
-named = set(inspect.signature(_update_svc.update_unlocked).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
+named = set(inspect.signature(_update_svc._update).parameters) - {"item_id", "needs", "sender", "only_unneeds"}
 check("633 every parameter of the update is tried beside a removal", named == set(BESIDE), sorted(named ^ set(BESIDE)))
 for n, (name, (extra, value)) in enumerate(sorted(BESIDE.items())):
     i = 400 + 3 * n

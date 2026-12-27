@@ -20,7 +20,7 @@ import ast, asyncio, html, json, logging, os, pathlib, re, subprocess, sys, time
 from urllib.parse import quote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 sys.path.insert(0, STACK)
 MODE = os.environ.get("BOARD_ADDRESS_MODE", "prefix")
 PRE = "/bd" if MODE in ("prefix", "ro") else ""      # "ro": the prefix on, in a read-only standby copy (a child of the prefix run)
@@ -37,19 +37,13 @@ if MODE == "prefix":      # the child (no prefix) first, before anything of the 
     plain_log = (r.returncode, (r.stdout + r.stderr)[-1500:])
 
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "member-a")
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}{PRE}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 if MODE in ("prefix", "ro"):
     toml += '\n[web]\npath_prefix = "bd"\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+toml = _env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 if MODE == "ro": (T / "secrets/ui-session.key").write_bytes(os.urandom(32))      # a standby copy has the live board's key (it can make none)
 BUILD_S = "00000000-0000-4000-8000-000000000001"
@@ -93,11 +87,11 @@ from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's one member; BEA is signed in to the host and is on no list of this board's (the same to this process as a member of another board)
 from stackshot.web import uiprefs as _uiprefs
 if MODE != "ro": _uiprefs.set_frame_origins(ADA, [PARENT])      # the answer frame is the member's own setting
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
+_env.sign_in("google")      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 for i in (1, 2, 3):
     if MODE == "ro": break      # a standby copy writes nothing, not even this
     with _writes.ITEM_LOCK:
@@ -560,14 +554,16 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
           [_signin._ui_signed_in(_Rq(COOKIE[ADA])), _signin._ui_signed_in(_Rq(COOKIE["expired"])), _signin._ui_signed_in(_Rq(COOKIE["nameless"])),
            _signin._ui_signed_in(_Rq(_signin._ui_sign("[1]"))), _signin._ui_signed_in(_Rq("junk"))] == [True, False, False, False, False])
     # ---- the sign-in the board does not read: [auth] ui_open, or the server's auth off
-    saved = (_signin._ui_open, _signin._auth_mode)
+    saved_open, restores = _signin._ui_open, []
     try:
-        for label, patch in (("ui_open", lambda: setattr(_signin, "_ui_open", lambda: True)), ("auth off", lambda: setattr(_signin, "_auth_mode", lambda: "off"))):
-            _signin._ui_open, _signin._auth_mode = saved; patch()
+        for label, patch in (("ui_open", lambda: setattr(_signin, "_ui_open", lambda: True)), ("auth off", lambda: restores.append(_env.sign_in("off")))):
+            _signin._ui_open = saved_open; patch()
             check(f"stub: with {label} there is no sign-in to read: this board's address is served to anybody", drive("/bd/ok")[0] == 200 and drive("/bd/ok", BEA)[0] == 200)
             check(f"stub: with {label} another board's name is still the one 404", is404(drive("/nosuch/ok")) and is404(drive("/nosuch/ok", ADA)))
     finally:
-        _signin._ui_open, _signin._auth_mode = saved
+        _signin._ui_open = saved_open
+        for restore in restores:
+            restore()
     # ---- the setting's notes, the helpers and the redirects that carry the prefix
     from stackshot.web.routes.answers import _answer_back
     check("the notes of a refused path_prefix are in the config's notes", any("[web] path_prefix" in n for n in _cfg.notes({**_cfg.CFG, "web": {"path_prefix": "items"}})))
@@ -595,6 +591,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         ("routes/answers.py", ""): "_BACK_PATH: the check of a page path of the board, with the prefix taken off first",
         ("routes/answers.py", "item_answer"): "a route table", ("routes/answers.py", "register"): "the route table, which the prefix is taken off of",
         ("routes/memo_files.py", "register"): "the route table", ("routes/answer_frame.py", "register"): "the route table",
+        ("member_reach.py", ""): "route templates as the routes declare them, compared with a request's route, not linked",
         ("app.py", ""): "_UI_WRITES: the path as the routes see it (the prefix is off)",
         ("ui/fragment.py", ""): "PAGES: the routes of the fragment pages as the route list gives them, under the board's own mount (the shell puts the prefix in front)",
         ("routes/sessions_proxy.py", ""): "_ITEM: a pattern of the addresses to frame, matched with the prefix taken off (_framed, _HELD) or behind an optional board name (_framed_at)",
@@ -620,6 +617,9 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
             rel = str(path.relative_to(web))
             if not ok and (rel, fn) not in WHY and (rel, "") not in WHY: found.append((rel, node.lineno, node.value[:60]))
     for f in sorted(web.rglob("*.py")): scan(f)
+    for f in sorted(web.rglob("*.js")):      # the page scripts kept as files (web/ui/static/): no syntax tree, so line by line, comment lines aside
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if BARE.search(line) and not line.lstrip().startswith("//"): found.append((str(f.relative_to(web)), n, line.strip()[:60]))
     check("no file under stackshot/web/ writes a bare /items/ outside under() (a place that is right has its reason in WHY here)", found == [], found)
     check("the grep finds what it should: an under() and a reason in this tree", sum(1 for f in web.rglob("*.py") for _ in re.finditer(r'under\(_gh\.item_(?:path|page)\(', f.read_text(encoding="utf-8"))) >= 5)   # the pages' addresses come from the one builder (ghsync.item_page), under the prefix
 

@@ -42,15 +42,11 @@ The suite gives git a global config of its own (user.useConfigOnly, no identity)
     tests/run-suite publish_runs        -> exit 0 / 1"""
     import contextlib, fcntl, io, os, pathlib, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="pubgit-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+    toml = _env.write(tmp, toml, rulebook=False)
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
     for d in ("state", "secrets"): (T / d).mkdir(parents=True)
     (T / "gitconfig").write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")       # the host's ~/.gitconfig never takes part: no identity to fall back on
@@ -1348,6 +1344,19 @@ over MCP and on its timer, while a publish command beside it is refused; `stacks
     r = cli(w, "publish", env=env_of(w, STACKSHOT_READ_ONLY="1"))
     check("a standby on another box: the standby's refusal, as before", r.returncode != 0 and "read-only standby" in r.stderr and "not the server host" not in r.stderr, (r.returncode, r.stderr[-600:]))
     check("a standby on another box wrote nothing", changed(before, snapshot(w)) == [], changed(before, snapshot(w))[:20])
+
+    # ---- the commit the boxes follow is recorded on the server host only. The checkout read here is the case's own, on a commit its origin/main holds: the
+    #      one running the suite is off main on a pull request and on main at night, so the renders above meet the record only there
+    def advertise(serving):
+        code = ("from stackshot.fleet import clients\nfrom stackshot.web import publish\n" + ("publish.serving()\n" if serving else "")
+                + f"clients.CHECKOUT = {str(w / 'repo')!r}\nprint(clients.checkout_commit())\n")
+        return python(w, ["-c", code])
+    head = git(w / "repo", "rev-parse", "HEAD"); record = w / "state/clients/advertised-commit"
+    r = advertise(serving=False)
+    check("other box: a command reads the commit the boxes follow", r.returncode == 0 and r.stdout.strip() == head, (r.stdout, r.stderr[-600:]))
+    check("other box: reading that commit wrote nothing", changed(before, snapshot(w)) == [], changed(before, snapshot(w))[:20])
+    r = advertise(serving=True)
+    check("a serving process records that commit, whatever deploy_ssh calls its box", r.returncode == 0 and record.is_file() and record.read_text() == head + "\n", (r.stdout, r.stderr[-600:]))
 
     # ============================================================= 2. the other refusals
     for name, settings, says, absent in (

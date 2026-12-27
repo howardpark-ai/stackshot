@@ -13,7 +13,7 @@ Fixture items in a temporary board (its own config, store and state; nothing of 
     tests/run-suite freeze        → exit 0 / 1"""
 import contextlib, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 tmp = _scratch.mkdtemp(prefix="freeze-"); T = pathlib.Path(tmp)       # locked while the suite runs, removed when it ends, pass or fail (tests/_scratch.py)
 def mk_toml(root):
@@ -68,13 +68,13 @@ def files(): return sorted(str(p.relative_to(T / "store")) for p in (T / "store"
 logging.disable(logging.INFO)
 from stackshot.web import server                                         # noqa: F401  (installs the hooks)
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import wakes as _wakes_svc, watching as _watching_svc, telling, update as _update_svc
+from stackshot.service import wakes as _wakes_svc, watching as _watching_svc, update as _update_svc
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import create as _wt_create
 from stackshot.model import model as MODEL
 import freeze as F
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.no_publish()
+_env.notices()
 _wakes_svc.wake_notify = lambda *a, **k: []
 _watching_svc.watch_tell = lambda *a, **k: None
 BOARD = str(T / "stackshot.toml")
@@ -96,18 +96,19 @@ item(13, wait_kind="relay", wait_event="the vendor replies", mover=BACK, until=d
 item(14, status="completed", outcome="done")                                                     # not alive
 item(16)                                                                                         # a fit item the second freeze meets
 item(17, wake=day(5))                                                                            # alive, with a hand-off wake: the server leaves its end to that date
-item(15, end=day(5)); item(18, ask_by=day(5)); item(19, chase=day(5))                           # alive, no wait, but an end held in a legacy field (end, ask_by on no relay, chase): the server makes no 14-day end for it
+item(18, ask_by=day(5))                                                                          # alive, no wait, but an end held in ask_by on no relay: the server makes no 14-day end for it
+item(15, end=day(5)); item(19, chase=day(5))                                                     # an old stored end or chase is no end: these fit (section 8)
 
 # ================================================================ 3. unfit items are refused, nothing changes
-BEFORE = {n: raw(n) for n in (1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 17, 18, 19)}; FILES = files()
-for n, word in ((10, "owner's decision"), (11, "parked"), (12, "doing"), (13, "external wait (relay)"), (14, "not alive"), (17, "hand-off wake"), (15, "end of its own"), (18, "end of its own"), (19, "end of its own")):
+BEFORE = {n: raw(n) for n in (1, 2, 3, 4, 10, 11, 12, 13, 14, 17, 18)}; FILES = files()
+for n, word in ((10, "owner's decision"), (11, "parked"), (12, "doing"), (13, "external wait (relay)"), (14, "not alive"), (17, "hand-off wake"), (18, "end of its own")):
     code, out = create([f"a{n}", "a1", "a2"])
     check(f"refused: a{n} among fit items is refused by id and state ({word}) and the run exits 1", code == 1 and f"unfit a{n}: " in out and word in out, (code, out))
     check(f"refused: ...nothing is written (no freeze item, every item file as it was)", files() == FILES and all(raw(k) == v for k, v in BEFORE.items()), (files(), out))
 code, out = create(["a1", "a99"])
 check("refused: an item the board does not hold is named and refused", code == 1 and "unfit a99: no such item" in out and files() == FILES, (code, out))
-code, out = create(["a10", "a11", "a12", "a13", "a14", "a15", "a18", "a19"])
-check("refused: every unfit state in one run is listed, one line each", code == 1 and all(f"unfit a{n}: " in out for n in (10, 11, 12, 13, 14, 15, 18, 19)), out)
+code, out = create(["a10", "a11", "a12", "a13", "a14", "a18"])
+check("refused: every unfit state in one run is listed, one line each", code == 1 and all(f"unfit a{n}: " in out for n in (10, 11, 12, 13, 14, 18)), out)
 
 # ================================================================ 1. fit items freeze
 t_before = time.time()
@@ -179,6 +180,13 @@ code, out = create(["a20"])
 FID4 = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
 check("project: with one project and no --project the freeze item sits in the items' project, its mover the sender", code == 0 and rd(FID4)["metadata"].get("project") == "projects/alpha" and rd(FID4)["metadata"].get("needs") == [FRONT], (code, out))
 thaw(FID4)
+
+code, out = create(["a15", "a19"])
+FID15 = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
+check("old keys: an item holding only an old stored end or chase freezes, with the server's backstop end",
+      code == 0 and FID15 and all(rd(n)["metadata"].get("after") == [FID15] and rd(n)["metadata"].get("until") and rd(n)["metadata"].get("until_server") == rd(n)["metadata"].get("until") for n in (15, 19)),
+      (code, out, rd(15)["metadata"], rd(19)["metadata"]))
+thaw(FID15)
 
 # ================================================================ 7. a write that fails part way, and one the server does not hold
 for i in range(40, 45): item(i)

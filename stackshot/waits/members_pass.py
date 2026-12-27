@@ -32,10 +32,12 @@ from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
+from stackshot.model.item import meta_of
 from stackshot.model.needs import _needs_kinds, _needs_of
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_pass as _up
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line
 
 KEYS = ("answers", "mover", "next", "next_by", "steps")        # the keys the pass may change
 ENTRY_KEYS = frozenset(KEYS)                                    # what an undo entry's before and after may name
@@ -47,7 +49,7 @@ _YOU_LINE = re.compile(r"[Yy]ou[ \t]*:")
 
 
 def _blank(rec: dict[str, Any]) -> bool:
-    return not " ".join(str(rec.get("by") or "").split())
+    return not one_line(rec.get("by"))
 
 
 def answers_plan(meta: dict[str, Any], name: str) -> tuple[Any, int]:
@@ -137,14 +139,13 @@ def probe_diff(a: dict[str, Any], b: dict[str, Any]) -> str:
 def _prepared(S: Any, gid: str, item: dict[str, Any]) -> tuple[dict[str, Any], Any]:
     """The item as the readers see it (the old hold and needs forms applied) and the model's reading of it."""
     seen = {**copy.deepcopy(item), "gid": gid}
-    S._legacy_hold(seen)
     S._legacy_needs(seen)
     return seen, S._item_read._model_of(seen)
 
 
 def _restored(S: Any, seen: dict[str, Any]) -> Any:
     """Who picks the item up, and its `then`, when the owner's "not yet" puts the turned wait back (watchers.restore_wait on a copy), None for an item with no snapshot."""
-    w = (seen.get("metadata") or {}).get("watch")
+    w = meta_of(seen).get("watch")
     if not isinstance(w, dict) or not isinstance(w.get("was"), dict) or not w["was"]:
         return None
     back = copy.deepcopy(seen)
@@ -158,10 +159,10 @@ def _reading(S: Any, gid: str, item: dict[str, Any]) -> dict[str, Any]:
     """What the item reads as, for the check that the pass changes no reading: everything the until pass keeps (phase, kind of wait, mover, watched, held, stamp, date, conflicts), and the picker (the model's and
     the shown one), `then`, needs, whether a wait on a date alone ends with its date, and who picks the item up when a turned wait is put back."""
     seen, mod = _prepared(S, gid, item)
-    shown = _model.view(seen, mod, after_open=lambda i_: S._item_read._after_open(i_.get("metadata") or {}))
+    shown = _model.view(seen, mod, after_open=lambda i_: S._item_read._after_open(meta_of(i_)))
     waiting = mod.state == _model.WAITING and mod.wait is not None
-    return {**_up.reading(S, gid, item), "picker": [mod.picker, shown.picker], "then": [mod.then, mod.then_explicit], "needs": list(_needs_of(seen.get("metadata") or {})),
-            "ends": bool(_watch.ends_on_the_date(seen.get("metadata") or {}, mod)) if waiting else None, "restored": _restored(S, seen)}
+    return {**_up.reading(S, gid, item), "picker": [mod.picker, shown.picker], "then": [mod.then, mod.then_explicit], "needs": list(_needs_of(meta_of(seen))),
+            "ends": bool(_watch.ends_on_the_date(meta_of(seen), mod)) if waiting else None, "restored": _restored(S, seen)}
 
 
 def _same(r0: dict[str, Any], r1: dict[str, Any]) -> str:

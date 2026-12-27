@@ -47,6 +47,7 @@ from stackshot.model import next_rules as _nr  # noqa: E402
 from stackshot.model import said as _said  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
+from stackshot.core.nums import float_or_zero as _float
 
 CATEGORY = "next rules"
 # (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the earliest commit
@@ -56,26 +57,9 @@ PART1_LIVE = 1793928985.0
 RULES = ("N1", "N2", "N3", "N4", "N5", "N6", "N7")
 
 
-def load_all(store: Path | None = None, skipped: list[Path] | None = None) -> dict[str, dict[str, Any]]:
-    """The items of the store by id. A file that cannot be read or parsed, or holds no JSON object, is left out; with `skipped` given (a list) its path is appended there, so a caller that must not miss an item can count them. Without it the behavior is unchanged."""
-    out: dict[str, dict[str, Any]] = {}
-    for p in sorted((store or _cfg.path("paths", "store")).glob("*/*.json")):
-        gid = p.parent.name + p.stem
-        if not re.fullmatch(r"[a-z]\d+", gid):
-            continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            if skipped is not None:
-                skipped.append(p)
-            continue
-        if isinstance(d, dict):
-            if _cstore.is_test(d):
-                continue      # a test item is no finding of the audit
-            out[gid] = d
-        elif skipped is not None:
-            skipped.append(p)
-    return out
+def load_all(store: Path | None = None, skipped: list[Path] | None = None, cached: bool = True) -> dict[str, dict[str, Any]]:
+    """The items of the store by id, test items left out (a test item is no finding of the audit): core/store.py `read_items`. A file that cannot be read or parsed, or holds no JSON object, is left out; with `skipped` given (a list) its path is appended there, so a caller that must not miss an item can count them. `cached` False reads every file (a reader whose answer decides a write)."""
+    return _cstore.read_items(store or _cfg.path("paths", "store"), skipped=skipped, cached=cached)
 
 
 def shown(gid: str) -> str:
@@ -90,13 +74,6 @@ def num(gid: str) -> int:
 def _clip(text: Any, n: int = 70) -> str:
     t = " ".join(_steps.first_line(text).split())
     return t if len(t) <= n else t[: n - 1] + "…"
-
-
-def _float(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 ACTED_WINDOW = 24 * 3600.0      # seconds an acted entry clears his ticked steps after its own date: the pasted result and the tick that follows it belong to one piece of work, so a tick a day or more later is not covered by it
@@ -203,7 +180,7 @@ def scan(items: dict[str, dict[str, Any]]) -> dict[str, Any]:
     findings: list[dict[str, str]] = []
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     rules = {r: 0 for r in RULES}
     n_open = n_closed = n_items = 0
     for gid in sorted(items, key=num):

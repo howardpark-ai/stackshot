@@ -11,7 +11,7 @@ import contextlib, hashlib, io, json, os, re, socket, subprocess, sys, pathlib, 
 BID_A = 9158
 BID_B = 9159
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="contracttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
@@ -438,7 +438,7 @@ push.send, push.resolve, push.SRC, push.Q = _send, _resolve, _src, _q
 
 # ================================================================= 5. the client API's writes, over HTTP
 from stackshot.fleet import client; from stackshot.web import server
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 tok_b = open(client.mint("box-far")).read().strip(); tok_me = open(client.mint(ME)).read().strip()
 from starlette.testclient import TestClient
 app = server.mcp.http_app()
@@ -941,8 +941,8 @@ with TestClient(app) as c:
     # the favicon: committed as icons/favicon.svg (the mark's own bytes), served from the checkout like the PNG icons, never from <state>/site
     import base64; from stackshot.web.routes import board_pages as _bpg
     fav = pathlib.Path(STACK, "icons", "favicon.svg"); fv = _hv(fav)
-    _m = re.search(r'^_ICON = "data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"', pathlib.Path(STACK, "stackshot/web/app.py").read_text(encoding="utf-8"), re.M)
-    mark = base64.b64decode(_m.group(1)) if _m else b""
+    from stackshot.web import app as _app
+    mark = base64.b64decode(_app._ICON.partition("base64,")[2])
     check("icons/favicon.svg is exactly the mark (web/app.py _ICON, decoded), byte for byte", bool(mark) and fav.read_bytes() == mark, (len(mark), fav.stat().st_size))
     check("…and <state>/site is empty, so what follows is served from the checkout alone", sorted(x.name for x in (T / "state/site").iterdir()) == [], sorted(x.name for x in (T / "state/site").iterdir()))
     r, rv = c.get("/favicon.svg", follow_redirects=False), c.get(f"/favicon.svg?v={fv}", follow_redirects=False)

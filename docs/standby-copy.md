@@ -22,16 +22,16 @@ One run at a time (the lock is a file in the runtime directory, so for each user
 
 1. A first copy of the three folders goes into a new 0700 staging directory under the runtime directory (`$XDG_RUNTIME_DIR`, else `/run/user/<uid>`), with no lock held.
 2. The locks are taken: the publish lock, the project record's lock, every [store lock](server-passes.md) in its order (the job alerts, the wake pass, the item lock, the pending answers, the For you list, the Landed list, the held hand-back lines, the page-debt ledger, the stall record, the canvas store, the anchors file, the machine anchors), the lock of each push queue that is there (the `queue` and `queue-msg` folders that `fleet/push.py` keeps under the state dir) and the lock of the item id counter (`next-id`). Those are all the locks it takes: the inbox, the client rows, the caller keys and the other writers named below have locks of their own that it leaves alone. The publish lock is waited for with nothing else held. All the locks after it share one wait, two seconds in all and never past `--max-hold`; then every lock is let go and they are taken again.
-3. Under the locks, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is read there once: one written within the 2 seconds before that read, or changing while it is read, may be in the middle of a line and is cut after its last newline; any other is kept whole, a last line without a newline included. Lines added after the read belong to the next copy.
+3. Under the locks, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is read there once: one written within the 2 seconds before that read, or changing while it is read, may be in the middle of a line and is cut after its last newline; any other is kept whole, a last line without a newline included. Lines added after the read belong to the next copy. A git object (a loose one, or a pack with its `.idx` and `.rev`) is named by the hash of its content, so one that was copied long enough after it was written is only listed under the locks, not looked at again: a new one is copied and a removed one dropped as any file. A file a pass had to touch may be written more often than a pass takes (a heartbeat, a lease, a watch mark). From then on it is read just before each pass, together with the others like it, until a second look finds each as it was read. The pass leaves the ones that were there as they were read and looks at every other file as before, one that was not there included: a file that was renamed, removed or made again is found by the pass, not by these reads. When five passes have all found something, or the locks have been held for `--max-hold`, the locks are let go and steps 1 to 3 are done again after a short pause, six times in all; then the run fails and says what stopped the last try.
 4. The locks are let go. Only then are the extra directories copied, the files hashed and the output written.
 
-The server's writes wait during steps 2 and 3. A command that is stopped (`SIGSTOP`, `SIGTSTP`) while it holds the locks keeps them until it is continued or killed, since nothing in it runs meanwhile, and the server's writes wait all that time. On a made-up instance of about 9,800 files and 380 MB, with a writer at work, thirty runs held the locks for 57 to 102 ms, about 70 ms in the middle (340 to 429 ms without the first copy of step 1); the time grows with the number of files and with what changes between steps 1 and 3. Each run prints the figure and writes it into the manifest, with the attempts it gave up while a lock was not free (how many, and how long they held locks in all and at most).
+The server's writes wait during steps 2 and 3. A command that is stopped (`SIGSTOP`, `SIGTSTP`) while it holds the locks keeps them until it is continued or killed, since nothing in it runs meanwhile, and the server's writes wait all that time. On a made-up instance of about 9,800 files and 380 MB, with a writer at work, thirty runs held the locks for 57 to 102 ms, about 70 ms in the middle (340 to 429 ms without the first copy of step 1); the time grows with the number of files and with what changes between steps 1 and 3. Each run prints the figure and writes it into the manifest, with the attempts it gave up while a lock was not free, the folders kept changing or the longest hold was reached (how many, and how long they held locks in all and at most).
 
 The anchors' daily pass has a lock of its own (`anchor-daily`) that only keeps two passes apart and is held for a whole pass; the command does not take it. The daily twin check has one too (`twin-pairs`), with the same use.
 
 ### Writers with locks of their own
 
-The passes of step 3 end only when nothing changed, so, logs aside, the copy is the three folders as they stood at one moment under the locks. A file that is written whole (to a temporary file, then renamed over the old one) is in the copy as it was at that moment, whether or not its writer is kept out.
+The passes of step 3 end only when one finds nothing new, so, logs aside, the copy holds the three folders as they stood under the locks around one moment: just before that pass, when the changing files that were there all stood as read. A later write to one of those is in the next copy, and that includes a rename of another file onto its name: where the copy did not yet hold that other file under its first name, this copy has only the older content. A file that is written whole (to a temporary file, then renamed over the old one) is in the copy as it was at that moment, whether or not its writer is kept out. A file that is renamed or removed while a pass lists its folder can be missed by that pass, as by any listing of a folder in use.
 
 - The **push queue** appends its lines in place, so a copy could hold part of one: the command takes the queues' locks.
 - The **inbox** (`inbox/` in the state dir), the **client rows** (`clients/` there) and the **caller keys** (in the settings folder) have locks too, which the command does not take: each of their records is written whole, to a temporary file that is renamed over the old one. Where one change spans two files (a delivered line removed and then its lease dropped; the client state saved and then the views made from it; a key put on the approved list and then taken off the pending one), a copy can fall between the two. That is what the server finds after a crash at the same point, and it reads it correctly: a lease with no line runs out, the views are made again on the next pass, and the key is approved (its pending entry runs out).
@@ -39,13 +39,17 @@ The passes of step 3 end only when nothing changed, so, logs aside, the copy is 
 - One file there, `clients/advertised-commit`, is rewritten in place with no lock at all; its reader takes it only when it holds a whole commit id.
 - **Logs** are appended to with no lock: each is as it stood when it was read (step 3 says where one is cut).
 
+### Hosted boards
+
+The folder of hosted boards (`[board_create] boards_dir`) usually lies inside the settings folder and is copied with it, in the same passes. Each board has its own server and its own locks, which the command does not take, so a board goes on writing under the server's locks. The copy still holds every board as it stood around the one moment of the other folders: a pass that finds nothing new is the only way it ends. This matters where one change spans two files or two boards. A commit that is then packed moves a branch from its own file into `packed-refs`, and an agent moved to another board is added there and then removed here; copied at two moments, the branch would be behind and the agent on neither board. The search index of a board is left out, since the board writes it again some seconds after each save. A board that rewrites the same files all the time does not stop the copy (step 3). One that makes, renames or removes and remakes a file during every pass, or rewrites a file faster than it can be read, all through the six tries, fails the run, and the standby keeps the copy it has.
+
 ## What is copied
 
 | Folder in the copy | Source | Left out |
 |---|---|---|
 | `state/` | `[paths] state` | at its top: `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index, built again from the store) the hand-made `backup-*.tar.gz` files and `said_vouches.json` (typed text that lives 15 minutes; a standby uses none) |
 | `store/` | `[paths] store` | `.git`; the standby's `.synced-at` marker |
-| `settings/` | `[paths] secrets` | this box's own client files: `client.token`, `client.url`, `stackshot.toml`, `plugin.json`, `test-launcher`, `clean-text-deny` |
+| `settings/` | `[paths] secrets` | this box's own client files: `client.token`, `client.url`, `stackshot.toml`, `plugin.json`, `test-launcher`, `clean-text-deny`; in each hosted board's folder, `state/site/`, `state/tmp/` and `state/search/`, for the reasons above, and `gbrain/.gbrain/audit/` (the brain's diagnostic log, which grows with every call) |
 | `extra/<n>/` | `--extra`, `[standby_copy] extra_dirs` | nothing |
 
 In the first three, lock files (`*.lock`, `lock`) and temporary files (`*.tmp`) are left out too. A link to a file is copied as that file. A link to a directory, a dangling link and a special file are not copied; the command names the first ten, the manifest lists all of them under `skipped`, and `--verify` names them again. A state dir or a store with nothing to copy fails the run: that would not be a copy of a server.
@@ -66,7 +70,7 @@ Every directory is mode 0700 and every file 0600 (0700 for a file its owner coul
 | `board_head` | the head commit of `[paths] repo`, read under the publish lock (`null` only with `[publish] git = false`) |
 | `next_id` | the item id counter |
 | `lock_hold_ms` | how long the locks were held, from the publish lock on |
-| `lock_attempts_abandoned` | the attempts given up while a lock was not free: `count`, `held_ms` in all, `longest_ms` |
+| `lock_attempts_abandoned` | the attempts given up while a lock was not free or the folders kept changing: `count`, `held_ms` in all, `longest_ms` |
 | `roots`, `extra` | the source directory of each folder of the copy |
 | `skipped` | what was not copied, and why |
 | `dirs`, `files` | every directory; every file with its `sha256` and `size` |
@@ -81,11 +85,11 @@ The copy holds none of the server box's own client files. A receiver that replac
 
 Exit 1, with one line that names what failed, and nothing that counts as a copy:
 
-- a lock not free within `--lock-timeout` (default 60 s);
-- locks that would be held longer than `--max-hold` (default 5 s, counted from the publish lock, the read of the board's head included, and checked between the entries of a folder as it is scanned, so a slow tree stops the run with the locks let go);
+- a lock not free within `--lock-timeout` (default 60 s, counted anew in each try of step 3);
+- in all six tries of step 3, locks that would be held longer than `--max-hold` (default 5 s a hold, counted from the publish lock, the read of the board's head included, and checked between the entries of a folder as it is scanned, so a slow tree stops the run with the locks let go);
 - output that is not written within `--output-timeout` (default 600 s), so a receiver that stalls cannot keep a staged copy around for ever;
 - an earlier run still live;
-- a folder that changes in every pass, an extra directory that never settles, a folder that is not there, a state dir or store with nothing to copy, a full disk.
+- a folder that changes in every pass of all six tries, an extra directory that never settles, a folder that is not there, a state dir or store with nothing to copy, a full disk.
 
 Each of the three time limits is a finite number of seconds above 0; anything else is a usage error (exit 2). A signal ends the run with 128 + its number. Messages hold names and counts, never a file's content.
 

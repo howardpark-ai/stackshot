@@ -1,39 +1,10 @@
 """agentbox.py: reaching the box the agents run on, over ssh, when the server runs on another one.
 
-By default the server and the agents' sessions share a box, and everything the server asks of the agents' side (the fleet tool's session list, the model calls, the CLI's
-registry of live panes, the fleet tool's stores, the prompt stamps, the transcripts) is a local command or a local file. With `[agents_box] ssh = "<host>"` the server runs on
-another box and this module is the one place that reaches the agents' side: no setting (the default) and every function here does what the caller did before, so nothing changes on
-a single box.
+How it works: docs/script-notes.md, "core/agentbox.py".
 
-Two ways in, both over non-interactive ssh (BatchMode, a connect timeout, no pty, every argument shell-quoted, anything with user text on standard input: the box's own script gets its request on standard input too, so a quoted word or a message id never shows in the remote command line), and a failure is a
-`BoxError` with a plain reason and a line in the log, never a hang (every call has a time limit and a failed host is not tried again for `retry_seconds`):
-
-  Commands   `argv(cmd)` is the argv to start instead of `cmd` (cmd itself when the setting is off): hand it to `subprocess.Popen` as before. `run(cmd, input=, timeout=)` is
-             `subprocess.run` over it (one shared ssh connection, at most `max_parallel` calls at once) and raises `BoxError` when the box does not answer (ssh's own exit 255, a timeout, no ssh program).
-  Files      `mirror_dir(path, patterns)` / `mirror_file(path, *beside)` copy the agents' files that match to a local mirror (one ssh call for all of them, repeated at most every
-             `cache_seconds`) and return the path to read: the code that read the directory reads the mirror and is otherwise unchanged. When the box stops answering the last copy
-             is served; a copy of what reads as unknown when absent (pane liveness, prompt stamps) is dropped after `stale_seconds`, so the caller reads a missing file as before, while
-             a copy that must not vanish (`keep`: the session registry and links, the lane-names file) stays served, flagged stale, and `require_copy` is the test of a reader that must refuse
-             when that copy is absent or older than `registry_max_age`. `pid_key` drops, on the agents' box, the rows whose process is gone (the registry of live panes). A path under
-             the server's home is read under the agents' box's home (`~` means the agents' box there).
-  Transcripts `glob(pattern)` and `grep_lines(file, ...)`: a transcript is too big to mirror, so a lookup lists the files on the box and a read brings back only the lines
-             that can matter (the caller's own checks run on them unchanged).
-
-Never under the item lock. A thread that holds the item lock (`xlock.holds("item")`: a write of an item) never makes an ssh call: a slow or silent box would stall every write of every item for the length of the call. `down()` is true for it (callers that
-take a fallback when the box is down take it), a copy of files is served as held and never started, and a lookup of transcripts (`glob`, `grep_lines`) is answered only from the write's own lookaside: the write, before it takes the lock, runs the lookups inside
-`lookaside()` (the `said` gate's `said_preread`), which keeps each answer for the write; a lookup the lookaside does not hold is a `BoxError` ("not looked up before the write"), never an ssh call.
-
-Adding a site is one line: `agentbox.mirror_dir(path, ("*.json",))` where a directory was read, `agentbox.argv(cmd)` where a command was started.
-
-Inside a pass (core/passmemo.py: a read of every open item) a copy is made at most once per folder, and inside a round of the minute set (every tick of it) at most once per folder as well, with
-`round_seconds` as the most the round spends on copies (past it a folder with a good copy is served as held): the second look reads what the first made, even when `cache_seconds` have gone by
-meanwhile (many items or many ticks, each look costing a handshake, would otherwise pay it again and again and hold the runner's one thread for minutes).
-
-One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 255, a timeout) every other read and lookup is answered from what is held, at once, until
-`retry_seconds` are over, and then one call (the probe) goes through for all of them.
-
-The setting belongs to the server's configuration. The agents' box itself ignores it when it names this machine (a configuration shared by both boxes: the machine's own name or
-short name, or a loopback address), and the puller sets `LOCAL_ONLY` so that a process that runs on the agents' box never reaches for itself. Standard library, config.py, lines.py, passmemo.py and xlock.py only."""
+With no `[agents_box] ssh` setting every function here does what a single box does. Never under the item lock: a thread that holds it makes no ssh call.
+A board the box is withheld from never falls back to this machine. Standard library, config.py, lines.py, members.py (imported at call time), passmemo.py, proc.py and xlock.py only.
+"""
 from __future__ import annotations
 
 import contextlib
@@ -55,6 +26,7 @@ from typing import Any, Iterable, Sequence
 
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _pm
+from stackshot.core import proc as _proc
 from stackshot.core import xlock as _xlock
 from stackshot.core.lines import newline_lines
 
@@ -169,6 +141,27 @@ def enabled() -> bool:
     return bool(host())
 
 
+def withheld() -> bool:
+    """Is the agents' box closed to this board: one is set, the board is one of the instance that is not the main one, and the instance's first member is not among its members (by sign-in address; a
+    list that cannot be read, or a first member with no address, closes it)? False on the main board and on a board of its own. Read at use, so a members change at run time counts."""
+    main = getattr(_cfg.CFG, "instance", None)
+    if main is None or not host():
+        return False
+    from stackshot.core import members as _members
+    return not _members.shares_member(_cfg.CFG, operator_cfg=main)
+
+
+def _closed() -> BoxError:
+    return BoxError("the agents box is not used for this board: the instance's first member is not one of its members")
+
+
+def _nothing() -> Path:
+    """An empty folder, for a withheld board's reads of the box's paths: never the server's own path, nor a copy an earlier run left."""
+    p = _mirror_root() / "withheld"
+    p.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return p
+
+
 def _control_candidates() -> list[str]:
     """Where the shared connection's socket folder may be, best first: `[agents_box] control_dir`; `$XDG_RUNTIME_DIR/stackshot-agentbox-ssh` (an absolute XDG_RUNTIME_DIR: short, per user, tmpfs);
     `<mirror root>/ssh`."""
@@ -268,6 +261,8 @@ def argv(cmd: Sequence[str], *, scratch: str = "", remote_timeout: float | None 
     h = host()
     if not h:
         return [str(c) for c in cmd]
+    if withheld():
+        raise _closed()
     return [*_ssh_base(), "--", h, _remote_command(cmd, scratch, remote_timeout)]
 
 
@@ -323,7 +318,7 @@ def _is_down() -> bool:
 def down() -> bool:
     """True for `retry_seconds` after a call to the agents' box failed to connect (never with no box set), and for a thread that holds the item lock (the box is not asked then, whatever its state): a caller that
     would only wait out another timeout for an answer it does not need now takes its fallback at once."""
-    return enabled() and (time.monotonic() < _DOWN[0] or _locked())
+    return enabled() and (time.monotonic() < _DOWN[0] or _locked() or withheld())
 
 
 def _unasked(what: str) -> BoxError:
@@ -424,7 +419,9 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     limit = float(timeout) if timeout else _num("timeout", TIMEOUT)
     h = host()
     if not h:
-        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+        return _proc.run([str(c) for c in cmd], text=True, timeout=limit, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+    if withheld():
+        raise _closed()
     if _locked():
         raise _unasked("a command")
     _admit(limit)
@@ -433,7 +430,7 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
     if not slots.acquire(timeout=limit):       # local queueing behind this process's other calls, not a sign that the box is silent: it does not count the box as down
         raise _err(f"no free ssh slot within {limit:g} s ({_SLOTS[0]} calls to the agents box are running)")
     try:
-        r = subprocess.run(full, capture_output=True, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
+        r = _proc.run(full, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
     except subprocess.TimeoutExpired as e:
         raise _down_err(f"no answer from the agents box within {limit:g} s") from e
     except OSError as e:
@@ -582,6 +579,8 @@ def mirror_dir(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",),
     `require_copy`. `pid_key`: the files are JSON rows with a process id under that key, and a row whose process is gone on the box is left out."""
     if not host():
         return Path(path)
+    if withheld():
+        return _nothing()
     s = _spec(remote_of(path), tuple(patterns), pid_key)
     s.keep = s.keep or keep
     timing = sys.modules.get("stackshot.core.timing")      # as in config.py: never imported here
@@ -616,18 +615,20 @@ def mirror_file(path: "str | os.PathLike[str]", *beside: str, keep: bool = False
     """`mirror_dir` for one file and, in the same call, the files named `beside` in its directory (a lane record and its default): the path of the file's copy; those beside it are in its directory."""
     if not host():
         return Path(path)
+    if withheld():
+        return _nothing() / Path(path).name
     p = Path(remote_of(path))
     return mirror_dir(p.parent, (p.name, *beside), keep=keep) / p.name
 
 
 def require_copy(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",), *, what: str = "the box's files", max_age: float | None = None, answering: bool = False) -> None:
-    """For a check that must not go by a copy that is old or was never made (the `said` gate resolving a session's name): nothing with no agents' box set; otherwise the copy `mirror_dir(path, patterns,
+    """For a check that must not go by a copy that is old or was never made (the `said` gate resolving a session's name): nothing with no agents' box set, or for a withheld board (it has no registry to go by); otherwise the copy `mirror_dir(path, patterns,
     keep=True)` keeps is looked at (and refreshed when the box answers) and `BoxError` is raised, with a plain reason, when no good copy has been made since the server started, or the last
     one is older than `registry_max_age` (a day by default; `max_age` overrides). A box that answered with no such files is a good copy of nothing: no error. `answering`: the box must also be
     answering now (the check is of a name the copy may not hold yet, so a copy that stands in for a silent box is no ground): `BoxError` when the box is known down or the copy just failed, or when a copy
     is being made at this moment and has not ended (outside the item lock it is waited for, at most one call's limit, and its outcome counts; under the item lock nothing is waited for, and the box counts as
     answering only when this write's lookaside holds an answer the box gave it just before). A copy that left a file out as larger than `max_file_bytes` is no whole copy of the registry: `BoxError`."""
-    if not host():
+    if not host() or withheld():
         return
     s = _spec(remote_of(path), tuple(patterns), "")
     s.keep = True
@@ -858,6 +859,8 @@ def glob(pattern: str) -> list[tuple[str, float]]:
     """[(path, modified)] of the files on the agents' box that match `pattern` (a shell glob, `~/` the box's home), sorted; BoxError when the box does not answer. A found list is kept for `cache_seconds`.
     A box known to be down is not asked: BoxError at once. Not for use with the setting off (it has no local meaning): the caller tests `enabled()`."""
     key = ("glob", pattern)
+    if withheld():
+        return []
     if _locked():
         got = _look(key)
         if got is None:
@@ -883,6 +886,8 @@ def grep_lines(f: RemoteFile, *, all_of: Sequence[str] = (), any_of: Sequence[st
     """The lines of a file on the box that hold every string of `all_of` and, when `any_of` is not empty, one of those (`ci`: compared lowercase; give the strings in lowercase). A superset of what the
     caller needs is fine: it checks each line itself. BoxError when the box does not answer or the file cannot be read there."""
     key = ("lines", f.path, tuple(all_of), tuple(any_of), bool(ci))
+    if withheld():
+        raise _closed()
     if _locked():
         got = _look(key)
         if got is None:

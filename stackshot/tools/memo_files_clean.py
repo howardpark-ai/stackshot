@@ -20,6 +20,7 @@ from typing import Any, Callable
 from stackshot.core import boards as _boards
 from stackshot.service import memo_files as _memo
 from stackshot.service import store as _svcstore
+from stackshot.core import proc as _proc
 
 TIMEOUT = 600.0      # one board's run (the unit's own limit is 10 minutes in all)
 THIS_BOARD = "--this-board"
@@ -42,8 +43,8 @@ def closed_at(gid: str) -> float:
 def _standby() -> bool:
     """Whether this process's board is a read-only standby (its environment says so, or its store carries the copy job's marker)."""
     from stackshot.core import config as _cfg
-    from stackshot.core import readonly as _ro
-    return os.environ.get("STACKSHOT_READ_ONLY") == "1" or os.path.exists(os.path.join(str(_cfg.path("paths", "store")), _ro.MARKER))
+    from stackshot.core import readonly_standby as _standby
+    return os.environ.get("STACKSHOT_READ_ONLY") == "1" or os.path.exists(os.path.join(str(_cfg.path("paths", "store")), _standby.MARKER))
 
 
 def _this_board(dry: bool) -> int:
@@ -65,7 +66,7 @@ def _run_one(board: Any, dry: bool) -> tuple[int | None, str]:
     if board.config:
         env["STACKSHOT_CONFIG"] = board.config
     try:
-        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+        p = _proc.run(cmd, env=env, text=True, timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         return None, f"no answer in {int(TIMEOUT)} seconds"
     except OSError as e:

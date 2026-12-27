@@ -12,22 +12,37 @@ The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] 
     front_agent    the front's own entry, one object {name, mandate_line, keeper} beside `front` (`name` is the front's name). It stands in for the front's line on the `agents` map of the project the front serves
                    (lay_front_agent) when that map does not list it, so the front's mandate text, keeper mark and membership of the project do not depend on a line of the project's entry
 
+`front` and `back` each have the session's permanent id kept beside them, in the record's own top-level key `board_ids` ({field: {id, name}}), not in `board`: a server from before it reads `board` as it always did
+and carries `board_ids` through a rewrite. An id counts only while its `name` is the one `board` stores, so such a server's rename or board-set wins. A reader gets the name that session has now, never the id (`current`):
+the board follows a renamed session with no alias and no write. With no id, no registry or an id it does not hold, the stored name stands. It stands too, with one log line, when following would do what a rename refuses or could not tell the session (`current`): the new name is not that session's alone, another live session holds the
+stored name, the new name is the other of front and back (for `back`, also the `[front] agent` setting's), or a project lists it. The registry is above core/: fleet/sessions_registry.py sets NAME_OF and WHY_NOT when imported,
+and the modules that answer from these fields import it (projects/project_registry.py and, through it, the server and the page tools); a process that loads core/ alone reads the stored names.
+
 A setting left in the file still wins (`[front] agent`, `[audit] agent`, `[audit] builder`, `[audit] main`) until it is deleted; with none, a reader asks here. Stdlib and core only: nothing here
 imports a higher layer, so the settings readers of core/ can ask it. A record that is missing, does not parse or holds no such section answers "" for every field, never an error.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
+
+log = logging.getLogger(__name__)
 
 SECTION = "board"
 FRONT, BACK, AUDIT_AGENT, BUILDER = "front", "back", "audit_agent", "builder"
 FRONT_AGENT = "front_agent"
+IDS = "board_ids"                                        # the record's top-level key beside `board`: {field: {"id": permanent session id, "name": the name it was stored with}}
+ID_FIELDS = (FRONT, BACK)
+NAME_OF: Callable[[str], str | None] | None = None      # permanent id -> the session's name now; fleet/sessions_registry.py sets it (core/ may not import it)
+WHY_NOT: Callable[[str, str, str], str] | None = None   # (permanent id, stored name, name now) -> why the registry does not let the field follow, "" when it does; set beside NAME_OF
+ENTRIES = "projects"                                     # the record's top-level key of the project entries (projects/project_registry.py SECTION)
+_TOLD: set[tuple[str, str, str, str]] = set()            # the followed and refused names already logged, one line each a process
 FIELDS = (FRONT, BACK, AUDIT_AGENT, BUILDER)             # the fields that hold one agent name
 _AGENT_KEYS = ("name", "mandate_line", "keeper")
-_CACHE: dict[str, Any] = {"sig": None, "fields": {}}
+_CACHE: dict[str, Any] = {"sig": None, "stored": ({}, None, None)}
 
 
 def _name_ok(v: Any) -> bool:
@@ -72,6 +87,64 @@ def parse(section: Any) -> dict[str, Any]:
     return out
 
 
+def ids_of(flds: Mapping[str, Any], kept: Any) -> dict[str, str]:
+    """{field: session id} of the `board_ids` value `kept` that still belongs to the names `flds` (a parsed `board` section) stores. Anything else in it is ignored, never a damaged record."""
+    out: dict[str, str] = {}
+    for k in ID_FIELDS:
+        e = kept.get(k) if isinstance(kept, Mapping) else None
+        if isinstance(e, Mapping) and flds.get(k) and e.get("name") == flds[k] and _name_ok(e.get("id")):
+            out[k] = e["id"]
+    return out
+
+
+def keep(flds: Mapping[str, Any], ids: Mapping[str, str]) -> dict[str, dict[str, str]]:
+    """The `board_ids` value that stores `ids` beside the names of `flds`."""
+    return {k: {"id": sid, "name": flds[k]} for k, sid in ids.items() if sid and k in flds}
+
+
+def _taken(field: str, now: str, flds: Mapping[str, Any], out: Mapping[str, Any], ents: Any) -> str:
+    """Why the board itself does not let `field` read as `now`, "" when it does."""
+    other = BACK if field == FRONT else FRONT
+    fold = now.casefold()
+    names = [flds.get(other), out.get(other)]
+    if field == BACK:
+        try:
+            from stackshot.core import config as _c      # at the call, as _record_path does
+            names.append(str(_c.get("front", "agent") or "").strip())
+        except Exception:  # noqa: BLE001 — no settings: the record's own names are compared
+            pass
+    if any(n and str(n).casefold() == fold for n in names):
+        return f"that is the board's {other} agent"
+    for e in ents.values() if isinstance(ents, Mapping) else ():
+        if isinstance(e, Mapping) and str(e.get("status") or "active").casefold() != "archived" and isinstance(e.get("agents"), Mapping) and any(str(n).casefold() == fold for n in e["agents"]):
+            return "a project lists that name"
+    return ""
+
+
+def current(flds: Mapping[str, Any], kept: Any, ents: Any = None) -> dict[str, Any]:
+    """`flds` (a parsed `board` section) with each name that has a session id (`ids_of`) brought up to the name that session has now, unless WHY_NOT or the board itself (`_taken`; `ents` = the record's project entries) says why
+    not: then the stored name stands. `front_agent.name` follows `front`. Names only: what a reader is given."""
+    out = dict(flds)
+    for field, sid in ids_of(flds, kept).items():
+        was = out[field]
+        now = NAME_OF(sid) if NAME_OF else None
+        if not now or now == was:
+            continue
+        why = (WHY_NOT(sid, was, now) if WHY_NOT else "") or _taken(field, now, flds, out, ents)
+        if (field, was, now, why) not in _TOLD:
+            _TOLD.add((field, was, now, why))
+            if why:
+                log.warning("board field %s: stays %s, not followed to %s: %s", field, was, now, why)
+            else:
+                log.info("board field %s: the session stored as %s is now %s", field, was, now)
+        if why:
+            continue
+        out[field] = now
+        if field == FRONT and isinstance(out.get(FRONT_AGENT), Mapping):
+            out[FRONT_AGENT] = {**out[FRONT_AGENT], "name": now}
+    return out
+
+
 def served_project(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> str:
     """The id of the project the board's stored `front_agent` is laid on (lay_front_agent), "" when it is laid on none: no front_agent stored, a record entry that lists the front already, or no active project that has an
     `agents` map and a prefix (its `agent_prefix`, its `name`, its page key with `/` read as `-`) the front's name starts with (`<prefix>-`). The longest prefix first, then the lower page key, then the lower id."""
@@ -111,12 +184,17 @@ def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping
 
 
 def read_file(path: Path) -> dict[str, Any]:
-    """The fields stored in the record file `path`; {} when it is missing, unreadable or holds none (a damaged section reads as none: the readers fall back as they always did)."""
+    """`current` of the fields stored in the record file `path` (`_stored`)."""
+    return current(*_stored(path))
+
+
+def _stored(path: Path) -> tuple[dict[str, Any], Any, Any]:
+    """(the fields stored in the record file `path`, its `board_ids`, its project entries); ({}, None, None) when it is missing, unreadable or holds none (a damaged section reads as none: the readers fall back as they always did)."""
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
-        return parse(d.get(SECTION)) if isinstance(d, dict) else {}
+        return (parse(d.get(SECTION)), d.get(IDS), d.get(ENTRIES)) if isinstance(d, dict) else ({}, None, None)
     except (OSError, ValueError):
-        return {}
+        return {}, None, None
 
 
 def _record_path() -> Path:
@@ -125,7 +203,17 @@ def _record_path() -> Path:
 
 
 def fields() -> dict[str, Any]:
-    """This board's stored fields, read again only when the record file changed."""
+    """This board's stored fields, each as a reader is given it (`current`)."""
+    return current(*_cached())
+
+
+def stored_front(record: Path | None = None) -> str:
+    """The front as the record file `record` (None: this board's) writes it, not brought up to a new name; "" with none. The name stays reserved (service/member_scope.py) while readers get the followed one."""
+    return str((_stored(record) if record else _cached())[0].get(FRONT) or "")
+
+
+def _cached() -> tuple[dict[str, Any], Any, Any]:
+    """`_stored` of this board's record, read again only when the file changed."""
     p = _record_path()
     try:
         st = os.stat(p)
@@ -133,8 +221,8 @@ def fields() -> dict[str, Any]:
     except OSError:
         sig = (str(p), None)
     if _CACHE["sig"] != sig:
-        _CACHE.update(sig=sig, fields=read_file(p))
-    return dict(_CACHE["fields"])
+        _CACHE.update(sig=sig, stored=_stored(p))
+    return _CACHE["stored"]
 
 
 def get(name: str) -> str:
@@ -143,6 +231,15 @@ def get(name: str) -> str:
         return fields().get(name, "")
     except Exception:  # noqa: BLE001 — a config without a store path leaves every field unset
         return ""
+
+
+def pair() -> "tuple[str, str]":
+    """(front, back): the board's own two agents, members of the board and of no project; "" for one not stored."""
+    try:
+        got = fields()      # one read for both names
+    except Exception:  # noqa: BLE001 — a config without a store path leaves every field unset
+        return "", ""
+    return got.get(FRONT, ""), got.get(BACK, "")
 
 
 def laid(ents: Mapping[str, Any]) -> Mapping[str, Any]:

@@ -27,13 +27,14 @@ from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
+from stackshot.model.item import meta_of
 
 
 def _rekeyed(old: str, new: str, item: dict[str, Any]) -> None:
     """ghsync's re-key hook: an item that had a temporary id has taken its issue number; its mover
     hears the new id in one plain line (the creator is no one's to tell). The old id still resolves to it (an alias), so a front
     agent mover, which no item notice wakes, is not told: its old id still names the item."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     owner = _telling.holder(item)
     if owner and _telling.front_keeper(owner, str(meta.get("project") or ""))[0]:
         print(f"owner: {old} is now {new}; its mover {_sr._session_label(owner)} is a front agent, not told (the old id still resolves)", file=sys.stderr, flush=True)

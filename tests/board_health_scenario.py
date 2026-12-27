@@ -18,21 +18,12 @@ store, a fake clock, the panes and the notices replaced by recordings, no networ
   14 a mover whose running subagent is tied to the item (the agent-state snapshot, the audit's own tie) is not woken, handed away or raised; a stale or missing snapshot and a gone pane change nothing"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
+import _awaited_merge_cases as AWAITED
 tmp = _scratch.mkdtemp(prefix="bhealth-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, home=True)
 for d in ("store/g", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-main", "builder-a", "builder-b", "ops", "keeper", "lead")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -66,7 +57,7 @@ try:
     from stackshot.health import run as RUN, seams as SEAMS, state as HST, triggers as TR, route as RT
 except ImportError:
     RUN = SEAMS = HST = TR = RT = None
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
     t = None
@@ -491,7 +482,7 @@ check("12 a held item with no basis and an open step of a session is listed", "g
 check("12 the reason is in everyday words and names the step", "nothing on it says what it waits for" in listed(got).get("g1", "") and "do the thing" in listed(got).get("g1", ""), got)
 check("12 a held item with a live basis is not listed", "g2" not in listed(got), got)
 check("12 a held item whose open step is the owner's is not listed", "g3" not in listed(got), got)
-check("12 the journal and the summary carry it; nothing is sent, woken or written to the item", "g1 parked with nothing behind it" in got.get("log", "") and RUN.summary(got).endswith("parked 1") and not SENT and not got.get("woke") and not health_lines(1), (got.get("log"), SENT))
+check("12 the journal and the summary carry it; nothing is sent, woken or written to the item", "g1 parked, check its wait" in got.get("log", "") and RUN.summary(got).endswith("parked 1") and not SENT and not got.get("woke") and not health_lines(1), (got.get("log"), SENT))
 got = parked_run((4, dict(wait_kind="item", after=["g5"], until="")), (5, dict(status="open")), (6, dict(wait_kind="item", after=["g7"], until="")), (7, dict()))
 # the items a wait is after: g5 and g7 are open here, so g4 and g6 have a live basis
 check("12 a wait after items that are still open is not listed", "g4" not in listed(got) and "g6" not in listed(got), got)
@@ -501,9 +492,35 @@ check("12 a wait after items that have all closed is listed as met", "every one 
 wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY); seed(8); PANE.update({"builder-a": "idle"})
 got = tick(0)
 check("12 an event wait whose event has not happened is not listed", "g8" not in listed(got), got)
-wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY, last_pr_event={"at": now0 - 5 * MIN, "kind": "pr_merged", "what": "pr merged"}); seed(8); PANE.update({"builder-a": "idle"})
-got = tick(0)
-check("12 an event wait whose pull request has merged since the park is listed as met", "already happened" in listed(got).get("g8", ""), got)
+# a merge since the park: "already happened" only for a stored event wait on that very merge; a wait it cannot be told of is listed with the merge as a fact to check, never as met and never left out
+def why(**kw):
+    """The reason g8, parked with `kw`, is listed with; "" when it is not listed"""
+    wipe(); park(8, until=DAY, **kw); seed(8); PANE.update({"builder-a": "idle"})
+    return listed(tick(0)).get("g8", "")
+def fact(said, n): return f"o/r#{n} merged since (check whether that ends its wait)" in said and "already happened" not in said and not any(x in said for x in AWAITED.OTHERS)
+SINCE, OLD = now0 - 5 * MIN, now0 - 900 * MIN
+EV5 = dict(wait_kind="event", wait_event="pr_merged o/r#5"); AN5 = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/5", wait_event="the merge")
+for name, wait, n in AWAITED.waits("https://github.com/o/r"):
+    said = why(**wait, merged_at={f"o/r#{n}": SINCE}); check(f"12 listed with the merge as a fact to check: {name}", fact(said, n), said)
+    said = why(**wait, merged_at={f"o/r#{n}": OLD}); check(f"12 not listed on a merge from before the park: {name}", said == "", said)
+said = why(**EV5, merged_at={"o/r#5": SINCE})
+check("12 an event wait whose own pull request has merged since the park is listed as met", "already happened" in said, said)
+for name, wait, at in (("another pull request merged", EV5, {"o/r#7": SINCE}), ("the same number merged in another repository", EV5, {"o/other#5": SINCE}), ("it merged before the park", EV5, {"o/r#5": OLD}),
+                       ("it waits for the release", dict(EV5, wait_event="pr_released o/r#5"), {"o/r#5": SINCE})):
+    said = why(**wait, merged_at=at); check(f"12 an event wait that names what it waits for is not listed when {name}", said == "", said)
+said = why(**dict(EV5, server_fixed={"wait_end": ["pr:o/r#5|x"]}), merged_at={"o/r#5": SINCE})
+check("12 an event wait the server read out of a next line's words is listed with the merge as a fact to check", fact(said, 5), said)
+said = why(**AN5, merged_at={"o/r#5": SINCE, "o/r#7": SINCE - 60})
+check("12 of two merges since the park the newest is named", fact(said, 5) and "#7" not in said, said)
+for name, wait in (("event", EV5), ("anchor", AN5)):      # a merge from before the times were kept: the last pull request event is all there is, and it names no repository
+    said = why(**wait, last_pr_event={"at": SINCE, "kind": "pr_merged", "what": "PR 5 merged"})
+    check(f"12 {name} wait: a merge known only as the item's last pull request event is a fact to check", "PR 5 merged since (check whether that ends its wait)" in said and "already happened" not in said, said)
+moved = _cfg.CFG.setdefault("github", {}); had = moved.get("moved"); moved["moved"] = {"old/r": "o/r"}
+try: said = why(**EV5, merged_at={"old/r#5": SINCE})
+finally:
+    if had is None: moved.pop("moved", None)
+    else: moved["moved"] = had
+check("12 a merge kept under the repository's old name is the same merge", "already happened" in said, said)
 wipe(); park(9, wait_kind="event", wait_event="", until=DAY); seed(9); PANE.update({"builder-a": "idle"})
 got = tick(0)
 check("12 an event wait that names no event is listed", "g9" in listed(got), got)
@@ -527,7 +544,7 @@ got = tick(0)
 check("12 a relay wait that names nothing is listed as before", "names none" in listed(got).get("g36", ""), got)
 wipe(); park(1); put(2, prog=300, state="your-call", needs=["decision"], mover="", ask="Decide: x · Recommend: y · Stakes: z · By: no date", hold=True, until=DAY); seed(1, 2); PANE.update({"builder-a": "idle"})
 got = tick(0, dry_run=True)
-check("12 --dry-run prints it and writes nothing", any("g1 parked with nothing behind it" in l for l in got.get("plan", [])) and "g2" not in listed(got) and not SENT and not health_lines(1), got)
+check("12 --dry-run prints it and writes nothing", any("g1 parked, check its wait" in l for l in got.get("plan", [])) and "g2" not in listed(got) and not SENT and not health_lines(1), got)
 got = tick(0, item="g2")
 check("12 --item narrows the list to that item", got.get("parked") == [], got)
 

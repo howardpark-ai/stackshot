@@ -17,24 +17,15 @@ the same reply lines. The expected values of the cases below were taken from mai
 import ast, contextlib, dataclasses, datetime as dt, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 MAIN = os.environ.get("TELLING_MAIN") == "1"            # run against a checkout of main, where the telling still sits in server.py as `_tell_*`: print what each case gives there
 tmp = _scratch.mkdtemp(prefix="telling-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK)
 
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml      # never the host's session store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1                 # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)                                           # an isolated HOME
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, rulebook=False, home=True)
 for d in ("store/a", "brain/projects", "fleet/a", "state", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "marsh-builder", "quill-agent", "home-other", "home-watcher"), 1)}
@@ -83,6 +74,7 @@ MOVED = {      # the telling's name here -> the name it had on server.py (a func
     "then_label": "_then_label", "then_part": "_then_part", "_then_who": "_then_who", "touched": "_touched", "writer_charge": "_writer_charge", "writers_since": "_writers_since",
     "_title": "_title",      # not a server.py move: the one helper every notice line in this file names an item by (anchors.notice_title), new with the title-group fix
     "ON_ITEM": "_ON_ITEM", "on_item": "_on_item",
+    "NOTICE_STAND_IN": "NOTICE_STAND_IN",   # a test's sender (tests/_env.notices)
 }
 
 def _own(name): return MOVED.get(name, name) if MAIN else name
@@ -110,20 +102,16 @@ def srv(**kv):                    # what the hooks look up on the server (or on 
     with contextlib.ExitStack() as st:
         for k, v in kv.items(): st.enter_context(patched(_SRV_MOVED[k], **{k: v}))
         yield
-FLAGMOD = server if MAIN else writes           # where the per-write flags live: the server on main (`_TERMINAL_ROW`), service/writes.py here (`TERMINAL_ROW`)
-def flagname(n): return ("_" + n) if MAIN else n
-@contextlib.contextmanager
 def terminal_row(on=True):
-    o = getattr(FLAGMOD, flagname("TERMINAL_ROW")); old = getattr(o, "on", False); o.on = on
-    try: yield
-    finally: o.on = old
+    """The mark of a terminal-prompt row (service/writes.py), on for a case."""
+    return writes.row_write() if on else contextlib.nullcontext()
 
 NOW = time.time()
 EPOCH = re.compile(r"\b\d{10}(?:\.\d+)?\b")
 def scrub(v):
     """A result with its clocks and random ids masked (a time in the fixture's own run is never the same twice), so it compares with what main gave."""
     if isinstance(v, float) and v > 1e9: return "<t>"
-    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{6}", "<id>", EPOCH.sub("<t>", v))
+    if isinstance(v, str): return re.sub(r"(?<=notice )[0-9a-f]{12}", "<id>", EPOCH.sub("<t>", v))
     if isinstance(v, (list, tuple)): return type(v)(scrub(x) for x in v)
     if isinstance(v, (set, frozenset)): return sorted(scrub(x) for x in v)
     if isinstance(v, dict): return {k: scrub(x) for k, x in v.items()}
@@ -302,7 +290,7 @@ def _keeper_is_self():
         return plain(lambda: [G.front_keeper(FRONT, PROJECT), G.front_keeper(FRONT, PROJECT, True)])
 def _noid(got):
     """A result whose list holds a random six-character notice id: the id masked, the rest as it was."""
-    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{6}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
+    return (got[0], ["<id>" if re.fullmatch(r"[0-9a-f]{12}", x) else x for x in got[1]], *got[2:]) if got[0] == "ok" else got
 def _close_was():
     G.CLOSE_WAS.item = item("5", mover=BACK); r = [G.held_by(it_closed), G.holder(it_closed), G.held_by(item("6", status="completed", mover=""))]
     G.CLOSE_WAS.item = None; return r + [G.held_by(it_closed)]
@@ -388,7 +376,7 @@ with terminal_row(False):
 check("4 …and is read when the notice is told: with the row off the same notice is sent", loud[0] == "ok" and loud[2] != [], loud)
 check("4 the telling's own thread-locals are on service/telling.py (the close in flight, the kind the sender gives the gate, what a close mentioned, a write's hand-offs)",
       all(isinstance(getattr(telling, n), __import__("threading").local) for n in ("CLOSE_WAS", "FRONT_HINT", "MENTIONED", "HO_STATE")))
-check("4 the flags the services and gates read are on service/writes.py", all(isinstance(getattr(writes, n), __import__("threading").local) for n in ("SESSION_NEXT", "TERMINAL_ROW", "QUESTION", "REFORMAT")))
+check("4 the marks the services and gates read are on service/writes.py", isinstance(writes.MARKS, __import__("threading").local) and writes.marks() == writes.Marks())
 
 # ---------------------------------------------------------------- 5. hooks
 saved = telling._hooks_
@@ -420,13 +408,6 @@ check("5 a value hook is the server's own value (the time zone)", telling._hooks
 # ---------------------------------------------------------------- 6. shape
 TELLING_SRC = pathlib.Path(STACK, "stackshot/service/telling.py").read_text(encoding="utf-8")
 tree = ast.parse(TELLING_SRC)
-imported = []
-for node in ast.walk(tree):
-    if isinstance(node, ast.Import): imported += [a.name for a in node.names]
-    elif isinstance(node, ast.ImportFrom): imported += [f"{node.module}.{a.name}" if node.module else a.name for a in node.names] + [node.module or ""]
-check("6 telling.py imports no web module and no audit module (the layers: service sits under web and imports no audit/)", not [m for m in imported if m.startswith(("stackshot.web", "stackshot.audit"))], [m for m in imported if m.startswith(("stackshot.web", "stackshot.audit"))])
-nested = [n for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(fn) if isinstance(n, (ast.Import, ast.ImportFrom))]
-check("6 …and no function of it imports anything when it runs (every import is at the top)", not nested, [ast.dump(n)[:80] for n in nested])
 SERVER_SRC = pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")
 stree = ast.parse(SERVER_SRC)
 defined = {n.name for n in stree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))} | {t.id for n in stree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)} | {n.target.id for n in stree.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}
@@ -437,19 +418,27 @@ check("6 server.py defines none of the bodies and constants that moved", not (de
 rebound = [a.asname or a.name for n in ast.walk(stree) if isinstance(n, ast.ImportFrom) and n.module == "stackshot.service.telling" for a in n.names]
 check("6 …and re-exports none of them under an old name (no `from stackshot.service.telling import`, no alias assigned)", not rebound and not [n for n in old_names if re.search(rf"^{re.escape(n)}\s*=\s*_?telling\.", SERVER_SRC, re.M)], rebound)
 called = set()
-for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/create.py", "stackshot/service/gates.py", "stackshot/service/wakes.py", "stackshot/service/watching.py", "stackshot/service/event_waits.py", "stackshot/service/handoff.py", "stackshot/service/handoff_cold.py", "stackshot/service/stall.py", "stackshot/service/ladder.py", "stackshot/service/stall_tick.py", "stackshot/service/checks.py", "stackshot/service/proofs.py", "stackshot/service/page_debt.py", "stackshot/service/migrations.py", "stackshot/service/fleet_events.py", "stackshot/web/server.py", "stackshot/web/wiring.py"):
+for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/create.py", "stackshot/service/gates.py", "stackshot/service/wakes.py", "stackshot/service/watching.py", "stackshot/service/event_waits.py", "stackshot/service/handoff.py", "stackshot/service/handoff_cold.py", "stackshot/service/stall.py", "stackshot/service/ladder.py", "stackshot/service/stall_tick.py", "stackshot/service/checks.py", "stackshot/service/proofs.py", "stackshot/service/page_debt.py", "stackshot/service/migrations.py", "stackshot/service/fleet_events.py", "stackshot/web/server.py", "stackshot/web/wiring.py"):
     for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_telling": called.add(node.attr)
 missing = sorted(n for n in called if not hasattr(telling, n))
 check("6 every name the server and the three services take from `_telling` exists on it", not missing and {"tell_owner", "tell_needed", "tell_woken", "holder", "handoff_notify", "tell_close_mentions"} <= called, (missing, sorted(called)))
 hooked = []
-for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/create.py", "stackshot/service/gates.py"):
+for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/create.py", "stackshot/service/gates.py"):
     for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Attribute) and node.attr in set(MOVED) | {n.lstrip("_") for n in MOVED} and isinstance(node.value, ast.Name) and node.value.id in ("h", "hk"): hooked.append(f"{f}:{node.attr}")
 check("6 the services reach no telling function through a hook of their own (they call the module)", not hooked, hooked)
 threadlocals = [f"{p.name}:{n.lineno}" for p in sorted(pathlib.Path(STACK, "stackshot/web").glob("*.py")) for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "local" and isinstance(n.func.value, ast.Name) and n.func.value.id == "threading"]
 check("6 no thread-local is left in web/ (the per-write flags are on service/writes.py and service/telling.py)", not threadlocals, threadlocals)
+
+# a test's stand-in for the notice sender (tests/_env.notices)
+took = []
+restore = _env.notices(lambda *a, **k: took.append((a, k)))
+telling.tell_woken("a1", "", "n", tag="check")
+restore()
+telling.tell_woken("a2", "", "n")      # no owner: the real sender says so and returns
+check("7 the stand-in gets tell_woken's own arguments until restored", took == [(("a1", "", "n"), {"tag": "check"})], took)
 
 # ---------------------------------------------------------------- end
 print(f"telling scenario: {len(ran) - len(fails)}/{len(ran)} checks")

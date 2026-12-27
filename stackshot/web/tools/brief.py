@@ -13,17 +13,17 @@ from pydantic import Field
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg, instance as _inst
 from stackshot.core import passmemo as _passmemo
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip, model as _model, progress as _progress, steps as _steps
-from stackshot.service import item_read as _item_read, item_times as _item_times, telling as _telling
-from stackshot.service.store import _legacy_hold, _load
+from stackshot.service import item_read as _item_read, item_times as _item_times, member_scope as _scope, telling as _telling
+from stackshot.service.items import item_rows, open_items
 from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod, whatschanged as _wc
-from stackshot.web.auth import oauth as _oauth
+from stackshot.web.auth import admin as _admin, oauth as _oauth
 from stackshot.web.page_debts import _nag
 from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
+from stackshot.model.item import is_completed, is_open, meta_of
 
 _T = load_text("brief", {"BOARD_URL": str(_inst.BOARD_URL)})
 
@@ -71,10 +71,8 @@ def _completed_text(spec: str) -> str:
     now = time.time()
     start = _since(spec, now)
     rows: list[tuple[float, str]] = []
-    for gid, p in _item_files():
-        with open(p, encoding="utf-8") as f:
-            it = json.load(f)
-        if it.get("status") != "completed":
+    for gid, _p, it in item_rows():
+        if not is_completed(it):
             continue
         try:
             if float(it.get("updated") or 0) < start - 3600:      # an item's clock is never earlier than its close: skip it before its History is read
@@ -85,7 +83,7 @@ def _completed_text(spec: str) -> str:
         done = tm.completed or float(it.get("state_updated") or it.get("updated") or 0) or None      # a History that cannot be read: the close as the file dates it
         if not done or done < start:
             continue
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         steps = _steps.view(m, closed=True)
         prs = sorted(x[len(_progress.MERGED):] for x in _progress.merges(it))
         outcome = _rmod.outcome_word(str(m.get("outcome") or "")) or "closed"
@@ -110,12 +108,9 @@ def _world_waits_text() -> str:
     stuck: list[str] = []
     unwoken: list[str] = []
     sc = _anc.scope_ctx()
-    for gid, _p in _item_files():
+    for gid, _p, it in open_items():
         try:
-            it = _load(gid)
-            m = it.get("metadata") or {}
-            if it.get("status") != "open":
-                continue
+            m = meta_of(it)
             kind = _watch.stored_kind(m)
             if kind == "relay":
                 rows.append((_model.clean(_watch.relay_day(m)) or "9999", _watch.world_line(_gh.shown(gid), _anc.group_title(it, sc), m)))
@@ -153,11 +148,16 @@ def stackshot_brief(completed_since: Annotated[str, Field(description=_T.param("
 
 
 def _stackshot_brief_body() -> str:
-    _oauth._who()
+    who = _oauth._who()
     md = _cfg.path("paths", "markdown")
     head = ""
     if md.exists():
-        text = md.read_text(encoding="utf-8")
+        machines = _admin.is_machine_admin_caller(who)
+        if not machines:
+            _admin.log_refusal(who, "brief")
+        text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who), machines)      # the web's board.md for the same person
+        if _scope.held_member(who):
+            text = _admin.without_session_links(text)
         j = text.find("\n## Your move")          # the head: counts, Machines, Anchor hub, the Task board index; the items follow in full
         head = text[:j].rstrip() if j > 0 else text[:8000]
         # board.md links an item to its card on the same page ([board#N](#task-g-7)), an anchor that spells the store id and
@@ -177,11 +177,9 @@ def _stackshot_brief_body() -> str:
     if handed:
         head = (head + "\n\n" if head else "") + handed
     mine, held = [], []
-    for gid, p in _item_files():
-        with open(p, encoding="utf-8") as f:
-            it = json.load(f)
-        _legacy_hold(it); _ip.read_through(it)
-        if it.get("status") == "open":
+    for gid, _p, it in item_rows(open_only=True):
+        _ip.read_through(it)
+        if is_open(it):
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
     tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool" + _nag()
     cut = _fit([held, mine], REPLY_MAX - _wire(head + tail) - 1000)      # the parked ones are shortened first; 1000 covers the lines between

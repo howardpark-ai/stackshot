@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite handover_rules  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 import _stored_roles
 
 
@@ -214,10 +214,10 @@ same path as the project they belong to; the refusals of a front-only project na
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag)))
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     STEP = "run the one line in a terminal"
@@ -496,22 +496,12 @@ no model call.
   8  the hander is a session that is no front agent (another project's background agent): with the ladder off the item is never returned to it; the reminder, then the -main agent's request, and the hander is told nothing
 
     tests/run-suite handover_rules        -> exit 0 / 1"""
-    import json, os, re, sys, pathlib, time, logging
+    import json, os, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="peerclock-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)   # never the host's transcripts
     for d in ("store/a", "fleet/a", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
     NAMES = ("home-front", "team-back", "home-docs", "home-peer", "home-peer2", "home-alpha-desk", "home-beta-front", "home-delta-main", "home-delta-stew", "home-beta-stew", "home-stew", "home-fleet")
     U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -571,7 +561,7 @@ no model call.
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
     INV_BAD = []; INV_SAVES = [0]
@@ -909,20 +899,11 @@ Covers:
     tmp = _scratch.mkdtemp(prefix="requestitem-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's own session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone="UTC")
     for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
 
     NAMES = ("my-front", "my-builder", "other-front", "other-builder", "plain-session")
@@ -977,7 +958,7 @@ Covers:
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": ID[who], "name": who, "status": "idle",
                                                                       "startedAt": int((time.time() - 7200) * 1000), "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
         held.mark_client(ID[who], who)
-    _web_publish._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     _web_page_debts._owing_note = lambda debtor: ""
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 
@@ -1152,6 +1133,13 @@ Covers:
         check("6c the title is the short request sentence", it["subject"] == "Build the monthly totals page for every team" and len(it["subject"]) <= LIM, it["subject"])
         check("6c the next line says what is asked and asks for a rewrite on the first write", "Build the monthly totals page for every team" in m["next"] and "rewrite the title and this line in one short sentence" in m["next"], m.get("next"))
         check("6c the link to the message stays in metadata.request.message", bool(ID_RX.fullmatch(str(m["request"].get("message") or ""))), m.get("request"))
+
+    # ---- 6c2. the filed line is the mover's own: its first write rewrites it
+    num6 = max(items())
+    from stackshot.web.tools import update as _wt_update
+    try: r = str(_wt_update.stackshot_update(item_id=re.search(r"request item (\S+) filed", out).group(1), sender="my-builder", subject="Build the monthly totals", reword={"1": "my-builder: build the totals page"}))
+    except ToolError as e: r = str(e)
+    check("6c2 the mover rewrites the title and the filed line", items()[num6]["subject"] == "Build the monthly totals" and items()[num6]["metadata"].get("next") == "my-builder: build the totals page", (r, items()[num6]["metadata"].get("next")))
 
     # ---- 6d. the report of open items that still show an id (read only)
     from stackshot.tools import internal_id_report as _iir

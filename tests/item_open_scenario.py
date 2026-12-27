@@ -18,7 +18,7 @@ through client.py (one line on stdout, usage on misuse).
     tests/run-suite item_open        → exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, socket, sys, pathlib, logging, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="itemopentest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
@@ -79,7 +79,7 @@ from stackshot.web import page_debts as _pdebts
 from stackshot.github import ghsync as _gh
 from stackshot.web import publish as _web_publish
 from stackshot.model import field_gates as _fg
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 def _fake_run(cmd, *a, **kw):
@@ -1397,7 +1397,7 @@ with TestClient(app) as c:
         rc, o, e = run(*SOPEN)
         check("client.py item-sync when the answer has no item and is no no-op: exit 1 with a line on stderr, never silent", rc == 1 and o == "" and "item not synced" in e, (rc, o, e))
     finally: client.post = _post
-    usage_src = pathlib.Path(client.__file__).read_text(encoding="utf-8")
+    usage_src = client._usage()
     check("the client's usage text lists the three item-sync calls", all(f"client.py post item-sync <marker> {v}" in usage_src for v in ("open", "refresh", "close")))
     st, e = _rt_client._client_post(me, "no-such-write", {})
     check("the 404 for an unknown write lists item-sync", st == 404 and "item-sync" in e["error"], (st, e))

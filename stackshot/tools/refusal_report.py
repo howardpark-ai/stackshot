@@ -49,6 +49,7 @@ HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
 from stackshot.core import call_log as _cl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import datewords as _datewords  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
 
 SENDER = "stackshot refusal report"
@@ -94,13 +95,9 @@ def week_bounds(monday: dt.date) -> tuple[float, float]:
     return a.timestamp(), b.timestamp()
 
 
-def _ord(n: int) -> str:
-    return f"{n}th" if 10 <= n % 100 <= 20 else f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
-
-
 def shown(d: dt.date) -> str:
     """A date as a person reads it: Mon Nov 2nd."""
-    return f"{d:%a %b} {_ord(d.day)}"
+    return f"{d:%a %b} {d.day}{_datewords.ordinal(d.day)}"
 
 
 NO_WHY = "unknown"                       # a refused line of the first format has no text: it is counted and shown under this, not as an empty kind
@@ -473,9 +470,11 @@ HINTS: dict[str, str] = {
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: bad-reply-to": "pass reply_to as the id of the message you answer: m- and 8 lowercase hex characters, from the ` · id m-…` end of its header.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
-    "message: not-own-session": "a member's message goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
-    "message: not-own-sender": "a member's message is sent under their own name or an agent listed as theirs.",
+    "message: member-no-message": "put it on a board item: a member's message reaches no session.",
+    "message: not-own-session": "a message on this connection goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
+    "message: not-own-sender": "a message on this connection is sent under your own name or an agent listed as yours.",
     "message: no-board-keeper": "write to one of this board's own sessions (the sessions listing shows them): no agent of this board keeps the page named.",
+    "message: cross-board-skips-front": "send work for another board to its front agent, which the refusal names; a note that asks nothing takes fyi=true, an answer takes reply_to=.",
     "message: unknown-transcript-id": "address a pane by its name, or a cloud session by its cse_ id; a transcript id reaches only a pane some machine reports.",
     "message: front-not-held": "what asks nothing of the user does not go to a front agent: put it on the item it concerns, or send it to the project page.",
     "message: script-fyi-not-held": "a script sends an fyi to the project page (projects/<slug>) when the front agent cannot hold it.",

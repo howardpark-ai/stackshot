@@ -29,7 +29,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 from stackshot.model import ask_leaves as _askl  # noqa: E402
 from stackshot.model import ask_read as _ar  # noqa: E402
@@ -59,6 +59,8 @@ from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.audit import pr_ended as _pe  # noqa: E402
+from stackshot.core.text import one_line
+from stackshot.core.nums import float_or_zero as _f
 
 
 CHECKS_CODE = ("stale", "ask-missing", "next rules", "board checks")      # the categories of the checks that read item fields (stuck-elsewhere, and the filing kinds of board checks, are the filing pass's, stale the dates pass's)
@@ -148,10 +150,6 @@ UNREAD_MIN_S = 600.0     # a done check that could not be read this long (and ov
 UNREAD_MIN_N = 2
 
 
-def _span(s: float) -> str:
-    return f"{s / 60:.0f} minutes" if s < 7200 else _hours(s)
-
-
 def unread_records() -> dict[str, Any]:
     """{item id: the minute pass's record of it} from <state>/checks.json (service/checks.py `unread_tick`); {} when the file is absent or unreadable. Read once for a pass, never written here."""
     try:
@@ -166,7 +164,7 @@ def check_unread(meta: dict[str, Any], rec: Any, now: float) -> str:
     """The evidence line of a check-unread finding, "" when there is none: the item's done check (metadata.check) has not been readable by the server's minute pass for UNREAD_MIN_S and over UNREAD_MIN_N passes (a kind it does
     not know, a source it cannot read, an error, a delivered check that sala reads as unknown for good). Without this the item stays open with nobody told. `rec` is the pass's record of the item; one kept for another check text
     (the check was changed since) says nothing."""
-    check = " ".join(str(meta.get("check") or "").split())
+    check = one_line(meta.get("check"))
     if not check or not isinstance(rec, dict) or not rec.get("unread") or rec.get("check") != check:
         return ""
     since, n = _f(rec.get("since")), int(_f(rec.get("n")))
@@ -175,15 +173,8 @@ def check_unread(meta: dict[str, Any], rec: Any, now: float) -> str:
     return f"the done check `{check}` has not been readable for {_span(now - since)} over {n} passes, so the server cannot close the item on it: {_clip(str(rec['unread']), 260)}"
 
 
-def _f(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
 def _clip(text: Any, n: int = 160) -> str:
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
@@ -262,7 +253,7 @@ def check_stale(item: dict[str, Any], meta: dict[str, Any], mover: str, after_op
 
 
 def check_ask_missing(meta: dict[str, Any]) -> str:
-    if "decision" in [k.lower() for k in _states.kinds_of(meta)] and not " ".join(str(meta.get("ask") or "").split()):
+    if "decision" in [k.lower() for k in _states.kinds_of(meta)] and not one_line(meta.get("ask")):
         return f"needs a decision from {_cfg.owner()} and carries no ask"
     return ""
 
@@ -741,110 +732,178 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
     a hold nothing explains, and mislabeled-state, a stored state its fields contradict), reads-as-wait (an alive item whose next says it waits) and why-not-now (an alive item whose wake is the whole of its wait: date_only_wait). `flags` = [{"id", "project", "mover",
     "words"}], one per alive item whose next uses the broad words that can hide a wait: a candidate for the model check, no finding of its own."""
     from stackshot.tools import board_report as _br  # noqa: PLC0415
-    from stackshot.tools import next_report as _nr  # noqa: PLC0415
     findings: list[dict[str, Any]] = []
     flags: list[dict[str, Any]] = []
-    known = {k.lower() for k in env.role_map()} | {_norm(k) for k in env.role_map()}
-    names = session_names()      # once for the pass; None (no registry) leaves the mover-no-session check quiet
-    unread = unread_records()      # the minute pass's record of the checks it could not read, once for the pass
-    _br.install_fallback()
-    queue_memo: list[dict[str, str]] = []
-    feed = _pe.Feed()      # when each named pull request ended: the records the server keeps, read once per pass
-
-    def queue() -> dict[str, str]:
-        """{item: the item it is queued behind} (silence.queued), read once and only when a clock-wait finding needs it; {} when it cannot be read."""
-        if not queue_memo:
-            from stackshot.audit import silence as _silence  # noqa: PLC0415  (silence imports this module)
-            try:
-                queue_memo.append(_silence.queued(items, now, env))
-            except Exception:  # noqa: BLE001  (an extra reading: a failure leaves the item as it was)
-                queue_memo.append({})
-        return queue_memo[0]
-    wait_mode = _cfg.audit_wait_end()
-    by_shown = _gh.index_by_forms(items, _nr.shown)      # every form the board reads: the wait-end rule looks up the board#N its lines are read into
-    wfacts: Any = _we.Facts(anchor_url=_anc.takes_link)      # the default when the facts cannot be read: the accept test needs no read, so a stored link is still proposed
-    if wait_mode != "off" and callable(getattr(env, "wait_facts", None)):
-        try:
-            wfacts = env.wait_facts()      # once for the whole pass: the machines, the fleet's heartbeats and the anchors file are read here, not per item
-        except Exception as e:  # noqa: BLE001  (the rule then reads the items themselves)
-            print(f"wait end: facts not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-
-    def add(gid: str, meta: dict[str, Any], mover: str, category: str, detail: str, to: str = "", fix: str = "") -> None:
-        findings.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": category, "detail": detail,
-                         "fix": fix or FIX.get(category, ""), "source": "code", **({"to": to} if to else {}), **({"to_front": True} if category in HIS_FRONT and _his(mover) else {})})
+    p = _FilingPass(items, anchors, now, env)
     for gid in sorted(items, key=_num):
         if items[gid].get("status") != "open":
             continue
         it, meta, after_open, mover = _item_view(items, gid)
-        last = _br._last_write(it)
-        first = len(findings)
-        se = check_stuck_elsewhere(it, meta, mover, known, last, after_open, now)
-        if se:
-            nm, line = se
-            add(gid, meta, mover, "stuck-elsewhere", stuck_detail(nm, mover, line, last), to=nm)
-        if check_mover_no_session(mover, names):
-            proj = str(meta.get("project") or "")
-            front = mover_no_session_front(env, proj, mover)
-            kind_of = "front agent" if front and _is_front(env, front, proj) else "lead"      # a project with no front agent names its background lead: not a front agent
-            add(gid, meta, mover, "mover-no-session", mover_no_session_detail(mover, last), to=front or _audit_main(env, proj),
-                fix=f"set the mover to {front}, the project's {kind_of}" if front else "name a live session as the mover (the project's front agent cannot be named)")
-        for kind, detail in _br.check_item(it, gid, items, anchors, now):
-            if kind in FILING_KINDS:
-                add(gid, meta, mover, "board checks", f"{kind}: {detail}")
-        ho = check_step_handover(it, meta, mover, known, env.role_map(), now)
-        if ho:
-            add(gid, meta, mover, "step-handover", ho)
-        sp = check_step_passed(it, meta, mover, after_open, now, last)
-        if sp:
-            add(gid, meta, mover, "step-time-passed", sp)
-        ao = check_ask_options(meta)
-        if ao:
-            add(gid, meta, mover, "ask-options", ao)
-        ae = check_ask_edited(meta)
-        if ae:
-            add(gid, meta, mover, "ask-edited", ae)
-        tc = check_title_cut(it)
-        if tc:
-            add(gid, meta, mover, "title-cut", tc)
-        pe = _pe.finding(_pe.anchor_prs(anchors, gid, str(meta.get("project") or "")), feed.ended_at, now, _nr._float(it.get("mover_wrote_at")))
-        if pe:
-            add(gid, meta, mover, "pr-ended", pe)
-        cu = check_unread(meta, unread.get(gid), now)
-        if cu:
-            add(gid, meta, mover, "check-unread", cu)
-        hits, broad = wait_words(it, after_open, now)
-        wgaps, handled = wait_end_gaps(gid, it, meta, mover, after_open, by_shown, items, now, wfacts)
-        spoken = covered_lines(meta, [g for g in wgaps if g.kind != _we.EVENT]) | handled if (wgaps or handled) else set()
-        asks = [g for g in wgaps if g.kind != _we.EVENT]
-        if asks:
-            fixable = wait_mode == "fix" and bool(asks[0].plan)
-            if not ((fixable or asks[0].fix) and now - last < _cfg.audit_wait_end_settle_minutes() * 60):      # a mover still at work on the item is left alone before the pass fixes it, or asks about a wait nothing ends
-                more = f" (and {len(asks) - 1} more: {'; '.join(_clip(g.evidence, 70) for g in asks[1:3])})" if len(asks) > 1 else ""
-                said = next((f for f in findings[first:] if f["category"] == "board checks" and f["detail"].startswith("arbitrary-hold: ")), None) if asks[0].fix else None
-                if said:      # the arbitrary-hold check already says nothing holds this item: one line about it, which also names the write
-                    said["fix"] = f"{asks[0].fix}, or {said['fix']}"
-                else:
-                    add(gid, meta, mover, "wait-end", asks[0].evidence + more, fix=asks[0].fix)
-                    findings[-1]["gap"] = asks[0] if fixable else None
-        if spoken:
-            hits = [h for h in hits if _line_key(h[0]) not in spoken]       # the lines the rule words (or handled: fixed by the server, sent back by the mover): a second message for them would repeat it
-            rest = "\n".join(ln for ln in str(meta.get("next") or "").splitlines() if _line_key(ln) not in spoken)
-            broad = [] if hits else _mg.wait_lines(rest, meta.get("owner_step"))[1]                 # the broad words of the other lines only; a line of another kind that waits still gets its own reads-as-wait finding
-        for g in [g for g in wgaps if g.kind == _we.EVENT]:
-            add(gid, meta, mover, "event-missing", g.evidence, to=_cfg.audit_builder(), fix=_we.event_fix(g, mover))
-            break
-        if hits:
-            add(gid, meta, mover, "reads-as-wait", f"next line {_clip(hits[0][0], 90)!r} reads as a wait ({hits[0][1]}) on an item that is alive")
-        elif (wk := work_wait_line(it, after_open, now))[0]:      # the status line of a step says the item waits: the same finding, read from the stored line and never rewritten
-            add(gid, meta, mover, "reads-as-wait", f"work line {_clip(wk[0], 90)!r} reads as a wait ({wk[1]}) on an item that is alive")
-        elif dated := date_only_wait(it, meta, mover, after_open, now):      # the daily run's why-not-now shape, in code: no model call, no cap
-            add(gid, meta, mover, "why-not-now", dated, fix=HIS_PARK_FIX if _his(mover) else DATE_ONLY_FIX)
-        elif (clocked := clock_only_wait(it, meta, mover, after_open, now)) and gid not in queue():      # the same, for an item with no wake: its steps open with a time or an event; an item queued behind another of its mover's has not started, so it hides no wait
-            add(gid, meta, mover, "why-not-now", clocked, fix=HIS_PARK_FIX if _his(mover) else CLOCK_WAIT_FIX)
-        elif broad:
-            flags.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "mover": mover, "words": broad})
+        v = _FilingItem(gid, it, meta, after_open, mover, _br._last_write(it), [])
+        for rule in FILING_RULES:
+            rule(p, v)
+        flag = _filing_waits(p, v)
+        findings += v.found
+        if flag:
+            flags.append(flag)
     return findings, flags
 
+
+class _FilingPass:
+    """What one filing pass reads once, before the first item, and every rule shares."""
+
+    def __init__(self, items: dict[str, dict[str, Any]], anchors: dict[str, Any], now: float, env: Any) -> None:
+        from stackshot.tools import board_report as _br  # noqa: PLC0415
+        from stackshot.tools import next_report as _nr  # noqa: PLC0415
+        self.items, self.anchors, self.now, self.env = items, anchors, now, env
+        self.known = {k.lower() for k in env.role_map()} | {_norm(k) for k in env.role_map()}
+        self.names = session_names()      # once for the pass; None (no registry) leaves the mover-no-session check quiet
+        self.unread = unread_records()      # the minute pass's record of the checks it could not read, once for the pass
+        _br.install_fallback()
+        self._queue: list[dict[str, str]] = []
+        self.feed = _pe.Feed()      # when each named pull request ended: the records the server keeps, read once per pass
+        self.wait_mode = _cfg.audit_wait_end()
+        self.by_shown = _gh.index_by_forms(items, _nr.shown)      # every form the board reads: the wait-end rule looks up the board#N its lines are read into
+        self.wfacts: Any = _we.Facts(anchor_url=_anc.takes_link)      # the default when the facts cannot be read: the accept test needs no read, so a stored link is still proposed
+        if self.wait_mode != "off" and callable(getattr(env, "wait_facts", None)):
+            try:
+                self.wfacts = env.wait_facts()      # once for the whole pass: the machines, the fleet's heartbeats and the anchors file are read here, not per item
+            except Exception as e:  # noqa: BLE001  (the rule then reads the items themselves)
+                print(f"wait end: facts not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+    def queue(self) -> dict[str, str]:
+        """{item: the item it is queued behind} (silence.queued), read once and only when a clock-wait finding needs it; {} when it cannot be read."""
+        if not self._queue:
+            from stackshot.audit import silence as _silence  # noqa: PLC0415  (silence imports this module)
+            try:
+                self._queue.append(_silence.queued(self.items, self.now, self.env))
+            except Exception:  # noqa: BLE001  (an extra reading: a failure leaves the item as it was)
+                self._queue.append({})
+        return self._queue[0]
+
+
+class _FilingItem(NamedTuple):
+    """One open item as the filing rules read it, and the findings they have made of it."""
+    gid: str
+    it: dict[str, Any]
+    meta: dict[str, Any]
+    after_open: list[str]
+    mover: str
+    last: float
+    found: list[dict[str, Any]]      # in the order of FILING_RULES, then the wait rules
+
+    def add(self, category: str, detail: str, to: str = "", fix: str = "") -> None:
+        from stackshot.tools import next_report as _nr  # noqa: PLC0415
+        meta, mover = self.meta, self.mover
+        self.found.append({"id": _nr.shown(self.gid), "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": category, "detail": detail,
+                           "fix": fix or FIX.get(category, ""), "source": "code", **({"to": to} if to else {}), **({"to_front": True} if category in HIS_FRONT and _his(mover) else {})})
+
+
+def _rule_stuck_elsewhere(p: _FilingPass, v: _FilingItem) -> None:
+    se = check_stuck_elsewhere(v.it, v.meta, v.mover, p.known, v.last, v.after_open, p.now)
+    if se:
+        nm, line = se
+        v.add("stuck-elsewhere", stuck_detail(nm, v.mover, line, v.last), to=nm)
+
+
+def _rule_mover_no_session(p: _FilingPass, v: _FilingItem) -> None:
+    if check_mover_no_session(v.mover, p.names):
+        proj = str(v.meta.get("project") or "")
+        front = mover_no_session_front(p.env, proj, v.mover)
+        kind_of = "front agent" if front and _is_front(p.env, front, proj) else "lead"      # a project with no front agent names its background lead: not a front agent
+        v.add("mover-no-session", mover_no_session_detail(v.mover, v.last), to=front or _audit_main(p.env, proj),
+            fix=f"set the mover to {front}, the project's {kind_of}" if front else "name a live session as the mover (the project's front agent cannot be named)")
+
+
+def _rule_board_checks(p: _FilingPass, v: _FilingItem) -> None:
+    from stackshot.tools import board_report as _br  # noqa: PLC0415
+    for kind, detail in _br.check_item(v.it, v.gid, p.items, p.anchors, p.now):
+        if kind in FILING_KINDS:
+            v.add("board checks", f"{kind}: {detail}")
+
+
+def _rule_step_handover(p: _FilingPass, v: _FilingItem) -> None:
+    ho = check_step_handover(v.it, v.meta, v.mover, p.known, p.env.role_map(), p.now)
+    if ho:
+        v.add("step-handover", ho)
+
+
+def _rule_step_passed(p: _FilingPass, v: _FilingItem) -> None:
+    sp = check_step_passed(v.it, v.meta, v.mover, v.after_open, p.now, v.last)
+    if sp:
+        v.add("step-time-passed", sp)
+
+
+def _rule_ask_options(p: _FilingPass, v: _FilingItem) -> None:
+    ao = check_ask_options(v.meta)
+    if ao:
+        v.add("ask-options", ao)
+
+
+def _rule_ask_edited(p: _FilingPass, v: _FilingItem) -> None:
+    ae = check_ask_edited(v.meta)
+    if ae:
+        v.add("ask-edited", ae)
+
+
+def _rule_title_cut(p: _FilingPass, v: _FilingItem) -> None:
+    tc = check_title_cut(v.it)
+    if tc:
+        v.add("title-cut", tc)
+
+
+def _rule_pr_ended(p: _FilingPass, v: _FilingItem) -> None:
+    from stackshot.tools import next_report as _nr  # noqa: PLC0415
+    pe = _pe.finding(_pe.anchor_prs(p.anchors, v.gid, str(v.meta.get("project") or "")), p.feed.ended_at, p.now, _nr._float(v.it.get("mover_wrote_at")))
+    if pe:
+        v.add("pr-ended", pe)
+
+
+def _rule_check_unread(p: _FilingPass, v: _FilingItem) -> None:
+    cu = check_unread(v.meta, p.unread.get(v.gid), p.now)
+    if cu:
+        v.add("check-unread", cu)
+
+
+FILING_RULES = (_rule_stuck_elsewhere, _rule_mover_no_session, _rule_board_checks, _rule_step_handover, _rule_step_passed, _rule_ask_options, _rule_ask_edited, _rule_title_cut, _rule_pr_ended, _rule_check_unread)      # the order is the order an item's findings are listed in
+
+
+def _filing_waits(p: _FilingPass, v: _FilingItem) -> dict[str, Any] | None:
+    """The wait rules of one item, run after FILING_RULES because what one of them says silences another: wait-end and event-missing speak for their lines, so reads-as-wait and why-not-now read only the rest, and a wait-end fix joins an arbitrary-hold finding already in `v.found`. Returns the item's flag for the model check, else None."""
+    from stackshot.tools import next_report as _nr  # noqa: PLC0415
+    gid, it, meta, after_open, mover, last, found = v
+    hits, broad = wait_words(it, after_open, p.now)
+    wgaps, handled = wait_end_gaps(gid, it, meta, mover, after_open, p.by_shown, p.items, p.now, p.wfacts)
+    spoken = covered_lines(meta, [g for g in wgaps if g.kind != _we.EVENT]) | handled if (wgaps or handled) else set()
+    asks = [g for g in wgaps if g.kind != _we.EVENT]
+    if asks:
+        fixable = p.wait_mode == "fix" and bool(asks[0].plan)
+        if not ((fixable or asks[0].fix) and p.now - last < _cfg.audit_wait_end_settle_minutes() * 60):      # a mover still at work on the item is left alone before the pass fixes it, or asks about a wait nothing ends
+            more = f" (and {len(asks) - 1} more: {'; '.join(_clip(g.evidence, 70) for g in asks[1:3])})" if len(asks) > 1 else ""
+            said = next((f for f in found if f["category"] == "board checks" and f["detail"].startswith("arbitrary-hold: ")), None) if asks[0].fix else None
+            if said:      # the arbitrary-hold check already says nothing holds this item: one line about it, which also names the write
+                said["fix"] = f"{asks[0].fix}, or {said['fix']}"
+            else:
+                v.add("wait-end", asks[0].evidence + more, fix=asks[0].fix)
+                found[-1]["gap"] = asks[0] if fixable else None
+    if spoken:
+        hits = [h for h in hits if _line_key(h[0]) not in spoken]       # the lines the rule words (or handled: fixed by the server, sent back by the mover): a second message for them would repeat it
+        rest = "\n".join(ln for ln in str(meta.get("next") or "").splitlines() if _line_key(ln) not in spoken)
+        broad = [] if hits else _mg.wait_lines(rest, meta.get("owner_step"))[1]                 # the broad words of the other lines only; a line of another kind that waits still gets its own reads-as-wait finding
+    for g in [g for g in wgaps if g.kind == _we.EVENT]:
+        v.add("event-missing", g.evidence, to=_cfg.audit_builder(), fix=_we.event_fix(g, mover))
+        break
+    if hits:
+        v.add("reads-as-wait", f"next line {_clip(hits[0][0], 90)!r} reads as a wait ({hits[0][1]}) on an item that is alive")
+    elif (wk := work_wait_line(it, after_open, p.now))[0]:      # the status line of a step says the item waits: the same finding, read from the stored line and never rewritten
+        v.add("reads-as-wait", f"work line {_clip(wk[0], 90)!r} reads as a wait ({wk[1]}) on an item that is alive")
+    elif dated := date_only_wait(it, meta, mover, after_open, p.now):      # the daily run's why-not-now shape, in code: no model call, no cap
+        v.add("why-not-now", dated, fix=HIS_PARK_FIX if _his(mover) else DATE_ONLY_FIX)
+    elif (clocked := clock_only_wait(it, meta, mover, after_open, p.now)) and gid not in p.queue():      # the same, for an item with no wake: its steps open with a time or an event; an item queued behind another of its mover's has not started, so it hides no wait
+        v.add("why-not-now", clocked, fix=HIS_PARK_FIX if _his(mover) else CLOCK_WAIT_FIX)
+    elif broad:
+        return {"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "mover": mover, "words": broad}
+    return None
 
 
 # ---------- the dates rule: has the item's own wake passed with nobody acting? ----------

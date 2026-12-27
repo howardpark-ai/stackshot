@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import threading
@@ -46,6 +45,9 @@ from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
+from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
+from stackshot.service import released_live as _rlive
 
 
 def _on_machine(machine: str):
@@ -84,14 +86,14 @@ def _note_recycle(machine: str, started: float) -> None:
         d = {}
     d[machine] = max(float(d.get(machine) or 0), started)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(d, indent=1) + "\n", tmp=tmp)
 
 
 def _held_only_for_recycle(item: dict[str, Any]) -> bool:
     """On hold, and the pane recycle is all the hold waits for: no wake and no open after (render.held_only_for_recycle,
     the one definition, which the board's status line uses too; the open afters read from the files here). _recycled releases
     such a hold with the recycle; _recycle_wanted counts such an item, since only a recycle will ever move it."""
-    return _hooks().rmod_held_only_for_recycle(item, _item_read._after_open(item.get("metadata") or {}))
+    return _hooks().rmod_held_only_for_recycle(item, _item_read._after_open(meta_of(item)))
 
 
 def _recycle_wanted_rows(machine: str) -> list[tuple[str, dict[str, Any]]]:
@@ -108,9 +110,9 @@ def _recycle_wanted_rows(machine: str) -> list[tuple[str, dict[str, Any]]]:
             it = _svcstore._load(gid)
         except Exception:
             continue
-        if not _hooks().rmod_waits_recycle(it) or not _hooks().rmod_recycle_due(it, _item_read._after_open(it.get("metadata") or {})):   # the board's status line uses the same test
+        if not _hooks().rmod_waits_recycle(it) or not _hooks().rmod_recycle_due(it, _item_read._after_open(meta_of(it))):   # the board's status line uses the same test
             continue
-        at = (it.get("metadata") or {}).get("recycle_at")      # (an event wait for a recycle sets no recycle flag, so it never gets here; one that also carries the flag asks for the recycle like any other item)
+        at = (meta_of(it)).get("recycle_at")      # (an event wait for a recycle sets no recycle flag, so it never gets here; one that also carries the flag asks for the recycle like any other item)
         at = float(at) if isinstance(at, (int, float)) else 0.0
         if (at > last or not last) and any(on_machine(_anc.canonical(w, nm)) for w in _recycle_sessions(it) if w):
             out.append((gid, it))
@@ -132,7 +134,7 @@ def _recycle_wait_pr(project: str, gid: str, anchors: dict[str, Any] | None = No
     (itself, or one in its SALA_RECYCLE_REF_REPOS) and counts any other as live."""
     best, best_at = "", -1.0
     for e in _item_read._scoped_anchors(project, gid, anchors):
-        key = _relsvc._pr_key(str(e.get("url") or ""))
+        key = _rlive._pr_key(str(e.get("url") or ""))
         if not key:
             continue
         try:
@@ -158,7 +160,7 @@ def _recycle_wanted_tokens(machine: str) -> list[str]:
         anchors = {}
     out = []
     for gid, it in rows:
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         at = meta.get("recycle_at")
         tok = gid + (f"@{int(at)}" if isinstance(at, (int, float)) and not isinstance(at, bool) and at >= 1 else "")
         ref = _recycle_wait_pr(str(meta.get("project") or ""), gid, anchors)
@@ -168,7 +170,7 @@ def _recycle_wanted_tokens(machine: str) -> list[str]:
 
 def _recycle_sessions(it: dict[str, Any]) -> list[str]:
     """The sessions a recycle of an item's flag waits for (D6): its mover (by its needs, its stored mover or the project's default), the sessions named in its needs and its `then`; never the creator."""
-    meta = it.get("metadata") or {}
+    meta = meta_of(it)
     out = [_telling.holder(it), *_needs_sessions(meta), _client_reads._then_label_raw(it)]
     return [w for i, w in enumerate(out) if w and w not in out[:i]]
 
@@ -204,8 +206,8 @@ def _recycled(machine: str, kind: str = "recycle", started: float = 0.0, result:
                 it = _svcstore._load(gid)
             except Exception:
                 continue
-            meta = dict(it.get("metadata") or {})
-            if it.get("status") != "open" or not _hooks().rmod_waits_recycle(it):
+            meta = dict(meta_of(it))
+            if not is_open(it) or not _hooks().rmod_waits_recycle(it):
                 continue
             owner = _anc.canonical(_telling.holder(it), nm)
             on = on_machine(owner)
@@ -269,7 +271,7 @@ def _recycle_due(machine: str, item: str = "", pr: str = "") -> dict[str, Any]:
         raise ToolError(f"Refused: name the item that waits for the recycle (--item <id>) or the pull request whose anchored items do (--pr <url>), "
                         f"one of them. recycle-due never files an item; when no item covers the change, {_when_idle()}")
     if pr:
-        if not _relsvc._pr_key(pr):
+        if not _rlive._pr_key(pr):
             raise ToolError(f"Refused: --pr takes a GitHub pull request URL (https://github.com/<owner>/<repo>/pull/<n>) — got {pr!r}")
         gids = [g for gs in _relsvc._pr_items([pr]).values() for g in gs]
         if not gids:
@@ -277,7 +279,7 @@ def _recycle_due(machine: str, item: str = "", pr: str = "") -> dict[str, Any]:
                             f"(anchors(project, add=[url], items=[id])) and run this again; if none does, {_when_idle()}")
     else:
         gids = [_norm_id(item)]
-        if _svcstore._load(gids[0]).get("status") != "open":
+        if not is_open(_svcstore._load(gids[0])):
             raise ToolError(f"Refused: {gids[0]} is completed; a recycle waits on an open item. If no open item covers the change, {_when_idle()}")
     who = _scope.CALLER.get()
     if _scope.restricted(who) and not all(_scope.may_prompt(who, _telling.holder(_svcstore._load(g))) for g in gids):
@@ -291,5 +293,5 @@ def _recycle_due(machine: str, item: str = "", pr: str = "") -> dict[str, Any]:
                 _update_svc._update(g, recycle=True, sender=f"a script on {machine}")   # the script's write, not the owner's (the History names it)
                 it = _svcstore._load(g)
             done.append({"item": g, "action": action, "held": _holders._is_held(it) or _item_read._date_parked(it), "owner": _sr._session_label(_telling.holder(it)),
-                         "needs": [_hooks().shown_ref(x) for x in _needs_sessions(it.get("metadata") or {})]})
+                         "needs": [_hooks().shown_ref(x) for x in _needs_sessions(meta_of(it))]})
     return {"items": done, "pr": pr}

@@ -33,6 +33,8 @@ from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 
 # A close carries how the item ended, like an issue tracker's closed issue. Before, a completed
@@ -97,17 +99,17 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
     for e in said_l:
         try:
             if e.get("checked") and e.get("tag") == "Acked-by" and float(e.get("ts") or 0) >= now - within_days * 86400.0:
-                said_hits.append(("a checked said entry", " ".join(str(e.get("quote") or "").split()), f"{_model.item_name(item.get('metadata'))}'s words, an Acked-by said entry checked against a transcript"))
+                said_hits.append(("a checked said entry", one_line(e.get("quote")), f"{_model.item_name(item.get('metadata'))}'s words, an Acked-by said entry checked against a transcript"))
         except (TypeError, ValueError):
             continue
-    answers = (item.get("metadata") or {}).get("answers")
+    answers = (meta_of(item)).get("answers")
     clock = _wt.clock_of(item, now) if item else 0.0
     ans_hits: list[tuple[str, str, str]] = []
     for a in answers if isinstance(answers, list) else []:
         try:
             if isinstance(a, dict) and a.get("via") != "mail" and _mgates.owners(a) and (a.get("text") or a.get("choice")) and float(a.get("ts") or 0) >= clock - 0.5:      # a "mail" answer is the server settling a send step on a mail he sent: no word of his; nor is another member's record the owner's word
                 via = "the board" if a.get("via") in ("board", "app") else "GitHub"
-                ans_hits.append(("a board answer", " ".join(str(a.get("text") or a.get("choice_line") or "").split()), f"{_members.first_name()}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
+                ans_hits.append(("a board answer", one_line(a.get("text") or a.get("choice_line")), f"{_members.first_name()}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
         except (TypeError, ValueError):
             continue
     hits = said_hits + ans_hits
@@ -160,7 +162,7 @@ def _no_ping(text: str) -> str:
 def _script_sender(body: dict[str, Any], machine: str) -> str:
     """The `sender` of a cap-words call (required: the session that ran the job, as every client call's sender is its own word; the machine token proves
     the machine) → "<sender> via a script on <machine>", which the record keeps as who recorded it."""
-    sender = " ".join(str(body.get("sender") or "").split())
+    sender = one_line(body.get("sender"))
     if not sender or len(sender) > 80:
         raise ToolError("Refused: sender is required, the name of the session that runs this job (at most 80 characters)")
     return f"{sender} via a script on {machine}"
@@ -171,8 +173,8 @@ def _cap_words_entry(gid: str, spec: dict[str, Any], item: dict[str, Any]) -> tu
     metadata.answers, it is his own words (kind decision or comment, via board or github, a GitHub one with its comment id and url; the words are what
     he typed, else the option he pressed and its line: waiting.answer_words), and it reads as a park (what he typed: waiting.park_words; a button: park_words or a
     "wait" word, waiting.answer_parks, which the migration's park_quote takes too). → (the wake, the entry). Run once before the store's history is read and again under the item lock."""
-    meta = item.get("metadata") or {}
-    if item.get("status") != "open":
+    meta = meta_of(item)
+    if not is_open(item):
         raise ToolError(f"Refused: {_gh.shown(gid)} is not open; words are recorded for an open item's wake")
     wake = str(_wt.wake_value(meta) or "")
     if not wake:
@@ -222,7 +224,7 @@ def _record_cap_words(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     prior = _wt.prior_state_ts(gid, wake0) if read_prior else None
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
-        meta = dict(item.get("metadata") or {})
+        meta = dict(meta_of(item))
         wake, hit = _cap_words_entry(gid, spec, item)
         text = _wt.answer_words(hit)
         now_t = time.time()      # as _owner_words_on, but his answer usually comes just BEFORE the session's move on it: waiting.entry_pairs
@@ -260,14 +262,14 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     the search), under the item lock, as the author `rebullet`. The body: item, sender, old (the description the rewrite was made from) and description
     (the rewrite). This is the only writer of the pass: the caller's token must be a machine in [model] rebullet_machines (default: the server box); the item must be open and its
     description still the `old` the rewrite was made from (a session's edit since then wins and the rewrite is dropped); and rebullet.verdict judges the rewrite here too,
-    so a lossy one (a link, a number, a date or a quote gone) is refused whoever sends it. The write is a filing edit (REFORMAT): the item's state clock and its confirm stay (its `updated` time does move), no page
+    so a lossy one (a link, a number, a date or a quote gone) is refused whoever sends it. The write is a filing edit (the `reformat` mark): the item's state clock and its confirm stay (its `updated` time does move), no page
     is owed and no one is told. `sender` must not name a session. → {"item", "action": set | already, "result"}; refusals raise ToolError."""
     allowed = _cfg.get("model", "rebullet_machines", default=[])
     allowed = [allowed] if isinstance(allowed, str) else [str(x) for x in allowed] if isinstance(allowed, list) else []
     if not machine or machine not in allowed:
         raise ToolError("Refused: the re-bullet pass writes only from the server box (a machine in [model] rebullet_machines; none is set when the list is empty)")
     by = _script_sender(spec, machine)
-    if " ".join(str(spec.get("sender") or "").split()).casefold() in _mg.Ctx().roster():
+    if one_line(spec.get("sender")).casefold() in _mg.Ctx().roster():
         raise ToolError("Refused: sender names a session; the pass writes as itself (rebullet), never as a session")
     gid = _norm_id(str(spec.get("item") or ""))
     old, new = spec.get("old"), spec.get("description")
@@ -275,7 +277,7 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         raise ToolError("Refused: old (the description the rewrite was made from) and description (the rewrite) are required strings")
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open; a closed item is left alone")
         cur = str(item.get("description") or "")
         if cur.strip() == new.strip():
@@ -286,11 +288,8 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
                                   subject=str(item.get("subject") or ""))
         if why:
             raise ToolError(f"Refused: {why}")
-        _writes.REFORMAT.on = True
-        try:
+        with _writes.reformat_write():
             out = _update_svc._update(gid, description=new, sender=by)
-        finally:
-            _writes.REFORMAT.on = False
     return {"item": _gh.shown(gid), "action": "set", "result": out.splitlines()[0] if out else ""}
 
 

@@ -14,21 +14,22 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.fleet.sessions_registry import _role_name
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
-from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
 from stackshot.core import members as _members
 from stackshot.model.needs import _waits_decision
 from stackshot.waits import builderless as _bl
+from stackshot.model.item import is_open, meta_of
 
 
 def _hold_flag(item: dict[str, Any]) -> bool:
     """The stored hold flag: an open item with metadata.hold, whatever its needs. The wake pass reads it (a held item's wake
     releases the flag, a backstop's leaves it alone); everything that shows or counts the hold reads _is_held."""
-    return item.get("status") == "open" and bool((item.get("metadata") or {}).get("hold"))
+    return is_open(item) and bool((meta_of(item)).get("hold"))
 
 
 def _is_held(item: dict[str, Any]) -> bool:
@@ -37,7 +38,7 @@ def _is_held(item: dict[str, Any]) -> bool:
     An item whose needs hold decision is never on hold, whatever its
     stored flag says (render.is_held, the same rule for the flag): it waits on the owner's call, and the update tool drops such a flag on
     the item's next write. The flag only: a wait on a date alone is parked too, as _is_parked reads it."""
-    return _hold_flag(item) and not _waits_decision(item.get("metadata") or {})
+    return _hold_flag(item) and not _waits_decision(meta_of(item))
 
 
 def _role_of(name: str, nm: dict[str, str] | None = None) -> tuple[dict[str, Any], str]:
@@ -149,4 +150,4 @@ def _owner_want(meta: dict[str, Any]) -> str:
     step, ask = _states.clean(meta.get("step")), _states.clean(meta.get("ask"))
     if meta.get("state") == "your-step" and step:
         return step
-    return _hs.decide_of(ask) or step or _OWNER_STEP_NONE
+    return _forms.decide_of(ask) or step or _OWNER_STEP_NONE

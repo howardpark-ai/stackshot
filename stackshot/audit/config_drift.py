@@ -117,7 +117,7 @@ def read() -> dict[str, Any]:
     return {"checked": True, "note": "", "lines": lines}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     for ln in read()["lines"]:
         print(ln)
     return 0

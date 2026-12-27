@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite id_lookups  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_id_forms():
@@ -310,14 +310,7 @@ qualified one is left to be read; the new page serves and the old /items/<letter
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="devids-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/s", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
     N = 41; (T / "store/next-id").write_text(str(N - 1)); (T / "store/anchors.json").write_text("{}")
@@ -339,7 +332,7 @@ qualified one is left to be read; the new page serves and the old /items/<letter
     _stored_roles.follow(_pages, T / "store", T / "brain")
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors
-    _web_publish._publish = _wt_anchors._publish = lambda: None
+    _env.no_publish()
     _pages.cmd_registry(quiet=True)
     def made(subject):
         return re.search(r"created (\S+)", _wt_create._create(subject=subject, description="- A thing\n- It lives here\n- Finished when it works", project="projects/alpha", owner="home-here", next="home-here: do the thing")).group(1)
@@ -414,11 +407,7 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="madeids-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
+    toml = _env.write(tmp, toml, prefixes=True, require_marks=False)
     PUB, LOCAL, NAME = "https://boards.example.org", "http://127.0.0.1:8060", "pier-two"
     def made_toml(gh=None, board_url=LOCAL, base=PUB, name=NAME, behind=True):
         """The board-create board's config as an older run left it: the example's [github] (issues_letter "g"), board_url the local address, the public base_url; `gh` changes [github] keys."""
@@ -428,8 +417,6 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
             t, n = re.subn(rf'(?m)^{k} = .*$', f'{k} = {v}', t); assert n == 1, k
         return t + (f'\n[behind_frontdoor]\nboard_name = "{name}"\nmembers_file = "{tmp}/members.json"\nverify_secret_file = "{tmp}/verify"\n' if behind else "")
     (T / "stackshot.toml").write_text(made_toml(), encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/s", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
     N = 48; (T / "store/next-id").write_text(str(N - 1)); (T / "store/anchors.json").write_text("{}")
@@ -450,7 +437,7 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     from stackshot.web.tools import create as _wt_create, anchors as _wt_anchors
     from stackshot.projects import pages as _pages
     _stored_roles.follow(_pages, T / "store", T / "brain")
-    _web_publish._publish = _wt_anchors._publish = lambda: None
+    _env.no_publish()
     _pages.cmd_registry(quiet=True)
     (T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\ndisplay-name: home\nagents:\n  home-here: talks to Oliver\nstatus: active\n---\n\n# x\n", encoding="utf-8")
 

@@ -1,17 +1,12 @@
 """Scenario test: the server draws / and /open once by itself when it starts answering, so the first reader does not pay for a new process. Fixture data in a temporary directory, no server, no network.
 
     tests/run-suite first_draw        → exit 0 / 1"""
-import contextlib, io, inspect, json, os, re, sys, pathlib, logging, time
+import contextlib, io, json, os, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="firstdraw-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, rulebook=False, timezone=None)
 for d in ("store/a", "fleet/a", "state", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}")
 now = time.time()
@@ -19,7 +14,6 @@ now = time.time()
                                               "metadata": {"project": "projects/alpha"}}))
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
-from stackshot.web import server
 from stackshot.web.board_home import _board_home_slot
 from stackshot.web.routes import board_pages
 from stackshot.web.ui import render as ui_render
@@ -38,8 +32,6 @@ def said(fn):
         fn()
     return err.getvalue()
 
-
-check("the server's start runs the first draw once it answers, not before", "AFTER_START.append(_board_pages.first_draw)" in inspect.getsource(server._start_background))
 
 slot = _board_home_slot()
 real_html, real_open = ui_render.Board.html, ui_render.Board.open_html

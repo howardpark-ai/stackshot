@@ -63,12 +63,14 @@ from typing import Any
 
 from stackshot import paths as _paths
 from stackshot.core import access_log as _access
+from stackshot.core import behind_door_log as _door
 from stackshot.core.nowindow import quiet as _quiet
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model.item import meta_of
 
 DIR: Path = _cfg.state("clients")
 STATE: Path = DIR / "state.json"
@@ -80,7 +82,7 @@ _online = _lv.online_window                                              # a mac
 SESSION_LINKS_DEFAULT = ""                                               # [client] session_links unset: no fleet tool's store, no session links
 POLL_MAX = 55.0                                                          # s: the longest a poll is held open (a proxy in front gives up at about a minute)
 PRUNE_EVERY = 3600.0                                                   # how often _expire looks for records past the horizon (it reads the items store to do it)
-_OPEN = ("open", "on_hold")                                              # item statuses that count as open (on_hold: the retired status, until the start-time migration)
+_OPEN = ("open", "on_hold")                                              # item statuses that count as open (on_hold: the retired status)
 PROVISIONAL = ("auto", "collision", "derived")                           # the CLI's nameSource values for a name it made up itself: "derived" is <cwd basename>-<2 hex> ("cwd-0e", "demo-5a")
 PLACEHOLDER_ANY = re.compile(r"^[a-z0-9._-]+-[0-9a-f]{2}$")              # the CLI's placeholder shape when the reporting machine's OS user is not known
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -88,6 +90,7 @@ _LOCK = threading.RLock()
 _REJECTED: dict[str, str] = {}                                           # uuid → the placeholder last refused for it, so a refusal is logged once, not every poll
 
 ON_RENAME: list[Any] = []                                                # callbacks f(old, new) the server sets: a session the registry saw renamed, called once the state is written and the lock is let go (a failing one is logged, never raised)
+ON_UNFOLLOWED: list[Any] = []                                            # callbacks f(transcript uuid) of a rename that is not followed (member_scope.as_reported), called as ON_RENAME is
 log = logging.getLogger("stackshot.clients")                             # to the server's journal (stderr), at INFO, whatever the root logger is set to
 if not log.handlers:
     _h = logging.StreamHandler(sys.stderr); _h.setFormatter(logging.Formatter("clients: %(message)s"))
@@ -186,11 +189,13 @@ def _advertise() -> str:
     if rc == 0:
         if _COMMIT["good"] != v:
             _COMMIT["good"] = v
-            try:
-                DIR.mkdir(parents=True, exist_ok=True)
-                _advertised_file().write_text(v + "\n", encoding="utf-8")
-            except OSError:
-                pass
+            # the record is the server's memory: a command on another box (publish.py render, brief) only reads
+            if _door.is_serving() or not _cfg.publish_host_refusal([]):
+                try:
+                    DIR.mkdir(parents=True, exist_ok=True)
+                    _advertised_file().write_text(v + "\n", encoding="utf-8")
+                except OSError:
+                    pass
         _COMMIT["held"] = ""
         return v
     if not _COMMIT["good"]:
@@ -390,7 +395,7 @@ def _yield_to(st: dict[str, Any], uuid: str, letter: str, rec: dict[str, Any]) -
                 del s["bridge"]
 
 
-def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None) -> dict[str, Any] | None:
+def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None, unfollowed: list[str] | None = None) -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
         return None
@@ -419,6 +424,8 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
             s["previous_name"] = old; s["renamed_at"] = _iso(now)            # what the fleet tool records for a /rename (a placeholder was never the name)
             if renamed is not None and not rec.get("unfollowed"):      # member_scope.as_reported: the old name is not this caller's to move
                 renamed.append((old, name))                                  # the places that store the name follow it (ON_RENAME), after the lock
+            elif unfollowed is not None and rec.get("unfollowed"):
+                unfollowed.append(uuid)                                      # what follows the session by its id lets go of it (ON_UNFOLLOWED)
         log.info("rename: %s → %s for %s (name_source %r, via %s)", old, name, uuid, src, via)
     elif name and not old:
         log.info("name: %s for %s (name_source %r, via %s)", name, uuid, src, via)
@@ -447,6 +454,15 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     return s
 
 
+def _tell_unfollowed(uuids: list[str]) -> None:
+    for uuid in uuids:
+        for fn in list(ON_UNFOLLOWED):
+            try:
+                fn(uuid)
+            except Exception as e:  # noqa: BLE001
+                log.warning("unfollowed rename of %s: not handled (%s: %s)", uuid, type(e).__name__, e)
+
+
 def _follow_renames(renamed: list[tuple[str, str]]) -> None:
     """Tell ON_RENAME of each rename the registry took (outside the lock: a callback may write pages). A failing callback is one log line, the rename is kept."""
     for old, new in renamed:
@@ -471,10 +487,10 @@ def _vouch(s: dict[str, Any], machine: str, rec: dict[str, Any]) -> None:
 def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """One session says it exists (its hook). → its record; raises ValueError for a record with no transcript uuid."""
     now = time.time() if now is None else now
-    renamed: list[tuple[str, str]] = []
+    renamed: list[tuple[str, str]] = []; unfollowed: list[str] = []
     with _locked():
         st = load(); m = _machine(st, machine)
-        s = _upsert(st, m["letter"], rec, "hook", now, renamed)
+        s = _upsert(st, m["letter"], rec, "hook", now, renamed, unfollowed)
         if s is None:
             raise ValueError("uuid = the session's transcript id (a UUID), and not one that is live on another machine")
         _vouch(s, machine, rec)
@@ -482,6 +498,7 @@ def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dic
         _write(STATE, st); _materialize(st, now)
         out = dict(s)
     _follow_renames(renamed)
+    _tell_unfollowed(unfollowed)
     return out
 
 
@@ -518,9 +535,9 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
             m.pop("gbrain", None)
         if isinstance((facts or {}).get("updates"), list):                   # the helper's update attempts (optional; absent leaves the last list)
             m["updates"] = clean_updates(facts["updates"])
-        keep = set(); renamed: list[tuple[str, str]] = []
+        keep = set(); renamed: list[tuple[str, str]] = []; unfollowed: list[str] = []
         for rec in sessions or []:
-            s = _upsert(st, m["letter"], rec, "puller", now, renamed)
+            s = _upsert(st, m["letter"], rec, "puller", now, renamed, unfollowed)
             if s is not None:
                 _vouch(s, machine, rec)
                 keep.add(str(rec.get("uuid") or rec.get("sessionId")).lower())
@@ -533,6 +550,7 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
         _write(STATE, st); _materialize(st, now); flag_lag(st)
         out = dict(m)
     _follow_renames(renamed)
+    _tell_unfollowed(unfollowed)
     return out
 
 
@@ -602,7 +620,7 @@ def _open_owners() -> set[str] | None:
         for t in anchors.items():
             if str(t.get("status") or "") not in _OPEN:
                 continue
-            m = t.get("metadata") or {}
+            m = meta_of(t)
             out.update(str(o) for o in (m.get("owner"), t.get("owner"), m.get("owner_name")) if o)
         from stackshot.fleet import sessions_registry as _sr                                   # an owner stored as a permanent id keeps the fleet rows of its transcripts and names
         for o in [x for x in out if _sr.is_perm_id(x)]:

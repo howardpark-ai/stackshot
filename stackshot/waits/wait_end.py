@@ -40,6 +40,7 @@ from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _watch
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT = "item", "pr", "box", "url", "stored", "delivery", "event"
 KINDS = (ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT)
@@ -51,7 +52,7 @@ OVERDUE_S = 86400.0                  # a wait's date counts as passed only this 
 class Facts(NamedTuple):
     """What the detector reads of the world, handed in by the caller (the server hands in the real ones; a scenario its own). `machines`: lower-case host or fleet name → fleet name; `online`: the fleet names (lower case) whose
     puller checked in lately; `own_repo` and `released`: this repository and the lower-case names of [released.repos]; `item_prs(gid)`: the "owner/repo#n" pull requests the item is anchored to; `item_anchors(gid)`: the URLs
-    of the anchors scoped to the item; `anchor_url(url)`: whether the anchors tool takes the link; `old_off`: the old wake pass stands down for the items no watcher watches; `paused`: every wake is held ([model] pause)."""
+    of the anchors scoped to the item; `machines_closed(mover)`: whether the mover is told nothing of the fleet; `anchor_url(url)`: whether the anchors tool takes the link; `old_off`: the old wake pass stands down for the items no watcher watches; `paused`: every wake is held ([model] pause)."""
     machines: dict = {}
     online: frozenset = frozenset()
     own_repo: str = ""
@@ -61,6 +62,7 @@ class Facts(NamedTuple):
     anchor_url: Callable[[str], bool] = lambda url: False
     old_off: bool = False
     paused: bool = False
+    machines_closed: Callable[[str], bool] = lambda mover: False      # whether the fleet is not this mover's to hear of: a line that waits for a machine then names none and says nothing of its state
 
 
 class Gap(NamedTuple):
@@ -78,7 +80,7 @@ class Gap(NamedTuple):
 
 
 def _clip(text: Any, n: int = 80) -> str:
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
@@ -96,6 +98,27 @@ def token(kind: str, entity: str, text: Any) -> str:
 
 def kind_of_token(tok: str) -> str:
     return str(tok).split(":", 1)[0]
+
+
+def sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
+    """The mover sends a wait the server set back (clear_after, clear_wait, step_proof "none"): each token of the given kinds that server_fixes marks for WAIT_END is unmarked and declined, so the
+    server leaves that line alone until its words change."""
+    for tok in _sf.mark_tokens(meta, _sf.WAIT_END):
+        if kind_of_token(tok) in kinds:
+            _sf.unmark(meta, _sf.WAIT_END, tok)
+            _sf.decline(meta, _sf.WAIT_END, tok)
+
+
+def merge_awaited(meta: dict[str, Any], own_repo: str = "") -> str:
+    """The pull request ("owner/repo#n") whose merge is, for certain, all the item waits for; "" in every other case. Only a stored `pr_merged` event wait says so (a bare #n is `own_repo`'s). No words are read: what an
+    anchor wait expects is free text ("PR 5 and 6 merged", "release notes merged"), and so was the line behind an event wait the server set itself (its WAIT_END mark). An `after` beside the event is one more wait."""
+    if _watch.stored_kind(meta) != "event" or _wt.after_of(meta) or any(kind_of_token(t) == PR for t in _sf.mark_tokens(meta, _sf.WAIT_END)):
+        return ""
+    try:
+        spec = _ew.resolved(_ew.parse(meta.get("wait_event")), own_repo, _cfg.canon_repo)
+    except _ew.EventWaitError:
+        return ""
+    return spec.key if spec.kind == _ew.PR_MERGED else ""
 
 
 # ---------------------------------------------------------------------------------------------------------------- which lines are read
@@ -353,7 +376,7 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
             return _g(ITEM, pos, text, entity, ev + "; other work is open on the item, so it cannot wait as a whole: split the wait into its own item or step", {})
         return _g(ITEM, pos, text, entity, ev, {"op": "after", "ids": [open_ids[0][1]], "shown": [_gh.as_shown(open_ids[0][0])]})
     # --- a pull request
-    if tag and not (_EV_RELEASED.search(whole := " ".join(str(text or "").split())) or _EV_MERGED.search(whole)) and _WAIT_WORD.search(whole):
+    if tag and not (_EV_RELEASED.search(whole := one_line(text)) or _EV_MERGED.search(whole)) and _WAIT_WORD.search(whole):
         pbody, pplain, implicit = whole, _mg._plain(whole), True      # a status line that waits for a pull request and names no event: a CI or review wait, which ends when the pull request merges or closes. Read whole: an opener such as "waiting:" is the wait word, not a name
     else:
         pbody, pplain, implicit = body, plain, False
@@ -387,6 +410,8 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
             return _g(PR, pos, text, key, ev + "; other work is open on the item: give the step its proof, step_proof=[{\"step\": " + str(pos) + ", \"proof\": \"" + phrase + "\"}]", {})
     # --- a machine
     if _BOX_UP.search(body) and _WAITW.search(body):
+        if ctx.machines_closed():
+            return _g(BOX, pos, text, "machine", f"{where} waits for a machine to come online and the item stores no event wait; only an instance admin sets that wait: ask one, or give the item a date", {})
         boxes = _boxes_in(body, facts)
         known = sorted({f for f in facts.machines.values()}, key=str.lower)
         ev0 = f"{where} ({_clip(body, 70)!r}) waits for a machine to come online and the item stores no event wait, so nothing tells it when that happens"
@@ -467,6 +492,7 @@ class Ctx(NamedTuple):
     proofs: dict
     anchored: Callable[[], frozenset]      # the "owner/repo#n" pull requests the item is anchored to, read on first use (most lines never ask)
     other_after: Callable[[int], bool]
+    machines_closed: Callable[[], bool] = lambda: False      # Facts.machines_closed of this item's mover, asked only for a line that waits for a machine
 
 
 def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap | None:
@@ -495,12 +521,11 @@ def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap 
 
 
 def _dates(meta: dict[str, Any]) -> list[tuple[str, str, float]]:
-    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by, and a verifying item's end (the end of that day)."""
-    end = meta.get("end") if meta.get("state") == "verifying" else ""
+    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by."""
     out = []
-    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by")), ("end", end)):
+    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by"))):
         v = str(value or "").strip()
-        ep = (_wt.due_epoch(v) if key == "end" else _watch.day_epoch(v)) if v else None
+        ep = _watch.day_epoch(v) if v else None
         if ep is not None:
             out.append((key, v, ep))
     return out
@@ -609,7 +634,7 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
             memo.append(frozenset(str(k).lower() for k in (facts.item_prs(gid) or ())))
         return memo[0]
 
-    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same))
+    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same), lambda: facts.machines_closed(mover))
     done = handled_hashes(meta)
     own_pos = {pos for pos, _t in mine}
     for pos, text in mine:
@@ -783,7 +808,7 @@ _PR_NUM = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?|(?<![\w/#-])#)(\d+)\b", r
 def unread_wait_hint(read: str) -> str:
     """The hint for a status line that waits in words no event can be named for (CI or review only, or a person's word): what to set instead of leaving the wait in prose, "" when the line states no such wait. A CI or review wait ends at the pull request's merge:
     set it as an event wait (the number the line names is kept in the hint, to be written as owner/repo#N); a wait on a person is that person's to answer: needs and mover to them. A past or negated wait, a clause that says it is over, and a line with no waiting word give none."""
-    line = " ".join(str(read or "").split())
+    line = one_line(read)
     for clause in re.split(r"[.;!?\n,]", line):
         m = _WAIT_WORD.search(clause)
         if not m or _mg._negated(clause, m.start()) or _KO_NO_WAIT.search(clause):

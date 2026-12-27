@@ -14,20 +14,15 @@ idle request runs nothing.
     tests/run-suite recycle        → exit 0 / 1"""
 import json, os, re, sys, pathlib, subprocess, tempfile, time, logging, io, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="recycletest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml = _env.write(tmp, toml, prefixes=True)      # never the host's sala store (session links off)
 (T / "unset.toml").write_text(toml, encoding="utf-8")                  # the fleet keys at the example's values (unset), for release.sh's idle request below
 for key, val in (("tool_name", "sala"), ("recycle_when_idle", "sala recycle --when-idle"), ("recycle_env_prefix", "SALA_RECYCLE_")):   # the example fleet tool
     toml, n = re.subn(rf'(?m)^{key} = ""', f'{key} = "{val}"', toml); assert n == 1, key
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "fleet/b", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-here", "home-skipped", "home-away", "home-held"), 1)}
 now = time.time()
@@ -73,11 +68,10 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.auth import oauth as _oauth
-from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, owner, note)))
 owed = lambda: json.dumps(_web_page_debts._owed_load())
 
 # ---- 1. setting, showing, refusing, clearing
@@ -530,12 +524,12 @@ rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
 rel_recycle = re.sub(r"(?s)# --- the live check after a release \(begin.*?# --- the live check after a release \(end\) ---", "", rel)   # the live check files a board item of its own (item-open --subject) when the site fails: that is not the recycle
 check("release.sh parses", subprocess.run(["bash", "-n", os.path.join(STACK, "release.sh")]).returncode == 0)
 check("release.sh --recycle: recycle-due --pr for the PR, then the fleet tool's idle recycle as the fallback, never a new item; no tool named in it",
-      'client.py recycle-due --pr "$url"' in rel and "elif idle_recycle " in rel and "recycle-due projects" not in rel and "--subject" not in rel_recycle and not re.search(r"\bsala\b", rel))   # the fleet tool; `salamander ci-runs` is the CI-run reader, another tool
-_fn = re.search(r"(?ms)^idle_recycle\(\) \{.*?^\}", rel).group(0)
+      '"$ENGINE/stackshot/fleet/client.py" recycle-due --pr "$url"' in rel and "elif idle_recycle " in rel and "recycle-due projects" not in rel and "--subject" not in rel_recycle and not re.search(r"\bsala\b", rel))   # the fleet tool; `salamander ci-runs` is the CI-run reader, another tool
+_fn = re.search(r"(?m)^engine_py\(\) .*$", rel).group(0) + "\n" + re.search(r"(?ms)^idle_recycle\(\) \{.*?^\}", rel).group(0)   # it reads the config through engine_py, run here on the checkout
 _fake = T / "fake-fleet"; _fake.write_text(f'#!/bin/sh\nprintf "%s|" "$@" > "{tmp}/fake-fleet.args"\n'); _fake.chmod(0o755)
 def _idle(cfg):
     r = subprocess.run(["bash", "-c", _fn + '\nidle_recycle "release: stackshot PR #16: a title" && echo asked || echo none'], cwd=STACK, capture_output=True, text=True,
-                       env={**os.environ, "STACKSHOT_CONFIG": str(cfg), "PATH": "/usr/local/bin:/usr/bin:/bin"})
+                       env={**os.environ, "CODE": STACK, "STACKSHOT_CONFIG": str(cfg), "PATH": "/usr/local/bin:/usr/bin:/bin"})
     return r.stdout.strip()
 check("release.sh's idle request with [fleet] recycle_when_idle unset: nothing run", _idle(T / "unset.toml") == "none" and not (T / "fake-fleet.args").exists())
 check("…with a command whose program is not installed (sala absent from PATH): nothing run, no error", _idle(T / "stackshot.toml") == "none")

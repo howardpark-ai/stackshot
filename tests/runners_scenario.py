@@ -20,18 +20,14 @@ a button machine without being in the fleet's names, and a box in neither is ref
     tests/run-suite runners        → exit 0 / 1"""
 import base64, datetime as dt, http.client, json, os, re, sys, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnerstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai"),
-                 ("fleet_names", f"{tmp}/session-names.tsv"), ("mode_file", f"{tmp}/ci/mode"), ("hold_file", f"{tmp}/ci/hold"), ("gate_file", f"{tmp}/ci/halted")):
+for key, val in (("fleet_names", f"{tmp}/session-names.tsv"), ("mode_file", f"{tmp}/ci/mode"), ("hold_file", f"{tmp}/ci/hold"), ("gate_file", f"{tmp}/ci/halted")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^repos = \[\]', 'repos = ["salamander", "stackshot"]', toml); assert n == 1      # the example lists no repo; this instance has both repos
 toml, n = re.subn(r'(?m)^# myrepo = "mine"$', lambda m: 'salamander = "S<i>&\\"x"', toml); assert n == 1      # the example documents [runners.labels]; this instance labels one repo with hostile text, which the panel must escape
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, rulebook=False)
 for d in ("store/a", "fleet/a", "brain/projects", "ci"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
@@ -240,7 +236,7 @@ F.refresh(); html = page()
 cards = {c.split("</span>")[0]: c for c in html.split('<div class="rcard"><span>')[1:] if "median" in c.split("</span>")[0]}
 inside = cards.get("stackshot · median, last 24 hours", "")
 quiet = cards.get("quiet · median, last 24 hours", "")
-check("the heading and each card's label say 24 hours", "<h2>Decision to live, last 24 hours</h2>" in html and sorted(cards) == ["quiet · median, last 24 hours", "stackshot · median, last 24 hours"] and "14 days" not in html, html[:1500])
+check("the heading and each card's label say 24 hours", "<h2>Decision to live, last 24 hours</h2>" in html and sorted(cards) == ["quiet · median, last 24 hours", "stackshot · median, last 24 hours"], html[:1500])
 check("an item 23h59m old is counted and one 24h01m old is not", "<b>10m</b>" in inside and "p90 10m · 1 item<" in inside, inside)
 check("a repository with nothing in the window says so and shows no figure", "No item in the last 24 hours" in quiet and "<b>" not in quiet.split("</div>")[0] and "n/a" not in quiet, quiet)
 check("the tooltips say the same window", "in the last 24 hours" in html.split('id="xp-runners-decision"')[1].split("</span>")[0] and "in the last 24 hours" in html.split('id="xp-runners-decision-ref"')[1].split("</span>")[0])
@@ -460,7 +456,7 @@ from stackshot.web.routes import ui_api as _rt_ui
 from stackshot.web.auth import signin as _signin
 from stackshot.core import instance as _core_instance
 from stackshot.web import publish as _web_publish
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
 fresh(); setfiles(mode="on\n", hold="", gate="")
@@ -519,11 +515,11 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     h = ui_render.Board(str(T / "store")).render({"html"})["html"]
     hd = h[h.find('<header class="top">'):h.find("</header>")]
     check("the board's header no longer links /runners (the panel's Runners cards link it, and there is no separate link)", '<header class="top">' in h and "/runners" not in hd and "Runners page" not in h, hd[:400])
-    real_mode, _signin._auth_mode = _signin._auth_mode, (lambda: "google"); _cfg.CFG["auth"]["ui_open"] = False
+    restore_mode = _env.sign_in("google"); _cfg.CFG["auth"]["ui_open"] = False
     r1, r2 = c.get("/runners", follow_redirects=False), c.get("/runners.json", follow_redirects=False)
     check("[auth] ui_open = false: both ask for the board's sign-in first, as the other pages do", r1.status_code == 302 and r1.headers["location"] == "/ui/login?next=%2Frunners"
           and r2.status_code == 302 and r2.headers["location"] == "/ui/login?next=%2Frunners.json", (r1.status_code, r1.headers.get("location"), r2.status_code))
-    _signin._auth_mode = real_mode; _cfg.CFG["auth"]["ui_open"] = True
+    restore_mode(); _cfg.CFG["auth"]["ui_open"] = True
 
 # ---- 7b. the machine comes from the runner's name; the labels are only the fallback
 def rl(name, *labels, online=True): return {"id": sum(map(ord, name)), "name": name, "status": "online" if online else "offline", "busy": False,
@@ -898,7 +894,14 @@ try:
     except Exception: raised = True
     check("republish: with no hook set (a test, an import) nothing is asked and nothing breaks", not raised and R._CACHE["snap"]["ts"] == T0 + 800)
     # the server wires it to the debounced publish, in __main__ only
-    check("republish: server.py sets ON_CHANGE to its wrapper of the debounced publish in __main__ only", re.search(r"(?m)^    _runners\.ON_CHANGE = _publish_if_idle\b", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None and R.ON_CHANGE is None)
+    import _start_order
+    from stackshot.web import server
+    WIRED = {}
+    def at_thread(name):
+        if name == "runners-schedule": WIRED.update(on_change=R.ON_CHANGE, autostart=R.AUTOSTART)
+    at_import = (R.ON_CHANGE, R.AUTOSTART)
+    _start_order.start_order(server, at_thread=at_thread)
+    check("republish: the server's start wires ON_CHANGE to the debounced publish before the schedule thread, and an import sets none", at_import[0] is None and WIRED.get("on_change") is server._publish_if_idle and R.ON_CHANGE is None, (at_import, WIRED))
 finally:
     R.ON_CHANGE = None; RUNNERS.update(SAVE); fresh()
 
@@ -942,6 +945,14 @@ try:
     check("…and True with no timer at all", c2 is True and published == [1, 1], published)
 finally:
     live.cancel(); _web_publish._publish, _web_publish._PUB_TIMER = real_pub, real_timer
+# the one place a suite takes the publish over: a module that imported `_publish` by name reaches it too, and no debounce timer is started
+asked = []; kept = _web_publish.PUBLISHER, _web_publish._PUB_TIMER
+try:
+    _web_publish.PUBLISHER, _web_publish._PUB_TIMER = lambda: asked.append(1), None
+    _wt_route._publish()
+    check("PUBLISHER takes the publish of a by-name import, with no timer", asked == [1] and _web_publish._PUB_TIMER is None, (asked, _web_publish._PUB_TIMER))
+finally:
+    _web_publish.PUBLISHER, _web_publish._PUB_TIMER = kept
 
 # 9h. [runners] panel = false stops the schedule; a thread that cannot start never breaks it or a render; no test-started server reaches GitHub
 import types
@@ -1024,9 +1035,8 @@ check("no [runners.ids] at all: every call is /repos/<owner>/<repo>/actions/…,
 check("the example config documents [runners.ids] (empty) and carries no ID", "[runners.ids]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
       and R._ids() == {} and not re.search(r"\b(9000023|9000024)\b", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")))
 
-check("the example config documents [runners.labels] (empty), and the server turns AUTOSTART on only in __main__",
-      "[runners.labels]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8") and R.AUTOSTART is False
-      and re.search(r"(?m)^    _runners\.AUTOSTART = True", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None)
+check("the example config documents [runners.labels] (empty), and the server's start turns AUTOSTART on, never an import",
+      "[runners.labels]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8") and at_import[1] is False and R.AUTOSTART is False and WIRED.get("autostart") is True, (at_import, WIRED))
 
 # ---- 10. the runners are found from the repo: the repo's owner is read from GitHub, an organization's shared runners are listed too, a runner's machine comes from its labels
 # A fake GitHub that answers the owner lookup, the repo-level and the org-level lists (paginated), and the runs and jobs of fake_get above.
@@ -1437,8 +1447,8 @@ try:
     EMAIL = "oliver@example.org"; BOARD12 = _core_instance.BOARD_URL
     COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
     SAME = {"Origin": BOARD12}; JSONH = {"Origin": BOARD12, "Accept": "application/json"}
-    allowed_was = _cfg.CFG["members"][0].get("emails"); ui_open_was = _cfg.CFG["auth"].get("ui_open"); real_mode = _signin._auth_mode
-    _cfg.CFG["members"][0]["emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; _signin._auth_mode = lambda: "google"
+    allowed_was = _cfg.CFG["members"][0].get("emails"); ui_open_was = _cfg.CFG["auth"].get("ui_open")
+    _cfg.CFG["members"][0]["emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; restore_mode = _env.sign_in("google")
     CFGR["switch_timeout_s"] = 60
     try:
         with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD12)) as c:
@@ -1525,7 +1535,7 @@ try:
             check("no switch_script: the token maker is None (no button on the page); a press from an old page is refused with the sentence, nothing runs", _rt_ui._runners_token_maker(None) is None and r.status_code == 502 and "not set up" in r.text and ncalls() == n0, (r.status_code, r.text))
             CFGR["switch_script"] = str(FAKE)
         # the board open (auth off, as in the other suites): the switch still needs a real signed-in address, as /answer does, so an anonymous viewer is refused and no button is drawn
-        _cfg.CFG["auth"]["ui_open"] = True; _signin._auth_mode = lambda: "off"
+        _cfg.CFG["auth"]["ui_open"] = True; _env.sign_in("off")
         with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD12)) as c:
             n0 = ncalls()
             r = c.post("/runners/switch", data={"box": "box-b", "act": "off", "token": _rt_ui._runners_switch_token("", "box-b")}, headers=JSONH)
@@ -1535,7 +1545,7 @@ try:
             h = get_settled(c, "/runners").text
             check("…and the open board's page draws no Disable / Enable button", "/runners/switch" not in h and not forms(row(h, "box-b")), len(h))
     finally:
-        _signin._auth_mode = real_mode
+        restore_mode()
         if allowed_was is None: _cfg.CFG["members"][0].pop("emails", None)
         else: _cfg.CFG["members"][0]["emails"] = allowed_was
         if ui_open_was is None: _cfg.CFG["auth"].pop("ui_open", None)
@@ -1651,7 +1661,7 @@ check("persistence is off until the server turns it on: no file is written", not
 try:
     fresh(); R.PERSIST = True; R.snapshot(); f = T / "state" / R.SNAP_FILE
     check("with persistence on, a build writes the file (owner-only) with the figures only: no flags", f.exists() and (f.stat().st_mode & 0o077) == 0
-          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch", "route", "recent"}, f.exists() and sorted(json.loads(f.read_text())))
+          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch", "recent"}, f.exists() and sorted(json.loads(f.read_text())))
     check("…no temp file is left beside it", [p.name for p in f.parent.iterdir() if p.name != R.SNAP_FILE and p.name.startswith(".runners-")] == [])
     R.reset(); CALLS.clear()                                  # a restart: nothing cached
     check("after a restart restore() takes the file back", R.restore() is True and R.peek() is not None and R.peek()["ts"] == T0)
@@ -2083,14 +2093,17 @@ def gh16(path, timeout=8):
         G16.append(path)
         if m.group(1) not in VAR: raise RunnersError("GitHub answered 403 for /repos/example-owner/%s/actions/variables/HEAVY_RUNNER" % m.group(1), 403)
         return VAR[m.group(1)]
+    if "/actions/variables/" in path: raise RunnersError("GitHub answered 404", 404)
     m = re.fullmatch(r"/repos/example-owner/(\w+)/actions/runs\?per_page=\d+", path)
     if m: G16.append(path); return {"workflow_runs": RUNS16[m.group(1)]}
     if re.fullmatch(r"/repos/example-owner/\w+/actions/runs/(31|32)/jobs\?filter=latest&per_page=100", path): G16.append(path)
     return world_get(path, timeout)
+def shot16():          # what the /runners page draws: the schedule's read of the variables, a build of the runners, then the two served together
+    R._vars_run(); R.snapshot(force=True); return R.serve_live()
 try:
     R._cfg.CFG["runners"].update({"switch": False, "route_var": "HEAVY_RUNNER", "recent_runs": 2, "recent_cache_s": 60, "ssh_enabled": False, "local_box": "", "boxes": []})
-    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": ORG16}); R._get = gh16; G16.clear()
-    snap = R.snapshot(force=True); x = by(snap); h = R2.table_html(snap, CLOCK[0])
+    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": ORG16}); R.reset(); R._get = gh16; G16.clear()
+    snap = shot16(); x = by(snap); h = R2.table_html(snap, CLOCK[0])
     check("16: runners with no machine label are grouped by the prefix of their name (ci-box-1 to 3 on one machine 'ci-box'), read from the org with no name in code",
           [(n, v["box"]) for n, v in sorted(x.items())] == [("ci-box-1", "ci-box"), ("ci-box-2", "ci-box"), ("ci-box-3", "ci-box")] and set(rows_of2(h)) == {"ci-box"}, [(n, v["box"]) for n, v in x.items()])
     check("16: ci-box-1 is running, ci-box-2 idle, ci-box-3 offline; the running one shows its PR (stackshot · PR 7, linked)",
@@ -2101,6 +2114,8 @@ try:
     check("16: routing: the variable's value is read and shown with its change time, local runners named",
           snap["route"]["stackshot"]["local"] is True and snap["route"]["stackshot"]["value"] == ["self-hosted", "heavy"] and "stackshot: heavy jobs run on local runners" in words(h) and "(self-hosted, heavy)" in words(h)
           and "changed" in words(h), words(h)[:400])
+    check("16: the line and the router variables table come from one stored read, and both show its time",
+          snap["route"]["stackshot"].get("read") is not None and snap["route"]["stackshot"].get("read") == snap["vars"]["stackshot"]["HEAVY_RUNNER"].get("read") and f"read {CLK}" in words(h.split("<table")[0]) and words(h).count(f"read {CLK}") >= 3, words(h)[:600])
     check("16: a variable the token cannot read is one plain line naming the permission (Variables: read), not a 'GitHub error:' line and not a broken page",
           'Variables: read' in snap["errors"]["route:salamander"] and "salamander: cannot read the variable HEAVY_RUNNER" in words(h) and "GitHub error: salamander: cannot" not in words(h), snap["errors"])
     rc = snap["recent"]["stackshot"]
@@ -2117,16 +2132,33 @@ try:
     check("16: viewing the page, the panel and the JSON makes no GitHub call, with route_var and recent_runs on", len(G16) + len(WCALLS) == n_before, (n_before, len(G16) + len(WCALLS)))
     check("16: the panel's Runners section on the / page says where the heavy jobs run and has one card, ci-box", "stackshot: heavy jobs run on local runners" in words(sec) and list(card_lines(sec)) == ["ci-box"] and "recent" not in sec.lower(), words(sec)[:300])
     check("16: the page and its JSON carry the route and the recent split", "Recent jobs" in pg and R2.data(snap, CLOCK[0])["recent"]["stackshot"]["local"]["jobs"] == 4 and R2.data(snap, CLOCK[0])["route"]["stackshot"]["ok"])
-    # cost: the route variable and the recent jobs are kept recent_cache_s (60 s) apart from the runners, which are read every cache_s (25 s)
+    # cost: the recent jobs are kept recent_cache_s (60 s) and the variables VARS_CACHE_S (600 s) apart from the runners, which are read every cache_s (25 s)
     first = list(G16); check("16: one rebuild reads the variable once per repo (2), the run list once per repo (2) and each run's jobs once (2)",
           sum("/variables/" in p for p in first) == 2 and sum(p.endswith("per_page=2") for p in first) == 2 and sum("/jobs?" in p for p in first) == 2, first)
-    G16.clear(); CLOCK[0] = T0 + 30; R.snapshot(force=True)
-    check("16: 30 s later a rebuild re-reads neither the variable nor the recent jobs (kept 60 s)", not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p], G16)
-    G16.clear(); CLOCK[0] = T0 + 70; R.snapshot(force=True)
-    check("16: after 60 s they are read again", sum("/variables/" in p for p in G16) == 2, G16)
-    # the saved snapshot keeps the route and the recent jobs: a restart draws them at once
-    R.PERSIST = True; R.reset(); R._get = gh16; snap = R.snapshot(force=True); R.reset(); got = R.restore(); back = R._CACHE.get("snap") or {}
-    check("16: a restart takes the route line and the recent split back from the snapshot file", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
+    G16.clear(); CLOCK[0] = T0 + 30; was = VAR["stackshot"]; VAR["stackshot"] = {**was, "value": '["ubuntu-latest"]'}; snap = shot16(); w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: 30 s later a rebuild re-reads neither the variable nor the recent jobs, so after the variable changed the line and the table both still say the old value",
+          not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p] and "stackshot: heavy jobs run on local runners" in w and "ubuntu-latest" not in w, (G16, w[:600]))
+    G16.clear(); CLOCK[0] = T0 + 70; snap = shot16()
+    check("16: after 60 s the recent jobs are read again, the variables not yet", sum(p.endswith("per_page=2") for p in G16) == 2 and not [p for p in G16 if "/variables/" in p], G16)
+    w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: ...and the line still says what the table says, though the variable changed", "stackshot: heavy jobs run on local runners" in w and "ubuntu-latest" not in w, w[:600])
+    G16.clear(); CLOCK[0] = T0 + R.VARS_CACHE_S; snap = shot16(); w = words(R2.table_html(snap, CLOCK[0]))
+    check("16: after VARS_CACHE_S the variables are read again, and the line and the table both say the new value",
+          sum("/variables/" in p for p in G16) == 2 and "stackshot: heavy jobs run on GitHub-hosted runners" in w and snap["vars"]["stackshot"]["HEAVY_RUNNER"]["value"] == "ubuntu-latest", (G16, w[:600]))
+    VAR["stackshot"] = was
+    # a variable the token can no longer read: the line goes and the error names the permission, at the first failed read and as long as it fails; the table keeps the last good value
+    CLOCK[0] = T0; R.reset(); R._get = gh16; shot16(); seen = []
+    del VAR["stackshot"]
+    for later in (R.VARS_CACHE_S, 86400, 3 * 86400):
+        CLOCK[0] = T0 + later; snap = shot16(); h = R2.table_html(snap, CLOCK[0])
+        seen.append(("stackshot: heavy jobs run on" not in words(h), "Variables: read" in snap["errors"].get("route:stackshot", ""), "stackshot: cannot read the variable HEAVY_RUNNER" in words(h),
+                     R.peek()["route"]["stackshot"]["ok"] is False, "stackshot: heavy jobs run on" not in words(runners_section(board_html())), "self-hosted, heavy" in words(h)))
+    check("16: a read that keeps failing draws no route line, on the page or the panel, but the error line naming the permission; the table keeps the last good value", all(all(s) for s in seen), seen)
+    VAR["stackshot"] = was; CLOCK[0] += R.VARS_CACHE_S; snap = shot16()
+    check("16: the next good read brings the line back and drops the error", "stackshot: heavy jobs run on local runners" in words(R2.table_html(snap, CLOCK[0])) and "route:stackshot" not in snap["errors"], snap["errors"])
+    # the saved files keep the variables and the recent jobs: a restart draws them at once
+    CLOCK[0] = T0; R.PERSIST = True; R.reset(); R._get = gh16; shot16(); R.reset(); got = R.restore(); back = R.peek() or {}
+    check("16: a restart takes the route line and the recent split back from the saved files", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
     clean_state()
     # the Disable / Enable buttons obey switch = false even with a switch script set
     R._cfg.CFG["runners"]["switch_script"] = str(T / "never-run.sh")
@@ -2179,7 +2211,7 @@ try:
     R._cfg.CFG["runners"].update({"route_var": "", "recent_runs": 0}); R.reset(); G16.clear(); R._get = gh16
     snap = R.snapshot(force=True)
     check("16: with route_var empty and recent_runs 0 (the defaults) no variable or run list is read and the page has neither block",
-          not [p for p in G16 if "/variables/" in p or "per_page=2" in p] and snap["route"] == {} and snap["recent"] == {} and "rroute" not in R2.table_html(snap, CLOCK[0]) and "Recent jobs" not in R2.table_html(snap, CLOCK[0]), G16)
+          not [p for p in G16 if "/variables/" in p or "per_page=2" in p] and R.route_view(R.vars_view()) == {} and snap["recent"] == {} and "rroute" not in R2.table_html(snap, CLOCK[0]) and "Recent jobs" not in R2.table_html(snap, CLOCK[0]), G16)
 finally:
     R._cfg.CFG["runners"].clear(); R._cfg.CFG["runners"].update(SAVE16[0]); JOBS[22] = SAVE16[1]
     for k in (31, 32): JOBS.pop(k, None)

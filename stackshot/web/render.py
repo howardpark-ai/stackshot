@@ -8,11 +8,12 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import builtins
 import functools
 import io
-import json, os, sys, glob, datetime, re, subprocess, hashlib, html as H
+import json, os, sys, datetime, re, hashlib, html as H
 from pathlib import Path
 from urllib.parse import quote
 from stackshot import paths as _paths
-from stackshot.core import store as _cstore   # is_test: a test item is read by no list
+from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
@@ -23,12 +24,13 @@ from stackshot.fleet import fleet as _fleet   # the session and machine view, an
 from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
 from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
+from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN, _HOST_RX,   # the ask line, its options
+                                        mockup_hit, mockup_hosts, options_of, parse_ask)   # and the mockup rule (ask_shape.py)
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from stackshot.model import work as _work   # an item's work lines, what is in motion on it (a row's "engineer: migrating", the item page's list, the History)
 from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
 from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
-from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.core import keep_span as _keep   # unkeep: the `{keep}` markers of a span the author keeps as written are not drawn
 from stackshot.web import itempage as _ip  # the item page's words on the item model: since, next lines
@@ -93,18 +95,6 @@ def receiver_type(st, k):
 
 
 # ---------------- text helpers (pure: no board state) ----------------
-def load_dir(d, test=False):
-    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it."""
-    out = {}
-    for p in sorted(glob.glob(os.path.join(d, "*.json"))):
-        if os.path.basename(p).startswith("."): continue
-        try: t = json.load(open(p, encoding="utf-8"))
-        except Exception: continue
-        if not isinstance(t, dict) or "id" not in t: continue      # not a task file
-        if not test and _cstore.is_test(t): continue
-        t["_path"] = p; out[str(t.get("id"))] = t
-    return out
-
 def split_outside(text, pattern):
     """Split on `pattern` matches that sit outside ( ) [ ] { } 「 」 — sessions write run-on prose; see next_steps/sentences."""
     text = str(text); out, cur, depth, i = [], "", 0, 0
@@ -181,7 +171,6 @@ def needs_of(r):
     if isinstance(v, list): return [str(x).strip() for x in v if str(x).strip()]
     v = str(v or "").strip()
     return [v] if v else []
-NEEDS_KINDS = ("decision", "external")
 def needs_sessions(r): return [x for x in needs_of(r) if x.lower() not in NEEDS_KINDS]
 def needs_kind(r):
     """The lane: "call" when needs holds decision, else "relay" when it holds external (or, in the old one-word form, any other
@@ -220,12 +209,8 @@ def is_parked(r):
     """Out of the queue: on hold, or waiting on an open item (after). Drawn under on agent, after the active ones."""
     return is_held(r) or bool(after_open(r))
 def is_verifying(r):
-    """In the verifying state (stored: states.py never derives it). The item model reads it as a wait on its end date."""
+    """In the verifying state (stored: states.py never derives it). The item model reads it as waiting."""
     return _states.of(r, after_open)[0] == "verifying"
-def waits_on_end(r):
-    """A verifying item whose wait is its end date (no wake of its own): held until then, like a parked item."""
-    m = r.get("metadata") or {}
-    return is_verifying(r) and not _wt.wake_value(m) and bool(m.get("end"))
 def anchor(r): return f"task-{r['L']}-{r['id']}"
 def is_held(r):
     """On hold: parked, out of the queue; drawn as a kind of on agent, never your call or on others. A
@@ -339,48 +324,6 @@ def recycle_due(r, open_after):
     if _wt.stored_until(r.get("metadata") or {}) and _wt.kind_of(r.get("metadata") or {}) in ("time", "item"): return False      # parked on a date or on an open item (the one until, no hold beside it): held for something else too
     return not is_held(r) or held_only_for_recycle(r, open_after)
 WHOSE ={"call": "your call", "relay": "on others", "": "on agent"}   # whose move, in words: needs_kind → the board's names
-# The ask line: what a needs=decision item asks of him, in one line of four
-# labelled parts in this order, separated by " · " (space, U+00B7, space). The shape lives here, importable; the server validates
-# through parse_ask. The By part is free text by design: the rulebook's date form ("Thu Mar 12th") or "no date".
-ASK_MAX = 240
-ASK_RE = re.compile(r"Decide: (?P<decide>\S.*?) · Recommend: (?P<recommend>\S.*?) · Stakes: (?P<stakes>\S.*?) · By: (?P<by>\S.*)")
-ASK_FORM = "Decide: … · Recommend: … · Stakes: … · By: …"
-def parse_ask(text):
-    """An ask line → {"decide", "recommend", "stakes", "by"}; None when it is misshaped (a part missing or out of order, a
-    separator other than " · "), longer than ASK_MAX characters, or holds a line break. Surrounding spaces are not counted."""
-    t = str(text or "")
-    if any(c in t for c in "\r\n\v\f\x85\u2028\u2029"): return None   # one line: a break anywhere, even a trailing one, is refused
-    t = t.strip()
-    if not t or len(t) > ASK_MAX: return None
-    m = ASK_RE.fullmatch(t)
-    return {k: v.strip() for k, v in m.groupdict().items()} if m else None
-# The options (the board shows them in a well-readable form for every item with choices):
-# metadata.options on an item that asks him to
-# pick, a list of OPTIONS_MIN to OPTIONS_MAX entries {label, line, recommended}, exactly one recommended (a relay or "stop waiting?" question the server writes itself marks none: only the owner knows whether the news came). The server validates
-# (service/wait_gates.py `_gate_options`); the renderer draws what options_of returns, so a hand-edited list that broke the shape draws nothing.
-OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX = 2, 6, 40, 160
-def _watcher_ask(r):
-    """Is this item's question one the waits' watchers wrote (a relay or "stop waiting?" ask)? Those alone may carry no recommended option."""
-    m = r.get("metadata") or {}
-    return _watchers.asked_of(m) != ""
-def options_of(r, raw=False):
-    """An item's options → [{"label", "line", "recommended"}], [] when it has none or they are misshaped. The labels are as the card shows them: with three or more options whose labels all open
-    with their own place's letter, that letter is dropped (option_labels.strip_letters; the badge draws it). `raw=True` gives the labels as stored. Nothing is written."""
-    v = (r.get("metadata") or {}).get("options")
-    if not isinstance(v, list) or not OPTIONS_MIN <= len(v) <= OPTIONS_MAX: return []
-    out = []
-    for o in v:
-        if not isinstance(o, dict) or not str(o.get("label") or "").strip() or not str(o.get("line") or "").strip(): return []
-        out.append({"label": str(o["label"]).strip(), "line": str(o["line"]).strip(), "recommended": o.get("recommended") is True})
-    n = sum(o["recommended"] for o in out)
-    if n != 1 and not (n == 0 and _watcher_ask(r)): return []
-    if not raw:
-        for o, label in zip(out, _ol.strip_letters([o["label"] for o in out])): o["label"] = label
-    return out
-def answers_of(r):
-    """The owner's answers from the board as stored (metadata.answers), oldest first; [] when none or misshaped."""
-    v = (r.get("metadata") or {}).get("answers")
-    return [a for a in v if isinstance(a, dict)] if isinstance(v, list) else []
 def open_options(r):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
@@ -420,13 +363,13 @@ _FRESH_KEY = {"call": "call_days", "": "agent_days", "relay": "external_days"}
 def freshness(r, now):
     """("fresh" | "stale" | "held", age in seconds) of an item; computed only, never sent. age = now − confirmed_at(r)
     (the wake pass moves state_updated but never `confirmed`, so a woken item reads stale until its owner refreshes it). An
-    item on hold, or after an open item, and a verifying item that waits on its end date, is "held", never stale: it is held
-    until its own wake, its blocker's close or its end date (waiting.py); a completed one is never stale. Otherwise stale once
+    item on hold, or after an open item, is "held", never stale: it is held
+    until its own wake or its blocker's close (waiting.py); a completed one is never stale. Otherwise stale once
     the age reaches its lane's limit ([freshness] call_days for your call, agent_days for on agent, external_days for on others;
     config.freshness_days). now = an aware datetime or epoch seconds."""
     t = now.timestamp() if isinstance(now, datetime.datetime) else float(now)
     age = max(0.0, t - confirmed_at(r))
-    if is_parked(r) or waits_on_end(r):     # held until its own wake, its blocker's close or its end date: no stale mark
+    if is_parked(r):     # held until its own wake or its blocker's close: no stale mark
         return "held", age
     if r.get("status") == "completed": return "fresh", age
     days = _cfg.freshness_days()[_FRESH_KEY[needs_kind({"metadata": r.get("metadata") or {}})]]
@@ -440,40 +383,6 @@ def open_ask(r):
     get, and read as waiting on him). "" otherwise; the stored line stays (a decision put back brings it back), and the item
     page's History names it on the line where the decision left the needs."""
     return ask_of(r) if r.get("status") != "completed" and needs_kind(r) == "call" else ""
-# A design decision's mockup (a claude.ai artifact page, or a /mockup/<n> page of the fleet tool's web UI) is linked on the question itself: the home row and the item page's Ask block draw
-# "Mockup ↗" beside the Decide part, so the owner opens the design from the ask he answers and not only from the item's background.
-_HOST_RX = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*"   # dot-separated labels of letters, digits and inner hyphens: never ".", ".." or "-" alone
-def mockup_hosts():
-    """The hosts whose https://<host>/mockup/<n> page counts as a mockup, from the instance config only ([client] mockup_hosts, a list or one name; read at use, so a reload is live). A missing
-    or misshaped key, an empty list and a list with no usable host give no host: then only a claude.ai artifact page is a mockup."""
-    v = _cfg.get("client", "mockup_hosts")
-    if isinstance(v, str): v = [v]
-    if not isinstance(v, (list, tuple)): return ()
-    return tuple(h.strip().lower() for h in v if isinstance(h, str) and re.fullmatch(_HOST_RX, h.strip()))
-def board_canvas_base():
-    """The board's own address without its scheme ([instance] board_url, a path prefix kept), lower case; "" when it is no https address. The board's https://<it>/canvas/<n> pages count as mockups."""
-    u = _inst.BOARD_URL.strip().rstrip("/")
-    return u[len("https://"):].lower() if u.lower().startswith("https://") and re.fullmatch(_HOST_RX + r"(?:/[\w.~-]+)*", u[len("https://"):]) else ""
-@functools.lru_cache(maxsize=8)
-def _mockup_rx(hosts, board=""):
-    tail = r"[^\s<>()\[\]\"'`]+"
-    alts = ["https://claude\\.ai/(?:code/)?artifact/" + tail]
-    # the host ends at the slash (a lookalike such as <host>.evil.example never matches), the id is digits only and ends at a non-word character or a sentence dot; the scheme starts the token,
-    # so a link that follows any other character (a word character or / . = ? & % - # @ : , ...) is quoted inside something else and is no mockup; only white space, a bracket, a quote or markdown emphasis may precede it
-    pre = [re.escape(h) + "/mockup/" for h in hosts] + ([re.escape(board) + "/canvas/"] if board else [])   # a configured host's /mockup/<n>, and the board's own /canvas/<n>
-    if pre: alts.append(r"(?<![^\s<>()\[\]\"'`*])https://(?P<sala>(?i:" + "|".join(pre) + r")[0-9]+(?![\w-]|\.\w)(?:[/\\?#]" + tail + ")?)")
-    return re.compile("|".join(alts))
-def _dot_segment(link):
-    """True when the path of a link holds a . or .. segment, spelled plainly or percent-encoded, with a backslash read as a slash as a browser does: it would walk out of /mockup/<n> to another page of the host."""
-    from urllib.parse import unquote
-    path = re.split(r"[?#]", link, maxsplit=1)[0].split("//", 1)[-1]
-    return any(seg in (".", "..") for seg in unquote(path).replace("\\", "/").split("/"))
-def mockup_hit(text):
-    """The first mockup link in `text` (a claude.ai artifact page, a configured host's /mockup/<n> page or the board's own /canvas/<n> page), its trailing sentence punctuation dropped; "" when it has none."""
-    for m in _mockup_rx(mockup_hosts(), board_canvas_base()).finditer(str(text or "")):
-        if m.groupdict().get("sala") is not None and _dot_segment(m.group(0)): continue   # the whole match: a trailing /.. is a dot segment, not sentence punctuation
-        return m.group(0).rstrip(".,;:!?")
-    return ""
 def _vtime(v):
     """A stored version's own time: the later of its `updated` and `confirmed` clocks, 0.0 when it has neither."""
     out = 0.0
@@ -766,6 +675,9 @@ def outcome_of(r):
     return str(m.get("outcome") or ""), str(m.get("reason") or ""), str(m.get("superseded_by") or "")
 from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
+from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says
@@ -848,7 +760,7 @@ class Board:
         PUB = _fleet.publisher()                                                 # the box that runs the server: first column, always live
         FLEET = fleet_names()                                                    # letter → fleet name
         TITLE = _bdm.site_title() or str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "stackshot")      # the board's record first (core/behind_door_members.py), the config for a board with none
-        _PKGS = list(_cfg.get("machines_panel", "packages") or [])
+        _PKGS = list(_cfg.MACHINES_PANEL_PACKAGES.value())
         PKG_ORDER = [x["name"] for x in _PKGS]                                   # rows of the Machines panel, top to bottom
         OWNER = {x["name"]: x["owner"] for x in _PKGS if x.get("owner")}         # the session with jurisdiction over a package; its card links to it
         ANCH_STATUS_FILE = str(_cfg.state("anchor-hub", "status.json")); VERSIONS_FILE = str(_cfg.state("site", "versions.json"))
@@ -879,7 +791,7 @@ class Board:
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
+                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
                 t["L"] = L; t["gid"] = f"{L}{t['id']}"
                 t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
                 t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
@@ -1110,9 +1022,10 @@ class Board:
                 sflag = "" if smach == "c" or (sx and _fleet.present(sx)) else "no session"
         out = [(st[0], st[1], "", False, srows, sflag, decl.get(sname, ""))] if st else []   # a keeper the page lists keeps its mandate
         rest, seen = [], set()
+        pair = _bf.pair()      # the board's own agents are its members on every project: never "unlisted"
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and name not in pair and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)
@@ -1323,7 +1236,7 @@ class Board:
         d = self.data_dir; rel = os.path.relpath(r["_path"], d)
         legacy = _lo.name_from_owner(_cfg.owner())     # an old commit keeps the old needs value for good: it reads as `decision`, as the live store now holds it
         def git(*args, inp=None):
-            return subprocess.run(["git", "-C", d, *args], input=inp, capture_output=True, timeout=10)
+            return _proc.git(d, *args, input=inp, timeout=10)
         try:
             got = _ihist.commits(d, rel)              # git log --follow, kept per item with the HEAD it was read at (item_history.py)
             if got is None: return []
@@ -1501,7 +1414,7 @@ class Board:
                         try: at = float(a.get("ts") or 0) or None
                         except (TypeError, ValueError): at = None
                         ev.append(("comment", f"{e(_members.recorded_by(a))} commented {where}: “{e(t)}”", at, _members.recorded_by(a)))
-            who = shown_ref(" ".join(str(v.get("written_by") or "").split()))          # the revision's author (model.py: every save records it); older revisions carry none
+            who = shown_ref(one_line(v.get("written_by")))          # the revision's author (model.py: every save records it); older revisions carry none
             chg = [x for x in ev if x[0] != "comment"]
             if not merge:                                                    # one entry per change, as before (item_events)
                 out += [(vi, j, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": x[0], "html": x[1], "who": who, "what": _ip.plain(x[1]), "comment": x[0] == "comment"}) for j, x in enumerate(ev)]

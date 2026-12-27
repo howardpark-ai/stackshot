@@ -18,7 +18,9 @@ restart of its own.
 import http.client, http.server, json, os, pathlib, re, secrets, shlex, shutil, signal, socket, stat, subprocess, sys, threading, time, urllib.error, urllib.request
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance, _server_env
+import _scratch, _instance, _server_env, _no_units
+
+_no_units.stub()      # the board it serves and the checks it runs ask systemd about units
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="frontcall-"))
 fails, ran, skipped = [], [], []
@@ -597,7 +599,7 @@ DP = T / "deploy"; DP.mkdir()
 g("init", "-q", "--bare", "-b", "main", str(DP / "origin.git")); g("clone", "-q", str(DP / "origin.git"), str(DP / "box")); BOX = DP / "box"
 (BOX / "units").mkdir(); (BOX / "stackshot/core").mkdir(parents=True)
 (BOX / "stackshot/__init__.py").write_text("")      # a regular package: an editable stackshot in the test environment does not outrank the stub
-shutil.copy(os.path.join(STACK, "deploy.sh"), BOX / "deploy.sh")
+shutil.copy(os.path.join(STACK, "deploy.sh"), BOX / "deploy.sh"); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), BOX / "units")
 (BOX / "stackshot/core/config.py").write_text('import sys\ndef runner_process(): return "inline"\nif sys.argv[1:] == ["get", "server.port"]: print("1")\n')
 (BOX / "units/scope.sh").write_text('server_ctl() { echo "server_ctl $*" >> "$RT_LOG"; }\nxdg_repair() { :; }\nstandby() { false; }\n')
 (BOX / "install.sh").write_text('#!/bin/sh\necho "install.sh $*" >> "$RT_LOG"\n'); (BOX / "install.sh").chmod(0o755)
@@ -676,6 +678,7 @@ check("deploy: the check runs once, with the server extra of the checkout, --ins
       rc == 0 and ck == [f"uv run --project {BOX} --locked --extra server python -m stackshot.frontdoor.check --installed --wait 90"], (rc, ck, out[-500:]))
 at = lambda frag: next((i for i, l in enumerate(log) if frag in l), -1)
 check("deploy: the check comes after the restarts, the health check and the republish", -1 < at(f"restart {SV}") < at(f"restart {DOOR_U}") < at("curl ") < at("stackshot publish") < at("frontdoor.check"), log)
+check("deploy: the sign-in service's accepted boards are asked before anything is restarted", -1 < at("stackshot.frontdoor.signin --accepted-boards") < at(f"restart {SV}"), log)
 check("deploy: reset-failed goes before each front door restart", all(-1 < at(f"reset-failed {u}") < at(f"restart {u}") for u in (DOOR_U, SIGN_U)), log)
 check("deploy: what the check printed is in the deploy's output, indented", "\n  front door check: passed (stub)" in out and "\n  to stderr" in out, out)
 rc, out, log = deploy(CODE, enabled=FU, active=FU, check_rc=1)

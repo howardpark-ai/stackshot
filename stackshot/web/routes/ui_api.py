@@ -234,7 +234,7 @@ async def _colors_browser(request: Request, op: str):
 
 async def _colors_machine(request: Request, op: str):
     """The fleet tool's web server, by the machine token (Authorization: Bearer, as every /client route): 401 without a valid one (the plain text of the other /client routes),
-    403 for a machine token that is not a key's pass, and for the pass of a member's key. A write also needs `sender` to be "sala-web" and a label the key's label covers (form_pass_ok, as the For you writes)."""
+    403 for a machine token that is not a key's pass, for the pass of a member's key, and for the sign-in key's (caller_pass.sign_in_only). A write also needs `sender` to be "sala-web" and a label the key's label covers (form_pass_ok, as the For you writes)."""
     from starlette.concurrency import run_in_threadpool
     machine = _client_machine(request.headers.get("authorization", ""), request) or _caller_pass.pass_machine(request.headers.get("authorization", ""))      # a pass is the other way in (service/caller_pass.py)
     if not machine:
@@ -242,6 +242,8 @@ async def _colors_machine(request: Request, op: str):
     if not _caller_pass.is_pass(machine) or _caller_pass.held(machine):      # a member's key reads no more than their machine token does
         return _colors_err(403, _COLORS_NOT_MACHINE)
     _requestlog.note(request, caller="key " + machine[len(_caller_pass.MACHINE_PREFIX):][:16])      # as the other /client routes do: the request log names the key, not anon
+    if _caller_pass.sign_in_only(machine):
+        return _colors_err(403, _caller_pass.SIGN_IN_ONLY)
     body: dict[str, Any] = {}
     if op != "list":
         got = await _colors_body(request)
@@ -304,7 +306,8 @@ async def site_search(request: Request):
     chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
     def page() -> str:         # the filters (When, Kind, State, how many rows) come from the address too
-        html = smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params, chips=chips)
+        from stackshot.web import search_json as _sj
+        html = smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params, chips=chips, held=_sj.held_viewer(_signin._ui_email(request)))
         name = _mb.resolve_board(request) if _mb.enabled() else ""
         if name:      # in the shell a hit's link is the item's address (`/<board>/items/<key>`), the one the page's script opens in its side panel and a new tab or no script follows to the full view
             from stackshot.web import all_boards_view as _view, ui as _ui
@@ -454,7 +457,7 @@ def _runners_token_maker(request: Request):
 async def site_runners(request: Request):
     """The CI runners page: the count cards and each machine's CI runners, idle, running, disabled or offline, with a Disable / Enable button per machine (runners.py).
     Behind the board's sign-in like the other pages; matched before the catch-all below."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "runners")
     if g is not None:
         return g
     from stackshot.web.routes import my_boards as _mb
@@ -484,7 +487,7 @@ async def fragment_routes(request: Request):
 async def site_runners_json(request: Request):
     """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in when its stream (`?live=1`, web/live.py) says it changed.
     The snapshot behind it is the last one, at once; a view or a stream starts no read: the server reads on its own schedule (runners.loop), so more viewers make no more GitHub calls."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "runners.json")
     if g is not None:
         return g
     from starlette.concurrency import run_in_threadpool
@@ -492,7 +495,7 @@ async def site_runners_json(request: Request):
     nmod = _ui_mods()[2]
     if _live.wanted(request):      # the page's stream: one look at the snapshot for all the open pages, and an event only when what it shows changed
         async def look():
-            if _admin.guard(request) is not None:
+            if _admin.guard(request) is not None or not _admin.is_machine_admin(request):
                 return None
             return await _live.shared(("runners", _i18n.current()), _live.EVERY_S - 1, lambda: run_in_threadpool(lambda: nmod.live_state(_runners.serve_live())))
         return _live.stream(look)
@@ -507,7 +510,8 @@ async def site_runners_switch(request: Request):
     email = _signin._ui_email(request)
     if not email:
         return PlainTextResponse("sign in to the board to disable or enable a CI machine", status_code=403)
-    if not _admin.is_admin(request):
+    if not _admin.is_machine_admin(request):
+        _admin.log_refusal(email, "runners.switch")
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if not await _from_own_page(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)

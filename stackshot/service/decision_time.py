@@ -10,6 +10,7 @@
 The state between two versions is the earlier version's: a wait whose date passes with no write is seen at the next write."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -28,15 +29,18 @@ from stackshot.model import progress as _progress
 from stackshot.model import states as _states
 from stackshot.model import timeline as _timeline
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_completed, meta_of
 
 PAGE_HOURS = 24      # the CI runners page's window (`recent`); the record itself and its other readers keep --days
+GRAPH_DAYS = 14      # the days of the page's graph (`daily`), days in the board's zone, the last one the day of the count
+WEEK_DAYS = 7        # the window the page's figure is called higher or lower than
 
 LIVE_LINE = re.compile(r"PR (?:(\S+?)#|#)?\d+ live \d\d:\d\d \(")
 
 
 def _has_pr(item: dict[str, Any]) -> bool:
     """Did the server record a pull request on the item: a merge, a live line, or any event of a tied pull request."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return bool(_progress.merges(item) or meta.get("live_seen") or meta.get("last_pr_event"))
 
 
@@ -56,7 +60,7 @@ def _live(item: dict[str, Any], own: str) -> tuple[float | None, dict[str, float
 
 
 def _merged_repos(item: dict[str, Any]) -> list[str]:
-    seen = (item.get("metadata") or {}).get(_progress.SEEN)
+    seen = (meta_of(item)).get(_progress.SEEN)
     return sorted({_cfg.canon_repo(str(x).rpartition("#")[0].lower()) for x in (seen if isinstance(seen, list) else []) if "/" in str(x).rpartition("#")[0]})
 
 
@@ -68,13 +72,13 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
         stamps.append(max(t, stamps[-1]) if stamps else t)
     last = versions[-1][1]
     first_done = len(versions) - 1
-    while first_done > 0 and versions[first_done - 1][1].get("status") == "completed":
+    while first_done > 0 and is_completed(versions[first_done - 1][1]):
         first_done -= 1
     completed = stamps[first_done]
     live, live_repos = _live(last, own)
     end = completed if live is None else live
 
-    his = [_model.derive(v, t).owner_moves or v.get("status") != "completed" and _consent_step.asks(v.get("metadata")) for t, (_ct, v) in zip(stamps, versions)]
+    his = [_model.derive(v, t).owner_moves or not is_completed(v) and _consent_step.asks(v.get("metadata")) for t, (_ct, v) in zip(stamps, versions)]
     made = min(_lap._num(last.get("created")) or stamps[0], stamps[0])
     stamps[0] = made
     start_i = next(i for i, mine in enumerate(his) if not mine)      # the last version is completed, which is never on a member's move
@@ -101,9 +105,9 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
     flags = []
     if has_pr and live is None:
         flags.append("pr_without_live_line")
-    if versions[0][1].get("status") == "completed":
+    if is_completed(versions[0][1]):
         flags.append("no_open_history")
-    if isinstance((last.get("metadata") or {}).get("moved_from"), (str, dict)):
+    if isinstance((meta_of(last)).get("moved_from"), (str, dict)):
         flags.append("moved_in")            # its History here starts at the move
     if his[0] and start == completed:
         flags.append("closed_from_member_move")
@@ -131,8 +135,8 @@ def collect(store: Path, now: float, days: float, own: str = "", points: dict[st
         cur = {}
         try:
             cur = json.loads(p.read_text(encoding="utf-8"))
-            meta = cur.get("metadata") or {}
-            if cur.get("status") != "completed" or meta.get("outcome") != "done" or meta.get("moved_to") or meta.get("superseded_by") or _cstore.is_test(cur):
+            meta = meta_of(cur)
+            if not is_completed(cur) or meta.get("outcome") != "done" or meta.get("moved_to") or meta.get("superseded_by") or _cstore.is_test(cur):
                 continue
             if 0 < _lap.vtime(cur) < since:      # the last write is never before the completion, so an older one needs no History
                 continue
@@ -165,7 +169,7 @@ def open_ages(store: Path, now: float) -> tuple[list[float | None], list[str]]:
     for p in sorted(Path(store).glob("*/*.json")):
         try:
             cur = json.loads(p.read_text(encoding="utf-8"))
-            if cur.get("status") == "completed" or _cstore.is_test(cur):
+            if is_completed(cur) or _cstore.is_test(cur):
                 continue
         except (OSError, ValueError, AttributeError):
             bad.append(_gh.shown(p.parent.name + p.stem))
@@ -227,3 +231,25 @@ def recent(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merge
     got["repos"] += [{**r, "n": 0, "median": None, "p90": None, "median_text": duration(None), "p90_text": duration(None)} for r in whole["repos"] if r["repo"] not in seen]
     got["repos"] = [{**r, "merged": merged.get(r["repo"])} for r in got["repos"]]
     return {**got, "unrecorded": whole["unrecorded"]}
+
+
+def daily(boards: list[dict[str, Any]], now: float) -> dict[str, dict[str, Any]]:
+    """{repository: {days: [{date, n, median}] for the last GRAPH_DAYS days of the board's zone ([instance] timezone), oldest first, week: the median over the items completed in the last WEEK_DAYS × 24 hours}}, by each item's
+    completion time. A day with no item has n 0 and median None, never 0."""
+    zone = _cfg.tz()
+    today = dt.datetime.fromtimestamp(now, zone).date()
+    dates = [today - dt.timedelta(days=i) for i in range(GRAPH_DAYS - 1, -1, -1)]
+    found: dict[str, list[tuple[float, float]]] = {}
+    for b in boards:
+        for r in b["items"]:
+            for repo, minutes in r["repos"].items():
+                found.setdefault(repo, []).append((r["completed"], minutes))
+    out = {}
+    for repo, rows in found.items():
+        by_date: dict[dt.date, list[float]] = {}
+        for at, minutes in rows:
+            by_date.setdefault(dt.datetime.fromtimestamp(at, zone).date(), []).append(minutes)
+        week = [m for at, m in rows if at >= now - WEEK_DAYS * 86400]
+        out[repo] = {"days": [{"date": d.isoformat(), "n": len(xs), "median": quantile(xs, 0.5) if xs else None} for d in dates for xs in [by_date.get(d, [])]],
+                     "week": quantile(week, 0.5) if week else None}
+    return out

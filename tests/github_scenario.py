@@ -67,6 +67,7 @@ the user's notifications; `gh api /rate_limit` works for any accepted token. Wha
 import calendar, contextlib, hashlib, html, io, json, logging, os, pathlib, re, subprocess, sys, tempfile, threading, time, types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+import _env
 BID_A = 9164
 BID_B = 9165
 
@@ -199,12 +200,11 @@ def part_repo_id():
     from stackshot.service import checks as checks_svc
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     GHC = _cfg.CFG["github"]
 
 
@@ -798,7 +798,7 @@ def write_toml(sync: bool, issue_ids: bool, backfill: bool = False):
     toml, n = re.subn(r'(?m)^merge_seconds = [0-9.]+', f'merge_seconds = {MERGE_S}', toml); assert n == 1     # 0 = each update goes at once, as every section but the merge window's expects
     toml, n = re.subn(r'(?m)^hourly_budget = [0-9]+', f'hourly_budget = {HOURLY}', toml); assert n == 1        # the example's 250 is checked in its own section; the scenario's own writes are many
     toml, n = re.subn(r'(?m)^read_budget = [0-9]+', f'read_budget = {READS}', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^machine = "[^"]*"', 'machine = "boxa"', toml); assert n == 1     # [instance] machine: temporary ids read board-tmp-boxa#<n>
+    toml, n = re.subn(r'(?m)^machine = "[^"]*"', 'machine = "boxa"', toml, count=1); assert n == 1     # [instance] machine: temporary ids read board-tmp-boxa#<n>
     toml, n = re.subn(r'(?m)^injected_marker = ""', 'injected_marker = "<!-- sala -->"', toml); assert n == 1   # [said] the fleet tool's marker, as an instance sets it (6f)
     toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1      # [model] guards off: this suite is about the mirror, its ~120 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
     toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the issue mirror, its writes replace next wholesale; the checklist has its own suite: checklist
@@ -866,10 +866,10 @@ from stackshot.service import telling
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
-telling.tell_woken = lambda *a, **k: None            # no push.py
+_env.notices()            # no push.py
 def refused(name, f, *want):
     try:
         out = f(); check(name, False, out)
@@ -1404,7 +1404,7 @@ check("while temporary, /items/board-tmp-boxa-1 serves the item; /items/l1 and t
       and r6.status_code == 404, (r1.status_code, r0.status_code, r0.headers.get("location"), r5.status_code, r6.status_code))
 # a notice pushed to a session names a temporary item as it is shown and links its item page (the builders called
 # directly: a write here would queue a fourth job)
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 it_l1 = rd("l", 1); it_l1["metadata"] = {**it_l1["metadata"], "needs": ["home-other"], "mover": "home-here"}
 wakes_svc.wake_notify("l1", it_l1, "woke (wake 2020-01-01)")
 _pr, _fs = _anc.pilot_root, telling.front_keeper
@@ -1415,15 +1415,15 @@ finally:
     _anc.pilot_root, telling.front_keeper = _pr, _fs
 TMP_URL = "https://board.example.org/items/board-tmp-boxa-1"
 check("a wake notice for a temporary item names board-tmp-boxa#1 and links /items/board-tmp-boxa-1; the stderr tag keeps l1",
-      any(t[0] == "l1" and t[1] == "home-other" and t[2].startswith("[stackshot] board-tmp-boxa#1 woke (wake 2020-01-01), ") and re.search(re.escape(f"→ {TMP_URL}") + r"( · notice [0-9a-f]{6})?$", t[2])
+      any(t[0] == "l1" and t[1] == "home-other" and t[2].startswith("[stackshot] board-tmp-boxa#1 woke (wake 2020-01-01), ") and re.search(re.escape(f"→ {TMP_URL}") + r"( · notice [0-9a-f]{12})?$", t[2])
           and not re.search(r"(?<![\w/-])l1\b", t[2]) for t in told), told)
 check("an owner notice (a close on a front agent's item, to its keeper) for a temporary item names board-tmp-boxa#1 and links /items/board-tmp-boxa-1",
       any(t[1] == "home-keeper" and t[3] == "owner" and t[2].startswith("[stackshot] board-tmp-boxa#1 (mover home-here, a front agent) was completed (done: closed by another session) by home-other: ")
           and t[2].endswith(f"→ {TMP_URL}") for t in told), told)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 r = G.drain(GH, STORE, say=lambda s: None)
 check("the queue waits out the outage with the three jobs", r["done"] == 0 and r["left"] == 3 and (STORE / "l/1.json").exists(), r)
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 F.down = False; F.log.clear()
 r = G.drain(GH, STORE, say=lambda s: None)
 n1, n2 = nxt2, nxt2 + 1
@@ -1448,7 +1448,7 @@ check("the anchor scoped to l1 now names g<n>", any(e["url"].endswith("/issues/1
 check("the owner was told the new id in one plain line, through the owner-notice path: board-tmp-boxa#1 is now board#<n>, with the new page's link",
       any(t[0] == f"g{n1}" and t[1] == OWNER and t[2].startswith(f"[stackshot] board-tmp-boxa#1 is now board#{n1} (") and "board-tmp-boxa#1 still names it" in t[2]
           and t[2].endswith(f"https://board.example.org/items/{n1}") and t[3] == "owner" for t in told) and len(told) == 2, told)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 out = _wt_create._create(subject="[home] after the outage", description=DESC, project="projects/alpha", owner="home-here", next="x")
 check("with GitHub up a create takes its issue number straight away, no local id", out.startswith(f"created board#{nxt2 + 2} — ")
       and not list((STORE / "l").glob("*.json")) and G.load_map(STORE)["local_last"] == 2, (out[:60], list((STORE / "l").glob("*.json"))))
@@ -1466,7 +1466,7 @@ check("a stale old file after a cut-short re-key is removed by the next job, the
       and F.next == n_cut + 1 and not comments(n_cut), (r, stale.exists(), F.next))
 
 # ---- 6b. notices pushed to sessions name an issue-numbered item as it is shown, board#<n>; the stderr tag keeps g<n>
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 num = lambda g: int(g[1:])
 mk = lambda subject, **kw: G.norm(made(subject, **kw)[0])   # the reply says board#<n>; the store id is g<n>
 # a wake: an item on hold whose wake has come
@@ -1475,7 +1475,7 @@ f_wk = STORE / g_wk[0] / f"{g_wk[1:]}.json"; j = json.loads(f_wk.read_text())   
 j["metadata"].update(until="2020-01-01", needs=["home-other"], mover="home-here"); f_wk.write_text(json.dumps(j))
 told.clear(); wakes_svc.wake_pass(); G.drain(GH, STORE, say=lambda s: None)
 check("a wake notice (a time wait ending) names the item board#<n>, links its item page (never the card anchor #task-g-<n>), and keeps g<n> for the stderr tag",
-      any(t[0] == g_wk and t[2].startswith(f"[stackshot] board#{num(g_wk)} is yours now: its until 2020-01-01 came. ") and re.search(re.escape(f"→ https://board.example.org/items/{num(g_wk)}") + r"( · notice [0-9a-f]{6})?$", t[2])
+      any(t[0] == g_wk and t[2].startswith(f"[stackshot] board#{num(g_wk)} is yours now: its until 2020-01-01 came. ") and re.search(re.escape(f"→ https://board.example.org/items/{num(g_wk)}") + r"( · notice [0-9a-f]{12})?$", t[2])
           and not re.search(rf"(?<![\w/-]){g_wk}\b", t[2]) for t in told), told)
 # an after-release: the last item it waited on closes
 g_first = mk("[home] closes first"); g_aft = mk("[home] waits on the first", after=g_first, mover="home-other")
@@ -1994,7 +1994,7 @@ check("with sync off the git-derived History carries his words too: the line of 
 F.comment(n_c, "while the mirror is off"); told.clear(); F.log.clear()
 r = G.poll_comments(GH, STORE, say=lambda s: None)
 check("with sync off a read reads nothing: no GET, nothing told, nothing recorded", r.get("off") and not F.log and not told and len(rd(g_c[0], gn)["metadata"]["answers"]) == n_ans, (r, F.log, told))
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 
 # ---- the shown form on the way in (why did a session write the store's g<n> for an item?): every write
 # that takes text writes a bare g<n> that names an item as board#<n>; code, links, unknown ids and glued tokens stay as written
@@ -2437,6 +2437,7 @@ check("six processes noting 40 reads and 40 writes each, at once, add up exactly
 
 # ---- anchor-hub's reads go through the same ledger (anchorhub/github.py, the gh CLI): counted, a 304 free, the pass cut short over the cap
 import stackshot.anchors.anchorhub.core as ahc; import stackshot.anchors.anchorhub.github as ghr
+pull_max_age, ghr.PULL_MAX_AGE = getattr(ghr, "PULL_MAX_AGE", 3600), 0      # the fixtures here change a pull request's payload without moving its issue's `updated_at` (a push on GitHub moves it): every look reads the pull request
 AN = "github:example-owner/stackshot#26"; NA = "github:example-owner/stackshot@notifications"; RP = "/repos/example-owner/stackshot"; calls = []; ghcli = {"304": False}; call_args = []; FAILS = set(); NOTFOUND = set()
 NPATH = f"{RP}/notifications?all=true&per_page=50"
 def thread(updated): return {"id": "t1", "updated_at": updated, "reason": "comment", "subject": {"type": "Issue", "url": "https://api.github.com/repos/example-owner/stackshot/issues/5", "title": "a thread"}, "repository": {"id": 7}}
@@ -2481,7 +2482,7 @@ try:
     GHD[f"{RP}/issues/26"] = {**GHD[f"{RP}/issues/26"], "comments": 1, "updated_at": "2026-10-28T01:00:00Z"}
     CPATH = f"{RP}/issues/26/comments?since=2026-10-28T00:00:00Z&per_page=20"; GHD[CPATH] = [{"user": {"login": "kim"}, "body": "why?", "html_url": "https://x/c1", "created_at": "2026-10-28T01:00:00Z"}]
     FAILS.add(CPATH); ghcli["304"] = False; one_pass()
-    check("anchor-hub: the issue changed and its comments read failed: the issue's ETag is dropped (the next pass reads it again)", f"{RP}/issues/26" not in hub.gh_state["etags"] and f"{RP}/issues/26" in [c for c in calls[-3:]], (list(hub.gh_state["etags"]), calls[-3:]))
+    check("anchor-hub: the issue changed and its comments read failed: the issue's ETag is dropped (the next pass reads it again)", f"{RP}/issues/26" not in hub.gh_state["etags"] and f"{RP}/issues/26" in [c for c in calls[-4:]], (list(hub.gh_state["etags"]), calls[-4:]))
     FAILS.discard(CPATH); ghcli["304"] = True; ni = len(calls); one_pass()
     iargs = [a for a in call_args[ni:] if f"{RP}/issues/26" in a]
     check("anchor-hub: …and that pass sends the issue read with no validator (a 200, not a 304), reads the comments, and keeps going", len(iargs) == 1 and "-H" not in iargs[0] and CPATH in calls[ni:], (iargs, calls[ni:]))
@@ -2760,6 +2761,20 @@ try:
     NOTFOUND.add(f"{RP}/issues/91"); add_pr(91, None, state="open"); h91 = fresh_hub([91]); GHD[f"{RP}/issues/91"] = GHD[f"{RP}/issues/91"]; pass_of(h91)
     check("reader: an anchor that never answered with an issue is not 'gone' (it has no state: it may not exist yet)", h91.savers["github_repos"]()["gone"] == {}, h91.savers["github_repos"]())
     NOTFOUND.discard(f"{RP}/issues/91")
+    # an open pull request is read when its issue says it changed, not on every look: the pull request's payload carries the whole base repository, so GitHub answers it 200 after any push to the repository
+    ghr.PULL_MAX_AGE = pull_max_age      # as it runs, from here
+    add_pr(94, None, state="open"); K94 = "github:example-owner/stackshot#94"; P94 = f"{RP}/pulls/94"; I94 = f"{RP}/issues/94"
+    GHD[P94] = {**GHD[f"{RP}/pulls/26"], "head": {"sha": "a" * 40, "ref": "x/y"}}
+    h94 = fresh_hub([94]); pass_of(h94); ni = len(calls); pass_of(h94); pass_of(h94)
+    check("anchor-hub: looks at an open pull request whose issue has not changed read the issue and not the pull request", calls[ni:].count(I94) == 2 and P94 not in calls[ni:], calls[ni:])
+    GHD[I94] = {**GHD[I94], "updated_at": "2026-10-29T00:00:00Z"}; GHD[P94] = {**GHD[P94], "head": {"sha": "b" * 40, "ref": "x/y"}}
+    GHD[f"{RP}/commits/{'b' * 40}/check-runs?per_page=100"] = {"check_runs": []}
+    ni = len(calls); pass_of(h94)
+    check("anchor-hub: …an issue that changed (a push) reads the pull request in the same look, after the issue", P94 in calls[ni:] and calls[ni:].index(I94) < calls[ni:].index(P94) and h94.gh_state["ci"][K94]["sha"] == "b" * 40, (calls[ni:], h94.gh_state["ci"][K94]))
+    GHD[I94] = {**GHD[I94], "updated_at": "2026-10-29T01:00:00Z"}; FAILS.add(P94); pass_of(h94); FAILS.discard(P94); ni = len(calls); pass_of(h94)
+    check("anchor-hub: …a pull request read that failed is made again on the next look", P94 in calls[ni:], calls[ni:])
+    h94.gh_state["ci"][K94]["read"] = time.time() - ghr.PULL_MAX_AGE; ni = len(calls); pass_of(h94)
+    check("anchor-hub: …and one not read for PULL_MAX_AGE is read though the issue is unchanged", P94 in calls[ni:], calls[ni:])
     h90.saved = {"github_repos": {"archived": {"Example-Owner/Stackshot": 123.0, "x/y": "bad"}, "gone": {"github:example-owner/stackshot#90": 456.0, "github:o/r#1": -1}}}
     del caught[:]; h90b = ahc.Hub(); h90b.write_status = lambda: None; h90b.emit = lambda ev: None; h90b.bindings = {K90: {OWNER}}; h90b.saved = h90.saved; ghr.run(h90b)
     r90 = h90b.savers["github_repos"]()
@@ -2769,6 +2784,85 @@ finally:
     ghr.subprocess, ghr.threading, ghr.time = _sub, _thr, _tim
     ahc.log.removeHandler(_caph)
     set_reads(100000)
+
+# one read's whole contract, whatever carries it: the command line, the environment, the answer, the ETag kept, the ledger, the error text
+from stackshot.anchors.anchorhub.github_read import reader as _reader
+def read_once(out="", err="", rc=0, kept=None, **kw):
+    """→ (answer or error text, the argv, GH_TOKEN, the tags after, the paths touched, reads counted)"""
+    got = {}; tags = dict(kept or {}); touched = []; n = _gb.count("r")
+    def run(args, **k):
+        got.update(args=args, token=k.get("env", {}).get("GH_TOKEN"), kw=(k["capture_output"], k["text"], k["timeout"])); return types.SimpleNamespace(returncode=rc, stdout=out, stderr=err)
+    try: answer = _reader(run, tags, touched)("/repos/o/r/issues/1", **kw)
+    except RuntimeError as e_: answer = f"error: {e_}"
+    assert got["kw"] == (True, True, 30), got
+    return answer, got["args"], got["token"], tags, touched, _gb.count("r") - n
+P_ = "/repos/o/r/issues/1"; OK_ = 'HTTP/2.0 200 OK\nETag: "new"\n\n{"a": 1}'
+r_ = read_once(out='{"a": 1}')
+check("read: a plain read is `gh api <path>`, parsed, counted once, no ETag kept", r_ == ({"a": 1}, ["gh", "api", P_], None, {}, [], 1), r_)
+r_ = read_once(out=OK_, conditional=True)
+check("read: a conditional read with no kept ETag asks for headers, keeps the answer's and is listed as touched", r_ == ({"a": 1}, ["gh", "api", "-i", P_], None, {P_: '"new"'}, [P_], 1), r_)
+r_ = read_once(out="HTTP/2.0 304 Not Modified\n\n", err="gh: HTTP 304", rc=1, kept={P_: '"old"'}, conditional=True)
+check("read: a 304 is no answer, keeps the ETag and is not counted (gh exits 1 on it)", r_ == (None, ["gh", "api", "-i", P_, "-H", 'If-None-Match: "old"'], None, {P_: '"old"'}, [P_], 0), r_)
+r_ = read_once(out='HTTP/2.0 500 x\nETag: "e"\n\n', err="", rc=1, conditional=True)
+check("read: a failed conditional read with nothing on stderr says the header text, counts, and keeps the ETag it carried", r_[0] == 'error: HTTP/2.0 500 x\nETag: "e"' and r_[3] == {P_: '"e"'} and r_[5] == 1, r_)
+r_ = read_once(err=" gh: Not Found tok123 (HTTP 404)\n", rc=1, token="tok123")
+check("read: an error text is stripped and never carries the token, which goes to the environment", r_[0] == "error: gh: Not Found *** (HTTP 404)" and r_[2] == "tok123" and "tok123" not in str(r_[1]) and r_[5] == 1, r_)
+r_ = read_once(err="error connecting to api.github.com " + "x" * 200, rc=1)
+check("read: a call that never reached GitHub is not counted; its error text is cut to 120 characters", r_[5] == 0 and len(r_[0]) == len("error: ") + 120, r_)
+own_ = {P_: '"mine"'}; r_ = read_once(out=OK_, kept={P_: '"poll"'}, conditional=True, **{"tags": own_})
+check("read: a caller's own ETags are the ones sent and updated; the poll's and its touched list stay", r_[1][-1] == 'If-None-Match: "mine"' and own_ == {P_: '"new"'} and r_[3] == {P_: '"poll"'} and r_[4] == [], (r_, own_))
+
+# [anchor_hub] github_http_reads: the HTTP transport answers as `gh` does, and only where stackshot holds a token of its own
+import http.server, threading as _threads
+from stackshot.anchors.anchorhub import github_read as _ghr
+SENT = []      # (path, Authorization, If-None-Match) of each request the stand-in got
+class Api(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        SENT.append((self.path, self.headers.get("Authorization"), self.headers.get("If-None-Match")))
+        code, hdr, body = {"/ok": (200, {"ETag": '"new"'}, '{"a": 1}'), "/same": (304, {}, ""), "/gone": (404, {"ETag": '"e"'}, '{"message": "Not Found"}'),
+                           "/limit": (403, {}, '{"message": "API rate limit exceeded for tok123"}'), "/bad": (502, {}, "<html>"),
+                           "/away": (302, {"Location": f"http://localhost:{self.server.server_port}/ok"}, ""), "/moved": (301, {"Location": "/ok"}, "")}[self.path]
+        self.send_response(code)
+        for k, v in {**hdr, "Content-Length": str(len(body))}.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body.encode())
+def direct(path, cfg, **kw):
+    """→ (answer or error text, the gh argvs run, the requests sent, the tags after, reads counted)"""
+    ran_, tags, n, at = [], {path: '"old"'}, _gb.count("r"), len(SENT)
+    def run(args, **k): ran_.append(args); return types.SimpleNamespace(returncode=0, stdout='{"by": "gh"}', stderr="")
+    real = _ghr._cfg.get
+    _ghr._cfg.get = lambda *a, **k: cfg[a] if a in cfg else real(*a, **k)
+    try: answer = _ghr.reader(run, tags, [])(path, **kw)
+    except RuntimeError as e_: answer = f"error: {e_}"
+    finally: _ghr._cfg.get = real
+    return answer, ran_, SENT[at:], tags, _gb.count("r") - n
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api); _threads.Thread(target=srv.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory() as held_:
+    tokfile = pathlib.Path(held_, "token"); tokfile.write_text("tok123\n")
+    BASE = {("github", "api_url"): f"http://127.0.0.1:{srv.server_port}", ("github", "token_file"): str(tokfile), ("anchor_hub", "github_http_reads"): True}
+    for why, cfg in (("the switch is off", {**BASE, ("anchor_hub", "github_http_reads"): False}), ("gh holds the only sign-in", {**BASE, ("github", "token_file"): ""}),
+                     ("the token file cannot be read", {**BASE, ("github", "token_file"): str(tokfile) + ".none"})):
+        r_ = direct("/ok", cfg)
+        check(f"read over HTTP: when {why}, the read is one `gh api`, nothing asks gh for its token and nothing is sent", r_[:3] == ({"by": "gh"}, [["gh", "api", "/ok"]], []), r_)
+    r_ = direct("/ok", BASE, conditional=True)
+    check("read over HTTP: signed with the token file, no gh, the kept ETag sent and the new one kept, counted once", r_ == ({"a": 1}, [], [("/ok", "Bearer tok123", '"old"')], {"/ok": '"new"'}, 1), r_)
+    r_ = direct("/ok", {**BASE, ("github", "token_file"): ""}, token="own456")
+    check("read over HTTP: a read with a token of its own is signed with it", r_[0] == {"a": 1} and r_[1] == [] and r_[2] == [("/ok", "Bearer own456", None)], r_)
+    r_ = direct("/same", BASE, conditional=True)
+    check("read over HTTP: a 304 is no answer, keeps the ETag and is not counted", (r_[0], r_[3], r_[4]) == (None, {"/same": '"old"'}, 0), r_)
+    r_ = direct("/gone", BASE, conditional=True)
+    check("read over HTTP: a 404 is said as gh says it, counted, and the ETag it carried is kept", (r_[0], r_[3], r_[4]) == ("error: gh: Not Found (HTTP 404)", {"/gone": '"e"'}, 1), r_)
+    r_ = direct("/limit", BASE)
+    check("read over HTTP: a refusal's text never carries the token", r_[0] == "error: gh: API rate limit exceeded for *** (HTTP 403)", r_)
+    r_ = direct("/bad", BASE)
+    check("read over HTTP: an error with no message says the status", r_[0] == "error: gh: HTTP 502", r_)
+    r_ = direct("/away", BASE)
+    check("read over HTTP: a redirect to another host is followed without the token", r_[0] == {"a": 1} and [a for _, a, _ in r_[2]] == ["Bearer tok123", None], r_)
+    r_ = direct("/moved", BASE)
+    check("read over HTTP: a redirect on the same host keeps it", r_[0] == {"a": 1} and [a for _, a, _ in r_[2]] == ["Bearer tok123"] * 2, r_)
+    srv.shutdown(); srv.server_close()
+    r_ = direct("/ok", BASE)
+    check("read over HTTP: no network reads as gh's words for it and is not counted", r_[0].startswith("error: error connecting to 127.0.0.1:") and r_[4] == 0, r_)
 
 check("over the whole run no label, issue-field, blocked-by, comment or comment-edit call reached GitHub", F.forbidden == [], F.forbidden[:5])
 print(f"{MARK} github {len(ran)} {len(fails)}"); sys.stdout.flush(); os._exit(0)      # the parent adds up the parts and exits 1 on a failure

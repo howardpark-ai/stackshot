@@ -23,6 +23,7 @@ from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.waits import handoff as _ho
+from stackshot.model import line_forms as _forms
 from stackshot.model import actor_names as _actors
 from stackshot.model import consent_step as _consent_step
 from stackshot.model import member_gates as _mgates
@@ -32,6 +33,8 @@ from stackshot.model import queued as _queued
 from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
+from stackshot.core.nums import float_or_zero as _num
+from stackshot.model.item import is_completed, meta_of
 
 YOUR_MOVE, AGENTS, WAITING = "your-move", "agents", "waiting"
 LISTS = (YOUR_MOVE, AGENTS, WAITING)
@@ -102,7 +105,7 @@ def first_next(text: Any, known: tuple = (), fleet: "Callable[[], frozenset[str]
         return "", _mg._line_content(line)
     if name and is_mover_name(name, known, fleet):
         return name, _mg._line_content(line)
-    return "", _mg._MARK_RX.sub("", line.strip().replace("**", "")).strip()
+    return "", _forms.MARK_RX.sub("", line.strip().replace("**", "")).strip()
 
 
 def watched_by(kind: str) -> str:
@@ -123,13 +126,6 @@ def age_class(seconds: float) -> str:
     return "red" if seconds > RED_S else "amber" if seconds > AMBER_S else ""
 
 
-def _num(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
 def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], bool] = lambda a, b: _model.clean(a).lower() == _model.clean(b).lower()) -> float:
     """When the row's state began (epoch seconds): the item's state clock (state_updated, else its last update, else the render's own `_updated`); and, for an alive item, when it
     was handed to its mover or woke into the mover's hands, if that is later (a hand-off to the owner is when it became his). 0 when nothing is known."""
@@ -140,7 +136,7 @@ def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], 
         except AttributeError:
             ts = _num(item.get("_updated"))
     if mod.state == _model.ALIVE and mod.mover:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         ho = _ho.record_of(item)
         if ho and same(ho.get("to"), mod.mover):
             ts = max(ts, _num(ho.get("at")))
@@ -151,7 +147,7 @@ def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], 
 
 
 def end_of(mod: "_model.Model") -> str | None:
-    """The stored date (YYYY-MM-DD, or with THH:MM) a wait ends on: a time wait's wake (or a verifying item's end date), a relay's ask-by day, an item or anchor wait's backstop; None when it has none
+    """The stored date (YYYY-MM-DD, or with THH:MM) a wait ends on: a time wait's `until` or wake, a relay's ask-by day, an item or anchor wait's backstop; None when it has none
     or the stored text is no date. The one reader of a wait's end: the Waiting sort (end_epoch) and the end date a Waiting row shows (ui/render_home.py home_row) both read it, so they cannot disagree."""
     w = mod.wait
     if not w:
@@ -186,11 +182,11 @@ def classify(rows: list[dict[str, Any]], derive: Callable[[dict[str, Any]], "_mo
     an item that cannot be read is still one)."""
     out: dict[str, list[tuple[dict[str, Any], _model.Model]]] = {k: [] for k in LISTS}
     for r in rows:
-        if r.get("status") == "completed":
+        if is_completed(r):
             continue
         try:
             mod = derive(r)
-            which = list_of(mod, viewer, r.get("metadata") or {})
+            which = list_of(mod, viewer, meta_of(r))
         except Exception:  # noqa: BLE001
             mod, which = _model.Model(_model.ALIVE), ""
         if not which:
@@ -256,10 +252,10 @@ def copyables(step: str) -> tuple[str, list[str]]:
     """(the step's text, the blocks to copy) for a step only the owner takes: each backticked box (a span _sc.span_kind reads as a command, a flag, an assignment, a path separator, a cmdlet or a known command name, or as a value to paste, a URL,
     an address, a path, an id he is told to paste; a label, a name to click or a lone word stays inline) leaves the line for a block of its own, the text saying "the command below" or "the value below".
     With no box the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
-    boxes = [(m, k) for m in re.finditer(r"`([^`\n]+)`", step) if (k := _sc.span_kind(m.group(1), step[:m.start()])) in ("command", "value")]
+    boxes = [(m, k) for m in re.finditer(r"`([^`\n]+)`", step) if (k := _sc.span_kind(m.group(1), step[:m.start()], step[m.end():])) in ("command", "value")]
     if not boxes:
         return step, []
     marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
     word = box_words_for(step)
     text = re.sub(r"`([^`\n]+)`", lambda m: word(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), step)
-    return text, [m.group(1).strip() for m, _k in boxes]
+    return text, [_sc.boxed(m.group(1), k) for m, k in boxes]

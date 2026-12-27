@@ -24,21 +24,12 @@ table; nothing starts `claude -p`. Covered:
     tests/run-suite migration        → exit 0 / 1"""
 import contextlib, datetime, importlib.util, io, json, os, re, shutil, subprocess, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _midnight
+import _scratch, _instance, _stored_roles, _midnight, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="migrtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^git = true', 'git = false', toml, count=1); assert n == 1        # the publisher never commits in a test
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the migration, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/g", "store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "team-other", "home-gone")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -88,17 +79,17 @@ OLDEST = now0 - 10 * DAY
 item(1, needs=["decision"], ask="Decide: a thing · Recommend: yes · Stakes: low · By: soon", next="Oliver: decide the thing", subject="[home] your call")
 item(2, needs=[BACK], subject="[home] doing")
 item(3, needs=[BACK], subject="[home] a builder in needs")
-item(4, needs=["external"], party="CI", chase=day(5), subject="[home] outside, an anchor scoped to it", next="home-front: watch the PR")
-item(5, needs=["external"], party="Acme legal", chase=day(3), subject="[home] outside, Oliver's relay", next="home-front: ask Acme")
-item(6, after=["g2"], chase=day(6), subject="[home] blocked on g2")
+item(4, needs=["external"], wait_event="CI", ask_by=day(5), subject="[home] outside, an anchor scoped to it", next="home-front: watch the PR")
+item(5, needs=["external"], wait_event="Acme legal", ask_by=day(3), subject="[home] outside, Oliver's relay", next="home-front: ask Acme")
+item(6, after=["g2"], ask_by=day(6), subject="[home] blocked on g2")
 item(7, hold=True, hold_set={"at": OLDEST, "by": "home-front"}, wake=day(4), cap_ok={"wake": day(4), "quote": "park it until next week", "by": "a board answer"}, subject="[home] parked, his words recorded")
 item(8, hold=True, hold_set={"at": OLDEST, "by": "home-front"}, wake=day(9), su=now0 - 5 * DAY, subject="[home] parked, his words only in the answers",
      answers=[{"kind": "decision", "text": "park it until after the trip", "ts": OLDEST - 20, "via": "board"}])
 item(9, hold=True, hold_set={"at": OLDEST, "by": "home-front"}, wake=day(9), subject="[home] a snooze: no words, no real date")
-item(10, state="verifying", end=day(4), expected_by=day(4), proof="a log", subject="[home] verifying")
-item(11, needs=["external"], wait_kind="anchor", party="the vendor", subject="[home] outside, no anchor", next="home-front: the vendor answers on " + AURL + "x")
-item(12, needs=["external"], wait_kind="anchor", party="somebody", subject="[home] outside, nothing stated")
-item(13, needs=["external"], party="Bob", subject="[home] outside, a relay with no end", next="home-front: ask Bob")
+item(10, state="verifying", wake=day(4), wait_basis={"text": "a log", "wake": day(4), "by": "home-front", "at": OLDEST}, subject="[home] verifying")
+item(11, needs=["external"], wait_kind="anchor", wait_event="the vendor", subject="[home] outside, no anchor", next="home-front: the vendor answers on " + AURL + "x")
+item(12, needs=["external"], wait_kind="anchor", wait_event="somebody", subject="[home] outside, nothing stated")
+item(13, needs=["external"], wait_event="Bob", subject="[home] outside, a relay with no end", next="home-front: ask Bob")
 item(30, after=["g31"], subject="[home] blocked on g31, which has an expected-by")
 item(31, needs=[BACK], expected_by=day(3), subject="[home] the item g30 waits after")
 item(32, after=["g33"], subject="[home] blocked on g33, which has no expected-by")
@@ -107,9 +98,9 @@ item(34, after=["g35"], subject="[home] blocked on g35, whose expected-by is pas
 item(35, needs=[BACK], expected_by=day(-4), subject="[home] the item g34 waits after")
 item(36, needs=["external"], subject="[home] outside: no party, no end", next="home-front: ask around")
 item(38, needs=["home-nobody"], subject="[home] doing, its builder is gone")
-item(40, needs=["external"], party="the broker", chase=day(4), subject="[home] a relay, its hand-off record names the last mover",
+item(40, needs=["external"], wait_event="the broker", ask_by=day(4), subject="[home] a relay, its hand-off record names the last mover",
      handoff={"to": BACK, "to_id": UB, "from": "home-front", "at": now0 - 6 * DAY, "delivered_at": now0 - 6 * DAY, "taken_at": now0 - 6 * DAY})
-item(41, owner="home-nobody", needs=["external"], party="the notary", chase=day(4), subject="[home] a relay, nobody on its record can move it")
+item(41, owner="home-nobody", needs=["external"], wait_event="the notary", ask_by=day(4), subject="[home] a relay, nobody on its record can move it")
 item(14, needs=[BACK], subject="[home] a next line with no name", next="team-back: do the thing\ncheck the output")
 item(15, needs=["home-nobody"], subject="[home] its mover is gone")
 item(16, needs=[BACK], subject="[home] a wait hidden in next", next="team-back: waiting for the vendor's reply until " + day(6))
@@ -153,18 +144,17 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import wakes as wakes_svc, watching as watching_svc
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 from stackshot.tools import migrate_model as MM
 OLIVER = model.item_person().name
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 SENT: list[tuple[str, str, str, str]] = []
 FAIL_PUSH = [False]
 def _tell(gid, owner, note, tag="wake", result=None):
     if result is not None: result.update(ok=not FAIL_PUSH[0], why="push said: failed — session gone" if FAIL_PUSH[0] else "")
     if not FAIL_PUSH[0]: SENT.append((gid, owner, note, tag))
-telling.tell_woken = _tell
+_env.notices(_tell)
 CFG = _cfg.CFG.setdefault("model", {})
 def cfg(**kw):
     for k, v in kw.items(): CFG[k] = v
@@ -223,9 +213,9 @@ check("plan: blocked → a wait on another item's close", "board#6" in find("blo
 check("plan: parked and verifying → a wait on a time", "board#7" in find("parked → waiting on a time") and "board#10" in find("verifying → waiting on a time"), tr)
 w = {M.shown(x.gid): x for x in plan1.writes}
 check("plan: alive items store their mover; a your-call item stores Oliver (no `then` is made up from the creator)", w["board#2"].set.get("mover") == BACK and w["board#1"].set.get("mover") == OLIVER, (w["board#2"].set, w["board#1"].set))
-check("plan: a waiting item stores its kind and its post-wake mover (a relay's is the last agent that moved it, else its owner: never Oliver), the anchor scoped to it, the party as the event, the ask-by from its chase day",
-      w["board#4"].set.get("wait_kind") == "anchor" and w["board#4"].set.get("wait_anchor") == AURL and w["board#4"].set.get("wait_event") == "CI"
-      and w["board#5"].set.get("wait_kind") == "relay" and w["board#5"].set.get("mover") == UF and w["board#5"].set.get("ask_by") == day(3) and w["board#5"].set.get("wait_event") == "Acme legal"
+check("plan: a waiting item stores its kind and its post-wake mover (a relay's is the last agent that moved it, else its owner: never Oliver), the anchor scoped to it, its stored event and ask-by kept",
+      w["board#4"].set.get("wait_kind") == "anchor" and w["board#4"].set.get("wait_anchor") == AURL and "wait_event" not in w["board#4"].set
+      and w["board#5"].set.get("wait_kind") == "relay" and w["board#5"].set.get("mover") == UF and not {"ask_by", "wait_event"} & set(w["board#5"].set)
       and w["board#6"].set.get("wait_kind") == "item" and w["board#7"].set.get("wait_kind") == "time", {k: w[k].set for k in ("board#4", "board#5", "board#6", "board#7")})
 rd_ = {(r.kind, M.shown(r.gid)) for r in plan1.residue}
 check("plan: a wait with no input (an anchor wait with no anchor) and one with no end are listed, and the cold call is asked to read them",
@@ -267,7 +257,7 @@ w2 = {M.shown(x.gid): x for x in plan.writes}
 check("reads: a confident read sets the wait (an anchor wait with no anchor → anchor and end set)", w2["board#11"].set.get("wait_anchor") == AURL + "x" and w2["board#11"].set.get("ask_by") == iso(7), w2.get("board#11"))
 check("reads: a read that is not confident is listed with its confidence, never set", ("wait_input", "board#12") in {(r.kind, M.shown(r.gid)) for r in plan.residue} and "wait_anchor" not in w2.get("board#12", M.Write("g12", "")).set
       and any(p["item"] == "board#12" and not p["applied"] for p in plan.proposals), plan.proposals)
-check("reads: a read that finds no wait leaves the item with the default backstop (a relay with its party and no end: 14 days from the pass)", w2["board#13"].set.get("ask_by") == iso(14) and ("default_end", "board#13") in {(r.kind, M.shown(r.gid)) for r in plan.residue}, w2.get("board#13"))
+check("reads: a read that finds no wait leaves the item with the default backstop (a relay with its event and no end: 14 days from the pass)", w2["board#13"].set.get("ask_by") == iso(14) and ("default_end", "board#13") in {(r.kind, M.shown(r.gid)) for r in plan.residue}, w2.get("board#13"))
 check("reads: a confident time wait read from next is set with its hold, wake, basis and the post-wake mover (a hidden wait made explicit)", w2["board#16"].set.get("wait_kind") == "time" and w2["board#16"].set.get("hold") is True
       and w2["board#16"].set.get("wake") == iso(6) and w2["board#16"].set.get("mover") == BACK and w2["board#16"].set.get("wait_basis"), w2.get("board#16"))
 check("reads: an unsure (medium) read of a hidden wait is listed, not set", "wait_kind" not in w2.get("board#17", M.Write("g17", "")).set and ("hidden_wait", "board#17") in {(r.kind, M.shown(r.gid)) for r in plan.residue}, plan.residue)
@@ -368,7 +358,7 @@ import html as _html
 exp3 = (datetime.date.fromisoformat(day(3)) + datetime.timedelta(days=2)).isoformat()
 check("backstop: an item wait gets the latest expected-by of what it waits after plus two days", w2["board#30"].set.get("ask_by") == exp3, w2.get("board#30"))
 check("backstop: …else 14 days from the pass; an expected-by already past is no expected-by", w2["board#32"].set.get("ask_by") == iso(14) and w2["board#34"].set.get("ask_by") == iso(14), (w2.get("board#32"), w2.get("board#34")))
-check("backstop: a relay wait gets 14 days from the pass", w2["board#13"].set.get("ask_by") == iso(14) and w2["board#5"].set.get("ask_by") == day(3), None)
+check("backstop: a relay wait gets 14 days from the pass", w2["board#13"].set.get("ask_by") == iso(14) and "ask_by" not in w2["board#5"].set, None)
 dflt = {M.shown(r.gid): r for r in plan.residue if r.kind == "default_end"}
 check("backstop: each stored default is listed as one for its owner to replace, with the field", {"board#30", "board#32", "board#34", "board#13"} <= set(dflt) and all(r.fields == ("ask_by",) and r.default and not r.hand for r in dflt.values())
       and dflt["board#30"].default == exp3, dflt)
@@ -717,7 +707,17 @@ class OrderApp:
 try: MM.apply_writes(OrderApp(), plan.writes[:1], lambda res: [{"item": "board#36", "kind": "no_end", "fields": ["ask_by"]}], before_end=lambda pid, rows: order.append(("rows", pid, len(rows))))
 except RuntimeError: pass
 check("H3: the rows are written down before the end is called, even when the pass stops on an error", order == ["begin", "apply", ("rows", "20260101-000000-abcdef", 1), "end"], order)
-check("send-wake: it is a mode of its own (`--send-wake <dir>`), and a pass's end only keeps the texts", "--send-wake" in pathlib.Path(STACK, "stackshot/tools/migrate_model.py").read_text() and "none sent" in pathlib.Path(STACK, "stackshot/service/migrations.py").read_text(), None)
+_woken = []; _real_wake = MM.send_wake
+MM.send_wake = lambda folder, sender, note: _woken.append((folder, sender, note)) or 0
+try:
+    MM.main(["--send-wake", str(T / "wake-dir"), "--sender", SND, "--note", "a note"])
+    try:
+        with contextlib.redirect_stderr(io.StringIO()): MM.main(["--apply", "--send-wake", str(T / "wake-dir"), "--sender", SND]); _both = None
+    except SystemExit as e:
+        _both = e.code
+finally:
+    MM.send_wake = _real_wake
+check("send-wake: it is a mode of its own (`--send-wake <dir>`), not to be given with --apply", _woken == [(T / "wake-dir", SND, "a note")] and _both == 2, (_woken, _both))
 # H4: a row that asks for the post-wake mover is dropped once the item has one
 item(99, needs=[BACK], owner=UB, wait_kind="relay", wait_event="the notary", subject="[home] no post-wake mover yet")
 item(19, needs=[BACK], owner=UB, wait_kind="relay", wait_event="the notary", mover=BACK, subject="[home] a post-wake mover set")

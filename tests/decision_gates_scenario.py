@@ -91,6 +91,7 @@ store, no network, no server socket.
 
     tests/run-suite decision_gates        -> exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time, datetime as dt
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
@@ -101,15 +102,8 @@ def _boot(prefix, dirs, tweak=None):
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     if tweak: toml = tweak(toml, tmp)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)   # never the host's sala store (session links off)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in dirs: (T / d).mkdir(parents=True)
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -207,7 +201,7 @@ def part_lettered_alternatives():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     DESC = "- Goal: The side panel's left line\n- It lives in the board's stylesheet\n- Done when the line is picked"
     ASKB = lambda decide, rec="yes": f"Decide: {decide} · Recommend: {rec} · Stakes: the panel looks different · By: no date"
     LABELS = [{"label": "Full height", "line": "Full height, as now.", "recommended": True}, {"label": "Below cards", "line": "Starts below the cards.", "recommended": False}]
@@ -407,6 +401,7 @@ def part_option_label_letter():
     from stackshot.model import cold_call as _cc
     check("the cold call's rubric says a label is a name with no letter in front", "A label is a name with no letter in front" in _cc.RUBRIC, _cc.RUBRIC[-300:])
     check("the cold call's rubric teaches the same By as the create tool: a real date from outside, never a buffer, else `By: no date`", "never a buffer you made up; with none, write" in _cc.RUBRIC and "By: no date" in _cc.RUBRIC and "<a date or" not in _cc.RUBRIC, _cc.RUBRIC[-900:])
+    check("the cold call's rubric says an option says what happens, leaves the owner unnamed as its subject and names an account by its service and sign-in", "An option says what happens" in _cc.RUBRIC and "service and sign-in" in _cc.RUBRIC, _cc.RUBRIC[-900:])
     check("…and the stall call, which never asks, is unchanged","A label is a name" not in _cc.STALL_RUBRIC)
     return ran, fails
 
@@ -414,7 +409,7 @@ def part_option_label_letter():
 
 # ================================================================ part decision_stance
 def part_decision_stance():
-    import json, os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, pathlib, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(prefix="stance-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -438,7 +433,7 @@ def part_decision_stance():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.service import writes
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -543,11 +538,8 @@ def part_decision_stance():
             passes(f"5 watcher: {what} without its options is still the watcher's own and passes", lambda m2=m2: _dg._gate_recommend_stance(m2))
         ask, opts = watching_svc.watch_ask("a1", {}, "its wait ended")
         passes("5 post-wake: the question the server builds (two options) passes", lambda: _dg._gate_recommend_stance({"needs": ["decision"], "ask": ask, "options": opts}))
-        writes.QUESTION.on = True
-        try:
+        with writes.question_write():
             out = passes("5 question route: a script's question with a Recommend that is no yes or no still files an item", lambda: mk(ask=ASK(GUEST, "none, your call")))
-        finally:
-            writes.QUESTION.on = False
         check("5 question route: …it is stored", stored(out), out)
         refused_nc("5 question route: …while the same ask through the create tool is refused", lambda: mk(ask=ASK(GUEST, "none, your call")), *STANCE[:4])
 
@@ -560,7 +552,8 @@ def part_decision_stance():
               and ar.recommend_not_stance({"ask": ASK(GUEST, "yes")}) == "" and ar.recommend_not_stance({"ask": "which guest? Elena"}) == "" and ar.recommend_not_stance({}) == "", "")
 
         # ================================================================ 7. the tool text
-        snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+        from stackshot.web import snapshot_dir
+        snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
         for tool in ("create", "update"):
             d = snap[tool]["description"]
             check(f"7 text: {tool} says a decision with no options whose Recommend is no yes or no is refused, and the two ways out",
@@ -573,7 +566,7 @@ def part_decision_stance():
 
 # ================================================================ part open_question_ask
 def part_open_question_ask():
-    import json, os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, pathlib, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(hub=True, prefix="openq-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -599,7 +592,7 @@ def part_open_question_ask():
     from stackshot.service import telling
     from stackshot.service import writes
     from stackshot.web.ui import render as r2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -725,16 +718,14 @@ def part_open_question_ask():
     check("4 cold call: the answer's own validation is unchanged: an ask and two to six options", ok is not None and not why, (ok, why))
 
     # a script's question (client.py post question) is never lost on its wording: the marker the question route sets skips the open-question gate
-    writes.QUESTION.on = True
-    try:
+    with writes.question_write():
         out = passes("4 question route: an open question with no options still files an item", lambda: mk(ask=OPEN("which layout to ship", "none, your call")))
-    finally:
-        writes.QUESTION.on = False
     check("4 question route: …it is stored", bool(re.match(r"created \w\d+", out or "")), out)
     refused_nc("4 question route: …while the same ask through the create tool is refused", lambda: mk(ask=OPEN("which layout to ship", "none, your call")), *OQ)
 
     # ================================================================ 5. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
         check(f"5 text: {tool} says a Decide part opening with what, which, how, who, when, where or why is refused with no options, and what to do", "whose Decide part opens with what, which, how, who, when, where or why is refused" in d
@@ -763,7 +754,7 @@ def part_own_step_decision():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     O = _own_members.first_name()
     DESC = "- Goal: The release of the fruit sorter\n- It lives in the sorter repo\n- Done when the release is out"
     YESNO = [{"label": "Yes", "line": "The step is done.", "recommended": True}, {"label": "No", "line": "The step is not done yet.", "recommended": False}]
@@ -951,7 +942,7 @@ def part_decision_mockup():
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import telling
     from stackshot.web.ui import render as r2
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -1166,7 +1157,8 @@ def part_decision_mockup():
         else: cfgc.pop("mockup_hosts", None)
 
     # ================================================================ 3. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
         check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page or a /mockup/<n> page of the fleet tool's web UI, host set in the instance config) puts [mockup]" in d and "A canvas of the board itself is never a link in the ask, an option or a step" in d, d[:200])

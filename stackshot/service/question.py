@@ -2,7 +2,7 @@
 
 `_question` files one open item on a project for the owner, under the project's front agent, written by a script on a machine; it goes through the create tool's own code (service/create.py), so the subject's length,
 the ask's form, the options, the page-debt rules and the GitHub mirror all apply. `_question_text` turns the script's text into the item's `- ` bullets. `_QUESTION_LOCK` makes the look in the request map and the write
-one step. The write sets the QUESTION flag of service/writes.py for its duration (the guard on alarming words does not judge a script's text), and the terminal prompt and the job gap use the same flag.
+one step. The write carries the `question` mark of service/writes.py for its duration (the guard on alarming words does not judge a script's text), and the terminal prompt and the job gap use the same flag.
 
 A service module: it reads the project record and the store and writes through `create_item`. The route that calls it (`_client_post`) is the surface's.
 
@@ -14,6 +14,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.anchors import anchors as _anc
 from stackshot.fleet import sessions_registry as _sr
@@ -21,7 +22,6 @@ from stackshot.github import ghsync as _gh
 from stackshot.core import members as _members
 from stackshot.model import bullet_text as _bt
 from stackshot.model import member_gates as _mg
-from stackshot.model import owner_steps as _os
 from stackshot.model.field_gates import _bullets_on, _close_reason_max, _description_limits, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -33,6 +33,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 
 _QUESTION_LOCK = threading.Lock()
@@ -118,15 +119,12 @@ def _question(machine: str, body: dict[str, Any], written: str = "") -> tuple[in
         return 400, {"error": why}
     try:
         with _QUESTION_LOCK:       # the check of the request map and the write are one step, so two calls with one triple file one item
-            _writes.QUESTION.on = True
-            try:
+            with _writes.question_write():
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
-                member = (_mg.named_in(_os.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
+                member = (_forms.named_in(_forms.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
                 gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=then, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
                                            by=f"{written} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
-            finally:
-                _writes.QUESTION.on = False
-        meta = _svcstore._load(gid).get("metadata") or {}
+        meta = meta_of(_svcstore._load(gid))
     except ToolError as e:
         return 400, {"error": str(e)}
     return 200, {"item": _gh.shown(gid), "project": str(meta.get("project") or key), "owner": _sr._session_label(str(meta.get("owner") or "")) or keeper,
@@ -159,17 +157,14 @@ def _question_close(machine: str, body: dict[str, Any], written: str = "") -> tu
             gid = _gh.resolve(_create_svc._requests().get(f"question\x1f{machine}\x1f{sender}\x1f{rid}") or "")
             if not gid:
                 return 200, {"item": "", "closed": False, "note": "no question for that token; nothing closed"}
-            if not _svcstore._path(gid).exists() or _svcstore._load(gid).get("status") != "open":      # removed, or closed by anyone
+            if not _svcstore._path(gid).exists() or not is_open(_svcstore._load(gid)):      # removed, or closed by anyone
                 return 200, {"item": _gh.shown(gid), "closed": False, "note": f"{_gh.shown(gid)} already closed"}
             moot = reason.lower().startswith("moot")
             reason = reason or _CLOSE_REASON_DEFAULT
             text = _terminal._terminal_bullets(f"{'Dropped' if moot else 'Closed'} by {written or sender} (a script on {machine}): {reason}")
-            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True      # a script's write: no alarm-word judgement, no session told
-            try:
+            with _writes.script_write():      # a script's write: no alarm-word judgement, no session told
                 with _writes.close_write():
                     _update_svc._update(gid, outcome_text=text, status="completed", outcome="dropped" if moot else "done", reason=reason, sender=f"{written or sender} (a script on {machine})")
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
     return 200, {"item": _gh.shown(gid), "closed": True, "note": f"{_gh.shown(gid)} closed"}

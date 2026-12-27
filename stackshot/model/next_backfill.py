@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.model import line_forms as _forms
 from stackshot.model import member_gates as _mgates
 from stackshot.model import owner_steps as _hs
 from stackshot.model import model as _model
@@ -30,7 +31,7 @@ def _base(rec: dict[str, Any]) -> str:
     step = _steps.clean(rec.get("step"))
     if step:
         return step
-    return _hs.decide_of(rec.get("ask")) or NONE_TEXT
+    return _forms.decide_of(rec.get("ask")) or NONE_TEXT
 
 
 def _stem(text: Any) -> str:
@@ -53,7 +54,8 @@ def audit(meta: dict[str, Any] | None, status: str = "open", keeper: str = "") -
     his = [s for s in cl if s["status"] == _steps.DONE and _hs.is_named(s["text"])]
     add: list[dict[str, Any]] = []
     have: list[dict[str, Any]] = []
-    recs = [r for r in (m.get("answers") if isinstance(m.get("answers"), list) else []) if isinstance(r, dict) and r.get("kind") == "decision"]
+    answers = m.get("answers")
+    recs = [r for r in (answers if isinstance(answers, list) else []) if isinstance(r, dict) and r.get("kind") == "decision"]
     for rec in sorted(recs, key=lambda r: float(r.get("ts") or 0)):
         try:
             ts = float(rec.get("ts") or 0)

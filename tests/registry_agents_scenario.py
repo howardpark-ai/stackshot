@@ -62,7 +62,7 @@ os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
 os.environ["HOME"] = str(T / "home")
 
 from stackshot.registry import db as rdb, store
-from stackshot.tools import backfill_step_proof, compare_pair_reads, registry_agents_backfill as bf
+from stackshot.tools import compare_pair_reads, scratch_config, registry_agents_backfill as bf
 
 def board(name):
     """A board folder with its own config, store and state."""
@@ -386,7 +386,7 @@ try:
     newer = with_agents(HOME_RECORD, BETA, {"beta-helper": {}, "beta-new": {}})
     live = CONFIG.read_text(encoding="utf-8")
     scratch = T / "scratch.toml"
-    for label, text in (("backfill_step_proof.throwaway_config", backfill_step_proof.throwaway_config(live, T / "scratch", HOME_STORE)),
+    for label, text in (("scratch_config.throwaway_config", scratch_config.throwaway_config(live, T / "scratch", HOME_STORE)),
                         ("compare_pair_reads.scratch_config", compare_pair_reads.scratch_config(live, T / "scratch"))):
         scratch.write_text(text, encoding="utf-8")
         rc, _took, err = save(scratch, newer)

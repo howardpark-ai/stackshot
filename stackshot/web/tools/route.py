@@ -15,6 +15,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _session_id
 from stackshot.web.publish import _publish
 from stackshot.web.tools.text import _lead, load_text, _CHANGES
+from stackshot.model.item import meta_of
 
 _T = load_text("route")
 
@@ -27,7 +28,7 @@ def _route_released(rel: list[str]) -> str:
     held, turned = [], []
     for g in rel:
         try:
-            w = (_load(g).get("metadata") or {}).get("woke")
+            w = meta_of(_load(g)).get("woke")
         except Exception:  # noqa: BLE001
             w = None
         if isinstance(w, dict) and time.time() - float(w.get("at") or 0) < 120:
@@ -45,7 +46,7 @@ def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str
     try:
         project, n = _routing.rule(notice, ruling, to, reason, by=_session_label(_session_id(sender)) if sender.strip() else "", member=member)
     except KeyError:
-        raise ToolError(f"Refused: no notice {notice!r} in the routing log — the id is the last word of the notice you received (\"notice a1b2c3\")")
+        raise ToolError(f"Refused: no notice {notice!r} in the routing log — the id is the last word of the notice you received (\"notice a1b2c3d4e5f6\")")
     except ValueError as e:
         raise ToolError(f"Refused: {e}")
     wakes = _router.person_wakes(n) or (_router.person_wakes(n, True) and _router._anchor_busy(project, n, _router.Context()))      # a person's message wakes an item that waits on its anchor on any ruling, a bare laugh or ack only where an open item hangs on the anchor
@@ -58,7 +59,7 @@ def _route(notice: str, ruling: str, to: str = "", reason: str = "", sender: str
 def _check_target(notice: str, to: str) -> None:
     """ToolError when `to` is neither one of this board's own sessions nor an agent that serves the notice's project. An unknown notice is left to `_route` to refuse."""
     hit = _routing.find(notice)
-    if hit is None or _scope.own(to) or to.casefold() in {a.casefold() for a in _router_live.agents_serving(hit[0])}:
+    if hit is None or _scope.own(to) or (_scope.reach(_scope.CALLER.get()) is None and to.casefold() in {a.casefold() for a in _router_live.agents_serving(hit[0])}):
         return
     raise ToolError(f"Refused: {to} is no agent of this board — to=<the session name of an agent of {hit[0]}>")
 
@@ -79,8 +80,10 @@ def stackshot_route(notice: str, ruling: str, to: str = "", reason: str = "", se
     who = _oauth._who()
     member = ""
     if _scope.restricted(who):      # an admin rules any notice, to any target
+        if _scope.held_member(who) and (to.strip() or ruling.strip().lower() == "passed"):      # passing a notice on starts a turn in the session named
+            raise ToolError("Refused: a member passes no notice to a session. Put it on a board item instead: the one it concerns, or a new one.")
         _check_ruler(who, notice)
-        if to.strip():
+        if to.strip():      # an admin on a held connection: to this board's own alone
             _check_target(notice, to.strip())
         p = _scope.person(who)
         member = p.name if p else who

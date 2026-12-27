@@ -20,27 +20,21 @@ names no machine (no fallback to the bash_host or PowerShell), and its link stil
   8  link counts: three numbered steps with a command each -> 3 links; one step with two top-level fenced blocks and prose between -> 1; a text part then a fenced part -> 1; the same on the home row
   9  a shell_url with an owner_shell other than sala-shell: exactly one config note says it only applies with sala-shell
   10 another address for the Shell in a write's text is rewritten to shell_url, with a note and a log line; a session's own page and a member's words stand
+  11 the line that names the place is in the reader's language
 
     tests/run-suite shell_link        → exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="shelllink-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, person=True)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 OWNER = "00000000-0000-4000-8000-000000000001"
 AGENT = "00000000-0000-4000-8000-000000000002"
@@ -93,6 +87,7 @@ from stackshot.service import create as CS, shell_links as SL, update as US
 from stackshot.service.store import _path
 from stackshot.core import config as C
 from stackshot.model import step_commands as SC
+from stackshot.web import i18n as I18N
 
 STEPS = C.CFG["steps"]; WAS = dict(STEPS)         # the setting is read where it is used: a section flips it in the running config and the end puts it back
 def conf(owner_shell, bash_host="example-host", shell_url=None):
@@ -395,6 +390,21 @@ try:
     check("10 create saves no other address, says so in the reply and logs it", bad not in stored and SHELL in stored and "Shell link:" in reply and "shell link: create_item (new item): brief:" in err.getvalue(), (reply, err.getvalue()))
     stored = json.dumps(store(gid))
     check("10 update saves no other address, says so in the reply and logs it", f"type it at {SHELL}" in stored and bad not in stored and "Shell link:" in upd and f"shell link: update_unlocked {gid}: next:" in err.getvalue(), (upd, err.getvalue()))
+
+    # ---- 11: the line is in the reader's language (the test language: an ASCII wrap of the English)
+    loc = T / "locales"; loc.mkdir()
+    (loc / "ko.json").write_text(json.dumps({"home.place_type_at": "[x:type {host}]", "home.place_runs_on": "[x:runs {host}]", "home.place_powershell": "[x:powershell]"}), encoding="utf-8")
+    had_ui = C.CFG.get("ui")
+    C.CFG["ui"] = {**(had_ui or {}), "locale_dir": str(loc)}
+    try:
+        for mode, cmd, context, want in (("sala-shell", "uptime -p", "", "[x:runs example-host]"), ("sala-shell", "uptime -p", "Type at host-a: then", "[x:type host-a]"),
+                                         ("powershell", "uptime -p", "", "[x:powershell]"), ("powershell", "ssh host-a uptime", "", "[x:runs host-a]")):
+            conf(mode)
+            with I18N.use("ko"):
+                box = ui_render._cmd_block(cmd, context=context)
+            check(f"11 {mode} {cmd!r} {context!r}: the line is in the reader's language", f"<span>{want}</span>" in box, box[:200])
+    finally:
+        C.CFG.pop("ui", None) if had_ui is None else C.CFG.__setitem__("ui", had_ui)
 finally:
     STEPS.clear(); STEPS.update(WAS)
 

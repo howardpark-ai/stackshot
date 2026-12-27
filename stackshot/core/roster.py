@@ -12,8 +12,7 @@ The data shape:
                 "user"     a front agent on some project: the one a person talks to
                 "project"  every other agent: background on every project it is listed on
     front       the agent is front on at least one project (front over back, as anchors.session_roles keeps one role per name)
-    roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from the stored `role` of the record's agent entry (`front`, `lead` or `builder`, written by the record's own verbs and the
-                one-time migration, tools/roles_migrate.py); an agent with no stored role has none and lead_of and builder_of pass over it. `lead_of` answers the stored `lead`, else the stored `builder` (a project's lead is its builder: the old lookups named one agent for both); the entry's roles stay as stored. They are never derived from mandate wording or from the order of the map
+    roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from the stored `role` of the record's agent entry (`front`, `lead` or `builder`, written by the record's own verbs); an agent with no stored role has none and lead_of and builder_of pass over it. `lead_of` answers the stored `lead`, else the stored `builder` (a project's lead is its builder: the old lookups named one agent for both); the entry's roles stay as stored. They are never derived from mandate wording or from the order of the map
 
 Drift kinds (each line names the agent, the board and what differs):
 
@@ -25,7 +24,7 @@ Membership rule (the one project_registry._overlay lays on the page rows, so the
 
 Project-less rule: an agent with a board and no project is in no list above; the caller hands its name in (`loose`) and it gets an entry on this board: background, on no project.
 
-Board-membership rule: the agent the board's record names as its front (`fields["front"]`, core/board_fields.py) is a member of the board whatever the lists say: with no list naming it anywhere it gets an entry of its own: front, a user agent, on no project.
+Board-membership rule: the agent the board's record names as its front (`fields["front"]`, core/board_fields.py) is a member of the board whatever the lists say: with no list naming it anywhere it gets an entry of its own: front, a user agent, on no project. The one it names as that front's back agent (`fields["back"]`) is a member the same way: with no list naming it, background (kind `project`), on no project.
 
 A record entry whose status is archived, and the page of one, is left out.
 Page-key rule (`Roster.projects`): the roster lists every non-retired page key of the page registry it is given, sub-pages and agentless pages included, each with exactly one board: the board that holds the live (not retired) record of the key's top-level
@@ -285,8 +284,10 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         else:
             projects[key] = (claimed.get(key) or claimed.get(top) or board, "")
 
-    if named and named not in acc:                        # the board's record names a front agent no list names: it is a member of the board all the same, on no project yet
-        acc[named] = _Acc()
+    behind = str((fields or {}).get("back") or "")
+    for n in (named, behind):                             # the board's record names a front or a back agent no list names: it is a member of the board all the same, on no project
+        if n and n not in acc:
+            acc[n] = _Acc()
     have = {n.casefold() for n in acc}
     for n in loose:                                       # a name a list above holds keeps what that list says of it
         if n.casefold() not in have:

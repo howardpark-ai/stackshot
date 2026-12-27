@@ -1,4 +1,4 @@
-"""Scenario tests for the work the server keeps while files are as they were and the work it does between requests, in two parts that each run in a process of their own (formerly the suites derived_cache and idle_scan): what the passes read and parse again and again.
+"""Scenario tests for the work the server keeps while files are as they were and the work it does between requests, in three parts that each run in a process of their own (the first two formerly the suites derived_cache and idle_scan): what the passes read and parse again and again.
 
 Part `derived_cache` - what the server works out from files and keeps while they are as they were (core/filecache.py `derived`): the project registry the readers see (anchors.registry), the
 session index of the fleet (fleet.view, behind anchors.names) and the retired words (projects.retired_statuses) — fixture data, no live store, no network, no server socket.
@@ -25,30 +25,28 @@ no live store, no network).
      since (identical to the whole walk, checked against it at every step, a rename and a rewritten history included); the same HEAD asks git nothing.
   3  the page times of a brain (pages.git_times): the walk of every commit is made once per HEAD; a new commit is read on the next call.
 
-The two parts set up two different instances (a base config with a fleet of sessions; a base config with the store, the brain and a transcripts folder), and each replaces or counts module state of the code under test that the other would find changed: so each part runs in a process of its own (this file started again with `--part <name>`), exactly as the two suites did, and the parent adds their check counts.
+Part `item_reads` - the readers of the whole board (core/store.read_items, behind next_report.load_all, model_guard_report.load_all, service/items, the brief tool, anchors.items_read and render.load_dir, and the reports that only read: the holds and guard reports, the consent list, the answer times and the hand-off brief) - made-up data in a temp store.
+
+  1  the same results as each reader's own walk gave, over a board with test items, legacy items, files that cannot be read, stray names and links
+  2  two reads with no write between open no item file; a write by any process is seen at the next read; each caller gets its own objects; cached=False reads every file
+
+The three parts set up different instances (a base config with a fleet of sessions; a base config with the store, the brain and a transcripts folder), and each replaces or counts module state of the code under test that another would find changed: so each part runs in a process of its own (this file started again with `--part <name>`), exactly as the two suites did, and the parent adds their check counts.
 
     tests/run-suite derived_cache        -> exit 0 / 1"""
 import os, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-PARTS = ("derived_cache", "idle_scan")
+PARTS = ("derived_cache", "idle_scan", "item_reads")
 
 
 # ================================================================ part derived_cache: what the server works out from files and keeps while they are as they were
 def part_derived_cache():
-    import contextlib, copy, json, os, re, sys, pathlib, time, logging
+    import contextlib, copy, json, os, sys, pathlib, time, logging
     from unittest import mock
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="derivedcache-"); T = pathlib.Path(tmp)
     PID = {n: "prj_" + format(n, "08x") for n in range(1, 5)}      # the permanent project ids, in the form the code requires, made here
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), rulebook=False)
     for d in ("store", "fleet/a", "state/demo", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True}}))
 
@@ -374,7 +372,7 @@ def part_idle_scan():
         N_CLOSED, OPEN = 60, (1, 2, 3, 4)
         for i in OPEN: item_file(i, "open")
         for i in range(10, 10 + N_CLOSED): item_file(i, "completed")
-        item_file(9, "on_hold")                                                    # an old stored form of a hold: read as an open item
+        item_file(9, "open", hold=True)                                            # a held item is an open one
         scans = {
             "anchor_pass": lambda: wakes.anchor_pass(),
             "sent_match._views": lambda: sent_match._views(),
@@ -528,11 +526,287 @@ def part_idle_scan():
 
     return ran, fails
 
+# ================================================================ part item_reads: every reader of the whole board gets the items through one cached reader, with the results it had before
+def part_item_reads():
+    import json, logging, os, pathlib, re, sys, time
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="itemreads-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    toml, n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert n == 1
+    for key, val in (("repo", f"{tmp}/store"), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/store/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    for d in ("store/a", "store/b", "store/g", "store/xx", "store/1", "fleet", "state", "brain/projects"): (T / d).mkdir(parents=True)
+    (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}")
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:300]}" if got is not None else ""))
+
+    def put(ref, status="open", **meta):
+        p = T / "store" / ref[0] / f"{ref[1:]}.json"
+        tmpf = p.with_name(f".{p.name}.new")
+        tmpf.write_text(json.dumps({"id": ref[1:], "subject": f"item {ref}", "status": status, "metadata": {"project": "projects/alpha", **meta}}), encoding="utf-8")
+        os.replace(tmpf, p)
+    put("a1"); put("a2", needs="decision", agent="alpha-main"); put("a3", hold=True); put("a4", "completed", outcome="done"); put("a10")
+    put("a11", test=True); put("a12", test="true"); put("b7"); put("g3", "completed")
+    (T / "store/a/13.json").write_text("{"); (T / "store/a/14.json").write_bytes(b'{"subject": "\xff"}'); (T / "store/a/15.json").write_text("[1]"); (T / "store/a/16.json").write_text("null")
+    (T / "store/a/9.json").mkdir()
+    (T / "elsewhere.json").write_text(json.dumps({"id": "17", "subject": "linked", "status": "open", "metadata": {}})); (T / "store/a/17.json").symlink_to(T / "elsewhere.json")
+    for stray in ("store/a/notes.json", "store/a/.8.json", "store/a/.1.json.tmp", "store/xx/1.json", "store/1/1.json"): (T / stray).write_text('{"status": "open"}')
+
+    try:
+        from stackshot.core import store as CS
+        from stackshot.model import item_project as _ip
+        from stackshot.service.store import _legacy_needs
+        from stackshot.tools import next_report as NR
+        from stackshot.tools import model_guard_report as MG
+
+        def old_load_all(skipped=None, test=False):      # the walk the audit's and the reports' loaders made before the shared reader, as it was
+            out = {}
+            for p in sorted((T / "store").glob("*/*.json")):
+                gid = p.parent.name + p.stem
+                if not re.fullmatch(r"[a-z]\d+", gid):
+                    continue
+                try:
+                    d = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    if skipped is not None: skipped.append(p)
+                    continue
+                if isinstance(d, dict):
+                    if test or not CS.is_test(d): out[gid] = d
+                elif skipped is not None: skipped.append(p)
+            return out
+
+        def old_open():      # the scan the client reads made before, as it was
+            out = []
+            for gid, p in CS._item_files():
+                try:
+                    with open(p, encoding="utf-8") as f: it = json.load(f)
+                except Exception:
+                    continue
+                if not isinstance(it, dict): continue
+                _legacy_needs(it); _ip.read_through(it)
+                if it.get("status") == "open": out.append((gid, p, it))
+            return out
+
+        def same(name):
+            want_skip, got_skip = [], []
+            want, got = old_load_all(want_skip), NR.load_all(None, got_skip)
+            check(f"{name}: next_report.load_all gives the old walk's items, in its order", got == want and list(got) == list(want), (list(got), list(want)))
+            check(f"{name}: the files it could not read are the old walk's, in its order", got_skip == want_skip, got_skip)
+            want, got = old_load_all(test=True), MG.load_all()
+            check(f"{name}: model_guard_report.load_all gives the old walk's items, test items included", got == want and list(got) == list(want), (list(got), list(want)))
+
+        same("a first read")
+        check("the board holds what the walk has to pass over", list(old_load_all()) == ["a1", "a10", "a12", "a17", "a2", "a3", "a4", "b7", "g3"], list(old_load_all()))
+        from stackshot.service import items as SI
+        check("open_items gives the old scan's open items with their paths, in the store's order", SI.open_items() == old_open(), [g for g, _p, _i in SI.open_items()])
+        check("…a held item of the retired status is open and held", [i["metadata"].get("hold") for g, _p, i in SI.open_items() if g == "a3"] == [True])
+
+        opened = []; counting = [False]
+        def _hook(ev, args):
+            if counting[0] and ev == "open" and isinstance(args[0], (str, bytes)):
+                m = re.search(r"/store/([a-z])/(\d+)\.json$", os.fsdecode(args[0]))
+                if m: opened.append(m.group(1) + m.group(2))
+        sys.addaudithook(_hook)
+        def opens(fn):
+            opened.clear(); counting[0] = True
+            try: fn()
+            finally: counting[0] = False
+            return sorted(opened)
+        BAD = ["a13", "a14", "a9"]      # what cannot be read is never kept: it is tried again at each read
+        time.sleep(0.3)      # a file written less than 200 ms ago is not kept
+        NR.load_all()
+        check("two reads with no write between: the second opens no item file but the ones that cannot be read", opens(NR.load_all) == BAD, opens(NR.load_all))
+        check("…and so do the other readers of the whole board, from the same cache", opens(MG.load_all) == BAD and opens(SI.open_items) == BAD, (opens(MG.load_all), opens(SI.open_items)))
+        got = NR.load_all(); got["a1"]["subject"] = "changed by a caller"; got["a1"]["metadata"]["mover"] = "x"; SI.open_items()[0][2]["metadata"]["mover"] = "y"
+        same("after a caller changed what it got")
+
+        put("a1", mover="alpha-main"); put("a18"); (T / "store/a/10.json").unlink()
+        (T / "elsewhere.json").write_text(json.dumps({"id": "17", "subject": "linked, written again", "status": "open", "metadata": {}}))
+        check("a write between two reads is seen: the files written are the ones opened", opens(NR.load_all) == sorted(["a1", "a17", "a18", *BAD]), opens(NR.load_all))
+        same("after a replace, an add, a removal and a write through a link")
+        check("…and by the scan of the open items", SI.open_items() == old_open(), [g for g, _p, _i in SI.open_items()])
+
+        # the anchors' read of every board and the renderer's read of one letter folder
+        import glob
+        from stackshot.anchors import anchors as ANC
+        from stackshot.web import render as WR
+        from stackshot.web.ui import render as UR
+
+        def old_items_read():      # anchors.items_read as it was
+            out, failed = [], []
+            for f in glob.glob(str(ANC.STORE / "?" / "*.json")):
+                name = os.path.basename(f)
+                if name in ("machine.json", "sessions.json"): continue
+                try:
+                    with open(f, encoding="utf-8") as fh: t = json.load(fh)
+                except Exception:
+                    failed.append(f"{os.path.basename(os.path.dirname(f))}/{name}"); continue
+                if not isinstance(t, dict) or "id" not in t or CS.is_test(t): continue
+                t["gid"] = f"{os.path.basename(os.path.dirname(f))}{t['id']}"
+                out.append(t)
+            return out, sorted(failed)
+
+        def old_load_dir(d, test=False):      # web/render.load_dir as it was
+            out = {}
+            for p in sorted(glob.glob(os.path.join(d, "*.json"))):
+                if os.path.basename(p).startswith("."): continue
+                try: t = json.load(open(p, encoding="utf-8"))
+                except Exception: continue
+                if not isinstance(t, dict) or "id" not in t: continue
+                if not test and CS.is_test(t): continue
+                t["_path"] = p; out[str(t.get("id"))] = t
+            return out
+
+        (T / "store/a/machine.json").write_text("{")      # no item file: read by neither walk, and not named as unreadable
+        by_gid = lambda r: (sorted(r[0], key=lambda t: t["gid"]), r[1])
+        folder = str(T / "store/a")
+        check("anchors.items_read gives the old walk's items and unreadable files", by_gid(ANC.items_read()) == by_gid(old_items_read()) and old_items_read()[1] == ["a/13.json", "a/14.json", "a/9.json"], ANC.items_read())
+        for test in (False, True):
+            want, got = old_load_dir(folder, test), WR.load_dir(folder, test)
+            check(f"render.load_dir(test={test}) gives the old walk's items, in its order", got == want and list(got) == list(want), (list(got), list(want)))
+        check("the renderer and the page builder read a folder through one function", WR.load_dir is UR.load_dir)
+        time.sleep(0.3); ANC.items_read()
+        check("a second anchors.items_read opens no item file but the ones that cannot be read", opens(ANC.items_read) == BAD, opens(ANC.items_read))
+        check("…and so does render.load_dir", opens(lambda: WR.load_dir(folder)) == BAD, opens(lambda: WR.load_dir(folder)))
+        ANC.items_read()[0][0]["subject"] = "changed by a caller"
+        check("what a caller of items_read writes into an item no other caller sees", by_gid(ANC.items_read()) == by_gid(old_items_read()))
+        # access checks (member_sources), PR linking and the anchors tool read through this: a write must show at once, even one that keeps the inode, the size and the modification time
+        kept = T / "store/a/1.json"
+        time.sleep(0.3); ANC.items_read()
+        st, text = kept.stat(), kept.read_text()
+        kept.write_text(text.replace("changed" if "changed" in text else "alpha-main", "CHANGED" if "changed" in text else "ALPHA-MAIN", 1))
+        os.utime(kept, ns=(st.st_atime_ns, st.st_mtime_ns))
+        check("a file rewritten in place with its size and modification time unchanged is read again", kept.stat().st_size == st.st_size and by_gid(ANC.items_read()) == by_gid(old_items_read()) and kept.read_text() != text)
+        kept.write_text(text)
+        (T / "store/a/machine.json").unlink()
+
+        every = sorted(["a1", "a10", "a11", "a12", "a13", "a14", "a15", "a16", "a17", "a18", "a2", "a3", "a4", "a9", "b7", "g3"])
+        every.remove("a10")
+        time.sleep(0.3); NR.load_all()
+        check("cached=False reads every file of the board, whatever is kept", opens(lambda: NR.load_all(None, cached=False)) == every, opens(lambda: NR.load_all(None, cached=False)))
+        check("…and gives the same items", NR.load_all(None, cached=False) == old_load_all())
+        check("…and keeps nothing of its own: the next cached read opens as before", opens(NR.load_all) == BAD, opens(NR.load_all))
+
+        # the brief tool: the completed list, the waits on news and the open items in full
+        (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20)
+        from stackshot.web import server      # installs the item readers' hooks
+        from stackshot.web.tools import brief as BR
+        class _Mcp:
+            def tool(self, **_kw): return lambda f: f
+        BR.register(_Mcp(), handoff_brief=lambda: "", is_parked=lambda it: bool((it.get("metadata") or {}).get("hold")))
+        def failure(fn):
+            try: fn()
+            except Exception as e: return type(e).__name__
+            return ""
+        READS = {"the brief": BR.stackshot_brief, "the completed list": lambda: BR.stackshot_brief(completed_since="3650d")}
+        for name, fn in READS.items():
+            check(f"{name} fails over an item file it cannot read, not answering with part of the board", failure(fn) in ("JSONDecodeError", "UnicodeDecodeError", "IsADirectoryError"), failure(fn))
+        for bad in ("13", "14", "15", "16"): (T / "store/a" / f"{bad}.json").unlink()
+        (T / "store/a/9.json").rmdir()
+        now = time.time()
+        put("a4", "completed", outcome="done"); put("g3", "completed", outcome="done"); put("a18", wait_kind="relay", wait_event="news from a supplier")
+        for ref in ("a4", "g3"):
+            f = T / "store" / ref[0] / f"{ref[1:]}.json"; f.write_text(json.dumps({**json.loads(f.read_text()), "updated": now}))
+        time.sleep(0.3)
+        def listed(text): return re.findall(r"^\[?([a-z]\d+) \[open", text, re.M)
+        def rows(text): return re.findall(r"^(\S+) home ·", text, re.M)
+        first = READS["the brief"](); done = READS["the completed list"]()
+        check("the brief lists the open items in the store's order, parked ones after", listed(first) == ["a1", "a2", "a12", "a17", "a18", "b7", "a3"], listed(first))
+        check("the completed list holds the completed items", rows(done) == ["a4", BR._gh.shown("g3")], done)
+        check("the waits on news name the relay wait", "Waiting on the world (1;" in first and "a18" in first.split("Waiting on the world", 1)[1].split("\n", 2)[1], first[:600])
+        check("a second completed list opens no item file", opens(READS["the completed list"]) == [], opens(READS["the completed list"]))
+        check("a second brief opens no item file", opens(READS["the brief"]) == [], opens(READS["the brief"]))
+        put("a2", "completed", outcome="done")
+        check("an item closed between two briefs leaves the open list", "a2" not in listed(READS["the brief"]()), listed(READS["the brief"]()))
+
+        # the other reports that only read: the holds report, the guard report, the consent list, the owner's answer times and the hand-off brief
+        from types import SimpleNamespace
+        from stackshot.service import consent_list as CL, handoff as HO, project_activity as PA
+        from stackshot.web.tools import notes as NT
+        def stored():      # the walk these readers made before: every file that reads, numeric order, as stored
+            out = []
+            for gid, p in CS._item_files():
+                try: it = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, ValueError): continue
+                if isinstance(it, dict): out.append((gid, it))
+            return out
+        def read_as_load():
+            out = {}
+            for gid, it in stored():
+                _legacy_needs(it); _ip.read_through(it); out[gid] = it
+            return out
+        put("a1", answers=[{"ts": now - 50, "via": "board"}, {"ts": now - 5, "via": "mail"}], consent="x"); put("a2", "completed", answers=[{"ts": now - 20, "via": "github"}])
+        put("a3", hold=True, consent="x"); put("a10", hold=True, consent="x", handoff={"to": "alpha-main", "from": "x", "at": now}); put("g3", "completed", hold=True)
+        (T / "store/a/13.json").write_text("{"); (T / "store/a/15.json").write_text("[1]")
+        def want_answers():
+            out = {}
+            for _gid, it in stored():
+                meta = it.get("metadata")
+                t = max((a["ts"] for a in meta.get("answers") or [] if a["via"] != "mail"), default=0)
+                if t: out[_ip.project_of(meta)] = max(out.get(_ip.project_of(meta), 0), t)
+            return out
+        swapped = []
+        def swap(mod, name, value):
+            swapped.append((mod, name, getattr(mod, name))); setattr(mod, name, value)
+        drawn, me = {}, SimpleNamespace(personal_board=True, name="m")
+        try:
+            swap(CL._members, "person_of", lambda name: me)
+            swap(CL._ask, "enforce_from", lambda: 1); swap(CL._cfg, "board_kind", lambda: "shared"); swap(CL, "_anchor", lambda it: "anchor-1")
+            consent_of = lambda m: {"state": "A", "item": m["_of"], "member": "m", "condition": "c", "source": "s"} if m and m.get("_of") else None
+            swap(CL._consent, "of", consent_of)
+            for ref in ("a1", "a3", "a10", "a2"):
+                f = T / "store/a" / f"{ref[1:]}.json"; d = json.loads(f.read_text()); d["metadata"]["_of"] = ref; f.write_text(json.dumps(d))
+            want = [CL._gh.shown(g) for g, it in stored() if it.get("status") == "open" and it["metadata"].get("_of")]
+            check("the consent list holds the open items in the store's order", [r["item"] for r in CL.rows("m")] == want == [CL._gh.shown(g) for g in ("a1", "a3", "a10")], (CL.rows("m"), want))
+            check("the owner's answer times are the old walk's, closed items included", PA.answer_times(now) == want_answers() != {}, (PA.answer_times(now), want_answers()))
+            while swapped:      # the holds and guard reports read the real members
+                mod, name, value = swapped.pop(); setattr(mod, name, value)
+            held = sorted(g for g, it in read_as_load().items() if NT._holders._is_held(it))
+            swap(NT._wait_fixes, "_hold_held_by", lambda gid, meta: "")
+            check("the holds report names the old walk's held items", sorted(r["gid"] for r in NT._holds_unexplained()) == held != [], (NT._holds_unexplained(), held))
+            swap(NT._mg, "report", lambda items, ctx, **_kw: items)
+            got = NT._model_report(0)
+            check("the guard report is given each item as `_load` reads it, in the store's order", got == read_as_load() and list(got) == list(read_as_load()), list(got))
+            swap(CL._members, "person_of", lambda name: me)
+            swap(CL._ask, "enforce_from", lambda: 1); swap(CL._cfg, "board_kind", lambda: "shared"); swap(CL, "_anchor", lambda it: "anchor-1")
+            swap(CL._consent, "of", consent_of)
+            swap(HO, "handoff_on", lambda: True); swap(HO, "handoff_env", lambda t: None); swap(HO, "handoff_paused", lambda: False)
+            swap(HO._ho, "brief_lines", lambda items, *a: drawn.update(records=list(items)) or [])
+            swap(HO._ho, "gone_unrecorded", lambda items, env: drawn.update(open=dict(items)) or [])
+            swap(HO, "_hooks", lambda: SimpleNamespace(switchover_on=lambda: False))
+            (T / "store/a/13.json").unlink(); (T / "store/a/15.json").unlink()
+            want = {}
+            for gid, it in stored():
+                if it.get("status") == "open":
+                    _ip.read_through(it); it["gid"] = gid; want[gid] = it
+            HO.handoff_brief()
+            check("the hand-off brief reads the old walk's open items, in its order", drawn.get("open") == want and list(drawn["open"]) == list(want) and drawn["records"] == ["a10"], drawn)
+            time.sleep(0.3); NR.load_all()
+            for name, fn in (("the consent list", lambda: CL.rows("m")), ("the answer times", lambda: PA.answer_times(now)), ("the holds report", NT._holds_unexplained),
+                             ("the guard report", lambda: NT._model_report(0)), ("the hand-off brief", HO.handoff_brief)):
+                check(f"{name} opens no item file that has not been written", opens(fn) == [], opens(fn))
+            (T / "store/a/13.json").write_text("{")
+            drawn.clear()
+            check("the hand-off brief says nothing over an item file it cannot read, not answering with part of the board", HO.handoff_brief() == "" and drawn == {}, drawn)
+            check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a3", "a10")] and "a13" not in NT._model_report(0))
+        finally:
+            for mod, name, value in reversed(swapped): setattr(mod, name, value)
+    except Exception:
+        import traceback; traceback.print_exc(); fails.append("scenario raised")
+
+    return ran, fails
+
 MARK = "@@derived_cache part"
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--part":
         name = sys.argv[2]; assert name in PARTS, name
-        ran, fails = {"derived_cache": part_derived_cache, "idle_scan": part_idle_scan}[name]()
+        ran, fails = {"derived_cache": part_derived_cache, "idle_scan": part_idle_scan, "item_reads": part_item_reads}[name]()
         print(f"{MARK} {name} {len(ran)} {len(fails)}"); sys.stdout.flush()
         os._exit(0)      # as both suites always ended: nothing a thread of the part left behind holds the process (tests/_scratch.py removes the scratch folder first)
     total = bad = 0

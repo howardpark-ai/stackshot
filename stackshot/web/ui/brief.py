@@ -9,6 +9,7 @@ comment box, which answers nothing, stays at the foot of the panel. When the ite
 and send are drawn, and the answer form stays in the article only to send what the canvas asks. No "?" holds item text. The history, the dropped steps and the whole description are on the detail view alone. page() is that article as a page of its own
 (GET /items/<key>/brief); the home page's panel reads the same route and is given the article alone (routes/brief.py; ui/brief_assets.py). Nothing here writes, and nothing here decides who may
 answer: the answer box is the item page's own (Board.item_html hands it over), posting to the one answer route.
+The page's two scripts of its own are the files ui/static/brief-kept-scope.js and brief-counts.js.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from stackshot.model import canvas_field as _cfield
 from stackshot.model import brief_text as _bt, bullet_text as _bullets
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
+from stackshot.web.ui import asset
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
 from stackshot.web.ui import canvas as _ui_canvas, fragment as _fragment, item_words as _words, kit as _ui, panel_timeline as _tl
 from stackshot.web.ui.render_chrome import _STICK_JS, _back_to_panel
@@ -297,21 +299,12 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
 
 
 # The chip the person had (`ssScope`, written by `/` and `/closed`, web/routes/my_boards.py) put on this page's links home and marked in its chip row. Read only: an item's page never sets the filter.
-_KEPT_SCOPE_JS = r"""(function(){var k=null;try{k=sessionStorage.getItem('ssScope');if(k===null)k=localStorage.getItem('ssScope')}catch(e){}if(!k)return;
-var C=[].slice.call(document.querySelectorAll('nav.bchips a.bchip'));function at(n){return '/?board='+encodeURIComponent(n)}
-var N=k.split(',').filter(function(n){return C.some(function(a){return a.getAttribute('href')===at(n)})});if(!N.length)return;
-var q='?board='+N.map(encodeURIComponent).join(',');
-[].forEach.call(document.querySelectorAll('header.top a,.bback a'),function(a){if(a.closest('nav.bchips'))return;var h=a.getAttribute('href')||'';if(h==='/')a.setAttribute('href','/'+q);else if(h==='/closed')a.setAttribute('href','/closed'+q);else if(h.indexOf('/#')===0)a.setAttribute('href','/'+q+h.slice(1))});
-C.forEach(function(a){if(N.some(function(n){return a.getAttribute('href')===at(n)}))a.setAttribute('aria-current',N.length===1?'page':'true');else a.removeAttribute('aria-current')})})();"""
+_KEPT_SCOPE_JS = asset("brief-kept-scope.js").removesuffix("\n")
 
 
 # The five cards of an item's page sent without their numbers (`counts_later`): asks `/` for the cards of the boards whose chips are marked (none marked but `all`: every board; routes/my_boards.py `root`), so the
-# numbers are the ones `/` shows for the same chips, and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it).
-_COUNTS_JS = r"""(function(){var o=document.querySelectorAll('header.top #counts .hcard');if(!o.length)return;
-var b=[].map.call(document.querySelectorAll('nav.bchips a.bchip[aria-current]'),function(a){return (a.getAttribute('href')||'').split('?board=')[1]}).filter(Boolean).join(',');
-fetch('/?part=counts'+(b?'&board='+b:''),{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
-var n=new DOMParser().parseFromString(t,'text/html').querySelectorAll('#counts .hcard');if(n.length!==o.length)return;
-[].forEach.call(o,function(c,i){c.className=n[i].className;if(n[i].title)c.title=n[i].title;c.innerHTML=n[i].innerHTML})}).catch(function(){})})();"""
+# numbers are the ones `/` shows for the same chips, and writes each into the card drawn, whose link stays (_KEPT_SCOPE_JS may have set it). The lines that say a count is last known come after the cards.
+_COUNTS_JS = asset("brief-counts.js").removesuffix("\n")
 _LISTS = ("your-move", "agents", "release", "waiting", "closed")
 
 
@@ -327,9 +320,9 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
     font = str(_cfg.get("instance", "font_css") or "")
     # `counts_later` (the `/` shell's full view): the numbers need every item classified, so the item is sent first and the page asks for them
     header, keep = board.page_header(chips=chips, counts=_unread_counts(board) if counts_later else None), ""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    if _mb.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
-        header = header.replace(f'href="{esc(_mb.own_home())}#', 'href="/#').replace(f'href="{esc(_mb.own_closed())}"', 'href="/closed"')
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    if _mbl.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
+        header = header.replace(f'href="{esc(_mbl.own_home())}#', 'href="/#').replace(f'href="{esc(_mbl.own_closed())}"', 'href="/closed"')
         keep = f"<script>{_KEPT_SCOPE_JS}</script>"
     if framed and chips:
         header = _fragment.bare_top(header)

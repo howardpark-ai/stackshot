@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import time
@@ -54,7 +53,10 @@ from stackshot.github import ghsync as _gh
 from stackshot.service import writes as _writes
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import stall as _stall
+from stackshot.waits import wait_end as _wend
 from stackshot.waits import watchers as _watch
+from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
 
 
 _MERGE_PROG_KEEP = 20       # keys kept in an item's merged_seen (as released_told keeps its last 20)
@@ -77,7 +79,7 @@ def _merge_progress_offset() -> int | None:
 def _merge_progress_save(offset: int) -> None:
     try:
         p = _merge_progress_state_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps({"offset": int(offset)}) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps({"offset": int(offset)}) + "\n", tmp=tmp)
     except Exception as e:  # noqa: BLE001
         print(f"merge progress: offset not saved: {e}", file=sys.stderr, flush=True)
 
@@ -128,9 +130,9 @@ def _merge_tied(rows: list[dict[str, Any]], now: float, waiting: bool = False) -
             it = _svcstore._load_open(gid)
             if it is None:
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             cl = _steps.view(meta, keeper=str(meta.get("owner") or ""))
-            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or _holders._is_held(it):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or _holders._is_held(it):
                 if not waiting:
                     continue      # the board shows it waiting, held or in the owner's lane: not on the stall ladder, and a stray mention must not reset its silence clock
                 off_ladder.add(gid)      # the merge pass ties it too (a merge ends many waits) and keeps the silence clock safe itself: only a firm tie counts there
@@ -186,8 +188,11 @@ def announce(gid: str, it: dict[str, Any], meta: dict[str, Any], key: str, word:
     sid = _hooks().session_id(mover)
     if not sid:
         return f"its mover {mover} has no session"
-    text = (f"[stackshot] {_gh.shown(gid)}: {ref} {word} at {at}; the step that waited on it may be done. Check it and mark the step if it is. "
-            f"{_anc.notice_title(it)} \u2192 {_telling.notice_link(gid)}")
+    if _wend.merge_awaited(meta, _rlive.own_repo()) == key:
+        says = f"{ref} {word} at {at}; the step that waited on it may be done. Check it and mark the step if it is."
+    else:
+        says = f"{ref} {word} at {at}. Check whether a step waited on this merge alone, and mark it if it is done."
+    text = f"[stackshot] {_gh.shown(gid)}: {says} {_anc.notice_title(it)} \u2192 {_telling.notice_link(gid)}"
     def send() -> Any:
         return _telling.tell_woken(gid, sid, text, tag="release")
     send.told = (gid, sid)      # type: ignore[attr-defined]  # the pair a wake that ends a wait on the same event must not tell again
@@ -283,7 +288,7 @@ def live_pass(key: str, proof: str, now: float, dry: bool = False) -> list[dict[
                 with _writes.ITEM_LOCK:
                     it = _svcstore._load(gid)
                     meta = it.get("metadata")
-                    if it.get("status") != "open" or not isinstance(meta, dict):
+                    if not is_open(it) or not isinstance(meta, dict):
                         continue
                     seen = [str(x) for x in (meta.get(LIVE_SEEN) or []) if str(x)]
                     base = {"item": gid, "shown": _gh.shown(gid), "subject": _anc.notice_title(it)}
@@ -337,7 +342,7 @@ def queue_line(key: str, tied: dict[str, str], waiting: set[str], removed: bool,
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
                 meta = it.get("metadata")
-                if it.get("status") != "open" or not isinstance(meta, dict):
+                if not is_open(it) or not isinstance(meta, dict):
                     continue
                 seen = meta.get(QUEUE_SEEN) if isinstance(meta.get(QUEUE_SEEN), dict) else {}
                 last = seen.get(key)
@@ -395,7 +400,7 @@ def _merge_progress_tick(now: float | None = None) -> list[str]:
                 with _writes.ITEM_LOCK:
                     it = _svcstore._load(gid)
                     meta = it.get("metadata")
-                    if it.get("status") != "open" or not isinstance(meta, dict):
+                    if not is_open(it) or not isinstance(meta, dict):
                         print(f"merge progress: skipped {gid} (it is closed)", file=sys.stderr, flush=True)
                         continue
                     seen = [str(x) for x in (meta.get(_progress.SEEN) or []) if str(x)]

@@ -65,6 +65,10 @@ HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402,F401  — the message tool's cap
+from stackshot.core import atomic as _atomic
+from stackshot.core import proc as _proc
+from stackshot.core.datewords import ordinal as _ordinal
+from stackshot.core.text import one_line as _one_line
 
 KEEPER = "my-keeper"
 NO_FILES_NOTE = "no [[rulebook_scan.files]] table in [rulebook_scan]: nothing is scanned"
@@ -256,7 +260,7 @@ def run_help(sala: str, verb: str = "", full: bool = False) -> str:
     if not exe:      # no sala here: nothing to run and nothing to say (scan_all names it once)
         return ""
     try:
-        r = subprocess.run([exe, *([verb] if verb else []), "--help", *(["--full"] if full else [])], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        r = _proc.run([exe, *([verb] if verb else []), "--help", *(["--full"] if full else [])], text=True, timeout=30, stdin=subprocess.DEVNULL)
         return (r.stdout or "") + (r.stderr or "")
     except Exception as e:  # noqa: BLE001
         print(f"rulebook_scan: {sala} {verb} --help not read: {e}", file=sys.stderr)
@@ -579,7 +583,7 @@ def code_takes(f: Finding, lib: Path) -> bool:
 
 
 def _short(s: str, n: int = LINE_CAP) -> str:
-    s = " ".join(s.split())
+    s = _one_line(s)
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
@@ -608,9 +612,7 @@ def note_text(path: str, fresh: list[Finding], older: int, today: str, gap: bool
 
 def _local_date(d) -> str:
     """The date as the owner reads it (weekday, month, day with an ordinal), in the instance timezone."""
-    n = d.day
-    suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{d:%a %b} {n}{suf}"
+    return f"{d:%a %b} {d.day}{_ordinal(d.day)}"
 
 
 Deliver = Callable[[str, str, str], tuple[bool, str]]
@@ -682,8 +684,7 @@ def run(cfg: dict[str, Any] | None = None, *, dry: bool = False, deliver: Delive
     if not dry:
         sf.parent.mkdir(parents=True, exist_ok=True)
         tmp = sf.with_suffix(".tmp")
-        tmp.write_text(json.dumps(nstate, indent=1, sort_keys=True, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, sf)
+        _atomic.write_text(sf, json.dumps(nstate, indent=1, sort_keys=True, ensure_ascii=False), tmp=tmp)
     return res
 
 
@@ -718,8 +719,7 @@ def run_weekly(cfg: dict[str, Any] | None = None, *, week: str = "", wfile: Path
         # can never read it, so its scan (the skipped note stays in the output) is recorded, or it would rerun at every audit
         if not res["held"] and (not res["blind"] or res["no_sala"]) and not kw.get("dry"):
             tmp = wf.with_name(f"{wf.name}.{os.getpid()}.tmp")
-            tmp.write_text(json.dumps({"week": wk}), encoding="utf-8")
-            os.replace(tmp, wf)
+            _atomic.write_text(wf, json.dumps({"week": wk}), tmp=tmp)
         return res
 
 

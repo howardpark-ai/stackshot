@@ -53,6 +53,7 @@ from pathlib import Path
 if __package__ in (None, ""):     # started by its path (python3 stackshot/cli.py): the checkout must be importable
     sys.path[:] = [str(Path(__file__).resolve().parent.parent)] + [p for p in sys.path if os.path.abspath(p or ".") != str(Path(__file__).resolve().parent)]
 from stackshot import paths as _paths  # noqa: E402
+from stackshot.core import proc as _proc  # noqa: E402
 
 HERE = _paths.ROOT
 EXAMPLE = HERE / "stackshot.example.toml"
@@ -256,7 +257,7 @@ def local_tz() -> str:
     except OSError:
         pass
     try:
-        v = subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"], capture_output=True, text=True, timeout=5).stdout.strip()
+        v = _proc.run(["timedatectl", "show", "-p", "Timezone", "--value"], text=True, timeout=5).stdout.strip()
         if v:
             return v
     except Exception:
@@ -509,7 +510,9 @@ def cmd_setup(a: argparse.Namespace) -> int:
         write_private(secrets / "client.url", f"http://{srv.get('host') or '127.0.0.1'}:{srv.get('port') or port}\n")
         say("  already minted: kept; client.url → the local port")
     else:
-        r = run([sys.executable, _paths.program("fleet", "client"), "mint", host], env=env, quiet=True)
+        entry = clients.get(host) or {}      # --rotate: client.token or its record is gone; what is left is replaced, its member and mark kept
+        kept = (["--member", entry["member"]] if entry.get("member") else []) + (["--operations"] if entry.get("operations") else [])
+        r = run([sys.executable, _paths.program("fleet", "client"), "mint", host, "--rotate", *kept], env=env, quiet=True)
         if r.returncode != 0:
             say((r.stdout + r.stderr).strip()); return 1
         say(f"  {secrets / 'client-tokens' / (host + '.token')} (0600), installed as client.token; client.url → the local port")
@@ -610,8 +613,11 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     t = re.sub(r"(?m)^\[\[machines_panel\.packages\]\].*\n(?:(?!\[).+\n)*", "", t)      # a package row reads this server's own programs: no new member's page shows them
     door = owner_cfg.get("frontdoor") or {}
+    # a board the job makes is asked by the sign-in service at once (personal_job.add_verify_url), so it reads that service's own secret; else its own, which the owner lines up by hand
+    signin = owner_cfg.get("frontdoor_signin") or {}
+    verify = (str(signin.get("verify_secret_file") or "") if req.by_job else "") or str(plan.home / 'secrets' / _bc.VERIFY_KEY)
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",
-              f"verify_secret_file = {toml_str(str(plan.home / 'secrets' / _bc.VERIFY_KEY))}"]
+              f"verify_secret_file = {toml_str(verify)}"]
     if door.get("identity_secret_file"):
         behind.insert(0, f"identity_secret_file = {toml_str(str(door['identity_secret_file']))}")
     from stackshot.core import frontdoor_config as _fc
@@ -1551,27 +1557,6 @@ def cmd_client_install(a: argparse.Namespace) -> int:
     return 0
 
 
-MINT_PY = """import json, os, shlex, sys
-from stackshot.fleet import client
-name, rotate, named, member, operations = sys.argv[1].strip(), sys.argv[2] == "1", sys.argv[3], sys.argv[4], sys.argv[5] == "1"    # named: the STACKSHOT_CONFIG prefix of a printed command
-path = os.path.join(client.TOKENS, name + ".token")
-had = name in client._clients() or os.path.isfile(path)
-if client._clients().get(name, {}).get("jobs_only"):    # this command takes no --jobs-only: name the one that does
-    sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(client.__file__)} mint {name} --jobs-only` "
-             f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
-if had and not rotate:
-    print(json.dumps({"refused": path})); sys.exit(0)
-entry = client._clients().get(name, {})
-whose, marked = entry.get("member", ""), bool(entry.get("operations"))
-if whose and not member:    # a new token keeps no member unless it is named
-    sys.exit(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
-if marked and not operations:    # nor the operations mark unless it is asked for
-    sys.exit(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
-try: print(json.dumps({"path": client.mint(name, member, operations), "rotated": had}))
-except ValueError as e: print(e, file=sys.stderr); sys.exit(1)
-"""
-
-
 def cmd_client_mint(a: argparse.Namespace) -> int:
     cfg = default_config()
     env = env_with(cfg) if cfg.is_file() else dict(os.environ)
@@ -1579,13 +1564,14 @@ def cmd_client_mint(a: argparse.Namespace) -> int:
     if a.member is not None and not a.member.strip():
         print("--member names whose machine it is: give the member's name, or leave the option out", file=sys.stderr)
         return 1
-    r = subprocess.run([sys.executable, "-c", MINT_PY, a.name, "1" if a.rotate else "0", named, (a.member or "").strip(), "1" if a.operations else "0"], capture_output=True, text=True, env=env, cwd=str(HERE))
+    # a child process: client.py reads the config the env names when it is imported
+    r = subprocess.run([sys.executable, "-c", "import sys; from stackshot.fleet import client; client.setup_mint(*sys.argv[1:])", a.name, "1" if a.rotate else "0", named, (a.member or "").strip(), "1" if a.operations else "0"],
+                       capture_output=True, text=True, env=env, cwd=str(HERE))
     if r.returncode != 0:
         sys.stderr.write(r.stderr); return 1
     d = json.loads(r.stdout)
     if "refused" in d:
-        print(f"{a.name} already has a token ({d['refused']}); minting again would make the copy on that machine stop working. "
-              "Rerun with --rotate to replace it.", file=sys.stderr)
+        print(d["refused"], file=sys.stderr)
         return 2
     say(d["path"])
     if d.get("rotated"):
@@ -1625,7 +1611,6 @@ PROGRAMS = {
     "versions": ("stackshot.fleet.versions", "installed vs latest, for the Machines panel"),
     "pages": ("stackshot.projects.pages", "the project-page half of the board"),
     "translate": ("stackshot.service.translate", "translate --backfill (the items already on the board into Korean) or --item ID (one item again), when [translate] is on (needs the server extra)"),
-    "keeper-mark": ("stackshot.projects.keeper_mark", "the one-time pass that puts the keeper mark on every live project of the record"),
     "projects": ("stackshot.projects.projects", "the project record"),
     "rename-page": ("stackshot.projects.rename_page", "move gbrain pages to new slugs (server box only)"),
     "anchors": ("stackshot.anchors.anchors", "project anchors"),
@@ -1640,6 +1625,10 @@ PROGRAMS = {
     "server": ("stackshot.web.server", "the MCP connector and the board (needs the server extra: uv run --extra server stackshot server)"),
     "minute": ("stackshot.web.minute", "the minute set's runner as a process of its own, when [runner] process = \"unit\" (needs the server extra: uv run --extra server stackshot minute)"),
     "requests": ("stackshot.tools.request_summary", "the server's request log: `requests summary` (p50 and p95 per route, the slowest calls, the errors, the starts)"),
+    "frontdoor": ("stackshot.frontdoor.__main__", "the front door: serve, or `frontdoor --check` (needs the server extra; docs/front-door.md)"),
+    "signin": ("stackshot.frontdoor.signin", "the front door's sign-in service: serve, or `signin --check` (needs the server extra; docs/front-door.md, The sign-in service)"),
+    "stale-waits": ("stackshot.audit.stale_waits_boards", "the check for defunct waiting and parked items over every board (needs the server extra; docs/audit.md)"),
+    "unit-freshness": ("stackshot.tools.unit_freshness", "the check that no server unit runs older code than the last release (docs/release.md)"),
     "frontdoor-token": ("stackshot.frontdoor.boardtoken", "copy a board's machine token (its oauth.env; --board NAME for a board made by board-create) into the front door's token file, after a new token (docs/front-door.md)"),
     "page-commit": ("stackshot.web.page_commit", "commit page files a script wrote straight into the brain's tree, as the board's page-written notice does (server box only; needs the server extra; docs/front-door.md, A brain write reaches the board)"),
     "publish": ("stackshot.web.publish", "the stackshot publisher"),
@@ -1864,4 +1853,4 @@ def setup_main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -40,22 +40,12 @@ network, no model call, no message sent.
     tests/run-suite audit_hourly       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="hourly-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
 toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, home=True)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-stew")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -120,7 +110,7 @@ from stackshot.audit import hourly as HR, silence as SL
 from stackshot.waits import stall as ST, handoff as HO
 from stackshot.audit import hourly_log as HL
 from stackshot.model import last_activity as LA, activity as ACT
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
@@ -133,7 +123,7 @@ _cfg.CFG["audit"]["pattern_review"] = "off"
 _cfg.CFG["audit"]["mode"] = "script"
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+_env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
 fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", a))
 panes = {}                                                         # mover -> the pane's status as the hourly line reads it ("busy" for a pane in a turn); "boom" = unreadable
 def fake_status(who, idx=None):
@@ -202,10 +192,9 @@ for label, val in (("false", False), ("the string true", "true"), ("1", 1), ("ye
     check(f"6 {label} leaves it off (only a TOML true leaves it on)", HR.enabled() is False and tick() == [] and lines(1) == [])
 on()
 check("6 a TOML true switches it on", HR.enabled() is True)
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 check("6 a read-only standby copy writes nothing", tick() == [] and lines(1) == [])
-_ro.is_read_only = ro
+_ro._reload_for_test(False)
 
 # ================================================================ 1a. a push, a verdict or a merge in the hour counts though a later update holds the record
 clean_pane(); on()
@@ -1164,14 +1153,13 @@ for i in (1, 2): put(i, mover="home-peer2", act=50)
 with _Err(): tick(subagents=boom_subs)
 check("28 an item idle only 50 minutes is not told (the line is owed, the hour is not past)", mover_tells() == [] and all(lines(i) and lines(i)[-1]["kind"] == "audit_unknown" for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
 # a send that raises leaves the items unmarked, so the next tick tells the mover again
-_tell_ok = telling.tell_woken
 def _tell_boom(*a, **k): raise RuntimeError("push down")
-telling.tell_woken = _tell_boom
+restore_tell = _env.notices(_tell_boom)
 sent.clear()
 try:
     with _Err(): tick(subagents=boom_subs)
 finally:
-    telling.tell_woken = _tell_ok
+    restore_tell()
 check("28 a send that raises marks no item as told to the mover", all(HR.unread_run(mt(i), now0, "mover_told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
 sent.clear()
 with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
@@ -1253,6 +1241,18 @@ qf = _gt29._cfg.state("releases", "queue"); qf.parent.mkdir(parents=True, exist_
 tick(now0 + 130 * MIN)
 check("29 …a pull request that stands in release.sh's queue file, whose file time a neighbour's entry keeps fresh, and whose own marker is stale: still no verification", lines(6)[-1]["kind"] == "audit_idle" and lines(7)[-1]["kind"] == "audit_idle", (lines(6)[-1], lines(7)[-1]))
 qf.unlink()
+# …and one the release feeder says it will queue by itself reads as that, not as idle
+fl = _gt29._cfg.state("releases", "feeder") / "acme__widgets"; fl.parent.mkdir(parents=True, exist_ok=True)
+fl.write_text(json.dumps({"stamp": 1, "waiting": {"45": "a" * 40}})); os.utime(fl, (now0 + 200 * MIN,) * 2)
+tick(now0 + 200 * MIN)
+check("29 …a pull request the release feeder lists: the line is verified, in the feeder's words", lines(7)[-1]["kind"] == "audit" and "its pull request acme/widgets#45 waits for the release feeder to queue it" in lines(7)[-1]["text"], lines(7)[-1])
+fl.unlink()
+rq29 = _gt29._cfg.state("releases", "running") / "pr-1"; rq29.parent.mkdir(parents=True, exist_ok=True)
+rq29.write_text(json.dumps({"stamp": 1, "ended": False, "age": None, "tail": "", "queued": [45]}))
+_gt29._ORIGIN[str(_gt29._cfg.path("paths", "repo"))] = "acme/widgets"
+tick(now0 + 260 * MIN)
+check("29 …a pull request the release box's queue holds: the line is verified, in those words", lines(7)[-1]["kind"] == "audit" and "its pull request acme/widgets#45 is in the release queue" in lines(7)[-1]["text"], lines(7)[-1])
+rq29.unlink(); _gt29._ORIGIN.clear()
 mk.unlink(); mk.parent.rmdir()
 
 # ================================================================ 28. the audit lines the board really stored for the idle items of 2026-12-14 (items 1163 and an owner-board item 2750), word for word, from the state each line itself states

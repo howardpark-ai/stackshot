@@ -35,7 +35,7 @@ item handed to it at its next turn, and releases go out in merge-queue order. Co
 import asyncio, contextlib, datetime, hashlib, importlib.util, io, json, logging, os, pathlib, re, shutil, subprocess, sys, tempfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other")
 DAY = 86400.0
@@ -47,16 +47,9 @@ def _setup(prefix, *, gone=False, dirs=()):
     the project page and the registry. gone: a third background agent, home-gone, that the registry does not know; dirs: folders to make besides the usual ones. Returns (tmp, T, U, now0)."""
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x", *dirs): (T / d).mkdir(parents=True)
     names = NAMES + (("home-gone",) if gone else ())
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(names, 1)}
@@ -105,10 +98,9 @@ def part_retired_inputs():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     BACK, OTHER = "team-back", "home-other"
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -178,8 +170,8 @@ def part_retired_inputs():
         params = inspect.signature(fn(tool)).parameters
         check(f"gone: {fn(tool).__name__} takes none of the retired inputs", not [k for k in GONE if k in params], [k for k in GONE if k in params])
     from stackshot.service import update as _upd_svc
-    params = inspect.signature(_upd_svc.update_unlocked).parameters
-    check("gone: the update's own update_unlocked (service/update.py) takes none", not [k for k in GONE if k in params], [k for k in GONE if k in params])
+    params = inspect.signature(_upd_svc._update).parameters
+    check("gone: the update write (`_update`, service/update.py) takes none", not [k for k in GONE if k in params], [k for k in GONE if k in params])
     check("gone: supplies and step stay", "supplies" in inspect.signature(fn(_wt_update.stackshot_update)).parameters and "step" in inspect.signature(fn(_wt_update.stackshot_update)).parameters, None)
     async def schemas():
         async with Client(server.mcp) as c:
@@ -316,10 +308,9 @@ def part_retire_ranks():
     from stackshot.web.tools import brief as _wt_brief
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     ZONE_OFFSET = 4 * 3600      # the pinned instance timezone, Asia/Dubai: UTC+4, no DST
@@ -369,7 +360,7 @@ def part_retire_ranks():
     check("update: …none of the refusals wrote anything", rd(4) == before[4] and (T / "store/a/4.json").read_bytes() == orig_bytes[4], rd(4))
     import inspect
     check("update: create takes no rank, and the server's own _update takes none", "rank" not in inspect.signature(_wt_create.stackshot_create.fn if hasattr(_wt_create.stackshot_create, "fn") else _wt_create.stackshot_create).parameters
-          and "rank" not in inspect.signature(__import__("stackshot.service.update", fromlist=["update_unlocked"]).update_unlocked).parameters, None)
+          and "rank" not in inspect.signature(__import__("stackshot.service.update", fromlist=["_update"])._update).parameters, None)
 
     async def mcp_checks():
         from fastmcp import Client

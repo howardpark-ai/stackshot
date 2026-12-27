@@ -12,20 +12,11 @@ no network, no server socket.
     tests/run-suite decision_canvas        -> exit 0 / 1"""
 import html, json, os, re, subprocess, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="decision-canvas-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
+_env.write(tmp, toml, prefixes=True, person=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-stew")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -66,11 +57,11 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+from stackshot.web import snapshot_dir
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 get = lambda i: _wt_get.stackshot_get(f"a{i}")
 GUARDS = _cfg.CFG.setdefault("model", {})
@@ -317,14 +308,9 @@ check("5 dry run: lists the items with before and after and writes nothing", res
 res = CM.run(dry=False)
 check("5 apply: sets the canvas, takes the link out, writes only the movable one", mt(20).get("canvas") == 96 and mt(20).get("ask") == ASK and res["written"] == 1 and all(raw(i) == before[i] for i in (21, 22, 23, 24, 25)), (res["written"], mt(20)))
 check("5 apply: the mover and the options are as they were, and a second run finds nothing to move", mt(20).get("mover") == "Oliver" and mt(20).get("options") == OPTS and CM.run(dry=False)["counts"]["move"] == 0, mt(20))
-import subprocess as _sp
-r = _sp.run([sys.executable, os.path.join(STACK, "stackshot/tools/decision_canvas_migrate.py"), "--here", "--json"], capture_output=True, text=True, env=os.environ | {"PYTHONPATH": STACK}, timeout=300)
-try: j = json.loads(r.stdout)
-except ValueError: j = None
-check("5 tool: the script runs on this board's config as a dry run and reads the manual items", j is not None and j["dry_run"] and j["counts"]["manual"] == 2, (r.stdout[:300], r.stderr[-300:]))
 
 # ================================================================ 6. the tool text
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 check("6 text: create and update take canvas, update takes clear_canvas (the snapshot and the functions)", "canvas" in snap["create"]["parameters"] and "canvas" in snap["update"]["parameters"] and "clear_canvas" in snap["update"]["parameters"]
       and "canvas" in inspect.signature(_wt_create.stackshot_create).parameters and "clear_canvas" in inspect.signature(_wt_update.stackshot_update).parameters, None)
 for tool in ("create", "update"):

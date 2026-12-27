@@ -8,7 +8,7 @@ module level every suite that ran the file, a comment only the suites that read 
 that opened it, the harness all; and the audit reports a suite the earlier map skipped.
 
     tests/run-suite suitemap        → exit 0 / 1"""
-import importlib.util, json, os, pathlib, re, shutil, subprocess, sys, tempfile, textwrap
+import importlib.util, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, textwrap, time
 SCR = os.path.dirname(os.path.abspath(__file__))
 import _scratch
 tmp = _scratch.mkdtemp(prefix="suitemaptest-"); T = pathlib.Path(tmp)
@@ -36,7 +36,8 @@ git("init", "-q", "-b", "main")
 write("tests/run-suite", f"""
     #!/bin/sh
     here=$(cd "$(dirname "$0")" && pwd)
-    exec {sys.executable} "$here/${{1}}_scenario.py"
+    case $1 in *_check) script=$1.py ;; *) script=${{1}}_scenario.py ;; esac
+    exec {sys.executable} "$here/$script"
 """)
 os.chmod(R / "tests/run-suite", 0o755)
 write("mod.py", '''
@@ -312,6 +313,92 @@ r = tool("run", "-T", "120", "z")
 check("run: a named suite still runs and passes (exit 0, its header on stdout, no complaint on stderr)", r.returncode == 0 and "== z" in r.stdout and "no suites" not in r.stderr, (r.returncode, r.stdout[-300:], r.stderr[-300:]))
 r = tool("run", "--help")
 check("run --help says that no suite named is an error", r.returncode == 0 and "no suite named" in " ".join(r.stdout.split()) and "exits 2" in " ".join(r.stdout.split()), r.stdout)
+# SUITE_REQUIRE_TOOLS=1 (CI): a suite that leaves checks out and exits 0 fails, unless the line is one of SKIPS_ALLOWED
+write("tests/y_scenario.py", "print('skipped: the y checks (no frobnicator on PATH)')")
+write("tests/x_scenario.py", "print('skipped: the real Caddy check (no caddy on PATH)')")
+r, q, x = tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": "1"}), tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": ""}), tool("run", "-T", "120", "x", env={"SUITE_REQUIRE_TOOLS": "1"})
+check("run: with SUITE_REQUIRE_TOOLS=1 a suite that exits 0 after a skip line fails and is named with the line; without it, and for an allowed skip, it passes",
+      r.returncode == 1 and "::error::y skipped checks" in r.stdout and "no frobnicator" in r.stdout and q.returncode == 0 and x.returncode == 0, (r.returncode, q.returncode, x.returncode, r.stderr[-600:]))
+# every form a suite has said "left out" in fails; a check's result line and a log line of the code under test that hold the word do not
+def skip_run(line):
+    write("tests/y_scenario.py", f"print({line!r})")
+    return tool("run", "-T", "120", "y", env={"SUITE_REQUIRE_TOOLS": "1"}).returncode
+left_out = ["note: node is not installed; the script's checks were skipped", "note: node is not installed; the script was not run",
+            "note: this server has no frobnicator; the extension skip is pinned by the text only", "no frob on PATH: the frob run is skipped",
+            "replay: skipped (FROB_STORE names no store here)", "SKIPPED: the frob checks", "Skipped: the frob checks"]
+said = ["ok   a binary that prints no version is skipped", "board nostore skipped: its store is no readable folder", "watch: a92 skipped this pass: RuntimeError: disk",
+        "                                SKIPPED from the environment, so the hook line needs none", "ok: frob scenario, 3 checks, 1 part skipped"]
+got = {l: skip_run(l) for l in left_out + said}
+check("run: with SUITE_REQUIRE_TOOLS=1 every way a suite says it left a check out fails it, and a result or log line holding the word does not",
+      got == {**{l: 1 for l in left_out}, **{l: 0 for l in said}}, got)
+allowed = ["no caddy on PATH: the Caddy run is skipped", "replay: skipped (PHASE_REPLAY_STORE names no store here)",
+           "skipped: the pgvector prepare check (this server has no pgvector)", "skipped: the measured run's cancel check (strace is missing, or this run is already traced)"]
+got = {l: skip_run(l) for l in allowed}
+check("run: an expected skip on SKIPS_ALLOWED passes", got == {l: 0 for l in allowed}, got)
+for n in "xy": (R / "tests" / f"{n}_scenario.py").unlink()
+# `run -j`: p and q each wait for the other's mark, so they pass only when they run at once; w fails; s_check runs alone, after the others have ended
+PAIR = """
+    import os, pathlib, time
+    d = pathlib.Path(os.environ["J_MARKS"]); (d / "{me}").touch()
+    end = time.monotonic() + 60
+    while not (d / "{other}").exists():
+        assert time.monotonic() < end, "{other} never started"
+        time.sleep(0.05)
+    print("{me} saw {other}"); (d / "{me}.done").touch()
+"""
+write("tests/p_scenario.py", PAIR.format(me="p", other="q")); write("tests/q_scenario.py", PAIR.format(me="q", other="p"))
+write("tests/w_scenario.py", "print('FAIL w: a check'); raise SystemExit(1)")
+write("tests/s_check.py", "import os, pathlib; d = pathlib.Path(os.environ['J_MARKS']); assert (d / 'p.done').exists() and (d / 'q.done').exists()")
+marks = T / "j-marks"; marks.mkdir()
+jr = T / "j-report.json"
+r = tool("run", "-T", "120", "-j", "3", "--report", str(jr), "s_check", "p", "w", "q", env={"J_MARKS": str(marks)})
+jrep = json.loads(jr.read_text())["suites"] if jr.exists() else {}
+if (os.cpu_count() or 1) > 1:
+    check("run -j: suites run at once, a check after them; one failing suite gives exit 1 and is named; each has its result and time line; the report says each",
+          r.returncode == 1 and all(re.search(rf"== {n}: {said} in [0-9.]+s\n", r.stdout) for n, said in (("p", "passed"), ("q", "passed"), ("s_check", "passed"), ("w", "FAILED")))
+          and "1 FAILED: w\n" in r.stdout and {n: e["ok"] for n, e in jrep.items()} == {"p": True, "q": True, "s_check": True, "w": False}, (r.returncode, r.stdout[-2000:], r.stderr[-600:]))
+    whole = r.stdout.split("== p\n", 1)[-1].split("== p: passed", 1)[0]
+    check("run -j: a suite's output is printed whole, no other suite's lines inside it", "p saw q" in whole and "q saw p" not in whole and "FAIL w" not in whole, whole)
+else:
+    print("skipped: the run -j checks (one CPU: the suites run one at a time)")
+for n in ("p_scenario", "q_scenario", "w_scenario", "s_check"): (R / "tests" / f"{n}.py").unlink()
+# a signal to `run -j` reaches every running suite and no further one starts
+for n in "pqs": write(f"tests/{n}_scenario.py", f"import os, pathlib, time; pathlib.Path(os.environ['J_MARKS'], '{n}.pid').write_text(str(os.getpid())); time.sleep(60)")
+if (os.cpu_count() or 1) > 1:
+    marks = T / "j-marks-cancel"; marks.mkdir()
+    p = subprocess.Popen([sys.executable, os.path.join(SCR, "suitemap.py"), "run", "-T", "120", "-j", "2", "p", "q", "s"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**ENV, "J_MARKS": str(marks)}, cwd=str(R))
+    end = time.monotonic() + 60
+    while time.monotonic() < end and not all((marks / f"{n}.pid").is_file() and (marks / f"{n}.pid").read_text() for n in "pq"):
+        time.sleep(0.05)
+    p.send_signal(signal.SIGTERM)
+    out = p.communicate(timeout=60)[0]
+    left = [n for n in "pq" if pathlib.Path("/proc", (marks / f"{n}.pid").read_text()).exists()]
+    check("run -j: a TERM stops the running suites, starts no further one and exits 143", p.returncode == 143 and not left and not (marks / "s.pid").exists(), (p.returncode, left, out[-1500:]))
+for n in "pqs": (R / "tests" / f"{n}_scenario.py").unlink()
+# `run -j` that dies itself (its stdout closed under it) leaves no suite running: p ends after the pipe is closed, q is still asleep
+write("tests/p_scenario.py", "import os, pathlib, time; d = pathlib.Path(os.environ['J_MARKS'])\nwhile not (d / 'go').exists(): time.sleep(0.05)")
+write("tests/q_scenario.py", "import os, pathlib, time; pathlib.Path(os.environ['J_MARKS'], 'q.pid').write_text(str(os.getpid())); time.sleep(60)")
+if (os.cpu_count() or 1) > 1:
+    marks = T / "j-marks-broken"; marks.mkdir()
+    p = subprocess.Popen([sys.executable, os.path.join(SCR, "suitemap.py"), "run", "-T", "120", "-j", "2", "p", "q"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**ENV, "J_MARKS": str(marks)}, cwd=str(R))
+    pid, left = "", False
+    try:
+        end = time.monotonic() + 60
+        while time.monotonic() < end and not pid:
+            time.sleep(0.05)
+            pid = (marks / "q.pid").read_text() if (marks / "q.pid").is_file() else ""
+        p.stdout.close()
+        (marks / "go").touch()
+        p.wait(timeout=90)
+        left = bool(pid) and pathlib.Path("/proc", pid).exists()
+        check("run -j: when the run itself fails (stdout closed), the running suites are stopped before it exits", bool(pid) and p.returncode != 0 and not left, (pid, p.returncode, left))
+    finally:
+        (marks / "go").touch()
+        if p.poll() is None:
+            p.terminate(); p.wait()
+        if left:
+            os.kill(int(pid), signal.SIGKILL)
+for n in "pq": (R / "tests" / f"{n}_scenario.py").unlink()
 MAP = T / "map.json"
 r = tool("measure", "--map", str(MAP), "-T", "120")
 check("measure: every suite passes measured and the map is written", r.returncode == 0 and MAP.exists(), (r.stdout, r.stderr[-1500:]))
@@ -328,7 +415,7 @@ if use_strace:
           "docs" in S["c"].get("dirs", []) and all("" in S[x].get("dirs", []) for x in "abz"), {x: S[x].get("dirs") for x in "abcz"})
     check("map (strace): a and b import mod.py, which is not a text read for them", "mod.py" not in S["a"].get("whole", []) + S["b"].get("whole", []), (S["a"].get("whole"), S["b"].get("whole")))
 else:
-    print("note: strace off (missing, or this process is already traced): the file half is checked on a written log below")
+    print("skipped: the strace checks of the map (strace is missing, or this run is already traced); the file half is checked on a written log below")
     # the file half of the map as strace would give it, so the selection rules below still have it
     S["a"].update(files=["data.txt"], whole=[], dirs=["", "tests"]); S["b"].update(files=["helper.sh"], whole=[], dirs=["", "tests"])
     S["c"].update(files=[], whole=["mod.py"], dirs=["docs"]); S["z"].update(files=[], whole=[], dirs=["", "tests"])
@@ -925,6 +1012,17 @@ out, err = sel_with(glob_map("glob_tests_most.json", _tests_py[1:]), lambda: wri
 check("...but not a suite that read all but one .py file of it", out == "", (out, err))
 out, err = sel_with(glob_map("glob_root_only.json", _root_py), lambda: write("tests/extra_mod.py", "def x(): return 1\n"), "new module in a nested directory, a reader of the top only")
 check("...nor one that read the .py files of the top only (not those of tests/)", out == "", (out, err))
+# a suite's own file, or a *_check.py, is read by the suites that scan tests/ too (z reads them whole), not by its own suite alone
+for what, edit, want in (("an edited suite", lambda: sub("tests/b_scenario.py", 'mod.g() == "g"', 'mod.g() == "g" and True'), ["b", "z"]),
+                         ("an added suite", lambda: write("tests/d_scenario.py", "print('d')\n"), ["d", "z"]),
+                         ("an added manual check", lambda: write("tests/e_check.py", "print('e')\n"), ["z"])):
+    out, err = sel_with(glob_map("glob_suites.json", _tests_py), edit, f"{what}, a globbing reader")
+    check(f"{what} under tests/ runs the suite that read every .py file of tests/ (z)", out.split() == want, (out, err))
+# a suite that globs *_scenario.py alone reads no other file of tests/, and still has to read an added suite file
+_suite_files = [p for p in _tests_py if p.endswith("_scenario.py")]
+for what, whole, want in (("read every suite file", _suite_files, ["d", "z"]), ("named one suite file", _suite_files[:1], ["d"])):
+    out, err = sel_with(glob_map("glob_suite_files.json", whole), lambda: write("tests/d_scenario.py", "print('d')\n"), f"an added suite, z {what}")
+    check(f"an added suite, where z {what}: {want}", out.split() == want, (out, err))
 out, err = sel_with(glob_map("glob_tests_rename.json", _tests_py), lambda: git("mv", "tmod.py", "tests/tmod_moved.py"), "module moved to a nested directory")
 check("a rename's new path in a nested directory is chosen like an added one (z globs tests/; tmod.py was no file of it)", "z" in out.split(), (out, err))
 out, err = sel_with(glob_map("glob_modify.json", [p for p in _root_py if p != "tmod.py"]), lambda: sub("tmod.py", "Tag = int", "Tag = int  # a note"), "edit of a module")
@@ -1594,9 +1692,8 @@ if use_strace:
     check("measure: failing measured again keeps the same carry (the commit of the clean measurement, not of the unclean map)", e4.get("ok") is False and e4.get("carry") == e3.get("carry"), (r.stderr[-400:], e4))
     git("checkout", "-q", "main")
 
-    # a suite that reads every .py file of tests/ is still picked for a new one after `measure --prev` kept its reads past a change that adds a suite file or a *_check.py
-    # (rules 3 and 4: neither reaches a reader). Judged by the map's commit alone, the kept reads lacked that file, so the next helper picked no reader, and the audit
-    # against a map made that way reported no miss
+    # a suite that reads every .py file of tests/ is reached by a new suite file or *_check.py, so `measure --prev` traces it again, and the next new .py file of
+    # tests/ still picks it by the new map
     git("checkout", "-q", "-B", "globs", base)
     write("tests/g_scenario.py", '''
         import glob, os
@@ -1615,8 +1712,8 @@ if use_strace:
         G1 = T / f"g1-{kind}.json"
         r = tool("measure", "--prev", str(G0), "--map", str(G1), "-T", "120", "g", "z")
         g1 = suites_of(G1).get("g", {})
-        check(f"measure --prev: past a change that adds a {kind} file, g keeps its reads, which lack that file, with the `globs` judged when it was traced",
-              r.returncode == 0 and g1.get("traced") == g0.get("traced") and added not in g1.get("whole", [added]) and g1.get("globs") == g0.get("globs") and "tests" in g1.get("globs", []),
+        check(f"measure --prev: a change that adds a {kind} file reaches g, which is traced again: its reads hold that file",
+              r.returncode == 0 and added in g1.get("whole", []) and "tests" in g1.get("globs", []),
               (r.returncode, r.stderr[-800:], g1))
         write("tests/n_helper.py", "N = 1\n"); h2 = commit(f"a helper after the new {kind} file")
         r = tool("select", "--map", str(G1), "--to", h2)
@@ -1717,7 +1814,7 @@ at = [i for i, l in enumerate(wf) if re.search(r"\bsuitemap\.py (run|measure) ",
 last = [next((len(l) - len(l.lstrip()) < len(wf[i]) - len(wf[i].lstrip()) for l in wf[i + 1:] if l.strip()), True) for i in at]
 # four steps run a suite: a small PR's selection (run), a manual run of named suites (run), a shard's list (run --report, in the measure job: every event that shards runs plainly) and the fast lane's few (run, in fast-check); the map's own measuring is suitemap-refresh.yml's
 check("tests.yml: every suite step ends with `exec uv run … suitemap.py run|measure`: without exec, a cancel's signal stops at the step's shell",
-      len(at) == 4 and all(re.match(r"\s*(run:\s*)?" + re.escape(STEP) + r" (run|measure) ", wf[i]) for i in at) and all(last), [wf[i] for i in at])
+      len(at) == 5 and all(re.match(r"\s*(run:\s*)?" + re.escape(STEP) + r" (run|measure) ", wf[i]) for i in at) and all(last), [wf[i] for i in at])
 
 # ---- main's measured run in shards (Mon Nov 2nd 2026): every suite of this checkout in exactly one shard, with and without a map; the workflow's matrix agrees
 import yaml
@@ -1805,7 +1902,7 @@ check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n>
       and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 2
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
 check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
-      sorted(uj["needs"]) == ["changes", "fast-check", "measure", "proof", "shards"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
+      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
       and suites_steps.index("the shards' reports") < suites_steps.index("check that every suite ran") < suites_steps.index("run every suite, measured"), (uj.get("needs"), suites_steps))
 reports_step = next(st for st in uj["steps"] if st.get("name") == "the shards' reports")
 check_step = next(st for st in uj["steps"] if st.get("name") == "check that every suite ran")
@@ -1902,7 +1999,7 @@ check("mergequeue.toml: the queue runs as a chain, its entries keep the queue/ p
 check("mergequeue.toml: no retired group keys (group_max, bisect), and inflight_max, when set, is mq's 1 to 16",
       "group_max" not in mq and "bisect" not in mq and (("inflight_max" not in mq) or (isinstance(mq["inflight_max"], int) and not isinstance(mq["inflight_max"], bool) and 1 <= mq["inflight_max"] <= 16)), mq)
 check("mergequeue.toml: the snapshot-only conflict hook is still there for the chain's build and merge steps (on_conflict, with conflict_paths naming only the generated snapshot)",
-      isinstance(mq.get("on_conflict"), str) and "tool_text.py update" in mq["on_conflict"] and mq.get("conflict_paths") == ["tests/tool_text.snapshot.json"], mq)
+      isinstance(mq.get("on_conflict"), str) and "tool_text.py update" in mq["on_conflict"] and all(p.startswith("tests/tool_text.snapshot/") for p in mq.get("conflict_paths") or [""]), mq)
 got = {k: what_runs(*ev) for k, ev in EVENTS.items()}
 for kind in EVENTS:
     want = expected(kind, mq["suites"] if kind == "a push to a queue branch" else None)
@@ -2015,7 +2112,7 @@ conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
       and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request", "a ready pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
-pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
+pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check", "start-set", "client-probe")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
 check("merge_group: every job that reads the pull request is skipped for a merge-queue entry (its `if:` evaluated for the event: skipped counts as passing), as for a queue/** push",
       pr_jobs and all(holds(y["jobs"][n].get("if", "True"), *EVENTS[MG]) is False for n in pr_jobs), {n: y["jobs"][n].get("if") for n in pr_jobs})
 # the whole of the run, not only the steps named above: every step of `suites` (by position and name: the unnamed ones too) and every other job, evaluated for the event
@@ -2028,8 +2125,8 @@ def differ(a, b):
     return sorted({k for k in a[0] if a[0][k] != b[0][k]} | {k.split(": ", 1)[1] for k in a[1] if a[1][k] != b[1][k]})
 wr_mg, wr_main, wr_proven, wr_q = whole_run(*EVENTS[MG]), whole_run(*EVENTS[MAINPUSH]), whole_run(*EVENTS[PROVEN]), whole_run(*EVENTS["a push to a queue branch"])
 check("merge_group: every job and every step of the `suites` job (the `if:` of each evaluated, the whole set: the lock check, the map restore, the checkout …) runs for a merge-queue entry exactly as for a push to main the queue did not prove, "
-      "but for the proof job (main's alone: nothing precedes an entry)",
-      len(wr_mg[1]) >= 12 and any(k.endswith("the suite map") for k in wr_mg[1]) and any("lock is present" in k for k in wr_mg[1]) and differ(wr_mg, wr_main) == ["proof"], differ(wr_mg, wr_main))
+      "but for the proof job (main's alone: nothing precedes an entry), and the start set and the client probe with their verdict step, which pull requests and entries have and a push to main does not",
+      len(wr_mg[1]) >= 12 and any(k.endswith("the suite map") for k in wr_mg[1]) and any("lock is present" in k for k in wr_mg[1]) and differ(wr_mg, wr_main) == ["client-probe", "proof", "start-set", "the start set and the client probe passed"], differ(wr_mg, wr_main))
 check("a proven push to main differs from an unproven one in exactly this: no shards and no measure jobs, and no shards' reports to download and check (the proof job read the queue's run instead)",
       differ(wr_proven, wr_main) == sorted(["shards", "measure", *SHARDS_REPORTS]), differ(wr_proven, wr_main))
 check("a queue/** push runs nothing of the gate: no proof, no shards, no step of the full run's verdict (the selection only), though a merge-queue entry runs all of it",
@@ -2436,9 +2533,9 @@ exit 0
 os.chmod(STUB / "gh", 0o755)
 GHLOG = T / "gh.log"
 SHA40 = "ab" * 20
-def gh_sh(step, calls=False, **env):
+def gh_sh(step, calls=False, cwd=None, **env):
     GHLOG.write_text("")
-    out = step_sh(step, REPO="o/r", GITHUB_SHA=SHA40, GITHUB_STEP_SUMMARY=str(T / "summary.md"), STUB_GH_LOG=str(GHLOG), **env)
+    out = step_sh(step, cwd=cwd, REPO="o/r", GITHUB_SHA=SHA40, GITHUB_STEP_SUMMARY=str(T / "summary.md"), STUB_GH_LOG=str(GHLOG), **env)
     return (*out, GHLOG.read_text()) if calls else out
 find_st = next(st for st in prj["steps"] if st.get("id") == "find")
 ran_st = next(st for st in prj["steps"] if st.get("id") == "ran")
@@ -2501,8 +2598,8 @@ check("suitemap-refresh.yml: it runs on a schedule twice a day and by hand, on n
       sorted(rf_on) == ["schedule", "workflow_dispatch"] and len(rf_on["schedule"]) == 1 and re.fullmatch(r"\d+ 3,15 \* \* \*", rf_on["schedule"][0]["cron"]) and isinstance(sm.TRACE_MAX_AGE, int) and sm.TRACE_MAX_AGE > 12, (rf_on, sm.TRACE_MAX_AGE))
 check("suitemap-refresh.yml: its own concurrency group (not tests.yml's, so it never queues a gate run and a gate run never cancels it), and a run in progress is never cancelled by the next (the map is saved by the one that finishes)",
       rf["concurrency"] == {"group": "suitemap-refresh", "cancel-in-progress": False} and "suitemap-refresh" not in y["concurrency"]["group"], rf.get("concurrency"))
-check("suitemap-refresh.yml: the jobs are the plan, the shards, the merge and the report; the token reads the checkout alone, and only the report job may write (issues), nothing else does",
-      sorted(rj) == ["measure", "refresh", "report", "shards"] and rf["permissions"] == {"contents": "read"} and rj["report"]["permissions"] == {"issues": "write"}
+check("suitemap-refresh.yml: the jobs are the plan, the shards, the merge and the report; the token reads the checkout alone, and only the report job may write (issues), and it reads the checkout too, nothing else does",
+      sorted(rj) == ["measure", "refresh", "report", "shards"] and rf["permissions"] == {"contents": "read"} and rj["report"]["permissions"] == {"contents": "read", "issues": "write"}
       and not any("permissions" in rj[n] for n in ("shards", "measure", "refresh")), (rf.get("permissions"), sorted(rj)))
 check(f"suitemap-refresh.yml: the plan makes {sm.SHARDS} lists from the newest map and the shards are a matrix of 0..{sm.SHARDS - 1} (fail-fast off) that run their own list MEASURED, with the earlier map as --prev, and write a map of their own",
       f"suitemap.py plan --of {sm.SHARDS} --traced --map .suitemap/map.json" in next(st for st in rj["shards"]["steps"] if st.get("id") == "plan")["run"]
@@ -2534,12 +2631,12 @@ check("suitemap-refresh.yml: the map is kept and saved only when the plan, every
 merge_rf = next(st for st in rj["refresh"]["steps"] if st.get("id") == "merge")
 check("suitemap-refresh.yml: the merge step is continue-on-error (its verdict is read by the step after it) and merges every shard's map the artifacts brought", merge_rf["continue-on-error"] is True and "suitemap.py merge --map .suitemap/new.json" in merge_rf["run"] and ".suitemap/shards/shard-*.json" in merge_rf["run"], merge_rf["run"])
 # the alert: an open issue titled "the suite map refresh failed" is made or commented on when the run did not finish green, and closed by the next green run
-rep_job = rj["report"]; rep_st = rep_job["steps"][0]
+rep_job = rj["report"]; rep_st = next(st for st in rep_job["steps"] if st.get("name") == "open, update or close the issue")
 check("suitemap-refresh.yml: the report job waits for the plan, the shards and the merge, runs whatever they did, and reads their three results",
       sorted(rep_job["needs"]) == ["measure", "refresh", "shards"] and rep_job["if"] == "${{ !cancelled() && needs.shards.outputs.fresh != 'true' }}"
       and rep_job["env"]["RESULTS"] == "${{ needs.shards.result }} ${{ needs.measure.result }} ${{ needs.refresh.result }}" and rep_job["env"]["TITLE"] == "the suite map refresh failed", rep_job.get("env"))
 def alert(results, issue=""):
-    rc, out, _, log = gh_sh(rep_st, calls=True, RESULTS=results, TITLE=rep_job["env"]["TITLE"], RUN_ID="12345", STUB_GH_ISSUE=issue)
+    rc, out, _, log = gh_sh(rep_st, calls=True, cwd=CHECKOUT, RESULTS=results, TITLE=rep_job["env"]["TITLE"], RUN_ID="12345", STUB_GH_ISSUE=issue)
     return rc, [l for l in log.splitlines() if l.startswith("gh issue") and l.split()[2] != "list"]
 al = {"green, no issue": alert("success success success"), "green, issue open": alert("success success success", "7"),
       "failed, no issue": alert("success failure skipped"), "failed, issue open": alert("success failure skipped", "7"), "a shard cancelled": alert("success cancelled success"), "merge skipped": alert("success success skipped")}
@@ -2588,7 +2685,7 @@ check("the suite map's cache restores in suitemap-refresh.yml and tests.yml: eac
       all(ws and all(w.get("key") == "suitemap-newest" and w.get("restore-keys") == "suitemap-" for w in ws) for ws in MAP_RESTORES.values()),
       {wf: [(w.get("key"), w.get("restore-keys")) for w in ws] for wf, ws in MAP_RESTORES.items()})
 K = T / "cancel"; (K / "tests").mkdir(parents=True); MARK = T / "marks"; MARK.mkdir()
-for f in ("run-suite", "suitemap.py", "_launcher.py"): shutil.copy(os.path.join(SCR, f), K / "tests" / f)
+for f in ("run-suite", "suitemap.py", "_pytest_suites.py", "_launcher.py"): shutil.copy(os.path.join(SCR, f), K / "tests" / f)
 for f in ("pyproject.toml", "uv.lock"): shutil.copy(os.path.join(SCR, "..", f), K / f)
 os.chmod(K / "tests/run-suite", 0o755)
 SAYS = f"import os, pathlib\npathlib.Path({str(MARK)!r}, '{{0}}').write_text(f\"{{{{os.getpid()}}}} {{{{os.environ['TMPDIR']}}}}\")\n"
@@ -2636,7 +2733,7 @@ if use_strace:
     check("a cancel of the measured run (strace inside timeout, which blocks fatal signals): the traced suite still ends at once and cleans up",
           c["pid"] != "0" and c["rc"] == 130 and c["secs"] < 7.5 and c["gone"] and not c["left"] and not c["after"] and not (K / "m.json").exists(), c)
 else:
-    print("suitemap: the measured run's cancel is not checked here: strace is missing, or this run is already traced", file=sys.stderr)
+    print("skipped: the measured run's cancel check (strace is missing, or this run is already traced)")
 
 # [ahead tail b]
 # ---- the docstring tripwire (Wed Nov 11th 2026). A docstring-only change of an undecorated function selects by name (tests/suitemap.py, *Docstrings*): that
@@ -2692,6 +2789,7 @@ def doc_forms(src):
     return out
 # (file, form): (number of uses, why the rule covers them). A module's own docstring (`client.__doc__`, `prj.__doc__`) is read by name and is not part of the rule.
 DOCUSE_ALLOW = {
+    ("tests/member_reach_scenario.py", "@.tool"): (1, "the suite registers a made-up tool of its own to check that an unlisted tool is refused; it reads no product docstring"),
     ("stackshot/web/tools/brief.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/get.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/files.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
@@ -2711,9 +2809,12 @@ DOCUSE_ALLOW = {
     ("tests/requestlog_scenario.py", "@.tool"): (2, "the two tools of a throwaway FastMCP instance, registered to see how a call is named in the request log; no docstring is read"),
     ("tests/board_no_agent_scenario.py", "@.tool"): (2, "the two tools of the suite's throwaway FastMCP stand-in brain (put_page and get_page); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/_frontdoor_brains.py", "@.tool"): (5, "the four tools of the throwaway FastMCP stand-in brain the several-brains front door scenario and probe run against (one has an argument named board) and the one tool of the stand-in board; no docstring is read, a client lists their descriptions from the stand-in"),
+    ("tests/agent_key_signin_scenario.py", ".add_tool("): (1, "the registration of the generated stand-in tools, beyond reading and editing pages, on one throwaway FastMCP stand-in brain of the agent-key sign-in scenario; no docstring is read, a client lists the tools from the stand-in"),
     ("tests/frontdoor_caller_only_scenario.py", ".add_tool("): (1, "the registration of one generated stand-in tool for each name of the classified catalog in the throwaway FastMCP stand-in brain the caller-only front door scenario runs against; no docstring is read, the description is given in the call"),
     ("tests/frontdoor_caller_only_scenario.py", ".from_function("): (1, "the same registration: the stand-in tool made from a function by name, with its description given in the call"),
     ("tests/frontdoor_pages_scenario.py", "@.tool"): (7, "the seven tools of the throwaway FastMCP stand-in brain the page-written front door scenario runs against; no docstring is read, a client lists their descriptions from the stand-in"),
+    ("tests/frontdoor_board_scenario.py", "@.tool"): (1, "a probe tool added to the real board for two checks and removed after them, which answers who the call is for and whether it is held; no docstring is read"),
+    ("tests/frontdoor_member_rules_scenario.py", ".tool("): (1, "the registration of the stand-in tools of the throwaway FastMCP boards and brains the member rules scenario runs against; no docstring is read, the tools have none"),
     ("tests/frontdoor_scenario.py", "@.tool"): (15, "the fifteen tools of the throwaway FastMCP stand-ins (five of a board, five of a brain, two of a board with a clashing argument name, three of two boards with uneven tool sets) the front door is tested against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/frontdoor_skills_scenario.py", "@.tool"): (8, "the eight tools of the throwaway FastMCP stand-in brain the shared skills front door scenario runs against (one is deliberately in no classification table); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/create_mockup_number_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
@@ -2827,10 +2928,11 @@ def ann_forms(src):
             out["subscript of __annotations__"] += 1   # f.__dict__["__annotations__"], vars(f)["__annotations__"]
     return +out
 ANNUSE_ALLOW = {
+    ("stackshot/model/schema.py", "get_type_hints"): (2, "fields() reads the field declarations of the two TypedDicts, Item and Metadata: no function is reached by it"),
     ("stackshot/web/app.py", "wraps"): (1, "functools.wraps once: the standby wrapper of custom_route, a decorator's wrapper"),
-    ("stackshot/service/update.py", "wraps"): (1, "functools.wraps once: `_update`, the thin wrapper that keeps the signature of update_unlocked visible; update_unlocked is used as a value there, so its annotation names stay reads"),
     ("stackshot/model/faults.py", "wraps"): (1, "functools.wraps once: `collected`, the decorator of update_unlocked and create_item, keeps the signature of the write it wraps visible; nothing evaluates an annotation, and the writes are called by name, never reached through a variable"),
-    ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and create_item that rewrites their text arguments; it keeps their signature, nothing evaluates an annotation, and the writes are called by name"),
+    ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and the create write that rewrites their text arguments; nothing evaluates an annotation, and the writes are called by name"),
+    ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item be called by its object or flat and keeps its signature visible; nothing evaluates an annotation, and the write is called by name"),
     ("stackshot/core/timing.py", "wraps"): (2, "functools.wraps twice: the two wrappers of `timed` (plain and async); nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
     ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (2, "hasattr(endpoint, '__wrapped__') twice: whether a route is wrapped, nothing is evaluated"),
 }
@@ -2860,8 +2962,8 @@ for what, code, form in (("typing.get_type_hints", "import typing\nh = typing.ge
                          ("vars(f)['__annotations__']", "a = vars(f)['__annotations__']", "subscript of __annotations__")):
     flagged = [x for _f, x, _n, _k in ann_uses({"tests/new_scenario.py": code})]
     check(f"TRIPWIRE fires on a new use of an annotation reader: {what} in a new suite", form in flagged, flagged)
-real_s = "stackshot/service/update.py"
-check("TRIPWIRE a new use in a file that already has an entry for that form fails (one more functools.wraps appended to service/update.py)",
+real_s = "stackshot/model/faults.py"
+check("TRIPWIRE a new use in a file that already has an entry for that form fails (one more functools.wraps appended to model/faults.py)",
       ann_uses({real_s: scan[real_s]}) == [] and ann_uses({real_s: scan[real_s] + "\nimport functools\nz = functools.wraps(len)\n"}) == [(real_s, "wraps", 2, 1)],
       ann_uses({real_s: scan[real_s] + "\nimport functools\nz = functools.wraps(len)\n"}))
 check("TRIPWIRE stays quiet on the listed uses and on a bare function def (def f(x: int) -> int)",

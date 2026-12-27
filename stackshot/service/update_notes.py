@@ -33,6 +33,8 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.update_hooks import _hooks
 from stackshot.waits import handoff as _ho
+from stackshot.core.text import one_line
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 RETIRED_NOTE = ("\n(note: expected_by and expected_reason are no longer kept: a doing item carries no expected time and shows how long it has run. "
@@ -68,9 +70,9 @@ def _server_step_reworded(item_was: dict[str, Any], reword: Any, step: str) -> t
     """A reword of the line the server keeps from the item's step (metadata.owner_step of an item that stores a step) is the step's new words: → (the reword without that entry, None when nothing is left of it; the step
     to set, the new words with his name off), and the reply says so (call_log.fixed). A call that passes step= too, an item that stores no step (his step then comes from the ask: the reword loop refuses it,
     naming the ask) and a new text that opens with another actor are left as they are. The server then makes the line again from the new step and drops the old one, as every change of the step does."""
-    m = item_was.get("metadata") or {}
+    m = meta_of(item_was)
     rec = _hs.recorded(m)
-    if step.strip() or not rec or not str(m.get("step") or "").strip() or item_was.get("status") != "open" or not _steps.reword_given(reword):
+    if step.strip() or not rec or not str(m.get("step") or "").strip() or not is_open(item_was) or not _steps.reword_given(reword):
         return reword, step
     spec = reword
     if isinstance(spec, str):
@@ -126,7 +128,7 @@ def _dropped_line_shown(text: str) -> str:
     """One old description line as the dropped-lines note shows it: whole when it is at most _DROPPED_NOTE_LINE_MAX characters, else cut at a word before that limit. A cut never falls inside a
     link or a naked URL (the address is the fact the writer would want back): it runs on to the end of the link, unless that is past _DROPPED_NOTE_LINK_MAX, where the line is cut plainly. A cut
     line ends with an ellipsis."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     if len(t) <= _DROPPED_NOTE_LINE_MAX:
         return t
     spans = [m.span() for rx in (RX_MD_LINK, RX_NAKED_URL) for m in rx.finditer(t)]
@@ -179,7 +181,7 @@ def _mark_next_stale(item_was: dict[str, Any], item: dict[str, Any], meta: dict[
     if next_passed:
         meta.pop("next_stale", None)
         return
-    m0 = item_was.get("metadata") or {}
+    m0 = meta_of(item_was)
     chg = []
     if sorted(x for x in _needs_of(meta) if x not in naming_added) != sorted(_needs_of(m0)):
         chg.append("needs")
@@ -241,7 +243,7 @@ def _answered_since_note(gid: str, item: dict[str, Any], sender: str) -> str:
     try:
         if not who or who == _ho.COLD or who.startswith("a script on "):
             return ""
-        recs = [a for a in ((item.get("metadata") or {}).get("answers") or []) if isinstance(a, dict) and isinstance(a.get("ts"), (int, float)) and not isinstance(a.get("ts"), bool)]
+        recs = [a for a in ((meta_of(item)).get("answers") or []) if isinstance(a, dict) and isinstance(a.get("ts"), (int, float)) and not isinstance(a.get("ts"), bool)]
         if not recs:
             return ""
         rec = max(recs, key=lambda a: a["ts"])
@@ -272,7 +274,7 @@ def _language_mix_note(item: dict[str, Any], was: dict[str, Any], sender: str) -
 
 def _draft_note(was: dict[str, Any], item: dict[str, Any]) -> str:
     """The reply line of an update on the item's draft (draft.py): this write retired it (a close drops it), or it gave him a step while the draft stays retired. "" otherwise."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return "\n(note: the close drops the item's draft)" if _draft.kept(was) else ""
     if not _draft.retired(item):
         return ""

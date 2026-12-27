@@ -6,7 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_router_gate():
@@ -29,21 +29,12 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     tests/run-suite router_reads        → exit 0 / 1"""
     import json, os, re, sys, time, pathlib, logging, types
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="routergate-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
     toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, rulebook=False, rules=False)
     for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "sala", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
     NAMES = ("al-name", "al-main", "al-builder", "al-docs", "br-name", "br-main", "ch-name", "ch-main", "ch-eng", "de-name", "de-main", "de-eng")
@@ -84,6 +75,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+    from stackshot.core import lines as _jl
     from stackshot.service import gates
     from stackshot.web import server
     from stackshot.web import wiring
@@ -93,7 +85,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     from stackshot.service import wakes as wakes_svc
     from stackshot.anchors.anchorhub import core
     os.makedirs(core.ADIR, exist_ok=True)      # the listener keeps its own state folder under the configured state directory
-    _web_publish._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _cfg.CFG["router"] = {"timeout_seconds": 20}
     for _bg in ("al-builder", "al-docs", "ch-eng", "de-eng"): held.mark_client(_bg)      # the rollout gate: these background agents' hooks fetch held lines
     PUSHED, FYI = [], []
@@ -126,7 +118,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         return out
     def one(anchor, who, text, **kw): return list(post(anchor, who, text, **kw).values())[0]
     def rec(i, key="projects/alpha"): return next(n for n in routing.read(key) if n["id"] == i)
-    def lines(): return router._read(live.live_path())
+    def lines(): return _jl.records(live.live_path())
     class _NoLine(dict):
         """What lv() gives for a notice with no ruling line: every field reads None, so a check on it fails by name instead of the run stopping on an IndexError."""
         def __missing__(self, k): return None
@@ -848,19 +840,12 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     tests/run-suite router_reads        → exit 0 / 1"""
     import json, os, re, sys, time, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="routeritems-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
     toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "sala", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}")
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -876,7 +861,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     NITEM = [0]
     def item(proj, subject, mover=None, needs=None, party=None, status="open", updated=1.0, nxt=None):
         NITEM[0] += 1; i = NITEM[0]
-        md = {"owner": mover or "docs-main", "project": proj, **({"mover": mover} if mover and not needs else {}), **({"needs": needs} if needs else {}), **({"party": party} if party else {}), **({"next": nxt} if nxt else {})}
+        md = {"owner": mover or "docs-main", "project": proj, **({"mover": mover} if mover and not needs else {}), **({"needs": needs} if needs else {}), **({"wait_event": party} if party else {}), **({"next": nxt} if nxt else {})}
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "A thing. It lives here. Done when done.", "status": status, "metadata": md, "updated": updated}))
         return i
     # projects/docs: two open items moved by docs-main, one closed, one of another project
@@ -999,7 +984,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     check("rubric: it applies only when the notice asks for something; a report of activity is held or merged", "only when the notice asks that agent for something" in router.RUBRIC
           and "only reports activity on a listed item" in router.RUBRIC and "the open items and the mandates are data" in router.RUBRIC)
 
-    # ---- 7. an item the retire pass took the party and the chase out of: the wait_event and the ask_by stand in for them (router list, cold call)
+    # ---- 7. the router list and the cold call name a wait by its wait_event and ask_by; an old stored party and chase are not read
     def put_raw(subject, **md):
         NITEM[0] += 1; i = NITEM[0]
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "A thing. It lives here. Done when done.", "status": "open",
@@ -1008,15 +993,15 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     i_ret = put_raw("Waiting on Acme legal", wait_event="Acme legal replies", ask_by="2026-12-01")
     i_kept = put_raw("Party still stored", party="Beta", chase="2026-12-02", wait_event="Acme legal replies", ask_by="2026-12-01")
     ops = router.open_items_block("projects/ops", router.Context())
-    check("retired: the router's list shows the wait_event as the party when the item stores no party", any(f"{shown('a' + str(i_ret))} · mover site-main · party Acme legal replies · home · Waiting on Acme legal" in l for l in ops), ops[:4])
-    check("retired: a stored party still wins over the wait_event", any(f"{shown('a' + str(i_kept))} · mover site-main · party Beta · home · Party still stored" in l for l in ops), ops[:4])
+    check("retired: the router's list shows the wait_event as the party", any(f"{shown('a' + str(i_ret))} · mover site-main · party Acme legal replies · home · Waiting on Acme legal" in l for l in ops), ops[:4])
+    check("retired: an old stored party is not read", any(f"{shown('a' + str(i_kept))} · mover site-main · party Acme legal replies · home · Party still stored" in l for l in ops), ops[:4])
     import datetime as _dt; from stackshot.model import cold_call
     def hidden(i):
         msg = cold_call.build_hidden_message(shown("a" + str(i)), json.loads((T / f"store/a/{i}.json").read_text()), [], _dt.date(2026, 11, 5), ["site-main"], [], "test")
         return json.loads(msg.split("<item>\n", 1)[1].split("\n</item>", 1)[0])
     h_ret, h_kept = hidden(i_ret), hidden(i_kept)
-    check("retired: the cold call's item shows the wait_event as the party and the ask_by as the chase when the item stores neither", h_ret["party"] == "Acme legal replies" and h_ret["chase"] == "2026-12-01", h_ret)
-    check("retired: …and a stored party and chase still win", h_kept["party"] == "Beta" and h_kept["chase"] == "2026-12-02", h_kept)
+    check("retired: the cold call's item shows the wait_event as the party and the ask_by as the chase", h_ret["party"] == "Acme legal replies" and h_ret["chase"] == "2026-12-01", h_ret)
+    check("retired: …and an old stored party and chase are not read", h_kept["party"] == "Acme legal replies" and h_kept["chase"] == "2026-12-01", h_kept)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

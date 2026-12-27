@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite anchor_lookups  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_anchor_counts():
@@ -160,7 +160,7 @@ and the guard pass (model_guards.report) read an anchor held by another page, th
                                                         "metadata": {"owner": "Oliver", "mover": mover, "project": project, **meta}}))
     held_meta = dict(state="parked", hold=True, needs=["external"], wake="2099-01-01", next="mv-alpha: look again")
     def is_held(g): return bool(json.loads((T / f"store/{g[0]}/{g[1:]}.json").read_text())["metadata"].get("hold"))
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     woke = []; wakes_svc.wake_notify = lambda g, it, what, *a, **k: woke.append((g, what))
     URL_B = "https://acme.slack.com/archives/D0000000009"       # held by beta only
     URL_C = "https://github.com/o/r/pull/4"                    # held by gamma only (a keeper there)
@@ -269,18 +269,12 @@ def part_anchor_roster():
 
     tests/run-suite anchor_lookups            → exit 0 / 1
     tests/run-suite anchor_lookups --table    → also prints front, lead and builder of every fixture project"""
-    import contextlib, datetime, io, json, logging, os, pathlib, re, sys, time
+    import contextlib, datetime, io, json, logging, os, pathlib, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchorroster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
@@ -523,10 +517,10 @@ def part_anchor_roster():
     from stackshot.service import handoff as handoff_svc
     from stackshot.web import publish, page_debts
     from stackshot.waits import stall as ST
-    publish._publish = lambda: None
+    _env.no_publish()
     page_debts._owing_note = lambda debtor: ""
     TOLD = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None      # no push leaves this suite: what would be told is recorded
+    _env.notices(lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None)      # no push leaves this suite: what would be told is recorded
     NOW = time.time()
     GONE_ISO = datetime.datetime.fromtimestamp(NOW - 3 * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     LIVE, GONE = ["lab-india-main", "lab-juliet-main"], ["lab-india-hand", "lab-juliet-old"]
@@ -573,6 +567,17 @@ def part_anchor_roster():
     got = printed(thrice)
     check("11: …and one more after it", got == ["roster fallback: reader_one projects/kilo"], got)
     RD.emit = lines.append
+
+    # ---- 11b. every call of the fallback's path is counted, the ones the roster answers too
+    reads = T / "state/roster-reads.jsonl"
+    reads.unlink(missing_ok=True)
+    silent = lambda line: None
+    for load in (lambda: build(), lambda: build(), lambda: 1 / 0):
+        RD.front_with_fallback("projects/juliet", lambda: [], "reader_counted", load=load, emit=silent)
+    rows = [json.loads(ln) for ln in reads.read_text(encoding="utf-8").splitlines()] if reads.exists() else []
+    got = [(r["reader"], r["project"], r["fell"], r.get("why", "")) for r in rows]
+    check("11b: each call is one counted line, a fallback marked as one",
+          got == [("reader_counted", "projects/juliet", False, "")] * 2 + [("reader_counted", "projects/juliet", True, "ZeroDivisionError")], got)
 
     # ---- 12. the keeper an item's notices fall to
     got, ln = ask(telling.project_keeper, "projects/alpha")
@@ -819,16 +824,8 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchrefusal-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "brain/projects", "transcripts/-scratch-t"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -882,10 +879,9 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -1021,18 +1017,12 @@ anchor-work); an image-only notice on the filtered anchor is still held by `imag
 agent with the mark, a background agent without) and rules the notice.
 
     tests/run-suite anchor_lookups        → exit 0 / 1"""
-    import json, logging, os, pathlib, re, sys, time
+    import json, logging, os, pathlib, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchorwork-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, rulebook=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "secrets", "touch", "repo", "brain/projects/example-docs", "brain/projects/other"): (T / d).mkdir(parents=True)
     NAMES = ("example-docs-main", "example-docs-builder", "example-docs-notes", "example-docs", "home-other")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}

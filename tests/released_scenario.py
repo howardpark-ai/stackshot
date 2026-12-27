@@ -15,19 +15,12 @@ stamped). The same over HTTP with the machine's token; the client verbs' usage a
 a copy on the server's own machine never counts for it, a deploy and a rollback there show at once, and a machine that gives no answer settles nothing.
 
     tests/run-suite released        → exit 0 / 1"""
-import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib, shlex, socket
+import json, os, sys, pathlib, subprocess, time, logging, io, contextlib, shlex, socket
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _fake_ssh
+import _scratch, _instance, _fake_ssh, _env
 tmp = _scratch.mkdtemp(prefix="releasedtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True)   # never the host's sala store
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/releases", "brain/projects"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-builder", "home-other", "home-third"), 1)}
 now = time.time()
@@ -128,8 +121,8 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-released_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository
+_env.no_publish()
+rlive_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository
 rlive_svc.HERE = T / "repo"
 check("the last-good path is release.sh's ($LOGDIR/last-good, LOGDIR = config.py state releases)", _cfg.state("releases", "last-good") == LAST_GOOD)
 # the delivery path is the real one: tell_woken → the front gate → push.py (a fake that logs what it was asked to send)
@@ -345,13 +338,13 @@ for name, own, table, pr, sha in (("its own origin was not read", "", None, surl
                                   ("the released repository's entry is ignored (a relative checkout path)", REPO, {SIB: {"checkout": "sib"}}, surl(99), SIBM[7]),
                                   ("[released.repos] is not a table", REPO, [SIB], surl(99), SIBM[7]),
                                   ("its origin reads wrong but its checkout knows the merge", "example-owner/wrong", None, url(99), M[41])):
-    released_svc._OWN_REPO[:] = [own]
+    rlive_svc._OWN_REPO[:] = [own]
     if table is not None: _cfg.CFG["released"] = {"repos": table}
     try:
         said = refusal(pr, sha)
         check(f"a refusal the release has to show, with no item tied to the PR: {name}", old(said), said)
     finally:
-        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+        rlive_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
 check("…nothing written by any of them", not fsame(f0))
 def anchor(pr, items):
     a = json.loads((T / "store/anchors.json").read_text())
@@ -367,13 +360,13 @@ for name, setup, own, table, pr, sha in (("no [released.repos] entry, an item an
                                          ("a wrong origin whose checkout does not hold the merge, a step naming the PR's URL", by_step, "example-owner/wrong", None, url(77), "ab" * 20),
                                          ("an entry that names the wrong repository, a description naming the PR's URL", by_description, REPO, {SIB + "-typo": {"checkout": str(SC)}}, surl(7), SIBM[7]),
                                          ("no entry, a step whose stored proof is the PR's release", by_proof, REPO, None, surl(7), SIBM[7])):
-    fixtures(); setup(); released_svc._OWN_REPO[:] = [own]
+    fixtures(); setup(); rlive_svc._OWN_REPO[:] = [own]
     if table is not None: _cfg.CFG["released"] = {"repos": table}
     try:
         said = refusal(pr, sha)
         check(f"a board with something to settle is shown: {name}", old(said), said)
     finally:
-        released_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
+        rlive_svc._OWN_REPO[:] = [REPO]; _cfg.CFG.pop("released", None)
 fixtures(); item(50, f"home-builder: release PR {surl(7)}", status="completed", outcome="done", reason="earlier"); anchor(surl(7), ["a50"]); anchor(surl(7), [])
 said = refusal(surl(7), SIBM[7])
 check("a board with nothing to settle (only a closed item and a project-wide anchor name the PR) says it does not release that repository", said.startswith("Refused: this board does not release " + SIB), said)
@@ -734,8 +727,8 @@ check("client.py's help names both verbs and which steps count", "client.py rele
       and '"release PR #N", "release #N", or "release" before the PR\'s URL' in client.__doc__)
 check("…and says a repository other than this one is read only when [released.repos] lists it, in the help and in the usage a wrong call prints",
       "[released.repos]" in client.__doc__ and "ancestor of that repository's checkout HEAD" in client.__doc__ and "[released.repos]" in client.RELEASED_USAGE)
-rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
-check("release.sh's help says what it does once main's full run passed, and which steps count",
+rel = pathlib.Path(STACK, "docs", "release.md").read_text(encoding="utf-8")
+check("the release page says what it does once main's full run passed, and which steps count",
       "`client.py released --pr <url> --sha <merge>`" in rel and "PR #N is live; its step is ticked; the item's other open steps remain" in rel and "do the step after it and close the item" not in rel and "pre-release" in rel and '"release PR #N", "release #N", or "release" before its URL' in rel
       and "--project projects/example" not in rel)
 check("the update/create check text says exactly which steps count", "`release PR #<n>`, `release #<n>`, or `release` before the PR's URL" in _wt_text._CHECK_FORM

@@ -3,7 +3,7 @@ import datetime
 import json
 import re
 import textwrap
-from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, is_verifying, item_href,
+from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, item_href,
     mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
@@ -13,6 +13,7 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members, passmemo as _passmemo
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
+from stackshot.model import line_forms as _forms
 from stackshot.model import (actor_names as _actors, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
@@ -223,10 +224,10 @@ class HomeMixin:
         out, seen = [], set()
         for i, (x, ls) in enumerate(cand):
             if i == skip: continue
-            if _sc.FENCE_RX.match(ls[0]): first, rest = "", ls
+            if _forms.FENCE_RX.match(ls[0]): first, rest = "", ls
             else:
                 first, rest = _steps.strip_owner(ls[0]), ls[1:]
-                while not first and rest and not _sc.FENCE_RX.match(rest[0]): first, rest = rest[0].strip(), rest[1:]       # "Name:" alone: the line under it is the step
+                while not first and rest and not _forms.FENCE_RX.match(rest[0]): first, rest = rest[0].strip(), rest[1:]       # "Name:" alone: the line under it is the step
             if not first and not rest: continue
             k = lk(x["text"])
             if k in seen: continue
@@ -239,7 +240,7 @@ class HomeMixin:
         raw = str((r["metadata"] or {}).get("step") or "").strip()
         if not _steps.clean(raw): return []
         fence = lambda b: ["```", *str(b).split("\n"), "```"]
-        if not _sc.structured(raw):
+        if not _forms.structured(raw):
             if not _sc.commands_of(raw): return []
             return [("", fence(raw))] if raw.startswith("!") else [(_steps.strip_owner(_steps.key(raw)), [])]
         out = []
@@ -256,7 +257,7 @@ class HomeMixin:
         members, the step field joins only the list of the member the step is asked of (steps.member_for)."""
         mine = self.his_open_steps(r, member)
         if not mine: return self.settled_split_steps(r) if not member or member == _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"]) else []
-        if member and member != _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"]): return mine
+        if member and member != _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"]): return self.commands_inside(mine)
         cm = lambda e: set(_sc.commands_of("\n".join([e[0], *e[1]]))) if e[1] or "`" in e[0] else set()
         used, out = set(), []
         for f in self.step_field_entries(r):
@@ -264,7 +265,19 @@ class HomeMixin:
             at = next((i for i, h in enumerate(mine) if i not in used and ((fk and _steps.loose_key(h[0]).casefold() == fk) or (fc and fc <= cm(h)))), None)
             if at is None: out.append(f); continue
             out += [mine[i] for i in range(at + 1) if i not in used]; used |= set(range(at + 1))
-        return self.words_first(r, out + [h for i, h in enumerate(mine) if i not in used])
+        return self.commands_inside(self.words_first(r, out + [h for i, h in enumerate(mine) if i not in used]))
+    def commands_inside(self, entries):
+        """`entries` (your_steps) with each one that is a command alone moved into the step that runs it (step_commands.command_hosts), so it has no number of its own. The box goes under the step's own
+        line, ahead of any sub-item."""
+        bodies = ["\n".join([f, *ls]) for f, ls in entries]
+        hosts = _sc.command_hosts(bodies)
+        if not hosts: return entries
+        out = [(f, list(ls)) for f, ls in entries]
+        for a, h in hosts.items():
+            ls = out[h][1]
+            at = next((i for i, ln in enumerate(ls) if _sc.SUB_RX.match(ln)), len(ls))
+            ls[at:at] = _sc.fence_lines(bodies[a])
+        return [e for i, e in enumerate(out) if i not in hosts]
     def words_first(self, r, entries):
         """`entries` (your_steps) with what to do said before the first command. When the first entry holds commands alone (`<name>: ` and a backticked command, or a fenced block), the step's one-line
         summary becomes its words and the commands go under them: his_open_steps leaves the server's summary line out, so nothing else would say what the command is for. A later line of his that reads
@@ -272,7 +285,7 @@ class HomeMixin:
         first, rest = entries[0] if entries else ("", [])
         words, cmds = _sc.split_spans(first) if first else ("", [])
         raw = str((r["metadata"] or {}).get("step") or "").strip()
-        if not entries or words or _sc.structured(raw) or _sc.commands_of(raw): return entries
+        if not entries or words or _forms.structured(raw) or _sc.commands_of(raw) or _sc.holds_spaced_value(cmds): return entries
         say = re.sub(r"\s*\(\+\d+ more\)\s*$", "", _steps.strip_owner(" ".join(raw.split())))
         if not say: return entries
         under = [ln for c in cmds for ln in ("```", c, "```")] + list(rest)
@@ -299,7 +312,7 @@ class HomeMixin:
             if not got or any(x["status"] == _steps.OPEN for x in got): return []
             ls = [ln for ln in str(got[0]["text"]).split("\n") if ln.strip()]
             first = _steps.strip_owner(ls[0]) if ls else ""
-            if not first or _sc.FENCE_RX.match(ls[0]): return []
+            if not first or _forms.FENCE_RX.match(ls[0]): return []
             out.append((first, ls[1:]))
         return out
     def step_nexts_html(self, r, draft=None, member=""):
@@ -470,16 +483,15 @@ class HomeMixin:
         with _ww.in_language(self.words_language(gid)):
             return "<br>".join(self.md_line(x, gid) for x in (_ww.question(q) or (q,)) if x)
     def home_wait(self, r, mod):
-        """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis, or
-        the proof of a verifying item), "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner
+        """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis),
+        "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner
         relays; then the chases when there are any. Who takes it after and who watches it are the who line's (wait_who); the next step follows it on its own line, labeled "after the wait:" (home_row)."""
         w, m, e = mod.wait, r["metadata"], esc
         if w is None: return f'<span class="dim">{esc(_ui.word(_ui.WAITING))}</span>'
         if w.kind == "list" and mod.waits: return self.wait_list_html(r, mod, page=False)      # a wait on a list: the lines, ticked when they have arrived, and the backstop day (never chased)
         if w.kind == "time":
             quote = (_wt.words_of(m) or {}).get("quote") or ""
-            proof = _model.clean(m.get("proof")) if is_verifying(r) else ""      # a verifying item waits on its end date with the proof named
-            why = w.basis or w.reason or (f"“{quote}”" if quote else "") or (_t("home.wait.proof", proof=proof) if proof else "")
+            why = w.basis or w.reason or (f"“{quote}”" if quote else "")
             text = (_t("home.wait.until", day=e(self.day_words(w.until))) if w.until else esc(_t("home.wait.no_date"))) + (f": {e(why)}" if why else "")
         elif w.kind == "item":
             text = _t("home.wait.queued" if w.queued else "home.wait.after", ids=", ".join(f'<a href="{e(id_href(g))}" target="_blank" rel="noopener">{e(shown(g))}</a>' for g in w.after)) if w.after else esc(_t("home.wait.item_none"))
@@ -721,14 +733,14 @@ class HomeMixin:
     @staticmethod
     def _closed_at() -> str:
         """The Closed card's address on a board page: the `/` shell's `/closed?board=<this board>` where the shell is offered (routes/my_boards.py), else this board's own `/closed`."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb.own_closed() if _mb.enabled() else under("/closed")
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        return _mbl.own_closed() if _mbl.enabled() else under("/closed")
 
     @staticmethod
     def _home_at() -> str:
         """Where the four list cards of a page that is not home go: `/?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py), else this board's own `under("/")`; `#your-move` and so on follow."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb.own_home() if _mb.enabled() else under("/")
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        return _mbl.own_home() if _mbl.enabled() else under("/")
 
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href="", home_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):

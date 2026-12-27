@@ -10,10 +10,15 @@ small readers the sections of both suites use. A suite imports it whole:
 `scenario()` starts the scenarios that are coming on a few threads while the suite reads the one it is at (tests/_runahead.py; RELEASE_SUITE_PAR=1 runs them one at a time, as before),
 the checks and their order unchanged. A suite ends with `finish()`. The lists `fails`, `ran`, `dirs` and `POLLS` are this module's own, one set per suite process. Nothing here runs a check by itself.
 """
-import fcntl, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time
-import _scratch, _runahead
+import fcntl, json, os, pathlib, re, shlex, shutil, socket, subprocess, sys, tempfile, threading, time
+import _scratch, _runahead, _no_units
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 fails = []; ran = []; dirs = []
+# Nothing a suite starts reads the host's units or home folder: deploy.sh asks `systemctl --user` which units run and which are on, and looks for unit files under $HOME, so on a host with live units a dry run's plan listed them.
+# Set here, in this process's own environment, before anything copies it: every run of release.sh and deploy.sh gets the unit stand-ins (tests/_no_units.py) and an empty home. A scenario's own bin comes first on PATH.
+HOST = _no_units.stub()
+(HOST / "home").mkdir()
+os.environ["HOME"] = str(HOST / "home")
 # The environment release.sh and its stubs run in: this process's, without the coverage variables of a measured run (suitemap.py measure sets COVERAGE_PROCESS_START).
 # release.sh is a shell script whose stubs (gh, git, salamander, config ...) are many short Python and shell starts outside the checkout, which coverage does not measure
 # (include = the checkout); but every Python start would still load coverage and write a data file, so a measured run took three times a plain one and set main's wall time.
@@ -580,10 +585,12 @@ print(json.dumps({"repo": "example-owner/stackshot", "updated": int(time.time())
 '''.replace("@ORPHAN_PY@", ORPHAN_PY)
 # PATH without a real salamander (box-a has one in ~/.local/bin): for the scenario that has none on PATH at all
 CLEAN_PATH = os.pathsep.join(x for x in os.environ.get("PATH", "").split(os.pathsep) if not os.access(os.path.join(x or ".", "salamander"), os.X_OK))
-DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR/deploy_to"\n'   # the commit release.sh pinned the deploy to
+DEPLOY = ('#!/bin/sh\n[ "${1:-}" != --restarts-for ] || exec bash ' + shlex.quote(os.path.join(STACK, "deploy.sh")) + ' --restarts-for\n'   # follow_local asks which files restart the puller: the real script and map answer
+          'touch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR/deploy_to"\n'   # the commit release.sh pinned the deploy to
           'echo "${DEPLOY_ROLLBACK:+rollback }${DEPLOY_TO:-}" >> "$RT_DIR/deploys"\necho "deploy:${DEPLOY_TO:-}" >> "$RT_DIR/order.log"\n'   # every deploy, in order (a rollback is marked)
           '[ -z "${DEPLOY_ROLLBACK:-}" ] || { [ -f "$RT_DIR/releases/queue.paused" ] && echo present || echo absent; } > "$RT_DIR/paused_at_rollback"\n'   # the pause must be on disk before the lock is let go
           '[ -z "${RT_CLOBBER:-}" ] || echo \'touch "$RT_DIR/stale-read"\' >> "$(dirname "$0")/release.sh"\n'   # a deploy replaces release.sh itself: what is appended must never be read
+          '[ -z "${RT_REWRITE:-}" ] || sh -c "$RT_REWRITE"\n'   # a deploy that replaces the checkout's release code with the release still running (the shell the scenario gives it)
           '[ -z "${RT_DEPLOYED_MARK:-}" ] || touch "$RT_DEPLOYED_MARK"\n'   # what the lock looks like from inside a deploy: held by the release, and not inherited through fd 9
           'if flock -n "${DEPLOY_LOCK_FILE:-$RT_DIR/releases/deploy.lock}" true; then echo free > "$RT_DIR/lock_during"; else echo held > "$RT_DIR/lock_during"; fi\n'
           'cat "$RT_DIR/lock_during" >> "$RT_DIR/locks"\n'
@@ -591,6 +598,8 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
           'if [ -L /proc/$$/fd/7 ]; then echo open > "$RT_DIR/fd7"; else echo closed > "$RT_DIR/fd7"; fi\n'   # the lock as every deploy saw it, in order
           'if [ -L /proc/$$/fd/9 ]; then echo open > "$RT_DIR/fd9"; else echo closed > "$RT_DIR/fd9"; fi\n'
           '[ -z "${RT_TRACE:-}" ] || { echo "start $RT_DIR" >> "$RT_TRACE"; python3 -c "import time; time.sleep(1)"; echo "end $RT_DIR" >> "$RT_TRACE"; }\n'
+          'echo "${DEPLOY_RESULT_FILE:-none}" >> "$RT_DIR/result_files"\n'
+          '[ -z "${RT_RESULT:-}" ] || [ -z "${DEPLOY_RESULT_FILE:-}" ] || { mkdir -p "${DEPLOY_RESULT_FILE%/*}" && printf "%b" "$RT_RESULT" > "$DEPLOY_RESULT_FILE"; }\n'   # RT_RESULT: what deploy.sh puts in the file release.sh names
           'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n[ -z "${RT_CHANGED:-}" ] || echo "changed: $RT_CHANGED"\n'
           'echo "$*" >> "$RT_DIR/deploy_args"\necho "${SALA_DEPLOY_LOCK_WAIT:-unset} ${SALA_RELEASE_RUN:-unset}" >> "$RT_DIR/deploy_env"\n'   # how each deploy was called, and two of [deploy] env's names as it saw them
           '[ -z "${DEPLOY_ROLLBACK:-}" ] || [ -n "${RT_ROLLBACK_NOOP:-}" ] || { rm -f "$RT_DIR/moved"; [ -n "${RT_ROLLBACK_FAIL:-}" ] || echo "${RT_ROLLED_HEAD:-${DEPLOY_TO:-}}" > "$RT_DIR/rolled_to"; }\n'   # a rollback puts the checkout back, at the commit it was given (RT_ROLLED_HEAD: that commit's full name); RT_ROLLBACK_NOOP: it exits 0 and moves nothing
@@ -600,8 +609,8 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
 
 # tools/deploy_unit.py as release.sh uses it with [release] deploy_request: `write` logs the request to unit.log and prints an id (RT_UNIT_NOWRITE: it fails); `result <id>` prints RT_UNIT_OUT (default: a restart) and ends with RT_UNIT_RC
 # for a forward request, 0 for one that goes back (target == rollback).
-DEPLOY_UNIT = ('import os, sys\nlog = os.environ["RT_DIR"] + "/unit.log"\nopen(log, "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
-               'if sys.argv[1] == "write":\n if os.environ.get("RT_UNIT_NOWRITE"): sys.exit("deploy unit: git push failed")\n print("ab" * 20); sys.exit(0)\n'
+DEPLOY_UNIT = ('import os, sys\nlog = os.environ["RT_DIR"] + "/unit.log"\nopen(log, "a").write(" ".join(sys.argv[1:4]) + "\\n")\n'
+               'if sys.argv[1] == "write":\n open(os.environ["RT_DIR"] + "/unit.checkout", "a").write(" ".join(sys.argv[4:]) + "\\n")\n if os.environ.get("RT_UNIT_NOWRITE"): sys.exit("deploy unit: git push failed")\n print("ab" * 20); sys.exit(0)\n'
                'w = [l.split() for l in open(log).read().splitlines() if l.startswith("write ")][-1]\nrc = 0 if w[1] == w[2] else int(os.environ.get("RT_UNIT_RC") or 0)\n'
                'print(os.environ.get("RT_UNIT_OUT") or "  restarted stackshot.service")\nif rc and not os.environ.get("RT_UNIT_OUT"): print("deploy failed: healthz did not answer; rolled back")\nsys.exit(rc)\n')
 
@@ -623,7 +632,7 @@ SSH = ('#!/bin/sh\nprintf "%s\\n" "$*" >> "$RT_DIR/ssh.log"\n[ -z "${RT_SSH_FAIL
        '  [ $n -gt "${RT_RECORD_FAILS:-0}" ] || { echo "ssh: connect to host failed: Connection timed out" >&2; exit 255; } ;;\n'
        'esac\n'
        'exec env -u DEPLOY_LOCK_FILE HOME="$RT_DIR/login" RT_REMOTE=1 sh -c "$cmd"\n')
-REAL_CONFIG_FILES = ("stackshot/paths.py", "stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/config_health.py", "stackshot/core/agentbox.py", "stackshot/core/passmemo.py", "stackshot/core/xlock.py", "stackshot/core/readonly.py", "stackshot/core/readonly_backstop.py", "stackshot/core/readonly_standby.py", "stackshot/core/lines.py", "stackshot/core/members.py")   # real_config=True: copied into the scenario's checkout (a scenario's stand-ins replaced)
+REAL_CONFIG_FILES = ("stackshot/paths.py", "stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/config_health.py", "stackshot/core/agentbox.py", "stackshot/core/passmemo.py", "stackshot/core/xlock.py", "stackshot/core/readonly.py", "stackshot/core/readonly_backstop.py", "stackshot/core/readonly_standby.py", "stackshot/core/lines.py", "stackshot/core/members.py", "stackshot/core/proc.py")   # real_config=True: copied into the scenario's checkout (a scenario's stand-ins replaced)
 POLLS = []   # (scenario, sleeps): checked at the end, see MAX_POLLS
 MAX_POLLS = 200   # a scenario that waits main's run out to the default RELEASE_CAP_MAIN (3 h) polls 540 times: 40 s plainly, past
                   # its 100 s under coverage (a slow run on a busy box). lock-outside-checks' 150 are its point
@@ -768,7 +777,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
         (d / "xdg/mergequeue/example-owner__stackshot.toml").write_text(mqhost.replace("@DIR@", str(d)) if "=" in mqhost else f'mode = "{mqhost}"\n')
     if units is None: (d / "bin/systemd-run").write_text(SYSTEMD_RUN_DEFAULT); (d / "bin/systemd-run").chmod(0o755)   # the review's unit is answered here, whatever a scenario is about (the host's own systemd-run would start a real unit)
     if env.get("sysrun") in ("timeout", "kill") or env.get("warm_sysrun") in ("timeout", "kill"): (d / "bin/timeout").write_text(TIMEOUT_CUT); (d / "bin/timeout").chmod(0o755)
-    if units is None and env.get("deploy_ssh"): (d / "bin/systemctl").write_text(SYSTEMCTL); (d / "bin/systemctl").chmod(0o755)   # a release with [release] deploy_ssh restarts the puller here: the stub answers, never the host's systemd (the other scenarios read the real one, as before)
+    if units is None and env.get("deploy_ssh"): (d / "bin/systemctl").write_text(SYSTEMCTL); (d / "bin/systemctl").chmod(0o755)   # a release with [release] deploy_ssh restarts the puller here: the stub answers, never the host's systemd (the other scenarios get the stand-in HOST/bin holds)
     if env.get("deploy_request"): (box / "tools").mkdir(exist_ok=True); (box / "tools/deploy_unit.py").write_text(DEPLOY_UNIT)   # a stand-in for both sides (deploy_unit_scenario runs the real one)
     (d / "bin/ssh").write_text(SSH); (d / "bin/ssh").chmod(0o755)   # what [release] deploy_ssh runs (RT_DEPLOY_SSH)
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
@@ -846,7 +855,8 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     # the review stub is started detached and nothing waits for it, so it may write its first lines after release.sh has returned: wait (never longer than 20 s) for it to get that far, when the release log says it was started
     plog = d / "releases" / f"pr-{pr}.log"
     plogt = plog.read_text() if plog.exists() else ""
-    if re.search(r"codex review of PR #\d+(: systemd-run did not answer .* may have started| started )", plogt):
+    said = e.get("SALA_CODEX_REVIEW", "")
+    if said == said.strip() and re.search(r"codex review of PR #\d+(: systemd-run did not answer .* may have started| started )", plogt):   # a value with spaces around it never reaches the stub (the unit stand-in splits it): nothing to wait for
         stage = {"hang": "codex.hung", "fail": "codex.done"}.get(e.get("RT_CODEX"), "codex.sid")   # the last file the stub writes before it exits or waits (fail: after its text, which a reader of codex_out needs whole)
         starts = 2 if "the review was also started detached" in plogt else 1   # a systemd-run call that timed out is followed by the detached start: two stubs, each logging its start
         for _ in range(400):
@@ -979,7 +989,7 @@ def matrix_rollup(*later):   # run 100 was cancelled before its matrix expanded;
                        check_run("main shard plan", at="13:16:55"), *later])
 def red(s): return [m for m in s["msgs"] if "FAILED" in m]
 def ssh_all(s): return (s["dir"] / "ssh.log").read_text().splitlines() if (s["dir"] / "ssh.log").exists() else []   # every ssh the release made
-def ssh_calls(s): return [l for l in ssh_all(s) if "deploy.sh" in l]   # the deploys and rollbacks
+def ssh_calls(s): return [re.sub(r'DEPLOY_RESULT_FILE="\$\(python3 stackshot/core/config\.py state releases 2>/dev/null\)/deploy-result\.\d+-\d+" ', "", l) for l in ssh_all(s) if "deploy.sh" in l]   # the deploys and rollbacks, without the random name of the result file
 def records(s): return [l for l in ssh_all(s) if "last-good" in l]     # the copies of the last-good record
 def written(s): return [m.group(1) for l in records(s) for m in [re.search(r'printf "%s\\n" ([0-9a-f]+) >', l)] if m]   # the commit each copy asked the server box to write
 def not_copied(s): return [m for m in s["msgs"] if "was NOT copied" in m]

@@ -16,7 +16,7 @@ import datetime as dt, io, json, logging, os, pathlib, re, shutil, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="accesslogtest-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
@@ -28,16 +28,15 @@ MEMBERS = T / "members.json"
 BASE = {"alice": {"boards": ["main"], "emails": ["alice@example.com"], "aliases": ["Al"]}, "bob": {"boards": ["main"], "emails": ["bob@example.com"]}}
 MEMBERS.write_text(json.dumps(BASE)); MEMBERS.chmod(0o640)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
 toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
 toml += (f'\n[behind_frontdoor]\nidentity_secret_file = "{IDENT}"\nverify_secret_file = "{VERIFY}"\nmembers_file = "{MEMBERS}"\nboard_name = "main"\n'
          '\n[invites]\nadmins = ["alice"]\n')
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
+os.environ.pop("STACKSHOT_AUTH", None)
+os.environ.pop("STACKSHOT_FLEET_DIR", None)
 for d in ("store/a", "state/site", "secrets", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
@@ -58,7 +57,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.auth import signin as _signin
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 CLOCK = [1_800_000_000.0]
 _signin._ui_now = lambda: CLOCK[0]

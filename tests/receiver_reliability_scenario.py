@@ -13,9 +13,14 @@ What it covers, each as a scenario on the real code:
   4. The beats the board judges staleness by agree with the constants the receivers run on, and the rule itself: a healthy receiver whose last
      check is older than twice its beat is stale (exactly twice is not), a receiver that is down, unknown or stamped in the future is not.
      (The board's card and the receivers endpoint are checked in pilot_scenario and board_pages_scenario.)
+  5. Notion's and Google's receivers together: a notice pushed to either webhook reaches that receiver, whichever loop looks first.
+  6. When each receiver's polls run, on a clock the scenario sets: the health re-read of Google, Notion and Slack, the once-per-slot fallback
+     polls of Google and Notion, and the trigger queue emptied by one pass.
+  7. What each receiver's start leaves on the hub: its threads, resolvers, catch-ups, savers and hooks by name, and a saved state that comes
+     back the same after a second start.
 
     tests/run-suite receiver_reliability      → exit 0 / 1"""
-import sys, os, re, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
+import sys, os, re, io, base64, hmac, hashlib, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="rcvrel-")
@@ -185,16 +190,16 @@ check("…the failure names the receiver", any("receiver slack" in r and "status
 # the first pass ends by writing the status, which raises once
 PAGE = "a" * 32
 api_calls: list[str] = []; armed = [False]
-hn = core.Hub(); hn.status["receivers"] = {}; hn.triggers = FastQ(); hn.bindings = {f"notion:{PAGE}": {"sess"}}
+hn = core.Hub(); hn.status["receivers"] = {}; hn.triggers["notion"] = FastQ(); hn.bindings = {f"notion:{PAGE}": {"sess"}}
 def _urlopen(req, timeout=None):
     api_calls.append(req.full_url)
     if armed[0]: hn.stopping.set()          # the pass after the failed one made its call: end the loop after it
     raise urllib.error.URLError("offline")
 real_urlopen = urllib.request.urlopen; urllib.request.urlopen = _urlopen
-nr.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
+nr.threading = types.SimpleNamespace(Lock=threading.Lock, Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
 try:
     caught.clear(); nr.run(hn); calls = raise_once(hn, "write_status"); n_log = len(records)
-    def _arm(n): armed[0] = True; hn.triggers.put(("notion", PAGE))      # during the pause after the failed pass a webhook event arrives
+    def _arm(n): armed[0] = True; hn.trigger("notion", PAGE)      # during the pause after the failed pass a webhook event arrives
     hn.stopping.wait = StopAfter(hn, 99, on_wait=_arm); n_calls = len(api_calls)
     caught[0]()
 finally: urllib.request.urlopen = real_urlopen
@@ -233,7 +238,7 @@ G.script["drive.changes.watch"] = lambda n: (_ for _ in ()).throw(RuntimeError("
 def start_google(script=None, bindings=None):
     """A new hub with the Gmail anchor bound (or `bindings`) and the Google receiver started on the fake API. Returns (hub, loop target, renewals target)."""
     G.calls.clear(); G.script = {k: v for k, v in G.script.items() if k == "drive.changes.watch"}; G.script.update(script or {})
-    h = core.Hub(); h.status["receivers"] = {}; h.triggers = FastQ(); h.bindings = {"gmail:thread1": {"sess"}} if bindings is None else bindings
+    h = core.Hub(); h.status["receivers"] = {}; h.triggers["google"] = FastQ(); h.bindings = {"gmail:thread1": {"sess"}} if bindings is None else bindings
     caught.clear(); gw.run(h)
     return h, next(t for t in caught if t.__name__ == "loop"), next(t for t in caught if t.__name__ == "renewals")
 def stop_after_health(h):
@@ -248,7 +253,7 @@ gw.HEALTH_RETRY = (0.0, 0.0)           # the scenarios below do not wait
 # the loop guard on Google's loop: the health report raises once; a trigger arrives meanwhile and its poll runs
 h, loop, renew = start_google()
 calls = raise_once(h); n_log = len(records)
-def _gtrigger(n): h.triggers.put(("gmail", EMAIL))
+def _gtrigger(n): h.trigger("gmail", EMAIL)
 h.stopping.wait = StopAfter(h, 99, on_wait=_gtrigger)
 orig_handle = G.handle
 def _handle(key, kw):
@@ -300,11 +305,118 @@ class CountQ(FastQ):
         self.passes += 1
         if self.passes > self.n: self.hub.stopping.set()
         return super().get(block=False)
-h, loop, renew = start_google(); h.triggers = CountQ(h, 4); h.stopping.wait = StopAfter(h, 6); h.write_status = lambda: (_ for _ in ()).throw(OSError("disk full"))
+h, loop, renew = start_google(); h.triggers["google"] = CountQ(h, 4); h.stopping.wait = StopAfter(h, 6); h.write_status = lambda: (_ for _ in ()).throw(OSError("disk full"))
 n_log = len(records); loop()
 check("google: a status write that keeps failing after a source is bound does not repeat the binding every pass (cursor read once at the bind, one start read)",
-      G.calls.count("gmail.users.getProfile") == 2 and h.triggers.passes > 4, (G.calls.count("gmail.users.getProfile"), h.triggers.passes))
+      G.calls.count("gmail.users.getProfile") == 2 and h.triggers["google"].passes > 4, (G.calls.count("gmail.users.getProfile"), h.triggers["google"].passes))
 check("…and the failed write is logged", any("google status write after binding gmail" in r and "disk full" in r for r in records[n_log:]), records[n_log:][:2])
+
+# ---- Notion and Google running together: a pushed notice reaches its own receiver, whichever loop looks first. Both are fed only through their webhooks
+class OnePass:
+    """Stands in for hub.stopping so that a receiver's loop runs one pass and returns."""
+    def __init__(self): self.looks = 0
+    def is_set(self): self.looks += 1; return self.looks > 1
+    def wait(self, seconds=None): return True
+def one_pass(h, loop): h.stopping = OnePass(); loop()
+comments: list[dict] = []
+def _notion_api(req, timeout=None):
+    path = req.full_url.split("/v1", 1)[1]
+    if path.startswith("/databases/"): raise urllib.error.HTTPError(req.full_url, 404, "no database", {}, None)
+    if path.startswith("/comments"): body = {"results": list(comments)}
+    elif path.startswith("/pages/"): body = {"last_edited_time": "2026-01-01T00:00:00.000Z", "properties": {}}
+    elif path == "/users/me": body = {}
+    else: body = {"name": "Bo", "results": []}
+    return io.BytesIO(json.dumps(body).encode())
+def _signed(body, token): return {"X-Notion-Signature": "sha256=" + hmac.new(token.encode(), body, hashlib.sha256).hexdigest()}
+env_text = pathlib.Path(core.ENVF).read_text(); real_oidc = gw.verify_google_oidc
+pathlib.Path(core.ENVF).write_text(env_text + "NOTION_HOOK_TOKEN=fixture-hook-token\n"); gw.verify_google_oidc = lambda token, audience: True; urllib.request.urlopen = _notion_api
+try:
+    for first in ("google", "notion"):
+        h, gloop, _renew = start_google(bindings={f"notion:{PAGE}": {"sess"}, "gmail:thread1": {"sess"}})
+        caught.clear(); nr.run(h); nloop = caught[0]; loops = {"google": gloop, "notion": nloop}
+        notices: list[tuple] = []; h.event = lambda anchor, summary, kind="slack": notices.append((anchor, kind))
+        comments.clear(); h.hooks["/hook/notion"]({}, json.dumps({"verification_token": "fixture-verify"}).encode())
+        for name in loops: one_pass(h, loops[name])      # both take their baseline
+        comments.append({"id": "c1", "created_by": {"id": "bo"}, "created_time": "2026-01-02T00:00:00.000Z", "rich_text": [{"plain_text": "hello"}]})
+        body = json.dumps({"entity": {"type": "comment", "id": "c1"}, "data": {"parent": {"id": PAGE}}}).encode()
+        mail = json.dumps({"message": {"data": base64.b64encode(json.dumps({"emailAddress": EMAIL}).encode()).decode()}}).encode()
+        polls = G.calls.count("gmail.users.history.list")
+        answers = (h.hooks["/hook/notion"](_signed(body, "fixture-verify"), body)[0], h.hooks["/hook/gmail"]({"Authorization": "Bearer x"}, mail)[0])
+        for name in sorted(loops, key=lambda n: n != first): one_pass(h, loops[name])
+        check(f"both receivers, {first} looks first: the pushed Notion comment raises its notice and the pushed mailbox is read",
+              answers == (200, 200) and notices == [(f"notion:{PAGE}", "notion")] and G.calls.count("gmail.users.history.list") == polls + 1, (answers, notices, G.calls.count("gmail.users.history.list") - polls))
+finally:
+    pathlib.Path(core.ENVF).write_text(env_text); gw.verify_google_oidc = real_oidc; urllib.request.urlopen = real_urlopen
+
+# ---- the watch state has two writers: a Google watch saved after Notion's handshake keeps the handshake's token, and a new Hub reads both
+pathlib.Path(core.ENVF).write_text(env_text + "GMAIL_PUBSUB_TOPIC=fixture-topic\n"); urllib.request.urlopen = _notion_api
+pathlib.Path(core.WATCHES).unlink(missing_ok=True)
+try:
+    h, gloop, _renew = start_google({"gmail.users.watch": lambda n: {"expiration": "1900000000000"}})
+    caught.clear(); nr.run(h)
+    h.hooks["/hook/notion"]({}, json.dumps({"verification_token": "fixture-handshake"}).encode())
+    one_pass(h, gloop)                      # the Gmail anchor is new: the receiver registers its watch and saves it
+    saved = json.load(open(core.WATCHES))
+    check("watch state: the Gmail watch saved after Notion's handshake keeps the handshake's token",
+          saved.get("notion") == {"verification_token": "fixture-handshake"} and saved.get(f"gmail:{EMAIL}") == {"expires": 1_900_000_000}, saved)
+    h2 = core.Hub(); h2.status["receivers"] = {}; caught.clear(); nr.run(h2)
+    ping = b'{"entity": {}}'
+    answer = h2.hooks["/hook/notion"](_signed(ping, "fixture-handshake"), ping)
+    check("…and a new Hub still accepts Notion's signed push", answer[0] == 200, answer)
+finally:
+    pathlib.Path(core.ENVF).write_text(env_text); urllib.request.urlopen = real_urlopen
+
+# ---- the Notion handshake is taken while nothing is stored, and signed pushes are checked against what was stored
+def _notion_hub():
+    h = core.Hub(); h.status["receivers"] = {}; caught.clear(); nr.run(h); return h
+def _register(h, value): return h.hooks["/hook/notion"]({}, json.dumps({"verification_token": value}).encode())
+def _stored(): return (json.load(open(core.WATCHES)).get("notion") or {}).get("verification_token") if os.path.exists(core.WATCHES) else None
+pathlib.Path(core.WATCHES).unlink(missing_ok=True); urllib.request.urlopen = _notion_api
+ping = b'{"entity": {}}'
+try:
+    h = _notion_hub(); push = h.hooks["/hook/notion"]
+    early = push(_signed(ping, "fixture-first"), ping)
+    unusable = [_register(h, v)[0] for v in ("", None, 7)]
+    check("registration: before the handshake a signed push is refused, and an unusable value is not stored",
+          early[0] == 401 and unusable == [400, 400, 400] and _stored() is None, (early, unusable, _stored()))
+    first_answer = _register(h, "fixture-first")
+    check("registration: the handshake is accepted and stored", first_answer[0] == 200 and _stored() == "fixture-first", (first_answer, _stored()))
+    later = [_register(h, v) for v in ("fixture-second", "fixture-first", "")]
+    check("registration: a later handshake is refused, the stored value stays, and the answer does not carry either value",
+          [a[0] for a in later] == [409, 409, 409] and _stored() == "fixture-first" and "fixture-" not in str(later), (later, _stored()))
+    answers = [push(_signed(ping, "fixture-first"), ping)[0], push(_signed(ping, "fixture-second"), ping)[0], push({}, ping)[0]]
+    check("registration: a signed push passes, a wrong or missing signature is refused", answers == [200, 401, 401], answers)
+    h.write_status()
+    check("registration: status.json does not carry the value", "fixture-first" not in pathlib.Path(core.STATUS).read_text())
+    h2 = _notion_hub()
+    check("registration: after a restart the stored value still holds", _register(h2, "fixture-second")[0] == 409 and _stored() == "fixture-first", _stored())
+    state = json.load(open(core.WATCHES)); del state["notion"]; pathlib.Path(core.WATCHES).write_text(json.dumps(state))
+    h3 = _notion_hub()
+    again = _register(h3, "fixture-second")
+    check("registration: with the entry removed and a restart, a new handshake is accepted",
+          again[0] == 200 and _stored() == "fixture-second" and h3.hooks["/hook/notion"](_signed(ping, "fixture-second"), ping)[0] == 200, (again, _stored()))
+finally:
+    urllib.request.urlopen = real_urlopen
+
+# ---- two receivers save at the same moment: the first save is held in its write while the second one runs
+pathlib.Path(core.WATCHES).unlink(missing_ok=True)
+real_write = core.write_atomic
+held, release = threading.Event(), threading.Event()
+def _held_write(path, text):
+    if path == core.WATCHES and threading.current_thread().name == "first": held.set(); release.wait(10)
+    real_write(path, text)
+core.write_atomic = _held_write
+try:
+    h = core.Hub()
+    first = threading.Thread(target=h.watches.put, args=("notion", {"verification_token": "fixture-handshake"}), name="first", daemon=True)
+    second = threading.Thread(target=h.watches.put, args=(f"gmail:{EMAIL}", {"expires": 1_900_000_000}), daemon=True)
+    first.start(); in_write = held.wait(10)
+    second.start(); second.join(0.5)        # with the lock it is still waiting here; without it, it has written by now
+    release.set(); first.join(10); second.join(10)
+finally: release.set(); core.write_atomic = real_write
+h2 = core.Hub()
+saved = (h2.watches.get("notion"), h2.watches.get(f"gmail:{EMAIL}"))
+check("watch state: two saves at the same moment, and a new Hub reads both", in_write and saved == ({"verification_token": "fixture-handshake"}, {"expires": 1_900_000_000}), (in_write, saved))
 
 # ---- an idle receiver (nothing bound) keeps stamping its beat: never stale in three hours, on a clock that runs ahead 10 minutes per pass
 import datetime as _dt
@@ -322,14 +434,14 @@ class ClockQ(FastQ):
         return super().get(block=False)
 gw.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None)
 h, loop, renew = start_google(bindings={}); core._receiver_state(h, "google", True, None); stamp0 = checked_ts(h, "google")
-h.triggers = ClockQ(h, "google", 18); loop()
-check("google, nothing bound: after three hours the receiver is not stale (it stamped its beat on the way), the stamp moved", h.triggers.worst == 0 and checked_ts(h, "google") > stamp0 + 3 * 1800, (h.triggers.worst, checked_ts(h, "google") - stamp0))
+h.triggers["google"] = ClockQ(h, "google", 18); loop()
+check("google, nothing bound: after three hours the receiver is not stale (it stamped its beat on the way), the stamp moved", h.triggers["google"].worst == 0 and checked_ts(h, "google") > stamp0 + 3 * 1800, (h.triggers["google"].worst, checked_ts(h, "google") - stamp0))
 nr.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: None); urllib.request.urlopen = _urlopen
 try:
     hn2 = core.Hub(); hn2.status["receivers"] = {}; hn2.bindings = {}; caught.clear(); nr.run(hn2); core._receiver_state(hn2, "notion", True, None); stamp0 = checked_ts(hn2, "notion")
-    hn2.triggers = ClockQ(hn2, "notion", 18); armed[0] = False; caught[0]()
+    hn2.triggers["notion"] = ClockQ(hn2, "notion", 18); armed[0] = False; caught[0]()
 finally: urllib.request.urlopen = real_urlopen
-check("notion, nothing bound: after three hours the receiver is not stale, the stamp moved", hn2.triggers.worst == 0 and checked_ts(hn2, "notion") > stamp0 + 3 * 1800, (hn2.triggers.worst, checked_ts(hn2, "notion") - stamp0))
+check("notion, nothing bound: after three hours the receiver is not stale, the stamp moved", hn2.triggers["notion"].worst == 0 and checked_ts(hn2, "notion") > stamp0 + 3 * 1800, (hn2.triggers["notion"].worst, checked_ts(hn2, "notion") - stamp0))
 # …and the same run without the stamp is what the card used to show: the rule at the 3 hours
 check("…(the rule on the start-time stamp alone at three hours: stale, which is what an idle receiver showed before)", rh.stale_age("google", True, stamp0, stamp0 + 3 * 3600) == 3 * 3600)
 core.now_iso = core_now_iso
@@ -372,6 +484,82 @@ check("stale rule: a huge, infinite or garbled hold is clamped: it never hides a
 check("stale note: the one text of the tooltip", rh.stale_note("slack", 121) == "no check for 2m (it reports every 1m); the last one said healthy", rh.stale_note("slack", 121))
 check("age words: minutes under an hour, hours under two days, then days (as the page script writes them)",
       [rh.age_words(s) for s in (0, 59, 60, 3599, 3600, 2879 * 60, 2880 * 60, 5 * 86400)] == ["0m", "0m", "1m", "59m", "1h", "47h", "2d", "5d"], [rh.age_words(s) for s in (0, 59, 60, 3599, 3600, 2879 * 60, 2880 * 60, 5 * 86400)])
+
+# ---- 6. when the polls run, on a clock set by the scenario. T is the start of a 30 s slot (and of a 5 s one)
+T = 1_800_000_000.0
+tick = [T]; fake_clock = types.SimpleNamespace(time=lambda: tick[0], sleep=lambda s: None)
+def reads_at(h, loop, offsets, count):
+    """One pass at T + each offset. → (how much `count()` grew, how many health reports there were) per pass."""
+    beats: list = []; orig = h.health
+    h.health = lambda *a, **k: (beats.append(a), orig(*a, **k))[1]
+    out = []
+    for o in offsets:
+        tick[0] = T + o; n, b = count(), len(beats); one_pass(h, loop); out.append((count() - n, len(beats) - b))
+    h.health = orig
+    return out
+
+gw.time = fake_clock; gw._gmail_poll = lambda: 30
+h, loop, renew = start_google()
+def mail_reads(): return G.calls.count("gmail.users.history.list")
+got = reads_at(h, loop, [0, 29, 30, 31, 1799, 1800, 1801], mail_reads)
+check("google: the first pass re-reads for health and polls; the fallback poll is once per wall-clock slot; the health re-read comes back after HEALTH s",
+      got == [(2, 1), (0, 0), (1, 0), (0, 0), (1, 0), (2, 1), (0, 0)], got)
+for _ in range(3): h.trigger("gmail", EMAIL)
+got = reads_at(h, loop, [1802], mail_reads)
+check("google: one pass takes every trigger that waits, and reads a mailbox once however many there were", got == [(1, 0)] and h.triggers["google"].empty(), (got, h.triggers["google"].qsize()))
+
+nr.time = fake_clock; urllib.request.urlopen = _urlopen; armed[0] = False
+try:
+    hn3 = core.Hub(); hn3.status["receivers"] = {}; hn3.bindings = {f"notion:{PAGE}": {"sess"}}; hn3.triggers["notion"] = FastQ()
+    caught.clear(); nr.run(hn3)
+    def page_reads(): return sum(PAGE in u and "/databases/" not in u for u in api_calls)      # a page's own reads: not the question of whether it is a database, asked each pass while offline
+    got = reads_at(hn3, caught[0], [3, 4, 5, 9, 10], page_reads)
+    one = got[0][0]
+    check("notion: the fallback poll of an unreachable page follows the 5 s wall-clock slots, not the time since the last poll",
+          one > 0 and [n for n, _ in got] == [one, 0, one, 0, one] and [b for _, b in got] == [1, 0, 0, 0, 0], got)
+    got = reads_at(hn3, caught[0], [1802, 1803], page_reads)
+    check("notion: the health re-read comes back HEALTH s after the last one", [b for _, b in got] == [0, 1], got)
+    hn3.trigger("notion", PAGE); hn3.trigger("notion", PAGE)
+    got = reads_at(hn3, caught[0], [1804], page_reads)
+    check("notion: one pass takes every trigger that waits, and reads a page once however many there were", got[0][0] > 0 and got[0][0] <= one and hn3.triggers["notion"].empty(), (got, one))
+finally: urllib.request.urlopen = real_urlopen
+
+sl.time = fake_clock; tick[0] = T
+hs2 = core.Hub(); hs2.status["receivers"] = {}; hs2.bindings = {"slack:C1": {"sess"}}; caught.clear(); sl.run(hs2)
+history: list = []; real_history = Web.conversations_history
+Web.conversations_history = lambda self, channel, limit=100, oldest=None: (history.append(tick[0] - T), {"messages": []})[1]
+ats = [10, sl.HEALTH - 1, sl.HEALTH, sl.HEALTH + 60, 2 * sl.HEALTH - 1, 2 * sl.HEALTH]
+hs2.stopping.wait = StopAfter(hs2, len(ats) + 1, on_wait=lambda n: tick.__setitem__(0, T + ats[min(n, len(ats)) - 1]))
+try: caught[0]()
+finally: Web.conversations_history = real_history
+check("slack: no catch-up at the start; one HEALTH s after it, and one HEALTH s after each catch-up", history == [sl.HEALTH, 2 * sl.HEALTH], history)
+
+# ---- 7. what a start leaves on the hub: the thread targets, the registrations, and the saved state handed back as it was loaded
+def left(run, name, saved):
+    """Start receiver `run` on a new hub holding `saved` as its saved state. → (the names of its thread targets, what it registered, what its saver returns before any pass)."""
+    h = core.Hub(); h.status["receivers"] = {}; h.bindings = {}; h.saved = {name: saved}; caught.clear()
+    run(h)
+    regs = {k: sorted(getattr(h, k)) for k in ("resolvers", "catchups", "savers", "hooks")}
+    return [t.__name__ for t in caught], regs, h.savers[name]()
+
+got = left(sl.run, "slack", {"hw": {"C1": 5.0}})
+check("slack: a start runs the watch thread, registers its resolver, catch-up and saver, and keeps the saved high-water marks",
+      got == (["watch"], {"resolvers": ["slack"], "catchups": ["slack"], "savers": ["slack"], "hooks": []}, {"hw": {"C1": 5.0}}), got)
+urllib.request.urlopen = _urlopen
+try:
+    got = left(nr.run, "notion", {"pages": {PAGE: {"edited": "e1", "comments": ["c1"]}}, "dbs": {PAGE: {"base": 1.0, "sources": ["s1"], "rows": {"r1": {"edited": "e2", "comments": ["c2"]}}}}})
+finally: urllib.request.urlopen = real_urlopen
+check("notion: a start runs the poll thread, registers its resolver, catch-up, saver and webhook, and keeps the saved pages and databases",
+      got == (["loop"], {"resolvers": ["notion"], "catchups": ["notion"], "savers": ["notion"], "hooks": ["/hook/notion"]},
+              {"pages": {PAGE: {"edited": "e1", "comments": {"c1"}}}, "dbs": {PAGE: {"base": 1.0, "sources": {"s1"}, "rows": {"r1": {"edited": "e2", "comments": {"c2"}}}}}}), got)
+got = left(gw.run, "google", {EMAIL: {"page": "p9", "hist": "77", "sent": ["m1"]}})
+check("google: a start runs the poll and renewal threads, registers its resolvers, saver and webhooks, and keeps the saved cursors",
+      got[:2] == (["loop", "renewals"], {"resolvers": ["drive", "gmail"], "catchups": [], "savers": ["google"], "hooks": ["/hook/drive", "/hook/gmail"]})
+      and {k: got[2][EMAIL][k] for k in ("page", "hist", "sent", "retry", "split")} == {"page": "p9", "hist": "77", "sent": ["m1"], "retry": [], "split": []}, got)
+got = left(ghr.run, "github", {"me": "oliver", "state": {"github:o/r@releases": {"tag": "v1"}}, "etags": {"github:o/r@releases": {"/x": "t"}}, "repo_ids": {"o/r": 7}})
+check("github: a start runs the poll thread, registers its resolver and savers, and keeps the saved state, ETags and repository ids",
+      got[:2] == (["loop"], {"resolvers": ["github"], "catchups": [], "savers": ["github", "github_repos"], "hooks": []})
+      and (got[2]["me"], got[2]["state"], got[2]["repo_ids"]) == ("oliver", {"github:o/r@releases": {"tag": "v1"}}, {"o/r": 7}), got)
 
 print(f"{checks - fails}/{checks} checks passed")
 sys.exit(1 if fails else 0)

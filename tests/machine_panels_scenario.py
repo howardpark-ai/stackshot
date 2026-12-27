@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite machine_panels  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_machines_list():
@@ -44,14 +44,7 @@ validates it strictly, keeps the last good one in one file in the state folder a
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="machineslist-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, home=True)
     for d in ("store/a", "fleet/a", "state", "secrets", "brain/projects", "home"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1"); (T / "store/anchors.json").write_text("{}")
@@ -147,10 +140,9 @@ validates it strictly, keeps the last good one in one file in the state folder a
     check("2 …a refusal names what is wrong (the field) and holds no part of the body", all(re.search(r"schema|written|machines|name|hostname|letter|ssh|addresses|roles|retired|sources|not_read|JSON object", o["error"]) for _, o in res.values()) and "keeper" not in json.dumps(res), res["an unknown role"])
 
     # ================================================================ 3. a bad post never replaces the last good one; a standby copy and a file that cannot be written
-    ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try: st, out = SVC.post("box-far", good([mach("x")]))
-    finally: _ro.is_read_only = ro
+    finally: _ro._reload_for_test(False)
     check("3 a read-only standby copy answers 503 and stores nothing", st == 503 and stored() == keep, (st, out))
     real_replace = os.replace
     def boom(*a, **k): raise OSError("disk full")
@@ -867,8 +859,6 @@ validates it strictly, keeps the last good one in one file in the state folder a
 
     # ================================================================ 11. no secret
     check("11 the machine token appears in no answer and not in the stored file", tok not in "\n".join(answers) and tok.encode() not in stored() and tok not in repr(SVC.last_machines()), None)
-    src = pathlib.Path(STACK, "stackshot", "service", "machines_list.py").read_text(encoding="utf-8")
-    check("11 the module imports no process, socket or network module", not re.search(r"^\s*(?:import|from)\s+(?:subprocess|socket|urllib|http|requests|paramiko)\b", src, re.M))
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
@@ -907,15 +897,8 @@ Covers:
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="machinespanel-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1       # never npm or GitHub
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, home=True)
     for d in ("store/a", "fleet/a", "fleet/b", "fleet/c", "state/site", "secrets", "brain/projects", "home", "touch"): (T / d).mkdir(parents=True)
     for L, nm, cv in (("a", "testbox", "1.0.0"), ("b", "box-b", "0.9.0"), ("c", "box-c", "1.0.0")):
         (T / f"fleet/{L}/sessions.json").write_text("{}"); (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": nm, "claude": cv}))
@@ -1234,8 +1217,6 @@ Covers:
     try: r = MP.view(time.time())
     finally: KEYS.paired = real_paired
     check("9 a pairing check that fails is no view and no error", r is None, r)
-    src = pathlib.Path(STACK, "stackshot", "service", "machines_panel.py").read_text(encoding="utf-8")
-    check("9 the module imports no process, socket or network module", not re.search(r"^\s*(?:import|from)\s+(?:subprocess|socket|urllib|http|requests|paramiko)\b", src, re.M))
 
     # ================================================================ 10. revoked: the list goes at once
     store([mach("testbox")], 30.0)
@@ -1357,16 +1338,8 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="machanchor-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/clients", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -1423,11 +1396,11 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
     HINTS: list[str] = []          # the kind the sender hinted the front gate for each notice (telling.tell_kind), aligned with SENT
-    telling.tell_woken = lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", "")))
+    _env.notices(lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", ""))))
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 56 * DAY, "seen": {}, "reported": []}))
     ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving

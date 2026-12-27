@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite text_links  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_links():
@@ -53,7 +53,7 @@ item (p1) left alone; a JSON reply left as it is.
     from stackshot.web import middleware as _wmw
     from stackshot.service import telling
     from stackshot.core import instance as _core_instance
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     from fastmcp import Client
     L = lambda gid: f"[{gid}](https://board.example.org/items/{gid})"
 
@@ -185,9 +185,11 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         "stackshot/web/routes/sessions_proxy.py": "reads an address (the matcher of the pages drawn in the manager's frame)",
         "stackshot/web/routes/client_api.py": "registers the client routes",
         "stackshot/web/app.py": "the write-route guard's path prefixes",
+        "stackshot/web/member_reach.py": "the route templates a member's request is matched against (compared, not linked)",
         "stackshot/web/tools/get.py": "the client files route (a machine address, not a page)",
         "stackshot/fleet/client.py": "a request path to the board's own API",
         "stackshot/web/ui/brief_assets.py": "a page script: its root is replaced by the prefix when the page is drawn",
+        "stackshot/web/ui/static/brief.js": "a page script: its root is replaced by the prefix when the page is drawn",
         "stackshot/web/ui/render.py": "a page script: its root is replaced by the prefix when the page is drawn",
         "stackshot/web/ui/render_js.py": "a page script: its root is replaced by the prefix when the page is drawn",
     }
@@ -206,6 +208,9 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         if rel in ALLOWED: continue
         for line, s in strings(p):
             if "/items/" in s or s.startswith("items/"): bad.append(f"{rel}:{line}: {s[:60]!r}")
+    for p in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.js")):      # the page scripts kept as files (web/ui/static/), read whole
+        rel = str(p.relative_to(STACK))
+        if rel not in ALLOWED and "/items/" in p.read_text(encoding="utf-8"): bad.append(rel)
     check("no string outside the builder (and the listed readers) spells an item page address: use ghsync.item_page / item_path", not bad, bad)
     b = pathlib.Path(STACK, "stackshot/github/ghsync.py"); check("the builder itself spells /items/ once", sum(s.count("/items/") for _l, s in strings(b)) == 1)
 

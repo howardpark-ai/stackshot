@@ -15,18 +15,12 @@ symptom gets one reply line that quotes it (never a refusal, none for a script's
     tests/run-suite goal_first        → exit 0 / 1"""
 import asyncio, contextlib, io, json, os, re, sys, pathlib, logging, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="goalfirst-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's sala store (session links off)
+_env.write(tmp, toml, prefixes=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
 NAMES = ("falcon-main", "home-other")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -49,6 +43,7 @@ p.cmd_registry(quiet=True)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import bullet_text as BT; from stackshot.model import ids as _model_ids; from stackshot.service import create as create_svc
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import update as _update_svc
+from stackshot.service import update_notes as _update_notes_svc
 from stackshot.core import config as _cfg
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
@@ -58,7 +53,7 @@ from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import writes
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 MAIN = "falcon-main"
 STK = "projects/example"
@@ -171,13 +166,10 @@ legacy(46)
 r = _wt_update.stackshot_update("a46", description="- A script's rewrite\n- Second", sender="a script on box-1")
 check("an update from a script's sender is not judged", stored("a46")["description"].startswith("- A script's rewrite"), r)
 before = n_items()
-try:
-    writes.REFORMAT.on = True
+with writes.reformat_write():
     legacy(47)
     with writes.session_write():
         out = _update_svc._update("a47", description="- Re-bulleted, same words\n- Second", sender="rebullet")
-finally:
-    writes.REFORMAT.on = False
 check("the re-bullet route's filing edit is not judged, inside a session write too", stored("a47")["description"].startswith("- Re-bulleted"), out)
 
 # ---- 6. the switch
@@ -284,12 +276,9 @@ legacy(64, BASE)
 out = _update_svc._update("a64", description=MOVED, sender=MAIN)
 check("no note: a server-side _update (no session's write)", NOTE not in out and stored("a64")["description"] == MOVED, out[-300:])
 legacy(65, BASE)
-try:
-    writes.REFORMAT.on = True
+with writes.reformat_write():
     with writes.session_write():
         out = _update_svc._update("a65", description=MOVED, sender="rebullet")
-finally:
-    writes.REFORMAT.on = False
 check("no note: the re-bullet route's filing edit", NOTE not in out and stored("a65")["description"] == MOVED, out[-300:])
 legacy(66, BASE)
 r = _wt_complete.stackshot_complete("a66", sender=MAIN, outcome="done", outcome_text="- The run ends by 05:00", reason="it ran")
@@ -350,14 +339,16 @@ STATES = ("[home] X fails when Y", "[home] X is live", "[home] The export is too
           # a first word that is also a task's verb, before a form that makes it a noun
           "[home] Build fails on the laptop", "[home] Export keeps timing out", "[home] Test is red", "[home] Lock doesn't turn", "[home] Lock does not turn", "[home] Lock isn't turning",
           *(f"[home] {KO_THING} {w}" for w in KO_STATES), f"[home] Plan: {KO_THING} {KO_STATES[0]}", f"[home] {KO_THING} {KO_STATES[0]}.", f"[home] {KO_THING} {KO_STATES[0]} (2)", KO_STATES[0],
-          f"[home] {KO_SELF} {KO_TASKS[0]}: SMS {KO_STATES[0]}")
+          f"[home] {KO_SELF} {KO_TASKS[0]}: SMS {KO_STATES[0]}",
+          # a title that says what something does, or that it is ready
+          "[home] The archive decides who may read it", "[home] The guest key stays with the porter", "[home] Both lamps no longer depend on the old switch", "[home] The guest room ready", "[home] The new shelves in place")
 GOES = ["no longer", *"again shows shown appears works stays runs loads opens returns answers explains goes gets reads says lists tells reaches passes live written is are was were has can will moved".split()]      # the words that say a "how to" title goes on to state something
 OPENERS = "that which who whom whose when where while whenever wherever if whether how why what so until after before because unless as once than to like".split()
 WORK = ("[home] Keep hand-off times on closed items", "[home] Make the nightly run finish by 06:00", "[home] Make sure the export is fast", "[home] Fix the login that fails", "[home] Fix: login fails after a change",
         "[home] Add error message: file is too large",
         # the titles the server composes itself (job alert, job gap, terminal prompt)
         "[home] Fix nightly.service on host-a", "[home] Add Description= to x.timer", "[home] Add X-Model-Lane= to x.timer", "[home] Correct X-Model-Lane= of x.timer", "[home] Put x.timer in git",
-        "[home] Match x.timer to its file in git", "[home] Fix the odd-new-code gap of x.timer", "[home] Answer home-builder in its terminal", "[home] Check valves are closed", "[home] Double-check the totals are right", "[home] Re-stain the deck the sun is fading", "[home] Spot-check the lamps the tenant is using",
+        "[home] Match x.timer to its file in git", "[home] Fix the odd-new-code gap of x.timer", "[home] Answer home-builder in its terminal", "[home] Check valves are closed", "[home] Draw the floor plan", "[home] Graph the power use", "[home] Judge whether the roof is sound", "[home] Get the guest room ready", "[home] Put the new shelves in place", "[home] Double-check the totals are right", "[home] Re-stain the deck the sun is fading", "[home] Spot-check the lamps the tenant is using",
         "[home] Also check the lamp is off", "[home] Quietly confirm the door is locked", "[home] Do not send the reminder twice", "[home] Don't lose drafts", "[home] Never show a deleted photo", "[home] Ask why the mail never arrives",
         "[home] Investigate why the boiler cycles", "[home] Look into why the boiler cycles", "[home] pick whether to add a second lamp", "[home] Decide what to cook", "[home] Count fails per run",
         "[home] Porch: fix lamp the tenant says is dim", "[home] Confirming the lamp is off", "[home] Mop the floor we have to share",
@@ -485,12 +476,9 @@ with writes.session_write():
     out = _update_svc._update("a89", subject=asked, sender="a script on testbox")
 check("no title line: a script's update", stored("a89")["subject"] == asked and TITLE not in out, out[-300:])
 titled(90, asked)
-try:
-    writes.REFORMAT.on = True
+with writes.reformat_write():
     with writes.session_write():
         out = _update_svc._update("a90", description=MOVED, sender="rebullet")
-finally:
-    writes.REFORMAT.on = False
 check("no title line: the re-bullet route's filing edit", stored("a90")["description"] == MOVED and TITLE not in out, out[-300:])
 # a first Goal on an item that had none, and a stored title sent back with a space after it
 titled(92, asked, "")
@@ -520,12 +508,12 @@ check("a stored subject of many lines is quoted in the title line as one line", 
       and 'word word" reads as a statement, ' in said_[0] and said_[0].endswith("`Problem:` bullet)"), said_)
 # each note stands on its own: one that fails leaves the other, and a line that is never made is not counted
 titled(97, "[home] Make it run")
-real_moved, _update_svc._goal_moved_note = _update_svc._goal_moved_note, lambda *a: broken_note("")
+real_moved, _update_notes_svc._goal_moved_note = _update_notes_svc._goal_moved_note, lambda *a: broken_note("")
 try:
     with contextlib.redirect_stderr(io.StringIO()):
         out, rows = call_tool("a97", description=MOVED, subject=asked)
 finally:
-    _update_svc._goal_moved_note = real_moved
+    _update_notes_svc._goal_moved_note = real_moved
 check("a Goal note that fails: the title line is still there", title_line(asked, "a statement") in str(out) and noted(rows) == [["subject-form"]], (str(out)[-500:], rows))
 titled(98, "[home] Make it run")
 real_clip, FG._clip_line = FG._clip_line, lambda *a: broken_note("")

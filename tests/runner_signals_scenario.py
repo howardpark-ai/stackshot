@@ -16,9 +16,9 @@ OS processes for the other side (this file, run with `child <what>`), real threa
   7  standby   with STACKSHOT_READ_ONLY=1 none of the four files is written (and the in-memory hold and wake still work)
 
     tests/run-suite runner_signals        -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, re, shutil, signal, subprocess, sys, threading, time
+import contextlib, io, json, os, pathlib, shutil, signal, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 CHILD = len(sys.argv) > 1 and sys.argv[1] == "child"
 if CHILD:
@@ -26,15 +26,11 @@ if CHILD:
 else:
     tmp = _scratch.mkdtemp(prefix="s2-signals-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False, home=True, timezone=None)
     for d in ("store/a", "fleet/a", "state", "brain/projects", "home"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("500"); (T / "store/anchors.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=f"{tmp}/home", SIGNALS_TEST_TMP=tmp)
-    os.environ.pop("STACKSHOT_URL", None); os.environ.pop("STACKSHOT_READ_ONLY", None)
+    os.environ.update(SIGNALS_TEST_TMP=tmp)
+    os.environ.pop("STACKSHOT_READ_ONLY", None)
 
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -66,7 +62,7 @@ if CHILD:
     child(sys.argv[2]); sys.exit(0)
 
 from stackshot.web import server                          # noqa: E402,F401  (the wiring: hooks, and the routes)
-from stackshot.service import runner as runner_svc, fleet_events as fleetev      # noqa: E402
+from stackshot.service import runner as runner_svc, fleet_events as fleetev, wake_event      # noqa: E402
 from stackshot.waits import watchers as W                 # noqa: E402
 
 KIDS = []
@@ -172,7 +168,7 @@ try:
     rn3.start()
     try:
         eventually(lambda: len(seen3) == 1, 3.0); time.sleep(0.3)
-        t0 = time.time(); runner_svc.wake()
+        t0 = time.time(); wake_event.wake()
         check("1 wake: a wake of this process (`runner.wake()`) ends the wait at once, by the event", eventually(lambda: len(seen3) == 2, 3.0) and time.time() - t0 < 0.8, (len(seen3), time.time() - t0))
         check("1 wake: …and it wrote the wake file too", F.wake_stamp() is not None and F.wake_stamp().split()[1] == str(os.getpid()), F.wake_stamp())
         time.sleep(2.3)
@@ -181,11 +177,27 @@ try:
         rn3.stop()
     rn4 = runner_svc._new()
     check("1 wake: the server's runner is built over the event, the wake file and the status file", rn4.wake is runner_svc.WAKE_EVENT and rn4.wake_stamp is F.wake_stamp and rn4.beat is runner_svc._beat, (rn4.wake_stamp, rn4.beat))
-    import inspect
-    from stackshot.web import wiring as _wiring
+    # the three writers that wake the runner, each run for real: a bare `WAKE_EVENT.set()` would leave the wake file (the runner of another process) as it was
     from stackshot.service import answer as _answer, migrations as _migrations
-    check("1 wake: update's hook, the answer and the migration's end call `runner.wake()`, and nothing sets the event bare",
-          all("WAKE_EVENT.set()" not in inspect.getsource(m) for m in (_wiring, _answer, _migrations)) and all("_runner.wake()" in inspect.getsource(m) for m in (_wiring, _answer, _migrations)))
+    from stackshot.web.tools import update as _wt_update
+    day = time.strftime("%Y-%m-%d", time.localtime(time.time() + 5 * 86400))
+    def item(i, **meta):
+        (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
+                                                         "updated": time.time() - 3600, "state_updated": time.time() - 3600, "confirmed": time.time() - 3600,
+                                                         "metadata": {"owner": "home-peer", "mover": "home-peer", "project": "projects/alpha", "next": "home-peer: do the thing", **meta}}))
+    (T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\nstatus: active\n---\n", encoding="utf-8")      # the update gate wants the item's project page
+    item(1); item(2, needs=["decision"], ask="Wait for the vendor?", options=[{"label": "Park", "line": "Look again later", "recommended": True, "wake": day}, {"label": "Go on", "line": "Go on now", "recommended": False}])
+    def wakes(write):
+        """Run one writer → (did the wake file get a new line, was the event set, what the writer answered)."""
+        before = F.wake_stamp(); runner_svc.WAKE_EVENT.clear(); said = write()
+        return F.wake_stamp() != before, runner_svc.WAKE_EVENT.is_set(), said
+    got = wakes(lambda: _wt_update.stackshot_update("a1", wake=day, wait_reason="the vendor has not replied yet", sender="home-peer"))
+    check("1 wake: an update that sets a wake date wakes the runner, by the event and the file", got[:2] == (True, True), got)
+    got = wakes(lambda: _answer._answer("a2", "Park", "", "answer"))
+    check("1 wake: …and so does his answer that parks the item", got[:2] == (True, True) and got[2] == "decision", got)
+    _migrations.migrate_write({"op": "begin", "sender": "home-peer"}, "testbox")
+    got = wakes(lambda: _migrations.migrate_write({"op": "end", "sender": "home-peer"}, "testbox"))
+    check("1 wake: …and so does the migration's end", got[:2] == (True, True), got)
 
     # ---- 2. the hold file
     clear_files(); W.release()
@@ -351,8 +363,9 @@ try:
     runner_svc.record_server_start()
     sd = F._json(F.START) or {}
     check("5 start: the server writes its pid and its start (the flag's value) when it starts the runner", sd.get("pid") == os.getpid() and sd.get("start") == fleetev.INBOX_FLAG_START[0], sd)
-    src_sb = inspect.getsource(server._start_background)
-    check("5 start: the server's start writes the start before it starts the runner", 0 <= src_sb.find("_runner.record_server_start()") < src_sb.find("_runner.start()"), src_sb[-400:])
+    import _start_order
+    started = _start_order.start_order(server)
+    check("5 start: the server's start writes the start before it starts the runner", _start_order.in_order(started, "record_server_start", "start"), started)
     check("5 start: in the server with the runner inline the flag's start is its own value, and its own file is not read back", fleetev.flag_start() == fleetev.INBOX_FLAG_START[0] and F.start_read() is None)
     real_start, real_last = fleetev.INBOX_FLAG_START[0], fleetev.INBOX_FLAG_LAST[0]
     from stackshot.fleet import inbox as _inbox, clients as _clients
@@ -419,7 +432,7 @@ try:
     try:
         check("7 standby: the read-only mode is on for this check", _ro.is_read_only() is True)
         runner_svc.WAKE_EVENT.clear()
-        runner_svc.wake()
+        wake_event.wake()
         W.hold("demo-pass", 600.0, begin=True)
         held_here, holder_here, event_set = W.holding(), W.holder(), runner_svc.WAKE_EVENT.is_set()
         W.release()

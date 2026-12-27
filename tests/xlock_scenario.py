@@ -46,7 +46,7 @@ surface the callers and the suites use and adds a flock on `<state>/<name>.lock`
     tests/run-suite xlock        -> exit 0 / 1"""
 import ast, contextlib, errno, fcntl, io, json, os, re, signal, subprocess, sys, pathlib, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 CHILD = len(sys.argv) > 1 and sys.argv[1] == "child"
 if CHILD:
@@ -54,18 +54,12 @@ if CHILD:
 else:
     tmp = _scratch.mkdtemp(prefix="xlocktest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, transcripts=("no-such-root", "transcripts"), rulebook=False, home=True, timezone=None)
     for d in ("store/a", "fleet/a", "state/one", "brain/projects", "transcripts/-home-x", "home"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("500"); (T / "store/anchors.json").write_text("{}")
     (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] one item", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
                                                     "updated": time.time(), "state_updated": time.time(), "confirmed": time.time(), "metadata": {"project": "projects/none", "next": "do the thing"}}))
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=f"{tmp}/home", XLOCK_TEST_TMP=tmp)
-    os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(XLOCK_TEST_TMP=tmp)
 
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -529,7 +523,7 @@ try:
     LOCKED_BY_CALLER = {     # (file, function): why its writes.save has no `with ITEM_LOCK` of its own
         ("service/answer.py", "_record_told"): "its caller (the answer's ack) holds the item lock",
         ("service/answer.py", "_consent_answer"): "its one caller, answer._answer, holds the item lock",
-        ("service/answer_handover.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",
+        ("service/answer.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",
         ("service/proofs.py", "proof_item"): "its callers (released, the sweep, the proof tick) take the item lock round the loop",
         ("service/watching.py", "_wl_mark_save"): "its callers take the item lock",
         ("service/update.py", "update_unlocked"): "its one caller, update_item, takes the item lock",
@@ -1049,10 +1043,7 @@ try:
         unswap()
         check("24 proof pass: the notices the pass collects round the items are sent after the item lock is let go (one per item the pass settled)", err is None and log and all(n == "sent" and h == [] for n, h in log), (err, log))
         site_item(next="do the release step 7"); log = []
-        hk = released_svc._hooks()
-        class OwnRepo:      # the hooks are a frozen record: the repository this checkout belongs to is the one the PR is of
-            def __getattr__(self, n): return (lambda: "o/r") if n == "own_repo" else getattr(hk, n)
-        swap(released_svc, "_hooks", lambda: OwnRepo())
+        swap(released_svc._live, "_own_repo", lambda: "o/r")
         swap(released_svc, "released_item", lambda *a, **k: (k.get("sends") if k.get("sends") is not None else a[7]).append(lambda: log.append(("sent", lockstate()))) or {"item": a[0], "action": "told"})
         swap(released_svc._live, "git_commit", lambda *a, **k: "f" * 40); swap(released_svc._live, "merged_prs", lambda *a, **k: {7: ("m" * 40, 1.0)})
         swap(released_svc._live, "released_live_base", lambda: ("g" * 40, "h" * 40)); swap(released_svc._live, "released_is_live", lambda *a, **k: "")
@@ -1063,7 +1054,7 @@ try:
         check("24 release: release.sh's call tells the items' movers after the item lock is let go", err is None and log and all(n == "sent" and h == [] for n, h in log), (err, log))
 
         site_item(next="release PR #7"); log = []
-        swap(released_svc, "_hooks", lambda: OwnRepo())
+        swap(released_svc._live, "_own_repo", lambda: "o/r")
         swap(released_svc, "released_item", lambda gid, n, key, live, anchored, dry, now, sends=None: (sends.append(lambda: log.append(("sent", lockstate()))), {"item": gid, "action": "none"})[1])
         swap(released_svc._live, "git_commit", lambda *a, **k: "f" * 40); swap(released_svc._live, "merged_prs", lambda *a, **k: {7: ("m" * 40, 1.0)})
         swap(released_svc._live, "released_live_base", lambda: ("g" * 40, "h" * 40)); swap(released_svc._live, "released_is_live", lambda *a, **k: "")

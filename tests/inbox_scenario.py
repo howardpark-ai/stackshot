@@ -26,19 +26,16 @@ tool keep the permanent id; the flag keys on the permanent id (a renamed session
 import json, os, re, socket, subprocess, sys, pathlib, logging, threading, time, contextlib, io, shutil
 BID_A = 9155
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="inbox-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
 toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret",
-                  PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
+os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret", PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg")
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 ME = socket.gethostname()
 for d in ("store/a", "state/anchor-hub", "state/site", "secrets", "brain/projects"): (T / d).mkdir(parents=True)
@@ -90,7 +87,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.core import instance as _core_instance
 from stackshot.web import publish as _web_publish
 from stackshot.service import fleet_events as fleetev
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 tok = open(client.mint("box-far")).read().strip()
 from starlette.testclient import TestClient
 app = server.mcp.http_app()

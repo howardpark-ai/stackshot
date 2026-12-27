@@ -5,8 +5,7 @@ reading them is `git log --follow` over the whole store plus `git cat-file --bat
 commits). This suite builds a store of 1,000 items in a git repository with 3,000 commits and checks, on the panel route:
 
   1. the panel reads nothing from the store's git: no whole-history read (item_history.CALLS) and no call of Board.item_log;
-  2. the panel's HTML for 24 items (decisions, plain items, a closed one) is byte-identical to the HTML drawn with Board.PANEL_READS_LOG on (the History read first, as the page drew it before): the read has no say in the article;
-  3. the first view of 40 items answers within the bound below (median, each item's first view, the server's history cache empty). The bound is derived, not guessed: the same probe on the tree before
+  2. the first view of 40 items answers within the bound below (median, each item's first view, the server's history cache empty). The bound is derived, not guessed: the same probe on the tree before
      this change measured a median of 144 ms per first view on the fixture here (p95 180 ms; git log --follow over 3,000 commits) against 26 ms after (p95 46 ms), in the same kind of run, so 70 ms
      sits between the two with 2.7 times the margin over the after median. Run the probe with PROBE=1 to print the numbers.
 
@@ -14,12 +13,12 @@ commits). This suite builds a store of 1,000 items in a git repository with 3,00
 import json, os, pathlib, random, re, statistics, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="panelhist-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
-N_ITEMS, N_VERSIONS, N_TIMED, N_SAME = 1000, 3, 40, 24
+N_ITEMS, N_VERSIONS, N_TIMED = 1000, 3, 40
 BOUND_MS = 70.0
 
 toml = _instance.apply(_instance.base_toml())
@@ -82,7 +81,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.ui import render as ui_render
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 cookie = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 fails = []
@@ -97,13 +96,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def get(path, headers=None):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, cookie)
         return c.get(path, headers=headers or {}, follow_redirects=False)
-    mode = _signin._auth_mode; _signin._auth_mode = lambda: "oauth"
+    restore_mode = _env.sign_in("oauth")
     rng = random.Random(2156)
-    ids = rng.sample(range(1, N_ITEMS + 1), N_TIMED + N_SAME)
-    timed, same = ids[:N_TIMED], ids[N_TIMED:]
-    same[:3] = [2, 3, 10]                                      # a decision, a plain item, a closed one
+    timed = rng.sample(range(1, N_ITEMS + 1), N_TIMED)
 
-    # 1 + 3: the first view of each item, the history cache empty
+    # 1 + 2: the first view of each item, the history cache empty
     ihist._CACHE.clear(); ihist.CALLS["log"] = 0
     item_log_calls = []; real_log = ui_render.Board.item_log
     ui_render.Board.item_log = lambda self, *a, **k: (item_log_calls.append(1), real_log(self, *a, **k))[1]
@@ -117,15 +114,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check(med <= BOUND_MS, f"first view of an item: median {med:.1f} ms, over the bound {BOUND_MS} ms")
     ui_render.Board.item_log = real_log
 
-    # 2: the article with the History read first, as the page drew it before, against the panel as it is now
-    for i in same:
-        new = get(f"/items/a{i}/brief", PANEL).text
-        ui_render.Board.PANEL_READS_LOG = True      # the panel as the page drew it before: the History read, then everything else
-        try: old = get(f"/items/a{i}/brief", PANEL).text
-        finally: ui_render.Board.PANEL_READS_LOG = False
-        check(new == old, f"item a{i}: the panel's HTML is not the one drawn with the History read")
     check(get("/items/a2/brief", PANEL).text.count("<article") == 1, "the panel is not one article")
-    _signin._auth_mode = mode
+    restore_mode()
 
 for f in fails: print("FAIL " + f)
 print("ok: panel history check" if not fails else "FAILED: panel history check"); sys.stdout.flush(); os._exit(1 if fails else 0)

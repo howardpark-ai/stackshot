@@ -45,10 +45,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
+from stackshot.core.text import one_line as clean
 
 KEY = "handoff"
 HISTORY = "handoff_history"
@@ -62,10 +64,6 @@ COLD_STALE = 600.0             # seconds after which a cold call that never repo
 SERVER = "stackshot"           # the label of the server's own moves
 COLD = "cold-call"             # the label of the cold call's writes
 FLEET_ASKED = "the fleet's builder"      # who a recovery request is asked of unless the server names another (`recovery_by`)
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def default_same(a: Any, b: Any) -> bool:
@@ -672,9 +670,7 @@ def _hhmm(ts: float, now: float, tz: dt.tzinfo | None) -> str:
     n = dt.datetime.fromtimestamp(now, tz)
     if d.date() == n.date():
         return d.strftime("%H:%M")
-    day = d.day
-    suf = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
-    return f"{d.strftime('%a %b')} {day}{suf} {d.strftime('%H:%M')}"
+    return f"{d.strftime('%a %b')} {d.day}{_datewords.ordinal(d.day)} {d.strftime('%H:%M')}"
 
 
 def pending(item: dict[str, Any]) -> bool:

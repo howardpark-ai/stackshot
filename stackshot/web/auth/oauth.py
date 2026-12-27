@@ -18,8 +18,12 @@ from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
+from stackshot.web.auth import app_accounts as _apps
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_is_board_client
+
+
+APP_KEY = "stackshot_app"      # in a grant's stored token data: the host of the callback address it was made with
 
 
 def _env(key: str) -> str:
@@ -93,8 +97,9 @@ def _auth():
                 got = _keys.sign_in(token, others=_asked_among_others())
                 if got is None:
                     return None
+                marked = {"member": got.member} if got.member else {}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not
                 return AccessToken(token=token, client_id="agent-key", scopes=scopes, expires_at=None,
-                                   claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid})
+                                   claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid, **marked})
             # compared as bytes: compare_digest raises TypeError on text with a non-ASCII character, which any client can send, and the app answered 500 instead of 401
             if machine and len(machine) >= 32 and hmac.compare_digest(token.encode("utf-8", "surrogatepass"), machine.encode("utf-8", "surrogatepass")):
                 return AccessToken(token=token, client_id="mcp-portal", scopes=scopes, expires_at=None,
@@ -109,6 +114,8 @@ def _auth():
             key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(got.access_token)["jti"])).upstream_token_id
             held, ttl = await self._upstream_token_store.ttl(key=key)
             held.created_at = code.created_at
+            app = _apps.host_of(code.redirect_uri)      # where the code was delivered: the server checked it against the allowlist, so a client cannot claim another's
+            held.raw_token_data = {**held.raw_token_data, APP_KEY: app}      # a refresh merges into raw_token_data, so it stays
             await self._upstream_token_store.put(key=key, value=held, ttl=ttl)
             return got
 
@@ -118,19 +125,29 @@ def _auth():
             got = await super().load_access_token(token)
             if got is None:
                 return None
-            made = key = None
+            made = key = app = None
             try:
                 key = (await self._jti_mapping_store.get(key=self.jwt_issuer.verify_token(token)["jti"])).upstream_token_id
-                made = (await self._upstream_token_store.get(key=key)).created_at
+                held = await self._upstream_token_store.get(key=key)
+                made = held.created_at
+                app = held.raw_token_data.get(APP_KEY)
+                if app:
+                    got = got.model_copy(update={"claims": {**(got.claims or {}), "app": app}})
             except Exception as e:  # noqa: BLE001  — no time to read (a library that changed): refused below only for an address that has been removed
                 print(f"board sign-in: a grant's time cannot be read: {e.__class__.__name__}", file=sys.stderr, flush=True)
             email = str((got.claims or {}).get("email") or "").strip().lower()
+            if app is not None and not _apps.may_connect(app, email, _door_settings.settings().board):      # the rules as they are now: a rule taken away ends the app's use
+                return None
             if not _invites.signed_out(email, made):
                 return got
             _access.refusal("invite_refused", "refused", actor=email, account=email, board=_door_settings.settings().board, reason="signed_out")
             if key:
                 await self._upstream_token_store.delete(key=key)
             return None
+
+        async def _handle_idp_callback(self, request):
+            """Google's answer. An app outside the full-access hosts gets its code only under an account that is held for it, from a page that names the account (app_accounts.py)."""
+            return await _apps.after_google(self, await super()._handle_idp_callback(request), _door_settings.settings().board)
 
         async def _show_consent_page(self, request):
             """The Allow page is for a third-party client (claude.ai, a connector, anything that registered itself): it is the page that tells the person which client is asking.
@@ -159,6 +176,8 @@ def _auth():
         base_url=_cfg.CFG["auth"]["base_url"],
         required_scopes=scopes,
         allowed_client_redirect_uris=_redirect_uris(),
+        # consent keeps the refresh token coming; select_account makes Google ask which account, so a browser with one session does not sign in as it unasked
+        extra_authorize_params={"prompt": "consent select_account"},
     )
     from stackshot.web.auth.cimd import _harden_cimd   # retry claude.ai's metadata fetch and serve the last good document when it fails
     mgr = getattr(p, "_cimd_manager", None)
@@ -196,6 +215,15 @@ def _agent() -> str:
         if claims.get("via") == _ident.KEY_VIA and isinstance(claims.get("agent"), str) and isinstance(claims.get("sid"), str):
             name, sid = claims["agent"], claims["sid"]
     return name if name and _keys.still_signed_in(name, sid) else ""
+
+
+def _own_only() -> bool:
+    """Whether the request in hand is of a connection the front door holds to some backends (`behind_door.OWN_KEY`, put by the guard from the signed identity)."""
+    try:
+        from fastmcp.server.dependencies import get_http_request
+        return bool(get_http_request().scope.get(_door.OWN_KEY))
+    except RuntimeError:
+        return False
 
 
 def _who() -> str:

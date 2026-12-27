@@ -62,14 +62,6 @@ def same_line(a: Any, b: Any) -> bool:
     return _steps.owner_key(a) == _steps.owner_key(b)
 
 
-def decide_of(ask: Any) -> str:
-    """The Decide part of an ask line (`Decide: … · Recommend: … · Stakes: … · By: …`), else the ask itself without a leading `Decide:` and cut at its first ` · ` (a watcher's ask has another shape)."""
-    t = _steps.clean(ask)
-    if t.lower().startswith("decide:"):
-        t = t[len("decide:"):].strip()
-    return t.split(" · ", 1)[0].strip()
-
-
 def answer_words(choice: Any, text: Any) -> str:
     """What the step shows after the arrow for his answer: the option's label, else his words, cut (quoted)."""
     c, t = _steps.clean(choice), _steps.clean(text)
@@ -114,7 +106,7 @@ def second_open_note(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> st
         if others:
             j = min(others, key=lambda n: (n >= len(old), n))      # a step that was there before this write first
             who = _model.norm_who(_steps.opener(new[j]["text"]))
-            return (f"\n(note: step {j + 1} is already {who}'s open step: {_steps.first_line(new[j]['text'])[:120]}; merge into it, or drop one, unless both are really his)")
+            return (f"\n(note: step {j + 1} is already {who}'s open step: {_steps.quoted(new[j]['text'])[:120]}; merge into it, or drop one, unless both are really his)")
     return ""
 
 

@@ -25,22 +25,12 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import store as _cstore  # noqa: E402
 from stackshot.model import model_guards as _mg  # noqa: E402
 
 
 def load_all(store: Path | None = None) -> dict[str, dict[str, Any]]:
-    out: dict[str, dict[str, Any]] = {}
-    for p in sorted((store or _cfg.path("paths", "store")).glob("*/*.json")):
-        gid = p.parent.name + p.stem
-        if not re.fullmatch(r"[a-z]\d+", gid):
-            continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
-            out[gid] = d
-    return out
+    return _cstore.read_items(store or _cfg.path("paths", "store"), test=True)
 
 
 def _label(ref: str) -> str:
@@ -57,7 +47,7 @@ def shown(gid: str) -> str:
     return f"{_gh.id_prefix()}#{gid[1:]}" if re.fullmatch(r"[a-z]\d+", gid) else gid
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="What the model's write guards would refuse on the existing items (read only).")
     ap.add_argument("--line", action="store_true", help="the one line of counts the brief carries")
     ap.add_argument("--json", action="store_true", help="the report as JSON")
@@ -98,4 +88,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -8,7 +8,7 @@ push_mode (or $ANCHOR_PUSH_MODE) says the server is not on this box, and keeps w
     tests/run-suite inbox_hold_api        → exit 0 / 1"""
 import json, os, re, socket, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="inboxholdapi-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -108,7 +108,7 @@ from starlette.testclient import TestClient
 from stackshot.web import server
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 tok = open(client.mint("box-far")).read().strip()
 HB = {"Authorization": "Bearer " + tok}
 app = server.mcp.http_app()
@@ -163,7 +163,7 @@ finally:
     client.post = real_post
 check("client.py: post inbox-hold sends the keys, the kind and the minutes; inbox-release the keys", rc == 0 and rc2 == 0 and sent == [("inbox-hold", {"keys": [SID, NAME], "kinds": ["msg"], "minutes": "7"}), ("inbox-release", {"keys": [NAME]})], sent)
 check("client.py: the two reads are known reads", "inbox-holds" in client.READS and "inbox-waiting" in client.READS)
-check("client.py: the usage text names the four forms", all(x in pathlib.Path(client.__file__).read_text(encoding="utf-8") for x in ("post inbox-hold", "post inbox-release", "get inbox-holds", "get inbox-waiting")))
+check("client.py: the usage text names the four forms", all(x in client._usage() for x in ("post inbox-hold", "post inbox-release", "get inbox-holds", "get inbox-waiting")))
 
 # ================================================================= 7. push.py: where the line goes
 from stackshot.fleet import push

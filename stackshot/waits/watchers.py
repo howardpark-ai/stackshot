@@ -36,6 +36,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import runner_files as _files
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import line_forms as _forms
 from stackshot.model import ask_leaves as _ask_leaves
 from stackshot.model import bullet_text as _bt
 from stackshot.model import consent as _consent
@@ -47,6 +48,8 @@ from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 CHASE_KINDS = ("relay", "anchor")          # the waits a chase goes with
 CHASES_MAX = 2                             # this many chases, no arrival: the next end of the wait asks the owner whether to stop waiting
@@ -130,16 +133,12 @@ def stored_kind(meta: dict[str, Any]) -> str:
 
 
 def time_epoch(meta: dict[str, Any]) -> float | None:
-    """When a time wait ends: its `until`, else its wake, else (a verifying item) its end date, the end of that day."""
-    su = _wt.stored_until(meta)
-    ep = day_epoch(su) if su else day_epoch(meta.get("wake"))
-    if ep is None and not su and meta.get("state") == "verifying" and meta.get("end"):
-        ep = _wt.due_epoch(meta.get("end"))
-    return ep
+    """When a time wait ends: its `until`, else its wake."""
+    return day_epoch(_wt.stored_until(meta) or meta.get("wake"))
 
 
 def can_end(meta: dict[str, Any]) -> bool:
-    """Can some watcher end this stored wait: a time wait needs a wake (or a verifying end date), a relay its ask-by day, an item wait its `after` or a backstop date, an anchor wait the
+    """Can some watcher end this stored wait: a time wait needs an `until` or a wake, a relay its ask-by day, an item wait its `after` or a backstop date, an anchor wait the
     anchor it watches, an event wait its event phrase and a backstop date. A wait no watcher can end stays with today's mechanisms."""
     k = stored_kind(meta)
     if k == "time":
@@ -160,7 +159,7 @@ def can_end(meta: dict[str, Any]) -> bool:
 def watches(item: dict[str, Any]) -> bool:
     """Does this module own the item's wait: the item is open, it stores a wait_kind and a watcher can end that wait. The wake pass and the `after` release
     skip such an item; one whose wait no watcher can end (a time wait with no date, an anchor wait with no anchor) keeps today's mechanisms."""
-    return item.get("status") == "open" and can_end(item.get("metadata") or {})
+    return is_open(item) and can_end(meta_of(item))
 
 
 # ---------------------------------------------------------------------------------------------------------------- when a wait is over
@@ -236,7 +235,7 @@ def due(item: dict[str, Any], now: float, after_open: list[str] | None = None) -
     """Why this item's wait is over by the clock, "" when it is not: time (the wake passed), item (every `after` item is closed: the catch-up of the close event), backstop (an
     item or anchor wait ran out its date), relay (the ask-by day came). An anchor's arrival is an event (the anchor module), not a date, so it is not here. An item whose last turn failed
     is not due for BACKOFF seconds. `after_open` = the `after` items still open (the server reads them)."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     k = stored_kind(meta)
     fa = failed_at(meta)
     if fa and now < fa + BACKOFF:
@@ -275,21 +274,15 @@ def chased_out(meta: dict[str, Any]) -> bool:
 
 # ---------------------------------------------------------------------------------------------------------------- the asks
 def subject_of(meta: dict[str, Any], clip: int = 110) -> str:
-    """What a relay or an anchor wait is for, as the ask names it: "<party>'s <event>" when the item stores a party that the event does not already name, else the event."""
-    event = _model.clean(meta.get("wait_event")) or (_wl.relay_event(meta) if _wl.stored(meta) else "") or "the news"      # a list's open relay line is what the owner is asked about at the backstop day
-    party = _model.clean(meta.get("party"))
-    text = f"{party}'s {event}" if party and party.lower() not in event.lower() else event
+    """What a relay or an anchor wait is for, as the ask names it: the event."""
+    text = _model.clean(meta.get("wait_event")) or (_wl.relay_event(meta) if _wl.stored(meta) else "") or "the news"      # a list's open relay line is what the owner is asked about at the backstop day
     return text if len(text) <= clip else text[:clip].rstrip() + "…"
 
 
 def event_of(meta: dict[str, Any]) -> str:
-    """What the question shows as waited for, on its own after the question: the wait's event (a list's open relay line), "<party>: <event>" when the item stores a party the event does not already
-    name; "" when the item names none."""
+    """What the question shows as waited for, on its own after the question: the wait's event (a list's open relay line); "" when the item names none."""
     event = _model.clean(meta.get("wait_event")) or (_wl.relay_event(meta) if _wl.stored(meta) else "")      # a list's open relay line is what the owner is asked about at the backstop day
-    if not event:
-        return ""
-    party = _model.clean(meta.get("party"))
-    return _event_line(f"{party}: {event}" if party and party.lower() not in event.lower() else event)
+    return _event_line(event) if event else ""
 
 
 def _event_line(text: str) -> str:
@@ -415,7 +408,7 @@ def _reworded_head(meta: dict[str, Any], head: str) -> str:
         w = meta.get("watch") if isinstance(meta.get("watch"), dict) else {}
         was = w.get("was") if isinstance(w.get("was"), dict) else {}
         old = str(got.get("event") or "")
-        event = event_of({**was, **{k: meta[k] for k in ("party", "wait_event") if meta.get(k)}}) or ("" if old == "the news" else _event_line(old))
+        event = event_of({**was, **({"wait_event": meta["wait_event"]} if meta.get("wait_event") else {})}) or ("" if old == "the news" else _event_line(old))
         if kind == "drop" or (kind == "back" and asked_of(meta) == "dropit"):
             question = Q_DROP.format(n=got.get("n") or len(chases_of(meta)))
         else:
@@ -434,8 +427,8 @@ END_NO_DATE = "no date"
 END_DRAFT_QUESTION = "whether to send the reply drafted on {item}, whose wait ended"      # a send decision whose step a park closed: the draft is still the question
 END_DRAFT_SEND = "Send"
 END_SENT_PENDING = "he already answered Send on the reply draft and it is waiting to be sent"      # the draft is not asked again: a second Send could send it twice
-END_DRAFT_STAKES = "the reply draft is still waiting for your Send, Change it or Don't send"
-END_DRAFT_OPTIONS = (("Send", "Send the reply as drafted."), ("Change it", "Change the wording first."), ("Don't send", "Drop the reply."))
+END_DRAFT_STAKES = "the reply draft is still waiting for your Send, Change it or Leave it unsent"
+END_DRAFT_OPTIONS = (("Send", "Send the reply as drafted."), ("Change it", "Change the wording first."), ("Leave it unsent", "Drop the reply."))
 _END_RX = re.compile(r"(?:Decide: )?" + re.escape(END_QUESTION).replace(re.escape("{item}"), r"(?P<item>\S+)"))
 
 
@@ -446,7 +439,7 @@ def read_ended(text: Any) -> str:
 
 
 def is_watcher_ask(ask: Any) -> bool:
-    """Is this ask one of the two above (they carry no Recommend, Stakes or By, so the ask shape of render.parse_ask does not read them: the ask check lets them stand)."""
+    """Is this ask one of the two above (they carry no Recommend, Stakes or By, so the ask shape of ask_shape.parse_ask does not read them: the ask check lets them stand)."""
     t = str(ask or "")
     return t.startswith(_ASK_HEAD) and _OPT_MARK in t and " · Recommend: " not in t
 
@@ -492,9 +485,9 @@ def apply_refresh(meta: dict[str, Any], today: dt.date | None = None) -> bool:
     meta["watch"] = w
     if renamed:
         rec = meta.get(_ask_leaves.REC)
-        if isinstance(rec, dict) and " ".join(str(rec.get("text") or "").split()) == " ".join(old_ask.split()):
+        if isinstance(rec, dict) and one_line(rec.get("text")) == " ".join(old_ask.split()):
             meta[_ask_leaves.REC] = {**rec, "text": " ".join(new[0].split())}      # the same question since the same moment
-        _owner_steps.reword(meta, _owner_steps.decide_of(new[0]), str(meta.get("owner") or ""))
+        _owner_steps.reword(meta, _forms.decide_of(new[0]), str(meta.get("owner") or ""))
         woke = meta.get("woke")
         m = re.fullmatch(r".* is due: (its ask-by day \S+ came)", str(woke.get("what") or ""), re.S) if isinstance(woke, dict) else None
         if m:

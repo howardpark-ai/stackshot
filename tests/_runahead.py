@@ -32,6 +32,7 @@ READERS = {"check", "len", "any", "all", "sorted", "set", "list", "tuple", "dict
 READER_ATTRS = {"startswith", "endswith", "count", "index", "split", "splitlines", "rstrip", "lstrip", "strip", "join", "replace", "exists", "is_dir", "is_file", "read_text", "read_bytes",
                 "stat", "glob", "iterdir", "joinpath", "isdigit", "get", "search", "match", "lower", "upper", "format", "keys", "values", "items", "partition"}
 READER_DOTTED = {"re.search", "re.match", "re.findall", "os.path.exists", "os.path.join", "os.path.isdir", "_scratch.mkdtemp", "json.dumps", "json.loads", "pathlib.Path", "_h.without_coverage"}
+READERS |= {"outcome", "ssh_all", "ssh_calls", "records", "written", "not_copied", "restarts", "unit_log", "writes", "followed", "beats", "where", "no_notice", "warned", "by_hand", "sync_lock"}   # more of them: release_scenario.py's and the harness's, which only read a result
 
 
 def _reads_only(node):

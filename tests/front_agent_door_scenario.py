@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite front_agent_door  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_front_door():
@@ -32,20 +32,11 @@ Covers:
     tmp = _scratch.mkdtemp(prefix="frontreroute-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's own session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone="UTC")
     for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
 
     # the sessions: alpha has two front agents and two background agents, beta one of each, solo and quiet a front agent alone
@@ -115,7 +106,7 @@ Covers:
     def stamp(who, minutes_ago):
         p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
     def unstamp(who): stamp_file(who).unlink(missing_ok=True)
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     _web_page_debts._owing_note = lambda debtor: ""
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
     OWNER = _cfg.owner()
@@ -366,17 +357,9 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     tmp = _scratch.mkdtemp(prefix="frontdoorboard-"); T = pathlib.Path(tmp)
     FRONT, BACK, BUILD = "other-front-agent", "dev-back-session", "stackshot-dev-builder"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
     for key, val in (("agent", FRONT),):                          # this board's own settings file: the example's [front] table, its agent set
         toml, n = re.subn(rf'(?m)^{key} = ""', f'{key} = "{val}"', toml, count=1); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("transcripts",), timezone="UTC")
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
     NAMES = (FRONT, BACK, BUILD)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -419,7 +402,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import request_item as _ri
     from fastmcp.exceptions import ToolError
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     def load_fixture_roster():
@@ -746,7 +729,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
   3. agent_role: a background entry that already names the front agent (listed before `back` was set) is refused a `lead` or `builder` role; another agent takes one.
   4. board_set: the front agent as the board's builder or audit agent is refused, as its `front` it is stored, the back session is stored as builder.
   5. No `back`: none of it is refused.
-  6. The command line installs the hook; every importer of the page verbs that names a guarded verb installs it too (agent_rename included), and roles_migrate installs it for a writer it is handed as well as for its own.
+  6. The command line installs the hook; every importer of the page verbs that names a guarded verb installs it too (agent_rename included).
   7. agent_rename: a background entry renamed to the front agent's name is refused, and so is a rename that carries the board's builder or audit agent field onto it; any other rename, and a front entry, go through.
   8. A hand edit of a page's `agents:` block (a write through the brain tools, not through the verbs) is not read: the registry row, the entry derived from the page and the project's listing carry none of it.
 
@@ -757,17 +740,9 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     tmp = _scratch.mkdtemp(prefix="frontdoorpages-"); T = pathlib.Path(tmp)
     FRONT, BACK, BUILD, OTHER = "other-front-agent", "dev-back-session", "dev-builder", "dev-helper"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
     for key, val in (("agent", FRONT),):
         toml, n = re.subn(rf'(?m)^{key} = ""', f'{key} = "{val}"', toml, count=1); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("transcripts",), timezone="UTC")
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -889,13 +864,6 @@ Covers (the settings are read from a file with a `[front]` table; the record and
     bare()
     e = refused(lambda: _cli.run(cli_ns(cmd="board-set", name=FRONT)))
     check("6 tools/project.py board-set builder = the front agent is refused from a bare process", door_text(e), e and e.message)
-    bare()
-    from stackshot.tools import roles_migrate as _rm
-    _rm.apply([])                                   # no rows: it takes the default writer
-    check("6 roles_migrate installs the hook when it takes its default writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
-    bare()
-    _rm.apply([], write=lambda *a, **k: None)       # a writer handed in: the verbs it calls (or a later default) still need the hook
-    check("6 roles_migrate installs the hook when it is handed a writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
 
     # ---- 7. every module that imports project_verbs and names one of the four guarded verbs installs the hook (or is the server's service/projects.py, which does)
     PKG = pathlib.Path(STACK) / "stackshot"
@@ -908,7 +876,7 @@ Covers (the settings are read from a file with a `[front]` table; the record and
         importers.append(f.relative_to(PKG).as_posix())
         if GUARDED.search(src) and "install_door()" not in src and f.name != "front_turn.py": bare_ones.append(f.relative_to(PKG).as_posix())
     check("7 every importer of project_verbs that names a guarded verb installs the door hook", not bare_ones, bare_ones)
-    check("7 the scan found the command line and the server importers", {"tools/project.py", "tools/roles_migrate.py", "service/projects.py"} <= set(importers), importers)
+    check("7 the scan found the command line and the server importers", {"tools/project.py", "service/projects.py"} <= set(importers), importers)
 
     # ---- 8. agent_rename, on two board shapes: `[front] agent` set, and the front named only by the board's record
     def tried(fn):
@@ -984,20 +952,11 @@ A board with `[front] agent` and the board's `back` field sends what is for the 
     tmp = _scratch.mkdtemp(prefix="frontdoorrouted-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's own session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone="UTC")
     for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
 
     # the sessions: alpha has two front agents and two background agents, beta one of each, solo and quiet a front agent alone
@@ -1071,7 +1030,7 @@ A board with `[front] agent` and the board's `back` field sends what is for the 
     def stamp(who, minutes_ago):
         p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
     def unstamp(who): stamp_file(who).unlink(missing_ok=True)
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     _web_page_debts._owing_note = lambda debtor: ""
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
     OWNER = _cfg.owner()

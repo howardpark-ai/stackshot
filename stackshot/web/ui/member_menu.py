@@ -12,6 +12,7 @@ from typing import Callable
 
 from stackshot import paths as _paths
 from stackshot.web import i18n as _i18n
+from stackshot.web.ui import joined_asset
 from stackshot.web.ui.render_chrome import _scoped
 from stackshot.web.ui.render_css import _ISTRIP_CSS
 from stackshot.web.ui.render_parts import _ITEM_PIN_STRIP_PX
@@ -24,28 +25,21 @@ _HEADINGS = {"board": "menu.group.board", "sessions": "menu.group.sessions"}
 # A row's name in the catalog, by the row's id in the record: written out, so the catalog's check finds each key asked for (tests/locale_scenario.py)
 # The name is sala's, but for a row stackshot has a page for, which drops sala's "(in preparation)" (the mark of a row greyed there)
 _NAMES = {"search": "menu.search", "chat": "menu.chat", "open": "menu.open", "done": "menu.done", "projects": "menu.projects", "canvas": "menu.canvas",
-          "overview": "menu.overview", "jobs": "menu.jobs", "machines": "menu.machines", "usage": "menu.usage", "shell": "menu.shell"}
+          "overview": "menu.overview", "jobs": "menu.jobs", "shell": "menu.shell"}
 _STRIP_BELOW_PX = _ITEM_PIN_STRIP_PX + _MENU_PX + _GAP_PX - _BODY_SIDE_PX      # the item page's two columns need this width once the menu takes its own
 
-_CSS = (
-    "#mm-show{position:absolute;top:12px;left:16px;z-index:1}"      # where the side panel's button is, at the other end of the header (render_brief.py `header.top .pbtn`)
-    "@media(max-width:600px){#mm-show{top:16px;left:0}}"
-    f"@media(max-width:{MENU_DOCK_PX - 0.02:g}px){{header.top>.hbar,header.top>h1,header.top>p.site{{padding-left:calc(var(--ico,44px) + 8px)}}header.top>.hbar{{min-height:var(--ico,44px)}}}}"
-    "#mm{position:fixed;inset:0 auto 0 0;box-sizing:border-box;width:min(260px,82vw);height:100%;max-height:none;margin:0;border:0;border-right:1px solid var(--line);background:var(--bg);color:var(--fg);"
-    "padding:calc(8px + env(safe-area-inset-top)) 8px calc(16px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));overflow-y:auto;overscroll-behavior:contain;flex-direction:column}"
-    "#mm:popover-open{display:flex}#mm::backdrop{background:var(--scrim)}"
-    ".mm-g{display:flex;flex-direction:column;flex-shrink:0}.mm-g+.mm-g{margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}"
-    ".mm-h{margin:0;padding:6px 8px 2px;font-size:12px;font-weight:600;color:var(--mut)}"
-    ".mm-r{display:flex;align-items:center;gap:10px;min-height:44px;padding:2px 8px;border-radius:8px;color:var(--fg);text-decoration:none;font-size:15px;line-height:1.25}"
-    ".mm-r svg{flex:none;color:var(--mut)}.mm-r[aria-current]{background:var(--card);font-weight:600}.mm-off{color:var(--mut);opacity:.6}"
-    "@media(hover:hover){a.mm-r:hover{background:var(--card)}}"
-    f"@media(min-width:{MENU_DOCK_PX}px){{#mm-show{{display:none}}#mm{{display:flex;width:{_MENU_PX}px;z-index:10}}html body{{padding-left:{_MENU_PX + _GAP_PX}px}}"
-    # the docked menu narrows the count cards beside a pinned panel: a label wraps and the card grows, never cut (render_brief.py a.hcard is 60 px and one line)
-    "html a.hcard{height:auto;min-height:60px;align-content:start;padding-block:7px}html a.hcard span{white-space:normal}}"
-    f"@media(min-width:{MENU_DOCK_PX}px) and (max-width:{_STRIP_BELOW_PX - 0.02:g}px){{{_scoped(_ISTRIP_CSS, 'body.panel-pin ')}}}"
-)
+# The menu's style is the file ui/static/member-menu.css, with the widths filled in here.
+# #mm-show is where the side panel's button is, at the other end of the header (render_brief.py `header.top .pbtn`).
+# The docked menu narrows the count cards beside a pinned panel: a label wraps and the card grows, never cut (render_brief.py a.hcard is 60 px and one line).
+_CSS = (joined_asset("member-menu.css")
+        .replace("@BELOW_DOCK@", f"{MENU_DOCK_PX - 0.02:g}").replace("@DOCK@", str(MENU_DOCK_PX))
+        .replace("@MENU_PX@", str(_MENU_PX)).replace("@BODY_PX@", str(_MENU_PX + _GAP_PX))
+        .replace("@BELOW_STRIP@", f"{_STRIP_BELOW_PX - 0.02:g}").replace("@ISTRIP@", _scoped(_ISTRIP_CSS, "body.panel-pin ")))
 _BARS = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
          '<path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>')
+
+
+ADMIN_ONLY = ("machines", "usage")      # sala's screens for admins only: not in the record, and the route logs who asks for one (routes/member_menu.py)
 
 
 def rows() -> list[dict]:

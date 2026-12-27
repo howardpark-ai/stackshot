@@ -6,7 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_watch():
@@ -34,16 +34,9 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watchtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # the checklist has its own suite
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # the checklist has its own suite
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-nobody")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -88,9 +81,9 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
     hrs = lambda n: time.strftime("%Y-%m-%d %H:%M", time.gmtime(now0 + n * 3600 + ZONE_OFFSET))      # an expected_by n hours after the suite started (a time of day)
     FUT = day(5)
@@ -192,7 +185,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     check("7 reason: …and one that fails it", "watch_reason" not in mt(21) and "check" not in mt(21), mt(21))
 
     # ================================================================ ask_by stays allowed from anyone; the retired expected_by is accepted and not stored
-    item(11, needs=["external"], state="outside", party="Acme legal", chase=day(2))
+    item(11, needs=["external"], state="outside", wait_event="Acme legal", ask_by=day(2))
     upd(11, FRONT, ask_by=day(4))
     check("8 dates: a front agent's ask_by on handed-off work is allowed", ab_(mt(11)) == day(4), mt(11))
     item(10, needs=[BACK], state="doing")
@@ -280,16 +273,9 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watcherstest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), keywords=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the waits' watchers, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about the waits' watchers, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -347,15 +333,14 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
-    from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 56 * DAY, "seen": {}, "reported": []}))
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -379,12 +364,12 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     TW = {"wait_kind": "time", "wake": "2026-12-01"}
     check("watches: open, a stored kind and an end a watcher can see", wk.watches({"status": "open", "metadata": TW}) and not wk.watches({"status": "completed", "metadata": TW})
           and not wk.watches({"status": "open", "metadata": {}}), None)
-    check("watches: a wait no watcher can end is not watched (review finding 6): a time wait with no wake or end, an end date on an item that is not verifying, an anchor wait with no anchor, a relay with no ask-by, an item wait with no after and no date",
+    check("watches: a wait no watcher can end is not watched (review finding 6): a time wait with no wake or end, an old end date, an anchor wait with no anchor, a relay with no ask-by, an item wait with no after and no date",
           not wk.watches({"status": "open", "metadata": {"wait_kind": "time"}}) and not wk.watches({"status": "open", "metadata": {"wait_kind": "time", "end": "2026-12-01"}})
           and not wk.watches({"status": "open", "metadata": {"wait_kind": "anchor", "ask_by": "2026-12-01"}}) and not wk.watches({"status": "open", "metadata": {"wait_kind": "relay"}})
           and not wk.watches({"status": "open", "metadata": {"wait_kind": "item"}}), None)
-    check("watches: …and one it can end is: a verifying time wait with an end date, an anchor wait with its anchor, an item wait with after or a backstop date",
-          wk.watches({"status": "open", "metadata": {"wait_kind": "time", "state": "verifying", "end": "2026-12-01"}}) and wk.watches({"status": "open", "metadata": {"wait_kind": "anchor", "wait_anchor": "https://x/y"}})
+    check("watches: …and one it can end is: an anchor wait with its anchor, an item wait with after or a backstop date",
+          wk.watches({"status": "open", "metadata": {"wait_kind": "anchor", "wait_anchor": "https://x/y"}})
           and wk.watches({"status": "open", "metadata": {"wait_kind": "item", "after": ["a1"]}}) and wk.watches({"status": "open", "metadata": {"wait_kind": "item", "ask_by": "2026-12-01"}}), None)
     I = lambda **m: {"status": "open", "metadata": m}
     NOW = now0
@@ -400,9 +385,9 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     ARR, WEEK, STOP = "It happened: continue the work", "Wait 1 more week: next check in a week", "Stop waiting: close the item"      # the three buttons of every question, as stored
     RQ = lambda ev: f"Decide: Has what this item is waiting for happened? Waiting for: {ev} · Options: {ARR} / {WEEK} / {STOP}"
     DQ = lambda ev, n=2: f"Decide: No news after {n} follow-ups. Stop waiting? Waiting for: {ev} · Options: {ARR} / {WEEK} / {STOP}"
-    check("ask: the question is a whole sentence whatever shape the event has (a noun, a sentence, a question), the event on its own after it, the party named when the event does not name it",
+    check("ask: the question is a whole sentence whatever shape the event has (a noun, a sentence, a question), the event on its own after it",
           all(wk.relay_ask({"wait_event": ev}) == RQ(ev) for ev in ("countersigned NDA", "the vendor replies with the signed copy.", "Has Kim answered?"))
-          and wk.relay_ask({"wait_event": "signature", "party": "Acme legal"}) == RQ("Acme legal: signature") and wk.relay_ask({"wait_event": "Acme legal signs", "party": "Acme legal"}) == RQ("Acme legal signs")
+          and wk.relay_ask({"wait_event": "signature"}) == RQ("signature")
           and wk.relay_ask({}) == RQ("x").replace(" Waiting for: x", "") and wk.drop_ask({"wait_event": "the form", "chases": [{}, {}]}) == DQ("the form")
           and wk.is_watcher_ask(wk.relay_ask({"wait_event": "x"})) and wk.is_watcher_ask(wk.drop_ask({"wait_event": "x"})) and not wk.is_watcher_ask("Decide: a · Recommend: b · Stakes: c · By: d"), wk.relay_ask({"wait_event": "x"}))
     D0 = datetime.date(2026, 11, 16)
@@ -1060,6 +1045,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
 
     # ================================================================ an open question in an earlier version's words is worded again where it stands, and what was posted from the old page still counts
     from stackshot.model import ask_leaves as _askl, owner_steps as _osteps
+    from stackshot.model import line_forms as _forms
     from stackshot.web.ui import render as ui_render
     from stackshot.web import i18n as _i18n, wait_words as _ww
     from stackshot.projects import project_registry as _pr
@@ -1068,7 +1054,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
         answer_svc._answer(f"a{i}", "", "which one is this?", "comment")
         it = rd(i); m = it["metadata"]
         old = f"Decide: has {event} arrived? · Options: arrived / not yet, ask again on <date> / drop"
-        new_head, old_head = _osteps.decide_of(m["ask"]), _osteps.decide_of(old)
+        new_head, old_head = _forms.decide_of(m["ask"]), _forms.decide_of(old)
         m = json.loads(json.dumps(m, ensure_ascii=False).replace(new_head, old_head))      # the server's step, next and the ask record say what was asked
         m["ask"] = old
         m["options"] = json.loads(json.dumps(OLD_RELAY_OPTS))
@@ -1335,16 +1321,8 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="watchdeliv-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "fleet/a", "state/demo", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     F_B, B_B, SOLO = "home-echo-main", "home-echo-build", "home-loner"
     NAMES = (F_B, B_B, SOLO)
@@ -1384,7 +1362,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     from stackshot.service import telling
     from stackshot.waits import held
     from stackshot.core import config as _cfg
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, pause=False)

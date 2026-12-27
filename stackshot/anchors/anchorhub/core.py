@@ -7,7 +7,7 @@ bound to that anchor. The rest of a receiver's contract is what it registers on 
                         {…, unreadable: why} when the source itself says the hub may not read it (a refusal, never a network error)
   hub.savers[name]      fn() → its read position                saved each minute and at stop, restored from hub.saved[name]
   hub.catchups[name]    fn(since epoch) → notices caught up     a reboot's resume
-  hub.hooks[route]      fn(headers, body) → (status, text)      a vendor's webhook, which usually puts (kind, key) on hub.triggers
+  hub.hooks[route]      fn(headers, body) → (status, text)      a vendor's webhook, which usually calls hub.trigger(kind, key)
   hub.health(name, ok, err)                                     the result of a real check, shown on the board (a healthy one may carry a note in err, shown on hover)
 An anchor in [anchor_hub] direct (anchor id → one session; read at each event, so a config reload applies it) skips all of
 the routing below: each event goes at once, whole, to that session alone (the direct lane). The value "none" makes the
@@ -140,6 +140,7 @@ HEALTH = 1800          # s; cursor health poll for every push-covered source (ca
 HOOK_URL = str(_cfg.get("anchor_hub", "hook_url") or "")
 HOOK_PORT = int(_cfg.get("anchor_hub", "hook_port") or 8010)
 WATCHES = f"{ADIR}/watches.json"
+TRIGGER_OWNER = {"drive": "google", "gmail": "google", "notion": "notion"}   # a trigger's kind → the receiver whose queue it goes on
 log = logging.getLogger("anchor-hub")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -183,6 +184,29 @@ def guarded_loop(hub: "Hub", name: str, step, every=None, retry: float = 1.0, sl
         if pause: sleep(pause)
 
 
+def drain(q: "queue.Queue", wait: float = 1) -> list:
+    """Every item on a trigger queue, in order, ending once none arrives for `wait` s: the wait is a receiver's pause between passes."""
+    items = []
+    try:
+        while True: items.append(q.get(timeout=wait))
+    except queue.Empty: return items
+
+class PollSchedule:
+    """When a receiver's timed polls are due, each asked with the time now and its interval in seconds; a True answer counts the poll as run."""
+    def __init__(self, health_at: float = 0.0):
+        self.health_at = health_at      # when the health re-read last ran; 0 = never, so the first pass runs it
+        self.slots: dict = {}           # key → when its fallback poll last ran
+
+    def health_due(self, now: float, every: float) -> bool:
+        """`every` s have gone by since the last health re-read."""
+        if now - self.health_at < every: return False
+        self.health_at = now; return True
+
+    def slot_due(self, key: str, now: float, every: float) -> bool:
+        """Once per wall-clock slot of `every` s: the last poll of `key` ran in another slot."""
+        if int(now // every) == int(self.slots.get(key, 0.0) // every): return False
+        self.slots[key] = now; return True
+
 def now_iso(): return datetime.now(ZONE).strftime("%Y-%m-%d %H:%M:%S")
 def now_iso_at(ts: float) -> str: return datetime.fromtimestamp(ts, ZONE).strftime("%Y-%m-%d %H:%M:%S")
 def _ts(iso: str | None) -> float:
@@ -194,10 +218,22 @@ def read_env() -> dict:
     if not os.path.exists(ENVF): return {}
     return dict(l.split("=", 1) for l in open(ENVF).read().splitlines() if "=" in l and not l.startswith("#"))
 
-def watches_load():
-    try: return json.load(open(WATCHES))
-    except Exception: return {}
-def watches_save(w): json.dump(w, open(WATCHES, "w"), indent=1)
+class Watches:
+    """The push channels and handshake tokens of the receivers (watches.json). A Hub holds one, and it is the file's only writer:
+    put() changes one key and saves the whole state under the lock, so no receiver's save drops what another one saved."""
+    def __init__(self):
+        try:
+            with open(WATCHES, encoding="utf-8") as f: self._all = json.load(f)
+        except Exception: self._all = {}
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> dict:
+        with self._lock: return self._all.get(key, {})
+
+    def put(self, key: str, value: dict):
+        with self._lock:
+            self._all[key] = value
+            write_atomic(WATCHES, json.dumps(self._all, indent=1))
 
 
 @dataclass
@@ -436,6 +472,7 @@ class Hub:
         self.board_bindings: dict[str, dict[str, set[str]]] = {}   # another board's part, by the board's name
         self.pending: dict[tuple, dict] = {}   # (anchor, session) → {first, count, label, last: the newest Event}; (anchor, session, board) for a binding of another board
         self.lock = threading.Lock()
+        self.watches = Watches()
         self.stopping = threading.Event()      # set when a clean stop begins: the receivers' loops end then, and not before
         self._status_io = threading.Lock()     # one status.json write at a time (its text is made and replaced inside it, so the newest text is the file's)
         self.savers: dict[str, object] = {}    # receiver → fn() returning its read position
@@ -445,7 +482,7 @@ class Hub:
         try: self.saved = json.load(open(CURSORS))
         except Exception: self.saved = {}
         self.resolvers: dict[str, object] = {}   # kind → fn(anchor_id) → {"label": …, "url": …}
-        self.triggers: "queue.Queue[tuple[str, str]]" = queue.Queue()   # (kind, key) → "go look now"
+        self.triggers: "dict[str, queue.Queue[tuple[str, str]]]" = {r: queue.Queue() for r in set(TRIGGER_OWNER.values())}   # receiver → its own (kind, key) "go look now"; each loop reads only its own
         self.hooks: dict[str, object] = {}       # route → handler(headers, body) → (status, text)
         self.retrying: dict[str, dict] = {}      # route → {receiver, next, refused}: the owner's start is being retried, so the route answers 503, not 404
         self.push = {}                            # per-source push state (channels, expiries, misses) → status.json
@@ -460,6 +497,10 @@ class Hub:
         self.status["anchors"] = {k: (dict(v) if v.get("unreadable") else {"last": v["last"]})
                                   for k, v in (prev.get("anchors") or {}).items() if v.get("last") or v.get("unreadable")}
         os.makedirs(f"{ADIR}/queue", exist_ok=True)
+
+    def trigger(self, kind: str, key: str):
+        """Ask the receiver that owns `kind` to look at `key` now."""
+        self.triggers[TRIGGER_OWNER[kind]].put((kind, key))
 
     def rescan(self):
         b = load_bindings()

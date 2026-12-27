@@ -11,17 +11,11 @@ and the tool texts state the limits; a subject over [subject] max_length (80) th
     tests/run-suite bullets        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="bulletstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's sala store (session links off)
+_env.write(tmp, toml, prefixes=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
 NAMES = ("falcon-main", "home-other")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -44,6 +38,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.service import wait_gates as wait_gates_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import update_notes as _update_notes_svc
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.core import call_log as _CL
@@ -60,7 +55,7 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.service import telling
 from stackshot.service import writes
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 MAIN = "falcon-main"
 STK = "projects/example"
@@ -193,9 +188,8 @@ passes("…and that text passes the gate as it is", lambda: _fg._gate_descriptio
 d2, _ = question_svc._question_text("x" * 300, "box", "q-script")
 check("a line over the limit is clipped to it, with an ellipsis", d2.splitlines()[0].endswith(" …") and len(d2.splitlines()[0]) <= 120, d2)
 passes("…and the clipped text passes the gate", lambda: _fg._gate_description(d2))
-writes.QUESTION.on = True
-refused("the gate has no question-route exemption any more: prose is refused while the flag is set", lambda: _fg._gate_description("Plain prose."), "not a `- ` bullet")
-writes.QUESTION.on = False
+with writes.question_write():
+    refused("the gate has no question-route exemption any more: prose is refused while the flag is set", lambda: _fg._gate_description("Plain prose."), "not a `- ` bullet")
 
 # ---- 6b. the bullet marker, and the forms of a link
 passes("a dash followed by two spaces is a bullet", lambda: create("-  two spaces"))
@@ -540,19 +534,19 @@ check("dropped: …a word cut that lands inside a link moves to the link's end t
 _, d8e = create("- Goal: Keep the thing running\n- Long link [here](https://link.test/" + "c" * 600 + ") end")
 n8e = dropped_lines(upd_desc(d8e, "- Goal: Keep the thing running"))
 q8e = n8e[0].split('keep: "')[1].rstrip(')').rstrip('"') if n8e else ""
-check("dropped: …a link past the hard cap is cut plainly at it", len(n8e) == 1 and q8e.endswith(" …") and len(q8e) == _update_svc._DROPPED_NOTE_LINK_MAX + 2 and "c" * 200 in q8e, (n8e, len(q8e)))
-check("dropped: the hard cap is a named constant above the line cap", _update_svc._DROPPED_NOTE_LINK_MAX == 300 > _update_svc._DROPPED_NOTE_LINE_MAX)
+check("dropped: …a link past the hard cap is cut plainly at it", len(n8e) == 1 and q8e.endswith(" …") and len(q8e) == _update_notes_svc._DROPPED_NOTE_LINK_MAX + 2 and "c" * 200 in q8e, (n8e, len(q8e)))
+check("dropped: the hard cap is a named constant above the line cap", _update_notes_svc._DROPPED_NOTE_LINK_MAX == 300 > _update_notes_svc._DROPPED_NOTE_LINE_MAX)
 _, d8f = create("- Goal: Keep the thing running\n- Same fact\n- Same fact")
 o8f = upd_desc(d8f, "- Goal: Keep the thing running")
 check("dropped: a duplicate line counts once", len(dropped_lines(o8f)) == 1 and "dropped 1 line of" in o8f and o8f.count('"Same fact"') == 1, o8f)
 _, d8b = create("- Goal: Keep the thing running\n- " + "word " * 12 + "end")
-from stackshot.service import update_notes as _update_notes_svc      # the cap is read where the note is built
+# the cap is read where the note is built
 _cap_was = _update_notes_svc._DROPPED_NOTE_LINE_MAX; _update_notes_svc._DROPPED_NOTE_LINE_MAX = 30
 try: n8b = dropped_lines(upd_desc(d8b, "- Goal: Keep the thing running"))
 finally: _update_notes_svc._DROPPED_NOTE_LINE_MAX = _cap_was
 check("dropped: …the length each old line is cut to is the named constant", len(n8b) == 1 and '"word word word word word word …"' in n8b[0] and "end" not in n8b[0], n8b)
 _, d9 = create(OLD)
-check("dropped: the constants for the cap are named in the service", _update_svc._DROPPED_NOTE_MAX == 5 and _update_svc._DROPPED_NOTE_LINE_MAX == 120)
+check("dropped: the constants for the cap are named in the service", _update_notes_svc._DROPPED_NOTE_MAX == 5 and _update_notes_svc._DROPPED_NOTE_LINE_MAX == 120)
 r9 = _update_svc._update(d9, status="completed", outcome="done", reason="finished", outcome_text="- It ended well", sender=MAIN)
 check("dropped: a close that passes no description gives no note", "dropped" not in r9, r9)
 

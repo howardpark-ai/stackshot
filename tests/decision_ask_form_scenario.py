@@ -17,20 +17,11 @@ no server socket.
     uv run tests/decision_ask_form_scenario.py        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="askform-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite's writes replace next wholesale; the checklist has its own suite
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# this suite's writes replace next wholesale; the checklist has its own suite
+_env.write(tmp, toml, prefixes=True, person=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-stew")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -73,11 +64,11 @@ from stackshot.model import decision_gates as _dg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
-from stackshot.service import telling
 from stackshot.web import render as _rmod
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+from stackshot.web import snapshot_dir
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 ask_of = lambda decide, rec="approve", stakes="a day either way": f"Decide: {decide} · Recommend: {rec} · Stakes: {stakes} · By: no date"
 mk = lambda **kw: _wt_create._create(**{"subject": "[home] decide the home-brain work", "description": DESC, "project": "projects/alpha", "owner": "home-front",
@@ -513,18 +504,12 @@ for why in ("the Pro plan", "package.json", "a draft PR", "the billing plan", "a
     check(f"2 create: {why} needs no link and is accepted", created(out), out)
 # a script's question is never refused for a missing link (a script cannot add one); the same ask through the create tool is
 from stackshot.service import writes
-writes.QUESTION.on = True
-try:
+with writes.question_write():
     out = mk(ask=ask_of("approve the six-part home-brain design"))
-finally:
-    writes.QUESTION.on = False
 check("2 question route: a script's question about a design files without a link", created(out), out)
 refused("2 question route: …while the same ask through the create tool is refused", lambda: mk(ask=ask_of("approve the six-part home-brain design")), *DESIGN_WANT)
-writes.QUESTION.on = True
-try:
+with writes.question_write():
     refused("2 question route: …a second question on a script's question is still refused", lambda: mk(ask=ask_of("ship the fix, and say if members may be read-only")), *SECOND_WANT)
-finally:
-    writes.QUESTION.on = False
 for why, decide in FINE_D.items():
     check(f"2 matcher: {why} names no design", _dg._design_unlinked({"needs": ["decision"], "ask": ask_of(decide)}) == "", (why, _dg._design_unlinked({"needs": ["decision"], "ask": ask_of(decide)})))
 dm = lambda decide, ask=None, **meta: _dg._design_unlinked({"needs": ["decision"], "ask": ask if ask is not None else ask_of(decide), **meta})
@@ -796,7 +781,7 @@ t4, _r = _timed(lambda: _dg._second_question("approve the design" + " " * MB + "
 check("4 time: four times the whitespace costs less than eight times the time (plus a floor)", t1 is not None and t4 is not None and t4 < max(8 * t1, 0.05), (t1, t4))
 
 # ================================================================ 3. the tool text
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 for tool in ("create", "update"):
     d = json.dumps(snap[tool], ensure_ascii=False)
     check(f"3 text: {tool} says one question per ask, whose answers are the options", "one question per ask, whose answers are the options" in d, d[:200])

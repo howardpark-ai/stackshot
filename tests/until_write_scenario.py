@@ -16,21 +16,12 @@ kind and no date is never refused (it takes a date); the server clears `until` a
     tests/run-suite until_write        -> exit 0 / 1"""
 import datetime as dt, json, logging, os, pathlib, re, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _midnight
+import _scratch, _instance, _midnight, _env
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 tmp = _scratch.mkdtemp(prefix="untilwrite-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False, home=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -76,7 +67,7 @@ from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.audit import audit_checks as AC
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.front_sender = lambda who: False
 BACK = "team-back"
@@ -354,10 +345,10 @@ try:
 finally:
     _cfg.CFG["model"] = was_model
 check("5.11 a missing [model] wait_alias_until is warned once, naming the default it stands on", "wait_alias_until is missing" in miss11 and UW.ALIAS_UNTIL in miss11 and miss11.count("config:") == 1, miss11)
-import inspect
-src11 = inspect.getsource(server._start_background)
-check("5.11 the server's start calls the check, after the config notes and before the first migration, so the warning is in the log of every start (the check fails when the call is removed)",
-      "_wait_alias_check()" in src11 and src11.index("_cfg.notes()") < src11.index("_wait_alias_check()") < src11.index("_migrations.migrate_holds()"), None)
+import _start_order
+started11 = _start_order.start_order(server)
+check("5.11 the server's start calls the check, after the config notes and before the first start pass, so the warning is in the log of every start (the check fails when the call is removed)",
+      _start_order.in_order(started11, "notes", "_wait_alias_check", "_session_ids_pass"), started11)
 check("5.11 ...a date there is silent, and a value that is not a date is warned too", buf11b.getvalue() == "" and "not a date (soon)" in buf11c.getvalue(), (buf11b.getvalue(), buf11c.getvalue()))
 
 # 5.12 the keeper's relay names a date-only wait as the park it replaces, and the minute loop is woken by it
@@ -390,12 +381,17 @@ check("5.13 docs/waiting-and-doing.md's paragraph carries the hand-off exception
 # 5.14 no refusal text, state hint or comment teaches the date as a reminder that leaves the item active
 import pathlib as _pl14
 root14 = _pl14.Path(__file__).resolve().parent.parent
-from stackshot.model import model_guards as _mg14, states as _st14
-defer14 = _pl14.Path(_mg14.__file__).read_text(encoding="utf-8")
-check("5.14 the next_defers refusal says a bare date makes the item wait until then (outside a hand-off it parks), not that it is a reminder that leaves the item active",
-      "is a reminder that leaves the item active" not in defer14 and "until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item" in defer14, None)
-states14 = _pl14.Path(_st14.__file__).read_text(encoding="utf-8")
-check("5.14 the parked state's missing-field hint no longer says a wake alone is never a park", "a wake alone is a reminder, never a park" not in states14 and "a date alone makes the item wait until then, outside a hand-off" in states14, None)
+from stackshot.model import states as _st14
+item(880, needs=[BACK])
+(T / "store/g").mkdir(exist_ok=True)      # the open item the line defers on, in the store `board#N` names
+other14 = 881
+(T / f"store/g/{other14}.json").write_text(json.dumps({**rd(880), "id": str(other14)}))
+ref14 = f"board#{other14}"
+refused("5.14 the next_defers refusal says a bare date makes the item wait until then (outside a hand-off it parks), not that it is a reminder that leaves the item active",
+        lambda: bupd(880, next=f"{BACK}: send the reply after {ref14} closes"),
+        f"defers on {ref14}", "until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item")
+hint14 = "; ".join(_st14.problems({}, "parked", dt.date.fromisoformat(w(0))))
+check("5.14 the parked state's missing-field hint no longer says a wake alone is never a park", "a wake alone is a reminder, never a park" not in hint14 and "a date alone makes the item wait until then, outside a hand-off" in hint14, hint14)
 import re as _re14
 # The phrases the old model used for a date (a reminder that leaves the item active, a check-back, never a park) and the ones the wake pass, the History and the docs used for it before until.
 # "reminder wake" is also the front agent's own sense (a front agent's wake only reminds it: its own wake on an item another session moves is refused), so that one phrase is allowed on a line that names a front agent.

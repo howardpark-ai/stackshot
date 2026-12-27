@@ -10,22 +10,13 @@
   7  a model that cannot be called is tried three times; an answer that cannot be read sends nothing
 
     tests/run-suite recheck   -> exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, threading, time
+import json, logging, os, pathlib, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="recheck-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone=None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects", "other/projects", "transcripts/-x"):
     (T / d).mkdir(parents=True)
 MAIN, BUILD, BETA = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
@@ -62,7 +53,7 @@ from stackshot.service import update as update_svc            # noqa: E402
 from stackshot.web import publish as web_publish              # noqa: E402
 from stackshot.web.tools import anchors as wt_anchors, route as wt_route      # noqa: E402
 
-web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
+_env.no_publish()
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 for u, n in NAMES:
     clients.register("home-test", {"uuid": u, "name": n})

@@ -29,6 +29,7 @@ from typing import Any
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402
+from stackshot.core.text import one_line
 
 PREFIX = "machine:"
 LOCK = _xlock.XLock("machine-anchors")      # a read-modify-write of the store (the anchors tool on a request thread, the pass on the runner's) holds it
@@ -192,12 +193,28 @@ def notice(machine: str, at: str, rows: list[tuple[str, str, str]]) -> str:
     return head + body + f"\nA machine anchor told you: the step that needs {machine} can go ahead. The anchor stays (anchors(project=…, remove=[\"{shown(machine)}\"]) drops it)."
 
 
+def nameless_notice(rows: list[tuple[str, str, str]]) -> str:
+    """`notice` for a mover who is told nothing of the fleet: the items, and that a machine they wait on is online again."""
+    body = "".join(f"\n- {ref}: {subj} → {link}" for ref, subj, link in rows)
+    return "[stackshot] A machine a step needs is online again, so the step can go ahead." + body
+
+
+def nameless_news(ref: str, subject: str, link: str, limit: int = 240) -> str:
+    """`news_notice` without the machine's name and check-in time."""
+    head = f"[stackshot] A machine a step needs is online again. Nothing is asked of you now: {ref} is waiting on something else \u2192 {link}"
+    room = limit - len(head) - 3
+    subj = one_line(subject)
+    if room < 12:
+        return head
+    return head + " \u2014 " + (subj if len(subj) <= room else subj[:room - 1].rstrip() + "\u2026")
+
+
 def news_notice(machine: str, at: str, ref: str, subject: str, link: str, limit: int = 240) -> str:
     """The message about a machine's check-in for one item that is waiting (on a wake, another item, an outside party or an event): no step can go ahead on it yet, so it asks nothing. One item
     to a message, and short: the subject is cut so the whole line, its link and the sentence that says nothing is asked included, stays within `limit` characters (a held line is cut at its own cap)."""
     head = f"[stackshot] {machine} checked in{(' at ' + at) if at else ''}: it is online again. Nothing is asked of you now: {ref} is waiting on something else and the step that needs {machine} follows when it ends \u2192 {link}"
     room = limit - len(head) - 3
-    subj = " ".join(str(subject or "").split())
+    subj = one_line(subject)
     if room < 12:
         return head
     subj = subj if len(subj) <= room else subj[:room - 1].rstrip() + "\u2026"

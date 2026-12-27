@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite front_agents  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 import _stored_roles
 
 
@@ -20,18 +20,12 @@ def part_front_pick():
   5  duplicate name   the page's list names an agent twice: a name the list does not hold never goes before a listed one, and the listed ones keep the list's order
 
     tests/run-suite front_agents            → exit 0 / 1"""
-    import json, logging, os, pathlib, re, sys
+    import json, logging, os, pathlib, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontpick-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
@@ -155,18 +149,12 @@ def part_front_roster():
   8  item-sync        item_sync's front (and its owner) is the roster's
 
     tests/run-suite front_agents   → exit 0 / 1"""
-    import json, logging, os, pathlib, re, socket, sys, time
+    import json, logging, os, pathlib, socket, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontroster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     NAMES = ("lab-alpha-main", "lab-alpha-docs", "lab-alpha-engineer", "lab-delta-docs", "lab-delta-main", "lab-solo-builder", "lab-alpha-chat")
@@ -205,7 +193,7 @@ def part_front_roster():
     from stackshot.fleet import client
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     me = socket.gethostname(); client.mint(me)
 
     DELTA, ALPHA = ("prj_%08x" % n for n in (0x2b000001, 0x2b000002))
@@ -381,15 +369,8 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontrefuse-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     MAIN, SIDE, BUILD, REVIEW = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review"
     ECHO, PEER, OTHER = "home-echo-main", "home-echo-desk", "home-golf-main"      # echo: a front-only project of two front agents; golf: another front-only project
@@ -431,7 +412,7 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -652,23 +633,16 @@ def part_live_registry():
   3  roster silent    the roster lists no front for the project: no front, and no line
   4  they agree       roster and page list name the same front: the same answer for both kinds of registry, no line
   5  they differ      roster and page list name different fronts for one project: the live registry gets the roster's, a copy its page's
-  6  keeper-mark      the dry run's before/after pair (plain dicts) is read for "has a front, and who" by the roster, as the server does, with no fallback line; a front the pending change lists still counts
   7  audit pass       the page-agents read of several gap pages builds the roster once
   8  router           Context.has_front of a project the roster lists no front for says no, with no line
 
     tests/run-suite front_agents            → exit 0 / 1"""
-    import logging, os, pathlib, re, sys
+    import logging, os, pathlib, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="livereg-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
@@ -699,11 +673,9 @@ def part_live_registry():
     from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
     from stackshot.anchors import anchors as A
     from stackshot.core import roster as R
-    from stackshot.projects import keeper_mark as KM
-    from stackshot.router import router_live as RL
     from stackshot.projects import roster_read as RD
     from stackshot.service import telling as TL
-    from stackshot.tools import page_agent_report as PAR
+    from stackshot.audit import page_agents as PAR
 
     def front(): return {"mandate_line": "talks to the member", "role": "front"}
     def back(): return {"front": False, "mandate_line": "builds it", "role": "builder"}
@@ -759,14 +731,6 @@ def part_live_registry():
     got = (A.has_front("projects/yew", live), A.has_front("projects/yew", plain), A.fallback_main("projects/yew", live), A.fallback_main("projects/yew", plain))
     check("5: roster and page name different fronts: the live registry gets the roster's, a copy its page's", got == (True, True, "lab-yew-desk", "lab-yew-page"), got)
     check("5: …and no fallback line", take() == [])
-
-    # ---- 6. the keeper-mark dry run reads the front from the roster, what the change moves from its own registries
-    got = (KM._class("projects/oak", plain), KM._class("projects/fir", plain), KM._recipient("projects/oak", plain), KM._stand_in("projects/yew", plain))
-    check("6: a project the roster gives a front is a front in the dry run, though its page lists none; one with no front in either is not",
-          got[:2] == ("front agents", "background agents only") and got[2] == TL.page_keeper("projects/oak", live) and got[3] == RL.stand_in("projects/yew"), (got, TL.page_keeper("projects/oak", live)))
-    check("6: …and the dry run writes no fallback line", take() == [])
-    pending = dict(plain); pending["projects/fir"] = {**plain["projects/fir"], "agents": {"lab-fir-new": "talks to the member"}, "back_agents": {}}
-    check("6: a front the pending change lists on the page still counts where the roster lists none", KM._class("projects/fir", pending) == "front agents", KM._class("projects/fir", pending))
 
     # ---- 7. one roster build for the audit's pass, however many gap pages it holds
     import time

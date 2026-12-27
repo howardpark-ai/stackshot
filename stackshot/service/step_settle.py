@@ -17,7 +17,6 @@ second attempt is refused too, the first refusal is the one the writer sees.
 Imports point down only (the gate and the model beside it, the store's reader)."""
 from __future__ import annotations
 
-import inspect
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -30,6 +29,7 @@ from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.service import gates as _gates
 from stackshot.service.store import _load
+from stackshot.model.item import is_open, meta_of
 
 NONE_WORDS = ("none", "clear", "-")      # what the write parameters read as "no value" (needs, step, mover, agent)
 SETTLED = "his-step-settled"
@@ -109,9 +109,9 @@ def settle(exc: "_gates.HisStepRefusal", kw: dict[str, Any]) -> "tuple[dict[str,
         item = _load(gid)
     except Exception:  # noqa: BLE001 — an item that cannot be read is no item to settle
         return None
-    if item.get("status") != "open":
+    if not is_open(item):
         return None
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     settled = clears_needs(kw) and hands_to_agent(kw, str(meta.get("project") or "")) and not withdraw and not kw.get("done") and not kw.get("dropped")
     if not (settled or withdraw):
         return None
@@ -141,21 +141,17 @@ def settle(exc: "_gates.HisStepRefusal", kw: dict[str, Any]) -> "tuple[dict[str,
             f"step=\"none\" dropped {_model.item_name(meta)}'s {what}, which {'were' if many else 'was'} first in next under an agent's state, so {'they are' if many else 'it is'} no longer {'his steps' if many else 'his step'}")
 
 
-def run(exc: "_gates.HisStepRefusal", args: tuple[Any, ...], kw: dict[str, Any], again: Any) -> str:
-    """Make the write again with its step settled (`again(*args, **kw)` is the update) and tell it; the refusal `exc` stands when there is nothing to settle or the second attempt is refused (the middleware
-    then discards the fixes the refused call noted)."""
-    try:
-        named = dict(inspect.signature(again).bind(*args, **kw).arguments)      # the tool passes most arguments by position
-    except TypeError:
-        raise exc from None
-    plan = settle(exc, named)
+def run(exc: "_gates.HisStepRefusal", call: Any, again: Any) -> str:
+    """Make the write `call` (service/update_args.py) again with its step settled (`again` is the update) and tell it; the refusal `exc` stands when there is nothing to settle or the second attempt is
+    refused (the middleware then discards the fixes the refused call noted)."""
+    plan = settle(exc, call.named())
     if plan is None:
         raise exc
-    kw2, kind, note = plan
+    kw, kind, note = plan
     if kind == NONE_APPLIED:
         _calls.unfix("step-none")      # the no-op line the first attempt may have noted is no longer true
     try:
-        out = again(**kw2)
+        out = again(type(call)(**kw))
     except ToolError:
         raise exc from None
     _calls.fixed(kind, note)

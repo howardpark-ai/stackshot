@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite draft_rules  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_draft():
@@ -28,17 +28,9 @@ data, no live store, no network, no server socket.
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="draft-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-front", "team-back", "home-stew")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -80,7 +72,7 @@ data, no live store, no network, no server socket.
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -309,7 +301,8 @@ data, no live store, no network, no server socket.
 
     # ================================================================ 6. the tool text
     import inspect
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft, update clear_draft (the snapshot)", "draft" in snap["create"]["parameters"] and "draft" in snap["update"]["parameters"] and "clear_draft" in snap["update"]["parameters"], None)
     check("6 text: …as the functions do", {"draft"} <= set(inspect.signature(_wt_create.stackshot_create).parameters) and {"draft", "clear_draft"} <= set(inspect.signature(_wt_update.stackshot_update).parameters), None)
     for tool in ("create", "update"):
@@ -334,7 +327,7 @@ get says it is retired, and the update that retired it says so in its reply.
   2  several steps of his open: it stays until the last closes, and any of them open again shows it
   3  the same write: a reword, a replace, a new draft (the same text too) keep it; a tick with a new step retires it; a reopened step wins over what else that write ticks
   4  a draft stored before any step of his; a your-step withdrawn and replaced; a close and a clear
-  5  a decision (Send / Change it / Don't send): shown while asked, kept for sending in get after his answer, a re-ask, a withdrawn ask
+  5  a decision (Send / Change it / Leave it unsent): shown while asked, kept for sending in get after his answer, a re-ask, a withdrawn ask
   6  his Done and his note on a step
   7  items stored before the record: read as they stand, no write, no notice; the first write stores what was read
   8  the write guard, the ask's reference and the sent-mail watch
@@ -349,15 +342,7 @@ get says it is retired, and the update that retired it says so in its reply.
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="draftretire-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True)
     for d in ("store/a", "fleet/a", "state","brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     now = time.time(); H = 3600.0
@@ -374,7 +359,7 @@ get says it is retired, and the update that retired it says so in its reply.
     ASK = "Decide: whether to send the note now · Recommend: send · Stakes: a day either way · By: no date"
     ASK2 = "Decide: whether to send the shorter note · Recommend: send · Stakes: a week either way · By: no date"
     OPTS = [{"label": "Send", "line": "Send the note as written", "recommended": True}, {"label": "Change it", "line": "Change the wording first", "recommended": False},
-            {"label": "Don't send", "line": "Drop the note", "recommended": False}]
+            {"label": "Leave it unsent", "line": "Drop the note", "recommended": False}]
 
 
     def item(i, status="open", **meta):
@@ -403,7 +388,7 @@ get says it is retired, and the update that retired it says so in its reply.
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda *a, **k: told.append(a)
@@ -591,6 +576,17 @@ get says it is retired, and the update that retired it says so in its reply.
     upd(24, needs="decision", ask=ASK, options=OPTS, draft=TEXT)
     answer_svc._answer("a24", "Send", "", "")
     offered("5 an answer that leaves a step of his open keeps it offered", 24)
+    # a card stored before the third option was renamed still carries "Don't send": its pick reads and acts as the new label's
+    for i, label in ((25, "Don't send"), (26, "Leave it unsent")):
+        item(i)
+        upd(i, needs="decision", ask=ASK, options=[*OPTS[:2], {**OPTS[2], "label": label}], draft=TEXT)
+        r = answer_svc._answer(f"a{i}", label, "", "")
+        check(f"5 {label}: the pick is taken and recorded as the answer, the question is off his queue",
+              r == "decision" and mt(i)["answers"][-1].get("choice") == label and "decision" not in (mt(i).get("needs") or []), (r, mt(i)))
+        check(f"5 {label}: the draft is kept for the session, which drops it, and no page offers it",
+              D.to_send(rd(i)) and D.of(rd(i)) == "" and 'class="draft' not in page(i), mt(i))
+        upd(i, clear_draft=True)
+        check(f"5 {label}: the session's clear_draft deletes the draft", "draft" not in mt(i), mt(i))
 
     # ================================================================ 6. his Done and Send note on a step
     item(30)

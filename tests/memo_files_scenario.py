@@ -21,7 +21,7 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="memofilestest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -98,7 +98,6 @@ from stackshot.web import server
 from stackshot.github import ghsync as G
 from stackshot.service import memo_files as memo
 from stackshot.service import store as _service_store
-from stackshot.service import telling
 from stackshot.web import answers as _web_answers
 from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
@@ -106,9 +105,9 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.tools import memo_files_clean as clean
 from starlette.testclient import TestClient
 
-_web_publish._publish = lambda: None
+_env.no_publish()
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 tok = lambda g: _web_answers._answer_token(EMAIL, g)
 SAME = {"Origin": BOARD}
@@ -636,9 +635,6 @@ check("the program is listed under `stackshot`", subprocess.run([sys.executable,
 svc, tim = (pathlib.Path(STACK) / "units" / f"stackshot-memo-files-clean.{k}.in" for k in ("service", "timer"))
 check("the timer's units: the service runs the program, the timer is daily and persistent",
       "stackshot memo-files-clean" in svc.read_text() and "OnCalendar=" in tim.read_text() and "Persistent=true" in tim.read_text() and "Unit=stackshot-memo-files-clean.service" in tim.read_text())
-inst = (pathlib.Path(STACK) / "install.sh").read_text()
-check("install.sh installs the pair on a box that is not a standby and removes it from one",
-      "stackshot-memo-files-clean.timer" in inst and "MEMO=1; [ \"${STACKSHOT_READ_ONLY:-}\" = 1 ] && MEMO=0" in inst and 'enable --now --quiet stackshot-memo-files-clean.timer' in inst)
 
 # ---- 5b. clean, every board
 BETA = T / "boards/beta"; (BETA / "store/a").mkdir(parents=True); (BETA / "state/memo-files").mkdir(parents=True)

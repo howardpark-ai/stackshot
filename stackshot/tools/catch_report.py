@@ -32,6 +32,7 @@ from typing import Any, Callable
 
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.service import catches as _catches  # noqa: E402
+from stackshot.core import atomic as _atomic
 
 SENDER = "stackshot catch report"
 TOP_DEFAULT = 5
@@ -105,8 +106,7 @@ def _read_sent(p: Path) -> dict[str, Any]:
 def _write_sent(p: Path, d: dict[str, Any]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(d, indent=1), tmp=tmp)
 
 
 Deliver = Callable[[str, str, str], tuple[bool, str]]
@@ -149,7 +149,8 @@ def run(*, dry: bool = False, force: bool = False, day: dt.date | None = None, n
     return {"day": d, "text": text, "sent": True, "why": f"sent to {cfg['to']}"}
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -177,4 +178,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -11,20 +11,16 @@ read it uses, and its question asked early at the turn's first write.
     tests/run-suite page_currency        → exit 0 / 1"""
 import json, os, re, shutil, subprocess, sys, time, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="page-currency-test-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")   # the session and machine state is a fixture under fleet/
+toml += f'\n[board_create]\nboards_dir = "{tmp}/hub/boards"\n'      # the other boards of this box: only the ones made here
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)   # never the host's sala store (session links off); the fixtures' subjects; the session and machine state is a fixture under fleet/
 os.environ.pop("KEEPER_CURRENCY", None); os.environ.pop("PROJECT_GATE_MODE", None); os.environ.pop("BOARD_CHECK_MODE", None)
 S, A, B = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
 for d in ("store/a", "fleet/a", "state", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
+for d in ("home", "hub/boards/beta/store", "hub/boards/beta/state"): (T / d).mkdir(parents=True)
+(T / "hub/boards/beta/stackshot.toml").write_text(f'[paths]\nstore = "{tmp}/hub/boards/beta/store"\nstate = "{tmp}/hub/boards/beta/state"\n', encoding="utf-8")
 (T / "fleet/a/sessions.json").write_text(json.dumps({S: {"name": "work-osprey", "machine": "a"}, A: {"name": "work-osprey-main", "machine": "a"}, B: {"name": "home-beta", "machine": "a"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 reg = lambda name, sess, status="active": {"title": name, "name": name, "session": sess, "name_line": sess, "status": status, "board": [], "updated": 1, "mirror": ""}
@@ -374,7 +370,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.routes import client_api as _rt_client
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 check("server: a keeper's debt is strict, an agent's is not", _pdebts._strict(S) and _pdebts._strict(B) and not _pdebts._strict(A))
 _pdebts._owed_save({"projects/beta": {B: {"ts": time.time() - 30, "item": "s1"}, A: {"ts": time.time() - 30, "item": "s2"}}})
 time.sleep(1.1); b = T / "brain/projects/beta.md"
@@ -524,12 +520,12 @@ for what, key in (("a key with shell words", f"projects/x; touch {T}/pwned-key #
     rc, out, calls = tb.clear(key, sid=S)
     check(f"two boxes: {what} is not sent (no ssh call, exit 4)", rc == 4 and calls == [] and "not a plain key" in out and not (T / "pwned-key").exists(), (rc, out, calls))
     rc, said, _ = tb.run(shlex.split(_twobox.given_command(out)))
-    check(f"two boxes: …and the printed command, run as printed, hands {what} to the server as one word", rc == 0 and f"cleared {key}" in said and not (T / "pwned-key").exists(), (rc, said))
+    check(f"two boxes: …and the printed command, run as printed, hands {what} to the server as one word", rc == 0 and f"cleared nothing on {key}" in said and not (T / "pwned-key").exists(), (rc, said))
 bad = f"x'; touch {T}/pwned-sid; echo '$(touch {T}/pwned-sid)"
 rc, out, calls = tb.clear(K, sid=bad)
 check("two boxes: a session id with shell words is not sent (no ssh call, exit 4)", rc == 4 and calls == [] and "the session id here is not a plain id" in out and not (T / "pwned-sid").exists(), (rc, out, calls))
 rc, said, _ = tb.run(shlex.split(_twobox.given_command(out)))
-check("two boxes: …and the printed command quotes it: nothing in it runs", not (T / "pwned-sid").exists() and "cleared projects/delta" in said, (rc, said))
+check("two boxes: …and the printed command quotes it: nothing in it runs", not (T / "pwned-sid").exists() and "cleared nothing on projects/delta" in said, (rc, said))
 names = T / "fleet/a/sessions.json"; kept_names = names.read_text(encoding="utf-8")
 names.write_text(json.dumps({S: {"name": f"w$(touch {T}/pwned-name)", "machine": "a"}}))
 two([], {K: {S: E()}})
@@ -764,6 +760,38 @@ check("one box: a reminder state whose write fails at the close is exit 4, and t
 check("…and it leaves no temporary file behind", not [f.name for f in (T / "touch").iterdir() if f.name.endswith(".tmp")], [f.name for f in (T / "touch").iterdir()])
 r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "clear", K], capture_output=True, text=True, timeout=90, env={**os.environ, "CLAUDE_CODE_SESSION_ID": S})
 check("…and without the limit the same clear drops only the touch of that page", r.returncode == 0 and not touched(S) and len(p.load_state(S)["touches"]) == 30, (r.returncode, r.stdout))
+# ---- 5d. a debt kept by another board of this box (its own state folder and ledger): `clear` finds it there
+BETA = T / "hub/boards/beta/state/ledger.json"
+beta = lambda: json.loads(BETA.read_text(encoding="utf-8"))
+owe([], {}); BETA.write_text(json.dumps({"projects/delta": {S: E()}, "projects/beta": {B: E()}}), encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: the caller's debt on another board's list goes, exit 0", rc == 0 and "projects/delta" not in beta() and B in beta()["projects/beta"] and "1 server owed entry" in out, (rc, out, beta()))
+rc, out = clear("projects/delta")
+check("boards: a clear that removes nothing says so", rc == 0 and out.startswith("cleared nothing on projects/delta"), (rc, out))
+BETA.write_text(json.dumps({"projects/delta": {S: E(), B: E()}}), encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: another writer's debt on another board is kept and named (exit 3)", rc == 3 and list(beta()["projects/delta"]) == [B] and "Kept, not yours" in out and "home-beta" in out, (rc, out, beta()))
+tb.state.mkdir(exist_ok=True); BETA.write_text(json.dumps({"projects/delta": {S: E()}}), encoding="utf-8")
+rc, out, calls = tb.clear(K, sid=S)
+check("boards: a clear from another box removes it too", rc == 0 and len(calls) == 1 and "projects/delta" not in beta() and "1 server owed entry" in out, (rc, out, beta()))
+rc, out, calls = tb.clear(K, sid=S)
+check("boards: …and says it when the server had nothing to remove", rc == 0 and "cleared nothing on projects/delta for you" in out.split("From the server host")[-1], (rc, out))
+BETA.write_text("{ cut short", encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: another board's list that cannot be rewritten is exit 4, named, and left as it was", rc == 4 and str(BETA) in out and BETA.read_text(encoding="utf-8") == "{ cut short", (rc, out))
+BETA.write_text(json.dumps({"projects/delta": {S: E()}}), encoding="utf-8")
+BETA.parent.chmod(0)
+try: rc, out = clear("projects/delta")
+finally: BETA.parent.chmod(0o755)
+check("boards: a board whose state folder cannot be searched is exit 4 and named, not skipped", rc == 4 and str(BETA) in out and "PermissionError" in out and S in beta()["projects/delta"], (rc, out))
+BETA.unlink()
+# run with a board's own config, the home instance beside the boards folder is another board too
+for d in ("hub/store", "hub/state"): (T / d).mkdir()
+(T / "hub/stackshot.toml").write_text(f'[frontdoor]\n[paths]\nstore = "{tmp}/hub/store"\nstate = "{tmp}/hub/state"\n', encoding="utf-8")
+HUB = T / "hub/state/ledger.json"; HUB.write_text(json.dumps({"projects/delta": {S: E()}}), encoding="utf-8")
+rc, out = clear("projects/delta")
+check("boards: the home instance's list is cleared from another board's run", rc == 0 and json.loads(HUB.read_text(encoding="utf-8")) == {} and "1 server owed entry" in out, (rc, out))
+(T / "hub/stackshot.toml").unlink()
 for x in (S, A, B): p.save_state(x, {})
 if kept_ledger is None: LEDGER.unlink(missing_ok=True)
 else: LEDGER.write_text(kept_ledger, encoding="utf-8")

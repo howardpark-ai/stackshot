@@ -19,7 +19,7 @@ import html, json, logging, os, pathlib, re, subprocess, sys, time
 from urllib.parse import parse_qs, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 sys.path.insert(0, STACK)
 ROLE = os.environ.get("SHARED_SIGNIN_ROLE", "first")
 tmp = os.environ.get("SHARED_SIGNIN_DIR") or _scratch.mkdtemp(prefix="shared-signin-"); T = pathlib.Path(tmp)
@@ -141,9 +141,9 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _ab.TIMEOUT_SECONDS = 5.0
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on a live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
+_env.sign_in("google")      # the sign-in is asked for, as on a live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 with _writes.ITEM_LOCK:
     for p in sorted((D / "store/a").glob("*.json")):
         _writes.save(f"a{p.stem}", _svcstore._load(f"a{p.stem}"))

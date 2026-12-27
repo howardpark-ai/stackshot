@@ -11,18 +11,11 @@ phrase, a step that names no pull request and a script's write pass); the audit 
 import json, os, re, sys, pathlib, subprocess, time, logging
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="stephandovertest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, home=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/releases", "brain/projects"): (T / d).mkdir(parents=True)
 NAMES = ("home-builder", "home-one", "home-two", "home-three", "home-bfront", "home-bpeer", "home-gfront")      # home-builder = alpha's front agent; the others are its background agents; home-gone has no heartbeat at all
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -78,7 +71,6 @@ def item(i, nxt, mover="home-one", status="open", **meta):      # the mover is s
                                                        "status": status, "updated": now - 7200, "state_updated": now - 7200, "confirmed": now - 7200,
                                                        "metadata": {"owner": U["home-builder"], "mover": mover, "project": "projects/alpha", "next": nxt, **meta}}))
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import needs as _model_needs
-from stackshot.service import released as released_svc
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
@@ -115,8 +107,8 @@ fixtures()
 logging.disable(logging.INFO)
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 def raw(i): return (T / f"store/a/{i}.json").read_text()
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-released_svc._OWN_REPO[:] = [REPO]
+_env.no_publish()
+rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 GH = {key(11): ("merged", "")}
 def fake_pr_merged(ref, now_, gh_st):
@@ -124,9 +116,7 @@ def fake_pr_merged(ref, now_, gh_st):
     gh_st[ref] = {"next": now_ + 300, "back": 0.0, "err": err, "merged": st == "merged"}
     return st == "merged", err
 checks_svc.pr_merged = fake_pr_merged
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+recorded = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -136,7 +126,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return recorded()
 def pushes_for(gid, to=None): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}") and (to is None or p[0] == U.get(to, to))]
 def mover_of(i): return _fleet_sessions_registry._session_label(telling.holder({**rd(i), "gid": f"a{i}"}))
 check("the fixture: home-builder is a front agent, home-one and home-two are background sessions with a pane, home-gone has none",

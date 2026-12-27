@@ -25,7 +25,7 @@ network beyond this machine), and a second server on another port, which is anot
 import base64, hashlib, http.server, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time, types
 from urllib.parse import quote
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="canvaschk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("CANVAS_SHOTS", "")
 EMAIL = "oliver@example.org"
@@ -103,7 +103,7 @@ _join._invites = types.SimpleNamespace(PAGE_PATH=_invites.PAGE_PATH, settings=la
 from stackshot.web import server, uiprefs as _uiprefs
 from stackshot.web.auth import signin as _signin
 from stackshot.service import canvas as _canvas
-_signin._auth_mode = lambda: "oauth"          # the board's own sign-in on
+_env.sign_in("oauth")          # the board's own sign-in on
 _uiprefs.set_lang(EMAIL, "en")      # every part but the second language's own reads English
 
 # the stored page: its own script tries everything, then writes down what happened

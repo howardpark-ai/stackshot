@@ -42,7 +42,7 @@ def make_board(root, extra="", puller=False):
     os.utime(root / "state/roles-own.json", (now, now)); os.utime(root / "state/projects-own.json", (now, now))
 
 
-make_board(T / "main", f'secrets = "{T}/secrets"\n\n[board_create]\nboards_dir = "{BD}"\n')
+make_board(T / "main", f'secrets = "{T}/secrets"\nrepo = "{T}/repo"\nbrain = "{T}/brain"\nproject_touch = "{T}/touch"\n\n[board_create]\nboards_dir = "{BD}"\n')
 for n in ("beta", "gamma"): make_board(BD / n, puller=True)
 make_board(BD / "fresh", puller=True)          # the board made after the others: no path may need a change of code to cover it
 OTHERS = {"beta", "gamma", "fresh"}
@@ -95,6 +95,12 @@ def p_projects():
     return got & held
 
 
+def p_page_clear():
+    """The owed lists a clear rewrites, each named by the board folder it sits in."""
+    from stackshot.projects import pages
+    return {pathlib.Path(owed).parent.parent.name for owed, _lock in pages._owed_lists()[0]} & OTHERS
+
+
 def p_decision():
     """The count over every board, each board's own run stood in for."""
     spec = importlib.util.spec_from_file_location("decision_time_report", os.path.join(STACK, "tools/decision_time_report.py"))
@@ -129,6 +135,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "reboot-release": lambda: {b.name for b in _load_reboot().other_boards()[0]},
     "client-inbox": lambda: {n for n, _b in client._every_board()} - {client._boards()[0]},
     "client-released": p_listing_client,
+    "crossing-report": p_listing,
     "anchors-hub": p_hub,
     "green-tick-anchors": p_green_anchors,
     "roles-roster": lambda: set(_boards.other_roles_by_board()) - {"main"},
@@ -144,14 +151,15 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "project-verbs": p_listing,
     "slack-channel-dryrun": p_listing,
     "translation-names-report": p_listing,
-    "decision-canvas-migrate": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "decision-time": p_decision,
+    "page-debt-clear": p_page_clear,
     "brain-mark": lambda: set(brain_marks._kinds()[0]) - {_boards.MAIN},
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "decision-time": [("tools/decision_time_report.py", "boards.listing()")],
+    "crossing-report": [("stackshot/tools/crossing_report.py", "_boards.listing()")],
     "client-boards-read": [("stackshot/service/outside_reads.py", "_boards.listing()")],
     "minute-runner": [("install.sh", "boards.board_units()")],
     "client-released": [("stackshot/fleet/client.py", "listing(client_only=True)")],
@@ -166,7 +174,6 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()"), ("stackshot/tools/strip_page_agents.py", "_boards.other_roles(")],
     "slack-channel-dryrun": [("stackshot/tools/slack_channel_dryrun.py", "_boards.listing()")],
     "translation-names-report": [("stackshot/tools/translation_names_report.py", "_boards.listing()")],
-    "decision-canvas-migrate": [("stackshot/tools/decision_canvas_migrate.py", "_boards.listing()")],
     "board-personal": [("stackshot/core/personal_boards.py", "_boards.readable_in("), ("stackshot/registry/store.py", "_pb.kinds_in("), ("stackshot/registry/reader.py", "_pb.kinds_in("),
                        ("stackshot/web/routes/member_menu.py", "_personal.kinds_in("), ("stackshot/tools/registry_boards_backfill.py", "config_kinds(")],
 }

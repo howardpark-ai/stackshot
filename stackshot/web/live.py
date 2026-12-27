@@ -5,7 +5,7 @@ event only when it differs from what it sent last; an unchanged page gets a `pin
 `shared()` computes once for all the streams that ask for the same thing, so more open tabs do not mean more reads.
 
 The script half (WATCH_JS, `window.ssWatch`) closes the stream while the tab is hidden and opens it again when it is shown (the first event is the catch-up), and reconnects after a lost connection
-with a wait that doubles from 1 s to 60 s."""
+with a wait that doubles from 1 s to 60 s. The script is the file ui/static/watch.js."""
 from __future__ import annotations
 
 import asyncio
@@ -19,6 +19,7 @@ from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
 from stackshot.web import board_home as _board_home, i18n as _i18n, stopping as _stopping
+from stackshot.web.ui import joined_asset
 
 EVERY_S = 5.0          # how often a stream looks
 PING_S = 25.0          # the longest silence on a stream: under the idle limits of the proxies in front, and the page's 60 s watchdog
@@ -59,14 +60,14 @@ def stream(look: Callable[[], Awaitable["tuple[Any, Any] | None"]], wake: "Calla
     """The event stream. `look()` answers (what to compare, what to send), or None when the reader may no longer read (the stream ends, and the page's reconnect meets the plain refusal).
     `wake()` returns when a change may have happened before EVERY_S is over; `done()` runs when the stream ends. `look()` runs in the request's language and for its viewer: the body is sent
     after the handler has returned, where neither is set any more."""
-    lang, who = _i18n.current(), _board_home.viewer()
+    lang, who, links = _i18n.current(), _board_home.viewer(), _board_home.links_open()
 
     async def events():
         last, sent = object(), 0.0
         try:
             while not _stopping.stopping():
                 try:
-                    with _i18n.use(lang), _board_home.use_viewer(who):
+                    with _i18n.use(lang), _board_home.use_viewer(who), _board_home.use_links_open(links):
                         got = await look()
                 except Exception:  # noqa: BLE001  — a look that fails ends the stream: the page reconnects, waiting longer each time
                     return
@@ -95,16 +96,4 @@ def stream(look: Callable[[], Awaitable["tuple[Any, Any] | None"]], wake: "Calla
 
 # window.ssWatch(url, on, lost) -> {stop}. `on(data)` gets every event and ping; `lost()` is called once when a connection is lost or refused, before the reconnects. One stream per url: a second call
 # (the sala shell drawing a page again) stops the first, and a stream whose page fragment was taken out of the document stops at its next event.
-WATCH_JS = (r"window.ssWatch=function(url,on,lost){var all=window.ssWatches||(window.ssWatches={});if(all[url])all[url].stop();"
-            r"var es=null,wait=1000,t=0,w=0,ended=false,told=false,root=document.querySelector('[data-ss-fragment]'),me={stop:stop};all[url]=me;"
-            r"function shut(){clearTimeout(t);clearTimeout(w);if(es){es.close();es=null}}"
-            r"function gone(){if(root&&!root.isConnected)stop();return ended}"
-            r"function stop(){ended=true;shut()}"
-            r"function alive(){clearTimeout(w);w=setTimeout(retry,60000)}"
-            r"function retry(){shut();if(gone()||document.hidden)return;if(!told){told=true;if(lost)lost()}if(ended)return;t=setTimeout(open,wait+Math.random()*wait/4);wait=Math.min(wait*2,60000)}"
-            r"function get(e){if(gone())return;wait=1000;told=false;alive();var d;try{d=JSON.parse(e.data)}catch(x){return}on(d)}"
-            r"function open(){if(es||gone()||document.hidden||!window.EventSource)return;es=new EventSource(url);alive();es.onmessage=get;es.addEventListener('ping',get);es.onerror=retry}"
-            r"function now(){if(ended)return;shut();wait=1000;told=false;open()}"
-            r"document.addEventListener('visibilitychange',function(){if(document.hidden)shut();else now()});"
-            r"window.addEventListener('online',now);window.addEventListener('pagehide',shut);window.addEventListener('pageshow',function(e){if(e.persisted)now()});"
-            r"open();return me};")
+WATCH_JS = joined_asset("watch.js")

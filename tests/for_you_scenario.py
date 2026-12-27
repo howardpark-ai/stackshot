@@ -9,7 +9,7 @@ close without his words on an item he does not watch makes no row (the old quiet
 on an item with no words), which goes when he answers on the board (his own answer makes no row); a reopen and a failed check
 make a row; a due date within 24 h makes one row per due date, urgent and posted once to Slack (stubbed) only while the item is his move (needs=decision), a row without the post for an item an agent moves, one parked on a date, one waiting on an outside party and one held, which a later pass raises to urgent and posts once when the item turns to him (never twice, never after he marked it seen), and a due date
 long past, an unwatched item makes none; a failed release message makes NO row but is still delivered as a message to the project; a
-for-you.json from before this (a release_failed row) loads without the stale row and the next write removes it; the board's For you section (newest first, link, time in the instance timezone, a seen form) is built but the board page hides it behind ui_render._SHOW_FOR_YOU (Sun Oct 25th 2026), an item
+for-you.json from before this (a release_failed row) loads without the stale row and the next write removes it; the board page draws no For you section (no heading, seen form or block fingerprint) while the list holds rows, an item
 page the Watch / Mute control; the watch and seen routes refuse a visitor who is not signed in, a wrong token and a foreign
 origin; seen clears a row, "all" clears every one; `client.py get for-you` returns the rows as JSON.
 
@@ -19,25 +19,17 @@ BID_A = 9160
 BID_B = 9161
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _form_pass
+import _scratch, _instance, _stored_roles, _form_pass, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="foryoutest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the For you list, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, person=True, require_marks=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 S, A, X, B = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333",
               "44444444-4444-4444-8444-444444444444")
@@ -112,7 +104,7 @@ from stackshot.service import writes
 from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
 from stackshot.web.routes import client_api as _rt_client, ui_api as _rt_ui
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = _rt_answers._publish = _rt_client._publish = _rt_ui._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 # a front agent is told of a close only while Oliver is there and it touched the item (tests/front_quiet_scenario.py covers the gate). These checks are about the notice's shape and
 # who is named in it, so Oliver is there for every front pane unless a check flips PRESENT; with it off the gate's own verdict is used (this fixture runs no panes: nobody is told).
@@ -380,39 +372,23 @@ fyslack._foryou_slack_wait()
 # ---- 7. the stub every later section reads
 _wt.cap_needs_owner = lambda: False
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 
 # ---- 8. the board page, the item page, the routes
 fy.seen("all")
 for k, (g, w, ts) in enumerate((("a50", "older row", now0 - 7200), ("a51", "newer row <b>&", now0 - 60))):
     fy.add(key=f"page:{k}", kind="closed", gid=g, item=g, project="projects/alpha", what=w, url=f"{BOARD}/items/{g[1:]}", urgent=(k == 1), ts=ts)
 B_ = ui_render.Board(str(T / "store"))
-html_ = B_.for_you_html()
-check("the board's For you section is always drawn, with a count", '<section id="for-you"' in html_ and "For you" in html_ and ">2<" in html_, html_[:300])
-check("…newest first: the newer row comes before the older", 0 < html_.index("newer row") < html_.index("older row"), html_)
-check("…each row has the item link, what happened (escaped), the time in the instance timezone and a seen form",
-      'class="fy-id" href="/items/a51"' in html_ and 'class="fy-seen"' in html_ and "newer row" in html_, html_[:600])
-check("…text from a row is escaped", "newer row &lt;b&gt;&amp;" in html_ and "<b>&" not in html_)
-local_when = dt.datetime.fromtimestamp(now0 - 60, ZONE).strftime("%H:%M")
-check("…the time shown is in the instance timezone", local_when in html_, (local_when, html_))
-check("…an urgent row is marked; each row has a seen form posting to /for-you/seen; a mark-all form when there are several",
-      "urgent" in html_ and html_.count('action="/for-you/seen"') >= 3 and 'value="all"' in html_, html_)
-fy.seen("all"); empty = B_.for_you_html()
-check("an empty list says so and keeps the section (the live page swaps blocks in place, so the block set must not change)", 'id="for-you"' in empty and "nothing new for you" in empty, empty)
-fy.add(key="page:hid", kind="closed", gid="a52", item="a52", project="projects/alpha", what="row behind the hidden section", url=f"{BOARD}/items/52", ts=now0)
+fy.seen("all")
+fy.add(key="page:hid", kind="closed", gid="a52", item="a52", project="projects/alpha", what="row the board page does not draw", url=f"{BOARD}/items/52", ts=now0)
 full = B_.html()
 _blocks = re.search(r'<meta name="stackshot-blocks" content="([^"]*)">', full).group(1)
-_body = full.split("<body", 1)[1]       # the style sheet in the head keeps its unused For you rules; the body is what is shown
-check("the full board page does not show the For you section while _SHOW_FOR_YOU in ui/render.py is off: no section, heading, seen form, seen script, jump link or block fingerprint",
-      ui_render._SHOW_FOR_YOU is False and 'id="for-you"' not in _body and "For you" not in _body and not re.search(r'class="[^"]*\bfy-', _body) and "for-you" not in _body
-      and ui_render._FORYOU_JS not in full and "for-you" not in [p.split("=")[0] for p in _blocks.split()], _blocks)
-check("…the row is still recorded (display only): the list holds it", any(r["what"] == "row behind the hidden section" for r in fy.rows()), fy.rows())
-ui_render._SHOW_FOR_YOU = True
-try: full_on = B_.html()
-finally: ui_render._SHOW_FOR_YOU = False
-check("…the one switch brings the section back after the status block and before Your move, with its seen script and its block fingerprint", 'id="for-you"' in full_on and full_on.index('id="status"') < full_on.index('id="for-you"') < full_on.index('id="your-move"') and ui_render._FORYOU_JS in full_on
-      and "for-you" in [p.split("=")[0] for p in re.search(r'<meta name="stackshot-blocks" content="([^"]*)">', full_on).group(1).split()])
-fy.seen(str(next(r["id"] for r in fy.rows() if r["what"] == "row behind the hidden section")))
+_body = full.split("<body", 1)[1]
+check("the full board page draws no For you section: no section, heading, seen form, seen script, jump link or block fingerprint",
+      'id="for-you"' not in _body and "For you" not in _body and not re.search(r'class="[^"]*\bfy-', full) and "for-you" not in _body
+      and not re.search(r"\bfy-", full) and "for-you" not in [p.split("=")[0] for p in _blocks.split()], _blocks)
+check("…the row is still recorded: the list holds it", any(r["what"] == "row the board page does not draw" for r in fy.rows()), fy.rows())
+fy.seen(str(next(r["id"] for r in fy.rows() if r["what"] == "row the board page does not draw")))
 
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 SAME = {"Origin": BOARD}
@@ -647,7 +623,7 @@ check("a file that is not text: moved aside too, no crash", rs == [] and len(sor
 fp.write_text("[1, 2]", encoding="utf-8"); rs = fy.rows()
 check("valid JSON of the wrong shape: moved aside too", rs == [] and len(sorted(fp.parent.glob("for-you.json.bad-*"))) == 4)
 fp.write_text("{", encoding="utf-8")
-check("the surfaces survive a corrupt file: the board section, the client read and a new row", "nothing new for you" in ui_render.Board(str(T / "store")).for_you_html() and client_reads_svc._client_get("for-you", {})[0] == 200
+check("the surfaces survive a corrupt file: the client read and a new row", client_reads_svc._client_get("for-you", {})[0] == 200
       and fy.add(key="c:3", kind="closed", what="still works") is not None)
 
 # ---- 12. a close with his words whose row could not be written still reaches the owner, the old way, and the reply says so
@@ -684,8 +660,8 @@ fp.write_text(json.dumps({"rows": [
 rs14 = fy.rows(); pl14 = fy.payload()
 check("an old file with a release_failed row: the row is not in rows() or the payload, the other row is",
       [r["id"] for r in rs14] == [40] and [r["id"] for r in pl14["rows"]] == [40] and pl14["rows"][0]["what"] == "closed by x: old row", (rs14, pl14))
-html14 = ui_render.Board(str(T / "store")).for_you_html()
-check("…the board's section draws the old row and not the stale one, and the client read serves it", "old row" in html14 and "PR #27" not in html14 and client_reads_svc._client_get("for-you", {})[0] == 200, html14)
+got14 = client_reads_svc._client_get("for-you", {})
+check("…the client read serves the old row and not the stale one", got14[0] == 200 and "old row" in got14[2] and "PR #27" not in got14[2], got14)
 check("…the keys are untouched by the drop", fy.has_key("release:abc:1") and fy.has_key("a1:closed:1"))
 r14 = fy.add(key="n:1", kind="closed", gid="a1", item="a1", project="p", what="new")
 on_disk = json.loads(fp.read_text())
@@ -693,6 +669,34 @@ check("the next save removes the stale row from the file and the ids go on from 
       [r["id"] for r in on_disk["rows"]] == [40, 42] and r14["id"] == 42 and on_disk["seq"] == 42, on_disk)
 fp.write_text(json.dumps({"rows": [{"id": 50, "key": "k", "ts": 1, "kind": "release_failed", "what": "w"}], "flags": {}, "keys": {}, "seq": 0}), encoding="utf-8")
 check("a file whose only row is a release_failed one: an empty list, and a new row still gets an id above the dropped one", fy.rows() == [] and fy.add(key="n:2", kind="closed", what="z")["id"] == 51)
+
+# ---- 14. which items the due-date pass answers for, and which files it opens
+from stackshot.core import filecache as _fc
+for i, more in ((70, {}), (71, {"hold": True}), (72, {"test": True}), (73, {"status": "completed"})):      # 71: a held one
+    due_item(i, 0, mover="osprey-x", said=SAID, **more)
+due_item(76, 10, mover="osprey-x", said=SAID)
+(T / "store/a/74.json").write_text("{"); (T / "store/a/75.json").write_text("[1]")
+def tick14():
+    fyev._FORYOU_LAST[0] = 0.0
+    return [g for g in fyev._foryou_tick(end30 - 10 * 3600) if g.startswith("a7")]
+made14 = tick14()
+check("open items due within 24 h get a row, a held one too; a test, a closed, a far-off, an unreadable and a non-object file get none", made14 == ["a70", "a71"], made14)
+fresh14, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next passes are warm
+tick14()
+opened14, load14 = set(), json.load
+def counting(f, *a, **kw):
+    m = re.search(r"/store/a/(\d+)\.json$", str(getattr(f, "name", "")))
+    if m: opened14.add(int(m[1]))
+    return load14(f, *a, **kw)
+json.load = counting
+try:
+    again14 = tick14()
+finally:
+    json.load, _fc.FRESH_NS = load14, fresh14
+check("a warm pass opens no file of an item with no due date in the window (closed, far off, undated)", again14 == [] and not opened14 & {1, 2, 73, 76}, (again14, sorted(opened14)))
+due_item(76, 0, mover="osprey-x", said=SAID)
+made15 = tick14()
+check("a due date written since the last pass is seen by the next one", made15 == ["a76"], made15)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))
 sys.exit(1 if fails else 0)

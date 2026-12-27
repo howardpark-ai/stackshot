@@ -62,6 +62,7 @@ through the router; that path is covered in tests/router_live_scenario.py.
     tests/run-suite front_only        -> exit 0 / 1"""
 import json, os, re, socket, subprocess, sys, pathlib, time, logging
 import _stored_roles
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 # The three parts set up three different instances (an example config with HOME in the scratch folder; a base config with the owner and the marks changed), and the code under test reads its config
@@ -74,18 +75,7 @@ def _setup(prefix, *, example, transcripts, own_owner):
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     if example: toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     else: toml = _instance.apply(_instance.base_toml())
-    if not example: toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    assert 'session_links = ""' in toml   # the config names no fleet store of the host
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = [{", ".join(chr(34) + tmp + "/" + t + chr(34) for t in transcripts)}]', toml); assert n == 1   # never the host's transcripts
-    if own_owner:
-        toml = _instance.set_person(toml)
-        toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    _env.write(tmp, toml, prefixes=True, transcripts=transcripts, person=own_owner, require_marks=not own_owner)      # the config names no fleet store of the host, never its transcripts
     return tmp, T
 
 def _checker(limit):
@@ -99,7 +89,7 @@ def _checker(limit):
 # ================================================================ part roster: the front-only test and the two server rules that use it
 def part_roster():
     tmp, T = _setup("front-only-", example=True, transcripts=("transcripts",), own_owner=False)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=tmp); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(HOME=tmp); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "brain/projects"): (T / d).mkdir(parents=True)
     check, fails, ran = _checker(700)
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -250,7 +240,7 @@ def part_roster():
     check("6 on every fixture project front_only agrees with the hand-off builder test", all(a == b for a, b in rows.values()), rows)
     check("6 the fixture holds both kinds of project", {a for a, _ in rows.values()} == {True, False}, rows)
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     nm = A.names()
     roles = A.session_roles()
     fp = lambda sender, key, project: _holders._front_handover_ok(sender, key, project)
@@ -302,7 +292,7 @@ def part_roster():
 # ================================================================ part ladder: where the stall ladder ends
 def part_ladder():
     tmp, T = _setup("stalltest-", example=False, transcripts=("no-such-root", "transcripts"), own_owner=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
     check, fails, ran = _checker(97)
     NAMES = ("home-front", "team-back", "home-docs", "home-peer", "home-peer2", "home-peer3", "home-send", "home-beta-front", "home-stew", "home-beta-stew", "home-fleet")
@@ -355,7 +345,7 @@ def part_ladder():
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
     from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
     INV_BAD = []; INV_SAVES = [0]
@@ -368,9 +358,7 @@ def part_ladder():
         return out
     writes.save = _save_inv
     _web_page_debts._owing_note = lambda debtor: ""
-    PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while Oliver is away, so its checks read this
@@ -384,7 +372,6 @@ def part_ladder():
         while THREADS: THREADS.pop(0).join(30)
         while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
         while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
     def set_stall(**kw):
@@ -553,7 +540,7 @@ def part_ladder():
 # ================================================================ part project: one walk through a front-only project
 def part_project():
     tmp, T = _setup("foproject-", example=False, transcripts=("no-such-root", "transcripts"), own_owner=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "brain/projects/bd", "transcripts/-home-x", "cli", "state"): (T / d).mkdir(parents=True)
     check, fails, ran = _checker(1800)
@@ -621,13 +608,11 @@ def part_project():
     from stackshot.anchors import anchors as _anc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     OWN = _own_members.first_name()
     # every push to a session the server would make goes to a recorder: [session id, text]
-    PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
@@ -642,7 +627,6 @@ def part_project():
         while THREADS: THREADS.pop(0).join(30)
         while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
         while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def texts(who, gid=None): return [p[1] for p in pushes_to(who, gid)]
     _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}

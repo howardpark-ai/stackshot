@@ -12,19 +12,13 @@ owner as mover, a background agent, and the server's own moves (they do not come
     tests/run-suite front_mover        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontmover-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's fleet store
+# never the host's transcripts
+_env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
 MAIN, SIDE, BUILD, REVIEW, ECHO = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review", "home-echo-main"
 GMAIN, GDESK = "home-golf-main", "home-golf-desk"
@@ -66,12 +60,12 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []; kinds = []      # kinds: the kind each push was told in (the hint tell_kind sets; "" is a turn)
 def _tell_woken(gid, owner, note, tag="wake", **k):
     told.append((gid, owner, note, tag)); kinds.append((gid, owner, tag, getattr(telling.FRONT_HINT, "kind", "")))
-telling.tell_woken = _tell_woken
+_env.notices(_tell_woken)
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 SID = _web_page_debts._session_id
 OWNER = _own_members.first_name()
@@ -268,7 +262,8 @@ check("needs: a user-facing agent is still refused there", "is a user-facing age
 form = _wt_text._MODEL_FORM
 check("tool text: mover and then say a front agent is named only by itself and another session's write is refused", "the front agent (the one session" in form and "only by itself" in form and "gets the project's builder instead" in form and "then=<front agent> from another session is refused while the board's `back` field is set, else gets the builder the same way" in form, form[:800])
 
-snap = json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))
+from stackshot.web import snapshot_dir
+snap = snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))
 snap_s = json.dumps(snap)
 check("tool text: the mover and then parameters of create and update carry the fix (snapshot)", snap_s.count("from another session that sets mover=<front agent> gets the project's builder instead") >= 2
       and snap_s.count("from another session that sets then=<front agent> gets the project's builder instead") >= 2, snap_s[:300])
@@ -276,8 +271,9 @@ check("tool text: the mover and then parameters of create and update carry the f
 check("tool text: the old name post_wake_mover is gone, and mover carries the front-agent rule", "post_wake_mover" not in form and "the front agent (the one session" in form, form[:200])
 check("tool text: update's own hand-over sentence says a front agent is not told and the builder is used", "an update from another session that sets mover or then to a front agent gets the project's builder instead" in _wt_update._UPDATE_DESC, _wt_update._UPDATE_DESC[:200])
 
+from stackshot.web import snapshot_dir
 check("tool text: the snapshot of create and update has no post_wake_mover parameter",
-      "post_wake_mover" not in json.dumps(json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))))
+      "post_wake_mover" not in json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))))
 
 _cdecl = _wt_create._CREATE_DESC
 check("tool text: create's own description says another session's front-agent mover or then gets the builder",

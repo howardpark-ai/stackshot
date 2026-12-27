@@ -20,19 +20,13 @@ from typing import Any, Callable
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import bullet_text as _bt
 from stackshot.model import steps as _steps
+from stackshot.core.nums import float_or_zero as _ts
 
 STATES = ("defined", "assigned", "in progress", "done")
 TEXT_MAX = 40            # a status line is a few words
 KEYS = ("text", "state", "agent", "remove")      # `id` named a line of the old list: a non-empty one is refused with the way in (a client with a cached schema must not tick a whole step by it); an empty one is ignored
 _STATE_ALIAS = {"wip": "in progress", "doing": "in progress", "started": "in progress", "completed": "done", "finished": "done", "todo": "defined", "open": "defined", "waiting": "assigned"}
 FORM = "{text: a few words (at most 40 characters), state: in progress | done}"
-
-
-def _ts(v: Any) -> float:
-    try:
-        return float(v or 0)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def key_of(text: str, taken: list[str] | tuple[str, ...] | set[str] = ()) -> str:

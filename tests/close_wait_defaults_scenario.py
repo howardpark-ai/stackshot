@@ -11,21 +11,14 @@ writers racing on the same item end in one consistent state.
     tests/run-suite close_wait_defaults  -> exit 0 / 1"""
 import asyncio, contextlib, datetime, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging, hashlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="cwdtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the item model's data layer, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+# this suite is about the item model's data layer, its writes replace next wholesale; the checklist has its own suite: checklist
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "store/g", "fleet/a", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -61,6 +54,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import update_close as _update_close_svc
 from stackshot.service import store as _service_store
 from stackshot.anchors import anchors as _anc
 from stackshot.core import instance as _core_instance
@@ -80,9 +74,9 @@ from stackshot.waits import waiting as _WT  # the wait is stored as one date, un
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 def _pr_open(ref, now, gh_st):
     """No network: a pull request an event wait names reads as open, not merged (the wait's end day is what this suite is about, not the PR; event_wait reads PRs)."""
     gh_st[checks_svc.check_ref(ref)] = {"merged": False, "err": "", "next": now + 300}
@@ -209,6 +203,24 @@ upd(75, next="home-front: look again")
 check("wait: a wait that has an end gets no default and no mark", "until_server" not in mt(75) and (mt(75).get("wake") == day(6)), mt(75))
 upd(71, clear_wait=True, clear_after=True)
 check("wait: ending the wait drops the server mark", "until_server" not in mt(71), mt(71))
+
+# dropping the last awaited item drops the server's backstop day with it; a day the caller gave stays
+for i, drop in ((76, {"after": []}), (77, {"clear_after": True}), (78, {"after": []})):
+    item(i, needs=[BACK], subject=f"[home] after dropped {i}")
+    upd(i, after=["a70"])
+    if i == 78:
+        updt(i, until=day(5))
+    upd(i, **drop)
+for i, how in ((76, "after=[]"), (77, "clear_after")):
+    check(f"wait: {how} drops the server's backstop day with the last awaited item, and nothing waits", not _WT.stored_until(mt(i)) and not any(k in mt(i) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")) and not model.waits_stored(mt(i)), mt(i))
+check("wait: a day the caller gave stays when the last awaited item is dropped", day(5) in (mt(78).get("until"), mt(78).get("wake")) and "after" not in mt(78) and "until_server" not in mt(78), mt(78))
+# a day the server took from the caller's wait_basis carries the server's mark, and is the caller's day all the same
+for i, drop in ((690, {"after": []}), (691, {"clear_after": True})):
+    item(i, needs=[BACK], subject=f"[home] basis day {i}")
+    upd(i, after=["a70"], wait_basis=f"vendor reply due {day(20)}")
+    upd(i, **drop)
+for i, how in ((690, "after=[]"), (691, "clear_after")):
+    check(f"wait: {how} keeps the day the caller's wait_basis named, and its reason", day(20) in (mt(i).get("until"), mt(i).get("wake")) and (mt(i).get("wait_basis") or {}).get("wake") == day(20) and "after" not in mt(i), mt(i))
 
 # a time wait with no date: the same server-set backstop day, told; the guard text itself (the strict migration pass) still names the input
 from stackshot.model import model_guards as _mgd
@@ -606,16 +618,16 @@ check("mark: the audit's stored-wait text marks the server's day, not another", 
 # ================================================================ rule A: the default close's allow list, checked from the tools' signatures
 import inspect
 UPD_P = set(inspect.signature(_wt_update.stackshot_update).parameters)
-UNL_P = set(inspect.signature(_update_svc.update_unlocked).parameters)
+UNL_P = set(inspect.signature(_update_svc._update).parameters)
 CMP_P = set(inspect.signature(_wt_complete.stackshot_complete).parameters)
-ALLOW_ = _update_svc.CLOSE_DEFAULT_ARGS
+ALLOW_ = _update_close_svc.CLOSE_DEFAULT_ARGS
 check("rule A: the allow list is the close's own fields, his recorded words and the step marks, nothing else", ALLOW_ == {"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped", "happened"}, sorted(ALLOW_))
 check("rule A: every argument of the write is a parameter of the update tool or one the tool layer computes (SERVER_ARGS): an argument added later is outside the list until it is named there",
-      UNL_P - _update_svc.SERVER_ARGS <= UPD_P and _update_svc.SERVER_ARGS <= UNL_P, sorted(UNL_P - _update_svc.SERVER_ARGS - UPD_P))
+      UNL_P - _update_close_svc.SERVER_ARGS <= UPD_P and _update_close_svc.SERVER_ARGS <= UNL_P, sorted(UNL_P - _update_close_svc.SERVER_ARGS - UPD_P))
 check("rule A: ...and every update tool parameter reaches the write, but the retired rank pair (refused at the tool) and until (passed on as wake or ask_by)", UPD_P - UNL_P == {"rank", "clear_rank", "until"}, sorted(UPD_P - UNL_P))
 check("rule A: complete passes only arguments on the list, and the list names only arguments the write has", CMP_P <= ALLOW_ and ALLOW_ <= UNL_P, (sorted(CMP_P - ALLOW_), sorted(ALLOW_ - UNL_P)))
-check("rule A: an argument the write gains later is outside the list", _update_svc.close_extra_args({"status": "completed", "outcome": "", "a_new_argument": "x"}) == ["a_new_argument"], None)
-check("rule A: blank, False, 0 and None are not passed; an empty list is (it clears)", _update_svc.close_extra_args({"next": "  ", "hold": False, "rank": 0, "after": None, "needs": [], "wake": "none"}) == ["needs", "wake"], None)
+check("rule A: an argument the write gains later is outside the list", _update_close_svc.close_extra_args({"status": "completed", "outcome": "", "a_new_argument": "x"}) == ["a_new_argument"], None)
+check("rule A: blank, False, 0 and None are not passed; an empty list is (it clears)", _update_close_svc.close_extra_args({"next": "  ", "hold": False, "rank": 0, "after": None, "needs": [], "wake": "none"}) == ["needs", "wake"], None)
 OPTS = [{"label": "Ship", "line": "Ship it now.", "recommended": True}, {"label": "Wait", "line": "Wait a week.", "recommended": False}]
 SAMPLE = {"after": ["a70"], "agent": BACK, "next": "home-front: a new step", "needs": [BACK], "ask": ASK, "options": OPTS, "work": {"text": "finished", "state": "done"},
           "check": "item_closed a70", "mover": BACK, "then": BACK, "until": day(5), "wake": day(5), "ask_by": day(5), "due": day(5), "expected_by": day(5),
@@ -639,7 +651,7 @@ for p, prm in sorted(inspect.signature(_wt_update.stackshot_update).parameters.i
         e_ = str(e)
     if raw(n_) != was_ or not e_ or "set by the server" in e_ or "Nothing is written and the item stays open" in e_:
         leaked.append((p, e_[:160]))
-    if p in UNL_P and _update_svc.close_extra_args({p: v}) != [p]:
+    if p in UNL_P and _update_close_svc.close_extra_args({p: v}) != [p]:
         leaked.append((p, "not read as outside the list"))
 check(f"rule A: each of the {n_ - 400} update parameters outside the list, sent with a close with no outcome on an item whose every step is done, gets no default: refused as before, nothing written", not leaked and n_ - 400 >= 50, leaked)
 for n_, (p, v) in enumerate((("after", ["a70"]), ("agent", BACK), ("mover", BACK), ("needs", [BACK]), ("clear_needs", True), ("observers", [BACK]), ("due", day(5)), ("wait_kind", "time"), ("subject", "[home] renamed")), 470):
@@ -878,9 +890,8 @@ check("mark: a write that gives no date keeps the server's mark while the end is
 item(652, needs=[BACK], after=["a70"], wait_kind="item", until=EXP14, until_server=EXP14)
 item(654, needs=[BACK], after=["a70"], wait_kind="item", until=EXP14)      # the same wait with no mark, as main stores it
 updt(652, clear_after=True); updt(654, clear_after=True)
-KEYS652 = ("until", "wake", "ask_by", "wait_kind", "after", "hold", "phase")
-check("mark: clear_after on a server-dated wait after another item leaves the day where main leaves it for the same wait with no mark (a wait on the date alone), not folded anew; the mark stays with the day",
-      {k: mt(652).get(k) for k in KEYS652} == {k: mt(654).get(k) for k in KEYS652} and "after" not in mt(652) and EXP14 in (mt(652).get("until"), mt(652).get("wake")) and mt(652).get("until_server") == EXP14, (mt(652), mt(654)))
+check("mark: clear_after drops the server's day with the wait it backstopped, and its mark", not any(k in mt(652) for k in ("after", "until", "wake", "ask_by", "hold", "wait_kind", "until_server")), mt(652))
+check("mark: clear_after on the same wait with no mark keeps its day, a wait on the date alone", EXP14 in (mt(654).get("until"), mt(654).get("wake")) and not any(k in mt(654) for k in ("after", "wait_kind", "until_server")), mt(654))
 for n_, kw in ((653, dict(after=["a70"])), (655, dict(needs=["external"], next="external: the vendor sends the file", wait_event="the vendor sends the file"))):
     n, letter, r, f = made(subject=f"[home] created {n_}", **kw)
     m = rd(int(n), letter)["metadata"]
@@ -898,12 +909,12 @@ H1_STATES = {
     "a relay wait": dict(needs=["external"], wait_kind="relay", wait_event="the vendor's reply", until=day(6)),
     "a server-dated park": dict(needs=[BACK], hold=True, until=day(3), until_server=day(3)),
     "an old ask_by": dict(needs=["external"], wait_event="the vendor's reply", ask_by=day(3)),
-    "a verifying item with its old end": dict(needs=[BACK], state="verifying", end=day(5)),
-    "an anchor wait with an old chase date": dict(needs=["external"], state="outside", wait_anchor=ANC7, wait_event="merged", chase=day(5)),
-    "a relay wait with an old chase date": dict(needs=["external"], state="outside", party="the vendor", chase=day(5)),
+    "a verifying item with a wake": dict(needs=[BACK], state="verifying", wake=day(5)),
+    "an outside-state anchor wait with an ask_by": dict(needs=["external"], state="outside", wait_anchor=ANC7, wait_event="merged", ask_by=day(5)),
+    "an outside-state relay wait with an ask_by": dict(needs=["external"], state="outside", wait_event="the vendor", ask_by=day(5)),
 }
 H1_CALLS = (dict(clear_wake=True), dict(until="none"), dict(wake="none"), dict(clear_wait=True), dict(ask_by="none"), dict(hold=True), dict(clear_hold=True), dict(wait_kind="none"))
-ends_ = lambda m: {v for v in (m.get("until"), m.get("wake"), m.get("ask_by"), m.get("chase"), m.get("end")) if v}      # noqa: E731
+ends_ = lambda m: {v for v in (m.get("until"), m.get("wake"), m.get("ask_by")) if v}      # noqa: E731
 def no_push(label, i, f):
     """The write (accepted or refused) makes no default end: no fix line of one, the server's day nowhere in the item, no mark but the one it held."""
     try:
@@ -921,8 +932,8 @@ for lab_, st_ in H1_STATES.items():
 # five repeated writes: none moves the end the item holds out to the server's day
 for lab_, kw_ in (("an old-style hold", dict(clear_wake=True)), ("a server-dated park", dict(until="none")), ("an item wait", dict(hold=True)), ("a relay wait", dict(ask_by="none")),
                   ("an old ask_by", dict(needs=["external"])), ("an anchor wait stored the old way", dict(hold=True)),
-                  ("an anchor wait with an old chase date", dict(hold=True)), ("a verifying item with its old end", dict(wait_kind="relay", wait_event="the vendor's reply")),
-                  ("a relay wait with an old chase date", dict(hold=True, wait_kind="relay", wait_event="the vendor's reply"))):
+                  ("an outside-state anchor wait with an ask_by", dict(hold=True)), ("a verifying item with a wake", dict(wait_kind="relay", wait_event="the vendor's reply")),
+                  ("an outside-state relay wait with an ask_by", dict(hold=True, wait_kind="relay", wait_event="the vendor's reply"))):
     n_ += 1
     item(n_, subject=f"[home] {lab_}, five writes", **H1_STATES[lab_])
     seen_ = []
@@ -934,9 +945,9 @@ for lab_, kw_ in (("an old-style hold", dict(clear_wake=True)), ("a server-dated
         seen_.append((sorted(ends_(mt(n_))), mt(n_).get("until_server")))
     check(f"H1: five repeated writes ({', '.join(kw_)}) on {lab_}: none stores the server's day or a new mark", all(EXP14 not in e_ and s_ in (None, day(3)) for e_, s_ in seen_), (seen_, mt(n_)))
 
-# an old date field an older write left (states.DATE_FIELDS: a verifying item's end, an outside item's chase) is an end the item holds too: no default beside it, judged as on main
+# a stored state an older write left, with the wake or ask_by it holds, on more writes: that end is held too: no default beside it, judged as on main
 n_ = 3000
-for lab_ in ("a verifying item with its old end", "an anchor wait with an old chase date", "a relay wait with an old chase date"):
+for lab_ in ("a verifying item with a wake", "an outside-state anchor wait with an ask_by", "an outside-state relay wait with an ask_by"):
     for kw_ in (dict(wait_kind="relay", wait_event="x reply"), dict(hold=True, wait_kind="relay", wait_event="x reply"), dict(needs=["external"]), dict(after=["a70"]), dict(hold=True)):
         n_ += 1
         item(n_, subject=f"[home] {lab_}, {kw_}", **H1_STATES[lab_])

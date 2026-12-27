@@ -19,20 +19,13 @@ print no expected-by time and no `waiting:` line, and an old waiting.json is ign
 import asyncio, json, os, re, sys, pathlib, tempfile, time, logging
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _midnight
+import _scratch, _instance, _stored_roles, _midnight, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="waitingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the wake and the waiting rule, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+# this suite is about the wake and the waiting rule, its writes replace next wholesale; the checklist has its own suite: checklist
+toml = _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone"), 1)}
 _midnight.wait_out("Asia/Dubai")      # a local midnight inside the run would move the "today" and "tomorrow" the checks read: start on the far side of one that is close
@@ -93,7 +86,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
 real_tell = telling.tell_woken
@@ -140,7 +133,8 @@ gone = [n for n in ("compute", "_compute", "fallback", "default_days", "agent_ho
 check("waiting.py computes no date: compute, the rollout floor and jitter, the wait's clocks, its record file and its words are gone", not gone, gone)
 gone_s = [n for n in ("_waiting_of", "_capped_note", "_due_cap_words", "_retire_afters", "RETIRE_EB_SLOP") if hasattr(server, n)]
 check("…nor does the server keep a wait reader, the capped note or the retire pass's wait reading", not gone_s, gone_s)
-check("the [waiting] defaults hold only what is still read: the cap, the basis weekday and the dated-wait minimum", set(W.DEFAULTS) == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(W.DEFAULTS))
+WAIT_KEYS = {s.key for s in W._cfg.SETTINGS if s.table == "waiting"}
+check("the [waiting] defaults hold only what is still read: the cap, the basis weekday and the dated-wait minimum", WAIT_KEYS == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(WAIT_KEYS))
 g2 = _wt_get.stackshot_get("a2"); b0 = _wt_brief.stackshot_brief()
 check("get and the brief print no `waiting:` line and no expected-by time, however old the item", "waiting:" not in g2 and "expected" not in g2.lower() and "waiting:" not in b0 and "past due" not in g2, g2)
 for i in range(1, 20): (T / f"store/a/{i}.json").unlink(missing_ok=True)
@@ -157,7 +151,7 @@ check("no waiting tick is left: it is not on the runner's table, and the server 
       [n for n in dir(server) if "wait" in n.lower()][:30])
 check("waiting.py has no ladder: no steps, no landings, no grace, no record check", not any(hasattr(W, n) for n in ("STEPS", "LANDINGS", "grace_hours", "agent_grace_hours", "stuck_to", "grace_for", "start_of", "step_due", "record_of", "record_valid", "stuck_step")),
       [n for n in dir(W) if not n.startswith("_")])
-check("the ladder's config keys are gone from the [waiting] defaults", not {"grace_hours", "agent_grace_hours", "stuck_to"} & set(W.DEFAULTS) and "grace_hours" not in toml and "agent_grace_hours" not in toml, sorted(W.DEFAULTS))
+check("the ladder's config keys are gone from the [waiting] defaults", not {"grace_hours", "agent_grace_hours", "stuck_to"} & WAIT_KEYS and "grace_hours" not in toml and "agent_grace_hours" not in toml, sorted(WAIT_KEYS))
 told.clear()
 _update_svc._update(f"a{LATE}", next="home-owner: moved on", sender="home-owner")
 check("a state change on a late item sends the server's ordinary notices only: none of tag 'wait', and it writes no record under `waiting`", not [t for t in told if t[0] == "wait"] and "waiting" not in rd(LATE)["metadata"], (told, rd(LATE)["metadata"]))
@@ -448,14 +442,16 @@ item(39, check="pr_merged o/r#9", su=now0 - 9 * DAY)                            
 item(40, wait_failed={"what": "check pr_merged o/r#2", "why": "its pull request was closed without being merged", "at": now0 - 3600}, su=now0 - DAY)
 item(41, su=now0 - DAY, undelivered=[{"to": "home-stew", "tag": "wait", "at": now0 - 60, "why": "no pane"}])
 item(42, needs=["team-back"], state="doing", expected_by=hrs(-5), su=now0 - DAY)                           # a doing item stored with a time that has long passed: the time is ignored
-item(43, needs=["team-back"], state="verifying", proof="the link opens", end=day(-5), su=now0 - 9 * DAY)  # a verifying item past its end
+item(43, needs=["team-back"], state="verifying", proof="the link opens", end=day(-5), su=now0 - 9 * DAY)  # a verifying item whose only day is an old stored end: nothing reads it
 item(44, status="completed", outcome="done")
 item(45, hold=True, wake=wk(-3600), su=now0 - 5 * DAY, waiting={"since": now0 - 5 * DAY, "eb": now0 - 3600, "step": 3, "at": {"1": now0 - 9e4, "2": now0 - 5e4, "3": now0 - 4e3}})   # a record the ladder wrote, at its last step
 item(46, owner=U["home-front"], needs=["external"], su=now0 - 9 * DAY)                                      # a front agent's outside wait
+item(47, needs=["team-back"], state="verifying", until=day(-5), su=now0 - 9 * DAY)                             # a verifying item past the date it waits on
 bd9 = ui_render.Board(f"{tmp}/store"); md9 = bd9.markdown(); br9 = bd9.brief()
 check("the board builds with an item of every state and none of them reads stale only because it is parked: a held item is held",
       all(bd9.item(f"a{i}")["_fresh"] == "held" for i in (34, 35, 36)), [(i, bd9.item(f"a{i}")["_fresh"]) for i in (34, 35, 36)])
-check("…a verifying item waiting on its end day, past it or not, is held too, and a doing item stored with a long-passed time reads as any doing item", bd9.item("a43")["_fresh"] == "held" and bd9.item("a42")["_fresh"] != "held", (bd9.item("a43")["_fresh"], bd9.item("a42")["_fresh"]))
+check("…a verifying item waiting on a date is held too, past it or not; an old stored end holds nothing, and a doing item stored with a long-passed time reads as any doing item",
+      bd9.item("a47")["_fresh"] == "held" and bd9.item("a43")["_fresh"] != "held" and bd9.item("a42")["_fresh"] != "held", [bd9.item(f"a{i}")["_fresh"] for i in (47, 43, 42)])
 check("board.md has no stuck word at all: no Stuck section, no ladder line, whatever the item's state", not re.search("stuck", md9, re.I), [m for m in md9.split("\n") if re.search("stuck", m, re.I)][:5])
 check("the brief has no stuck count and no stuck line", not re.search("stuck", br9, re.I), [m for m in br9.split("\n") if re.search("stuck", m, re.I)][:5])
 g_a = _wt_get.stackshot_get("a45")

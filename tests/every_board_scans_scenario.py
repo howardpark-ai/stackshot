@@ -83,9 +83,9 @@ Covers (one table row per path and board; a registered board that is skipped by 
         for n in NAMES:
             for s in SCAN_NAMES:
                 check(f"scans: {s} ran for board {n}", (n, s) in rows, got)
-        check("scans: the main board, then each board by name; every scan of a board before the next board", [(n, s) for n, s, _c, _t in got] == [(n, s) for n in NAMES for s in SCAN_NAMES], got)
-        check("scans: each scan ran under its own board's config (main keeps the environment's)", sorted({c for c, _ in seen}) == sorted(CFG.values()) and all(sum(1 for c, _ in seen if c == CFG[n]) == len(SCAN_NAMES) for n in NAMES), seen)
-        check("scans: the three verbs are the rulebook scan --weekly, refusals and catches", {v for _, v in seen} == {"scan --weekly", "refusals", "catches"}, seen)
+        check("scans: the main board, then each board by name; every scan of a board before the next board", [(n, s) for n, s, _c, _t in got] == [(n, s) for n in NAMES for s in SCAN_NAMES] + [("main", "crossings")], got)
+        check("scans: each scan ran under its own board's config (main keeps the environment's)", sorted({c for c, _ in seen}) == sorted(CFG.values()) and all(sum(1 for c, _ in seen if c == CFG[n]) == len(SCAN_NAMES) + (n == "main") for n in NAMES), seen)
+        check("scans: the three verbs are the rulebook scan --weekly, refusals and catches", {v for _, v in seen} == {"scan --weekly", "refusals", "catches", "crossings"}, seen)
         check("scans: a scan that exits 1 or times out is a nonzero row and the next scan and board still ran",
               rows[("beta", "refusals")][0] == 1 and rows[("gamma", "rulebook scan")][0] is None and rows[("gamma", "catches")][0] == 0 and rows[("beta", "catches")][0] == 0, got)
         out, err = io.StringIO(), io.StringIO()
@@ -101,7 +101,7 @@ Covers (one table row per path and board; a registered board that is skipped by 
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc_dry = all_boards.main(["--after-scans", "--dry-run"])
-        check("scans: --dry-run lists every row and runs nothing", rc_dry == 0 and out.getvalue().count("would run") == 3 * len(SCAN_NAMES), out.getvalue())
+        check("scans: --dry-run lists every row and runs nothing", rc_dry == 0 and out.getvalue().count("would run") == 3 * len(SCAN_NAMES) + 1, out.getvalue())
         all_boards.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a[0], 0, stdout="ok\n", stderr="")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc_ok = all_boards.main(["--after-scans"])
@@ -379,23 +379,18 @@ def part_roster_pages():
   7  reader     boards.other_records_by_board reads page, status and the lead and builder roles of each other board's project-record.json; a broken or missing file adds nothing
 
     tests/run-suite every_board_scans   -> exit 0 / 1"""
-    import json, os, pathlib, re, sys, logging
+    import json, os, pathlib, sys, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _stored_roles, _env
     tmp = _scratch.mkdtemp(prefix="rosterpages-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml += f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'
     for d in ("store", "state", "brain/projects", "secrets", "touch", "boards"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    _env.write(tmp, toml)
     (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_SALA=str(T / "no-such-sala"))
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []

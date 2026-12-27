@@ -20,20 +20,13 @@ the page-debt calls out.
     tests/run-suite page_debt        -> exit 0 / 1"""
 import json, os, re, sys, time, pathlib, tempfile, logging, subprocess, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pagedebttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
 S, A, B, X, G = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333",
                  "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555")
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "sala", "brain/projects"): (T / d).mkdir(parents=True)
@@ -105,6 +98,7 @@ def check(name, cond, got=None):
 
 os.environ.update(ANTHROPIC_API_KEY="[masked secret]", ANTHROPIC_AUTH_TOKEN="tok-test", ANTHROPIC_BASE_URL="http://invalid.test", ANTHROPIC_FOO="x", CLAUDE_CODE_USE_BEDROCK="1", ANTHROPIC_CUSTOM_HEADERS="x-test: 1", CLAUDE_CODE_ENTRYPOINT="cli")
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import page_debt; from stackshot.projects import pages as _pg
+from stackshot.core import lines as _jl
 _ct_changed_since = _pg.ct_changed_since       # the real one: section 9 patches it
 from stackshot.web import server
 from stackshot.web.routes import client_api as _rt_client
@@ -115,7 +109,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]; _pdebts._page_ts = lambda key: 0.0
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]; _pdebts._page_ts = lambda key: 0.0
 _cfg.CFG.setdefault("pilot", {})["writer_owes_page"] = True
 ZONE = _cfg.tz()
 DAY = lambda h, m=0, d=16: dt.datetime(2026, 10, d, h, m, tzinfo=ZONE).timestamp()
@@ -202,7 +196,7 @@ check("shadow log, alpha: the proposal, that it applies, the items, the call", d
 check("shadow log, gamma: an old_text that is not on the page would fall back, with the reason", dl["projects/gamma"]["result"] == "would_fall_back" and dl["projects/gamma"]["applies"] is False and "occurs 0 times" in dl["projects/gamma"]["why"], dl["projects/gamma"])
 after = (brain("projects/alpha"), brain("projects/gamma"), json.dumps(_pdebts._owed_load(), sort_keys=True), routing_bytes(), len(wait_push(len(pushes()))))
 check("shadow changed nothing: the pages, the debts, the routing log and the messages are as they were", before[:2] == after[:2] and before[2] == after[2] and before[3] == after[3] and before[4] == after[4], (before[2], after[2]))
-cr = [c for c in router._read(router.calls_path()) if c.get("kind") == "page_debt"]
+cr = [c for c in _jl.records(router.calls_path()) if c.get("kind") == "page_debt"]
 check("each call is a line in calls.jsonl (kind page_debt, with usage and cost)", len(cr) == 2 and all(c["status"] == "ok" and c["usage"]["input_tokens"] == 1500 and c["cost_usd"] == 0.0123 for c in cr), cr)
 check("a second pass for the same run calls nothing", pdebt_svc.page_debt_pass(now=DAY(5, 30), run=RUN1) == {"pages": 0} and len(calls()) == 2)
 out = pdebt_svc.page_debt_pass(now=DAY(20, 0), run=RUN2)
@@ -247,10 +241,10 @@ def fallback_case(name, mode, text, why_has, *, io_mode="", timeout=20, page=Non
     check(f"{name}: -main gets one message in today's relay words, unmarked, with the reason, the item and its notice",
           len(p) == 1 and p[0][0] == main and p[0][1].startswith(f"[board] 1 page update on {key} is yours to write: the writer left it undone past 30 min and the audit's page call could not write it (")
           and "or hand it to the agent that keeps the page." in p[0][1].split("\n")[0]
-          and why_has in p[0][1].split("\n")[0] and re.search(rf"^- {gid} changed \(description\) by \S+ — \S+ · item \d+ \({key}\) → https://stackshot\.example\.com/items/{gid} · notice [0-9a-f]{{6}}$", p[0][1], re.M), p)
+          and why_has in p[0][1].split("\n")[0] and re.search(rf"^- {gid} changed \(description\) by \S+ — \S+ · item \d+ \({key}\) → https://stackshot\.example\.com/items/{gid} · notice [0-9a-f]{{12}}$", p[0][1], re.M), p)
     check(f"{name}: the debt is the -main agent's now (not dropped, not moved again), the keeper is not told", list(led) == [main] and "moved" not in led[main] and led[main]["item"] == gid and led[main]["settle"] == "ct"
           and not any(m[0] in ("work-osprey", "work-gamma") for m in pushes()[n0:]), (led, pushes()[n0:]))
-    nid = re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1) if p else ""
+    nid = re.search(r"notice ([0-9a-f]{12})", p[0][1]).group(1) if p else ""
     n = next((x for x in routing.read(key) if x["id"] == nid), {})
     check(f"{name}: the routing-log notice is ruled passed to -main, so no keeper is reminded", n.get("ruling") == "passed" and n.get("ruled_to") == main and n.get("ruled_by") == "stackshot (auto)", n)
     return io, last
@@ -285,7 +279,7 @@ def route_case(name, key, to, marked, *, moves="work-osprey-main", mode="good", 
     check(f"{name}: the message is the plain relay text, no mark" + (" (to a front agent)" if marked else ""),
           first.startswith(f"[board] 1 page update on {key} is yours to write") and _wt_text._FOR_OWNER not in p[0][1], first)
     check(f"{name}: the debt is {to}'s now, not moved again", list(led) == [to] and "moved" not in led[to] and led[to]["settle"] == "ct", led)
-    nid = re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1) if p else ""
+    nid = re.search(r"notice ([0-9a-f]{12})", p[0][1]).group(1) if p else ""
     n = next((x for x in routing.read(key) if x["id"] == nid), {})
     check(f"{name}: the routing-log notice is " + ("ruled passed to the recipient by stackshot (auto)" if ruled else "left for the keeper to rule"),
           (n.get("ruling") == "passed" and n.get("ruled_to") == to and n.get("ruled_by") == "stackshot (auto)") if ruled else not n.get("ruling"), n)
@@ -298,7 +292,7 @@ route_case("a page with no agent: the -main agent", "projects/alpha", "work-ospr
 route_case("a page with no agent of its own: its hub's -main agent", "projects/epsilon", "work-gamma-main", True, moves="work-epsilon")
 # a project whose page lists only a background agent that is no builder: that agent keeps the page, and the ruling says so (it said "the builder"); a project with a front agent is as before; a retired lead falls to the -main agent
 p, _io, _l = route_case("a project with a background agent and no front: its lead keeps the page", "projects/theta", "work-theta-docs", False, moves="work-theta-docs")
-_n = next((x for x in routing.read("projects/theta") if x["id"] == re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1)), {})
+_n = next((x for x in routing.read("projects/theta") if x["id"] == re.search(r"notice ([0-9a-f]{12})", p[0][1]).group(1)), {})
 check("…the ruling names the project's background agent, not a builder", "the project's background agent" in str(_n.get("reason")) and "builder" not in str(_n.get("reason")), _n)
 route_case("a project with a front agent keeps the -main agent, builder or not", "projects/alpha", "work-osprey-main", True)
 from stackshot.anchors import anchors as _anc

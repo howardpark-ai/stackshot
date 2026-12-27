@@ -4,7 +4,7 @@ Fixture data, throwaway configs, a throwaway git repo; no live store, no network
 Part `text` - the gates and the files, in one process (both read the registry of one throwaway config made by tools/tool_text.py and keep no module state of their own); the two
 groups of checks run one after the other, each with its own scratch folder that must be empty again at its end:
 
-  The tool-text gates (tools/tool_text.py, whatschanged.py). Covers: the committed snapshot (tests/tool_text.snapshot.json) is exactly what the server registers now (a tool's name, parameters, description as served, the
+  The tool-text gates (tools/tool_text.py, whatschanged.py). Covers: the committed snapshot (tests/tool_text.snapshot/) is exactly what the server registers now (a tool's name, parameters, description as served, the
   labels of the lines it returns, the connector's instructions and resources) — and when it is not, the failure prints a readable diff and the one command that
   refreshes it; the snapshot is stable (sorted keys, normalised whitespace, the same twice); the label scan on small sources (what counts as a label and what
   does not); every output helper the list names exists; the touched-tool check on a throwaway repository (a changed body with the snapshot unchanged fails unless
@@ -35,6 +35,7 @@ A worked example that the server refuses teaches the wrong call. Each example be
 
     tests/run-suite tool_text        -> exit 0 / 1"""
 import copy, datetime as dt, importlib, json, logging, os, pathlib, re, subprocess, sys, tempfile, textwrap, time
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, os.path.join(STACK, "tools")); sys.path.insert(0, STACK); sys.path.insert(0, SCR)
 
@@ -58,6 +59,7 @@ def part_gates():
     SCRATCH = pathlib.Path(_scratch.mkdtemp(prefix="tooltexttest-base-")); tempfile.tempdir = str(SCRATCH); os.environ["TMPDIR"] = str(SCRATCH)   # every scratch file of this run, and of the commands it starts, goes under BASE; the last check asserts BASE is empty again
 
     import tool_text as tt
+    from stackshot.web import snapshot_dir as sd
     live = tt.live_snapshot()              # imports server.py on a throwaway config (state under its temp dir)
     import ast; from stackshot.web import server; from stackshot.web.tools import brief as _wt_brief; from stackshot.web import whatschanged as wc
     from stackshot.core import config as _cfg
@@ -66,8 +68,8 @@ def part_gates():
     # ================================================================= 1. the snapshot is the live text
     rep = tt.check_report(live, kept)
     check("the committed snapshot is what the server registers now (otherwise: the diff and `python3 tools/tool_text.py update`)", not rep, "\n".join(rep[:30]))
-    raw = (pathlib.Path(STACK) / tt.SNAPSHOT_REL).read_text(encoding="utf-8")
-    check("the file is the rendering of its own data: sorted keys, two-space indent, one trailing newline", raw == tt.render(json.loads(raw)), raw[-200:])
+    raw = sd.files(pathlib.Path(STACK) / tt.SNAPSHOT_REL)     # {file name: text}
+    check("the file is the rendering of its own data: sorted keys, two-space indent, one trailing newline", raw == sd.parts(sd.join(raw)), sorted(n for n in raw if raw[n] != sd.parts(sd.join(raw)).get(n)))
     check("a second live reading is the same text (the snapshot does not depend on the run)", tt.render(tt.live_snapshot()) == tt.render(live))
     names = {t.name for t in __import__("asyncio").run(server.mcp.list_tools())}
     check("every registered tool is in the snapshot, and nothing else", set(live["tools"]) == names and {"get", "brief", "create", "update", "message", "complete"} <= names, (sorted(live["tools"]), sorted(names)))
@@ -113,11 +115,14 @@ def part_gates():
     run = lambda *a, **kw: subprocess.run([sys.executable, str(pathlib.Path(STACK, "tools", "tool_text.py")), *a], capture_output=True, text=True, cwd=kw.get("cwd", T), env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     r = run("check")
     check("`tool_text.py check` exits 0 on the committed snapshot", r.returncode == 0 and r.stdout.startswith("ok:"), (r.returncode, r.stdout[-300:], r.stderr[-300:]))
-    bad = T / "bad.json"; d = json.loads(raw); d["tools"]["brief"]["description"] += " Changed."; d["tools"]["get"]["labels"].append("zzz:"); bad.write_text(tt.render(d))
+    bad = T / "bad"; d = sd.join(raw); d["tools"]["brief"]["description"] += " Changed."; d["tools"]["get"]["labels"].append("zzz:"); sd.write(bad, d)
     r = run("check", "--snapshot", str(bad))
     check("…and exits 1 on a changed copy, printing the diff and the refresh command", r.returncode == 1 and "tool brief:" in r.stdout and "labels gone: zzz:" in r.stdout and "python3 tools/tool_text.py update" in r.stdout, (r.returncode, r.stdout[-600:]))
     r = run("update", "--snapshot", str(bad)); r2 = run("check", "--snapshot", str(bad))
-    check("…and `update` rewrites it so that check passes, byte for byte the committed file", r.returncode == 0 and r2.returncode == 0 and bad.read_text() == raw, (r.stdout, r2.stdout[-200:]))
+    check("…and `update` rewrites it so that check passes, byte for byte the committed file", r.returncode == 0 and r2.returncode == 0 and sd.files(bad) == raw, (r.stdout, r2.stdout[-200:]))
+    (T / "bad.json").write_text(tt.render(live), encoding="utf-8")
+    r = run("check", "--snapshot", str(bad))
+    check("…and exits 1 when the old one file is left beside the folder, naming the command that removes it", r.returncode == 1 and f"git rm -f {tt.OLD_SNAPSHOT_REL}" in r.stdout, (r.returncode, r.stdout[-600:]))
 
     # ================================================================= 3. the label scan on small sources
     def lab_of(src, fn="f"):
@@ -169,13 +174,13 @@ def _fmt(a):
 def _other(a):
     return a
 '''
-    (R / "tests").mkdir(); W("stackshot/web/tools/get.py", SERVER); W("stackshot/model/states.py", "def words(i):\n    return 'state: ' + i\n"); (R / "tests" / "tool_text.snapshot.json").write_text("{}\n")
+    (R / "tests").mkdir(); W("stackshot/web/tools/get.py", SERVER); W("stackshot/model/states.py", "def words(i):\n    return 'state: ' + i\n"); W("tests/tool_text.snapshot/_connector.json", "{}\n")
     g("add", "-A"); g("commit", "-qm", "base")
     BASE = g("rev-parse", "HEAD")
     def variant(name, server=None, snap=None, states=None):
         g("checkout", "-q", "-b", name, BASE)
         if server is not None: W("stackshot/web/tools/get.py", server)
-        if snap is not None: (R / "tests" / "tool_text.snapshot.json").write_text(snap)
+        if snap is not None: W("tests/tool_text.snapshot/_connector.json", snap)
         if states is not None: W("stackshot/model/states.py", states)
         g("commit", "-qam", name, "--allow-empty")
         return g("rev-parse", "HEAD")
@@ -221,7 +226,7 @@ def _other(a):
     def text_variant(name, files, base=BASE, snap=None):
         g("checkout", "-q", "-b", name, base)
         for rel, text in files.items(): W(rel, text)
-        if snap is not None: (R / "tests" / "tool_text.snapshot.json").write_text(snap)
+        if snap is not None: W("tests/tool_text.snapshot/_connector.json", snap)
         g("add", "-A"); g("commit", "-qm", name, "--allow-empty")
         return g("rev-parse", "HEAD")
     TX = f"{tt.TEXT_DIR}/get.md"
@@ -256,12 +261,13 @@ def _other(a):
     FORK = "github.event.pull_request.head.repo.fork && '[\"ubuntu-latest\"]' || "   # a fork's pull request is always hosted
     HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
     LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
-    LIGHT_JOBS = ("shards", "tool-text", "single-writer")
+    LIGHT_JOBS = ("shards", "start-set", "tool-text", "single-writer")
     GATE_RUNS_ON = "${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
     GATE_JOBS = ("changes", "fast-check", "proof", "suites")
-    runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the three shapes above
+    PROBE_RUNS_ON = LIGHT_RUNS_ON.replace("fromJSON(", "fromJSON(matrix.os == 'windows-latest' && '[\"windows-latest\"]' || ", 1)   # `client-probe`: the light shape, its Windows leg always hosted
+    runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the four shapes above
     check("the workflow runs it on pull_request events only, on GitHub's hosted runners (ubuntu-latest), with the body in an environment variable and never in the shell text",
-          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON, "runs-on: " + LIGHT_RUNS_ON, "runs-on: " + GATE_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1 + len(LIGHT_JOBS) + len(GATE_JOBS)
+          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON, "runs-on: " + LIGHT_RUNS_ON, "runs-on: " + GATE_RUNS_ON, "runs-on: " + PROBE_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 2 + len(LIGHT_JOBS) + len(GATE_JOBS)
           and len(body_refs) >= 1 and all(r.strip().startswith("PR_BODY:") for r in body_refs), (runs_on, body_refs))
     # Every job of the three workflows runs on ubuntu-latest, except those of tests.yml whose runner a repository variable names (hosted while it is unset).
     import yaml
@@ -269,9 +275,9 @@ def _other(a):
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
-    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
-          all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
-          and sum(len(rs) for rs in sw.values()) == 13, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
+    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER), its light jobs and `client-probe` (LIGHT_RUNNER; the probe's Windows leg always windows-latest), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
+          all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else PROBE_RUNS_ON if (f, n) == ("tests.yml", "client-probe") else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
+          and sum(len(rs) for rs in sw.values()) == 15, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), start-set, client-probe, suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
     y = yaml.safe_load((pathlib.Path(STACK) / ".github/workflows/second-user.yml").read_text(encoding="utf-8"))
     on, runs = y[True], [j["runs-on"] for j in y["jobs"].values()]   # YAML reads the key `on` as true
     SECOND_RUNS_ON = "${{ fromJSON(matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
@@ -355,8 +361,10 @@ def _other(a):
     snap.write_text(tt.render(A)); wc.record(snap, today, st); snap.write_text(tt.render(B)); wc.record(snap, today, st)
     first = [l for l in _wt_brief.stackshot_brief().split("\n") if l.startswith("stackshot changed on")]
     check("the brief tool carries the generated line from the default history under the state dir (and the seeds while they are live)", f"stackshot changed on {wc.day_words(today)}: {want}; see {wc.PAGE}" in first, first)
-    src = (pathlib.Path(STACK) / "stackshot" / "web" / "server.py").read_text(encoding="utf-8")
-    check("the server's start calls whatschanged.record with the committed snapshot (the mark of a release), and deploy.sh is not part of it", '_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot.json")' in src and "tool_text" not in (pathlib.Path(STACK) / "deploy.sh").read_text(encoding="utf-8"))
+    import _start_order
+    recorded = []
+    _start_order.start_order(server, record=lambda path: recorded.append(path) or "")
+    check("the server's start calls whatschanged.record with the committed snapshot (the mark of a release), and deploy.sh is not part of it", [pathlib.Path(p) for p in recorded] == [pathlib.Path(STACK) / "tests" / "tool_text.snapshot"] and "tool_text" not in (pathlib.Path(STACK) / "deploy.sh").read_text(encoding="utf-8"), recorded)
 
     import shutil; shutil.rmtree(T, ignore_errors=True)
     tt.cleanup()
@@ -509,8 +517,8 @@ one
     check("no text file names a machine placeholder or sala (a fresh install reads them)", not [n for n, t in text_all.items() if re.search(r"box-[a-d]\b|salamander|\bsala\b", t, re.I)], [n for n, t in text_all.items() if re.search(r"box-[a-d]\b|salamander|\bsala\b", t, re.I)])
     check("every text file ends with one newline and has no trailing space on a line (a space at an edge is a `lead` or `trail` flag)", all(t.endswith("\n") and not t.endswith("\n\n") and not re.search(r"[ \t]+$", t, re.M) for t in text_all.values()), [n for n, t in text_all.items() if not t.endswith("\n") or t.endswith("\n\n") or re.search(r"[ \t]+$", t, re.M)])
 
-    DEPLOY = pathlib.Path(STACK, "deploy.sh").read_text(encoding="utf-8")
-    check("deploy.sh restarts the server for a change of a text file (the files are read at import)", re.search(r"^\s*stackshot/web/tools/text/\*\.md\) server=1(?:; minute=1)? ;;", DEPLOY, re.M) is not None)
+    restarts = subprocess.run(["bash", "deploy.sh", "--restarts-for"], cwd=STACK, input="stackshot/web/tools/text/get.md\n", capture_output=True, text=True).stdout.split()
+    check("deploy.sh restarts the server for a change of a text file (the files are read at import)", "server" in restarts, restarts)
     check("release.sh names the text files in session_need (nothing: the snapshot carries the notice), apart from the docs", "stackshot/web/tools/text/*.md)" in pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8"))
 
     import shutil; shutil.rmtree(T, ignore_errors=True); tt.cleanup()
@@ -533,23 +541,16 @@ def part_examples():
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-        toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                          (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml, person=True)   # never the host's sala store (session links off)
 
 
     write_toml()
     (T / "github.token").write_text("test-token\n")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -602,13 +603,14 @@ def part_examples():
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     def _no_claude(*a, **k): raise AssertionError("the real model was called")
     R.run_call = _no_claude
     SW._run = lambda message: {"status": "ok", "text": json.dumps({"can_do_now": False, "reason": "the nightly run is still going"})}   # the self-wait check: the step cannot be done now
 
-    SNAP = json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    SNAP = snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))["tools"]
     CLI_CUT = 2048                       # a CLI session keeps this many characters of a tool description
     TODAY = dt.datetime.now(dt.timezone(dt.timedelta(hours=4))).date()      # the instance zone is Asia/Dubai: UTC+4
     D = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()
@@ -760,9 +762,9 @@ def part_examples():
     check("confirm: the example is written as confirm(...)", 'confirm(item_id="<board name>#N", sender="my-x")' in SNAP["confirm"]["description"][:CLI_CUT])
 
     nid = _routing.record("projects/alpha", kind="board", to=AGENT, label="board note", who="hub", text="a note for the export work", target="project-wide")
-    out = runs("route", "route", ['notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),
-               swap=[("a1b2c3", nid), ('to="my-x"', 'to="home-builder"')])
-    check("route: the example is written as route(...)", 'route(notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
+    out = runs("route", "route", ['notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),
+               swap=[("a1b2c3d4e5f6", nid), ('to="my-x"', 'to="home-builder"')])
+    check("route: the example is written as route(...)", 'route(notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
     check("route: the reply names the ruling", bool(out) and "ruled" in out and "passed" in out, out)
 
     # ---- the check= example: it sits in the parameter text of create and update (and in the update description after the first characters), so it is called here with the whole text searched

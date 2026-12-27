@@ -15,18 +15,12 @@ as they are; the one-time pass at start moves a wrong open item, leaves a right 
     tests/run-suite hub        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="hubtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's sala store (session links off)
+_env.write(tmp, toml, prefixes=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
 NAMES = ("falcon", "falcon-main", "falcon-anchors", "harbor-ops", "home-other", "falcon-maintainer")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -120,7 +114,7 @@ from stackshot.web.tools import sessions as _wt_sessions
 from stackshot.service import telling
 from stackshot.projects import project_registry as _projects_registry
 _cfg.CFG.setdefault("model", {})["guards"] = False      # this suite files items under owners the fleet does not know (the note is what it tests); the write guards have their own suite: model_guards
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 def create(project, owner, **kw): return _wt_create.stackshot_create(subject="[home] a thing", description="- Goal: A thing\n- It lives here\n- Done when done", project=project, sender=owner, **{"next": f"{owner}: carry on", **kw})
 r = create("ops/example-hub", "falcon-anchors"); fold1 = r.split()[1]
 check("create: an agent of the hub, on a folded page: no note", "(note:" not in r, r)
@@ -182,7 +176,7 @@ check("keeper: a folded page with no keeper of its own is kept by the hub's keep
 check("keeper: a page with only a name line has no keeper", telling.project_keeper("projects/other/x", U["harbor-ops"]) == U["harbor-ops"])   # no keeper: the mover itself
 
 # ---- 2b. roles.json, the `roles` read, the sessions tool's role
-import time as _t, inspect
+import time as _t
 t0 = _t.time(); RJ = T / "state/roles.json"
 _rep = []; _orig_replace = os.replace
 os.replace = lambda a, b: (_rep.append((str(a), str(b))), _orig_replace(a, b))[1]
@@ -203,7 +197,14 @@ check("roles.json: refreshed with a new stamp at 30 min though nothing changed (
 _stale = json.loads(RJ.read_text()); _stale["generated"] = "2026-01-01T00:00:00Z"; RJ.write_text(json.dumps(_stale))
 _projects_registry._roles_sync_safe()
 check("roles.json: a stale file is refreshed by the pass the runner runs every minute (with the board held too)", json.loads(RJ.read_text())["generated"] > "2026-01-02"
-      and [(t.group, t.board) for t in runner_svc.ticks() if t.name == "roles_sync_safe"] == [("fleet", False)] and "_roles_sync_safe()" in inspect.getsource(_web_publish._publish_now), json.loads(RJ.read_text())["generated"])
+      and [(t.group, t.board) for t in runner_svc.ticks() if t.name == "roles_sync_safe"] == [("fleet", False)], json.loads(RJ.read_text())["generated"])
+_stale = json.loads(RJ.read_text()); _stale["generated"] = "2026-01-01T00:00:00Z"; RJ.write_text(json.dumps(_stale))
+def _boom(**kw): raise RuntimeError("publish broke")
+_real_pub = (_web_publish.publish, _web_publish._check_host)
+_web_publish.publish, _web_publish._check_host = _boom, lambda argv: None      # the site build is not under test here, and it fails: the registry's files follow all the same
+try: _said = _web_publish._publish_now()
+finally: _web_publish.publish, _web_publish._check_host = _real_pub
+check("roles.json: a publish refreshes it too, a failed one included", "publish broke" in _said and json.loads(RJ.read_text())["generated"] > "2026-01-02", (_said, json.loads(RJ.read_text())["generated"]))
 st, ct, body = client_reads_svc._client_get("roles", {})
 check("client read `roles`: the file as written", (st, ct) == (200, "application/json") and body == RJ.read_text() and json.loads(body)["sessions"]["home-side-main"]["role"] == "front", (st, ct, body[:200]))
 from stackshot.fleet import client as _client

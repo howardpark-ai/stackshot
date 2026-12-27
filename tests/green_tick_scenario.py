@@ -5,25 +5,16 @@ enough, merged meanwhile or given a new head restarts or drops its clock; and an
 
   1  the pull request pass: the alarm, the hourly repeat, the clocks, the quiet cases, the ladder
   2  the next-line check
+  11 the release feeder's waiting list: what it will queue by itself is quiet, a stale record, another head and a hold are not; one waiting in the release box's queue is quiet
   7  a pull request held on purpose (`Release: hold (<tag>: <why>)`): its own alarm, a wake tag, an unheld one as before, an unverified hold quiet for the first 30 minutes
 
     tests/run-suite green_tick       -> exit 0 / 1"""
 import datetime, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="greentick-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-docs", "home-peer", "home-stew", "home-fleet")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -46,10 +37,8 @@ from stackshot.service import checks as checks_svc, green_tick as gt, stall as s
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish()
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 TAGS = {}      # the tag each notice went out under, by its text
@@ -61,7 +50,6 @@ def _tell(gid, owner, note, tag="wake", **kw):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
 def green_msgs(who="home-peer", needle="has been green and mergeable"): return [p for p in pushes() if p[0] == U[who] and needle in p[1]]
 _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}; _cfg.CFG["check"] = {"github_minutes": 0}; _cfg.CFG["green_pr"] = {"repos": ["acme/widgets"], "minutes": 30}
 _cfg.CFG.setdefault("fleet", {})["operator_session"] = "home-fleet"
@@ -572,6 +560,38 @@ try:
     HUB.tl.clear(); HUB.events = {}; gt._queue_events("acme/widgets", list(range(1, 121)))
     check("10 the pull requests of a repository are asked about fifty a query", [len(re.findall(r"pullRequest\(number:", b["query"])) for b in HUB.tl] == [50, 50, 20], len(HUB.tl))
     HUB.prs.clear(); HUB.state.clear()
+
+    # ================================================================ 11  the release feeder's waiting list
+    T9 = now0 + 20000 * MIN
+    import time as _real_time      # core/release_running.py keeps the real clock
+    _cfg.CFG["ladder"] = {"enabled": True}
+    HUB.prs.clear(); HUB.events = {}; put(700); HUB.pr(330, 700)
+    fr = T / "state/releases/feeder/acme__widgets"; fr.parent.mkdir(parents=True, exist_ok=True)
+    def fed(waiting, at):
+        fr.write_text(json.dumps({"stamp": 1, "waiting": waiting})); os.utime(fr, (at, at))
+    told = lambda: green_msgs(needle=f"{KEY}330 has been green")
+    for m_ in (0, 40, 110, 180):
+        fed({"330": "s1"}, T9 + m_ * MIN); tick(T9 + m_ * MIN)
+    check("11 a pull request the release feeder says it will queue: no notice, no History line, no ladder, no clock", not told() and not history(700) and stall_svc.stall_load().get("a700") is None
+          and prs_state()[KEY + "330"].get("since") is None, (told(), history(700), prs_state().get(KEY + "330")))
+    tick(T9 + 240 * MIN); tick(T9 + 275 * MIN)
+    check("11 a record the feeder stopped writing goes stale: the clock starts and the notice comes back", len(told()) == 1, told())
+    fed({"330": "s1"}, T9 + 280 * MIN); HUB.pr(330, 700, sha="s2"); tick(T9 + 281 * MIN); fed({"330": "s1"}, T9 + 312 * MIN); tick(T9 + 312 * MIN)
+    check("11 a record of another head silences nothing", len(told()) == 2, told())
+    HUB.pr(330, 700, sha="s3", tail="\n\nRelease: hold (design: which way)\n"); fed({"330": "s3"}, T9 + 320 * MIN); tick(T9 + 320 * MIN); fed({"330": "s3"}, T9 + 352 * MIN); tick(T9 + 352 * MIN)
+    check("11 a pull request whose body holds the release is told as held, whatever the record says", len(green_msgs(needle=f"{KEY}330 is held on purpose")) == 1, green_msgs(needle=f"{KEY}330"))
+    HUB.pr(330, 700, sha="s4"); fed({}, T9 + 400 * MIN); tick(T9 + 400 * MIN); fed({}, T9 + 432 * MIN); tick(T9 + 432 * MIN)
+    check("11 a pull request the feeder does not list (it holds it) is told as before", len(told()) == 3, told())
+    # …and one that already stands in release.sh's queue on the release box (queued by hand, say, so the feeder holds it and does not list it), as the running release told this box
+    gt._ORIGIN[str(_cfg.path("paths", "repo"))] = "acme/widgets"
+    rr_ = T / "state/releases/running/pr-1"; rr_.parent.mkdir(parents=True, exist_ok=True)
+    rr_.write_text(json.dumps({"stamp": 1, "ended": False, "age": None, "tail": "", "queued": [1, 330]}))
+    HUB.pr(330, 700, sha="s5"); n_ = len(told()); tick(T9 + 500 * MIN); tick(T9 + 540 * MIN)
+    check("11 a pull request waiting in the release queue of the release box: no notice and no clock", len(told()) == n_ and prs_state()[KEY + "330"].get("since") is None, (told()[n_:], prs_state().get(KEY + "330")))
+    os.utime(rr_, (_real_time.time() - 400,) * 2); tick(T9 + 541 * MIN); tick(T9 + 575 * MIN)
+    check("11 …and told again once no running release says so any more", len(told()) == n_ + 1, told()[n_:])
+    rr_.unlink(); gt._ORIGIN.clear()
+    _cfg.CFG["ladder"] = {}; HUB.prs.clear()
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 

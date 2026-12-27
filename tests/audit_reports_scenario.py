@@ -404,7 +404,7 @@ def part_page_agent_report():
     import _stored_roles
     _stored_roles.backfill(T / "store")
 
-    from stackshot.anchors import anchors as A; from stackshot.tools import page_agent_report as PAR
+    from stackshot.anchors import anchors as A; from stackshot.audit import page_agents as PAR
     ran, fails, check = _checker(900)
     def key(res): return sorted((f["page"], f["line"], f["name"]) for f in res["findings"])
 

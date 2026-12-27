@@ -14,21 +14,12 @@ no live store, no network, no server socket. Every host is an example.invalid on
     uv run tests/ask_long_link_scenario.py        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="longlink-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite's writes replace next wholesale; the checklist has its own suite
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# this suite's writes replace next wholesale; the checklist has its own suite
+_env.write(tmp, toml, prefixes=True, person=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "fleet/a", "state/site", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-stew")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -73,6 +64,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _own_members
+from stackshot.web import snapshot_dir
 OWNER = _own_members.first_name()
 from stackshot.model import decision_gates as _dg
 from stackshot.web import publish as _web_publish
@@ -81,10 +73,9 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import asks as _asks
 from stackshot.service import wait_gates as _wait_gates
-from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",
                                     "next": "Oliver: answer the ask", "needs": ["decision"], "ask": ASK, **kw})
@@ -322,9 +313,7 @@ st, out = post("not in the form " + LONG, "q4")
 check("3b …and its ask is judged by its shape still: the shape refusal, not the link's", st == 400 and "Refused: ask must read" in str(out) and "long page" not in str(out), (st, out))
 def with_question(f):
     """f run with the question flag on (the script routes set it around their own write); the flag is put back, and the run's error is read, never raised."""
-    _writes.QUESTION.on = True
-    try: return attempt(f)
-    finally: _writes.QUESTION.on = False
+    with _writes.question_write(): return attempt(f)
 out, err = with_question(lambda: mk(ask="", next=ask_with(LONG) + "\nOliver: answer the ask"))
 check("3b the question flag: an ask the first line of next carries is taken as it is", bool(re.match(r"created \w\d+", str(out))) and "taken as the ask" in str(out), err or str(out)[:300])
 item(9, needs=["decision"], ask=ASK, mover="Oliver", then="team-back")
@@ -413,7 +402,7 @@ check("3c …links=False leaves the long-page rule out: a link in an option is r
 setk(KeyError)
 
 # ================================================================ 4. the text and the docs
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 for tool in ("create", "update"):
     d = json.dumps(snap[tool], ensure_ascii=False)
     check(f"4 text: {tool} says an ask's link is a short decision page, never a long project or notes page", "A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page." in d, tool)

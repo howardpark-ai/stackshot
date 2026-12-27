@@ -159,8 +159,8 @@ Never write when, after or once in a line: a line is an action; set the wait wit
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
-reword an open step to add progress. The order of your lines is the order of the steps: a new line stands where you write it among your open lines. next="none" removes your open lines; an empty next is next not passed. A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL. A value he pastes (URL, URI, id, command) stands alone in
-backticks (a copy box); a name he clicks goes without backticks or in bold. A step for him that names a time ahead parks itself.
+reword an open step to add progress. The order of your lines is the order of the steps: a new line stands where you write it among your open lines. next="none" removes your open lines; an empty next is next not passed. A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL. A value he pastes, types or sends (URL, URI, id, name, message, command) stands alone in
+backticks (a copy box), one with spaces right after that word; a name he clicks goes without backticks or in bold. A step for him that names a time ahead parks itself.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,
@@ -193,11 +193,10 @@ work-in-hand state.
 ## text STEP_FORM lead trail
 step (update only; create sets no step): a ONE-LINE summary of what the person whose step it is does, for an item that
 is his step, at most {{STATE_LINE_MAX}} characters. It points at his Next lines and never holds a command: every shell
-command he runs goes in a next line that starts `{{OWNER}}:`, in backticks (or a ``` block), with words that say what to
-do and what a good result looks like, on that line or on a `{{OWNER}}:` line before it (further lines may each hold one
-command whole; commands with no words on any open step of his are refused), {{P_PLACE_STEP}}A
+command he runs goes in a next line that starts `{{OWNER}}:`, inside the line of the step that runs it (in backticks), with words that say what to do and what a good result looks like; a line that is only a
+command is refused, {{P_PLACE_STEP}}A
 step that carries a command (a backticked span that reads as a shell command, a `! ` line, a ```
-block) is refused, and the refusal says to put the command in a next line that starts `{{OWNER}}:` (a step stored with
+block) is refused, and the refusal says to put the command inside the next line, starting `{{OWNER}}:`, of the step that runs it (a step stored with
 a command before keeps the older checks on a write that leaves it alone{{P_OLD}}). A button or menu label is not a
 command: put it in bold or quotes, not backticks ("Make a copy", **Sort by date**). A bare command
 with a flag, path or quoted argument, written outside backticks or a fence after a run cue or a place phrase
@@ -205,7 +204,7 @@ with a flag, path or quoted argument, written outside backticks or a fence after
 box{{P_BARE}}. A write that leaves an item for him to move (him as mover, in his step, or with his decision in needs)
 is refused when its description adds a numbered line (`1.`, `2)`) or a `! ` line outside a fenced block: the
 description is the background, never steps. A write that leaves an item in your-step for him is refused, in one line
-naming the field, when the description holds a shell command (move it to a next line that starts `{{OWNER}}:`; a
+naming the field, when the description holds a shell command (move it inside the next line, starting `{{OWNER}}:`, of the step that runs it; a
 description write is judged only on the commands it adds or changes, and a fence there counts only when tagged sh,
 bash, shell, powershell, pwsh or console, and each command line of a tagged fence is judged; an untagged fence holds
 pasted output), or when the step points elsewhere ("see the description", "see below", or a phrase of

@@ -23,23 +23,13 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
     tests/run-suite balance       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="balance-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
 toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, home=True)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "team-rev", "gamma-main", "gamma-maint", "team-new", "side-main", "side-back")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -110,7 +100,7 @@ from stackshot.audit import hand_idle as HI, silence as SL, agent_state as _AS
 from stackshot.waits import stall as ST, handoff as HO
 from stackshot.model import queued as Q, last_activity as LA
 from stackshot.tools import next_report as NR
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
@@ -123,7 +113,7 @@ _cfg.CFG["audit"]["pattern_review"] = "off"
 _cfg.CFG["audit"]["mode"] = "script"
 sent = []                                                          # every notice the server was asked to send: (items, recipient's id, text, tag)
 def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-telling.tell_woken = fake_tell
+_env.notices(fake_tell)
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
 fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
 panes = {}; dead = {}                                              # a name -> its pane's registry status; a name -> why it has no pane
@@ -217,10 +207,9 @@ for label, val in (("false", False), ("the string true", "true"), ("1", 1), ("ye
     check(f"1 {label} leaves it off (only a TOML true leaves it on)", HI.balance_enabled() is False and tick() == [] and mover_of(1) == "home-peer")
 on()
 check("1 a TOML true switches it on", HI.balance_enabled() is True)
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 check("1 a read-only standby copy moves nothing", tick() == [] and mover_of(1) == "home-peer" and sent == [])
-_ro.is_read_only = ro
+_ro._reload_for_test(False)
 def minutes_of(v):
     _cfg.CFG["audit"]["balance_minutes"] = v
     try: return HI.balance_minutes()
@@ -733,10 +722,10 @@ def raising_handoff_tell(gid, owner, note, tag="wake", result=None):
     if tag == "handoff": raise OSError("push gone")
     return fake_tell(gid, owner, note, tag, result)
 def probe_send_fails():
-    queue_setup(n_queued=2); real = telling.tell_woken; telling.tell_woken = raising_handoff_tell
+    queue_setup(n_queued=2); restore_tell = _env.notices(raising_handoff_tell)
     try:
         with _Err() as e: got = tick()
-    finally: telling.tell_woken = real
+    finally: restore_tell()
     return got == ["a2", "a3"] and mover_of(2) == "team-back" and mover_of(3) == "team-aux" and len(told("balance")) == 1 and "sending after the move failed" in e.text
 rule("13 a failed send of the new builder's notice (after the save) does not lose the bookkeeping: the move counts, the next item sees the new load (+1 rule), and the former mover is still told", probe_send_fails,
      [(HI, "mark_balanced", lambda meta, now, frm, to: meta.__setitem__("balance", {"at": now + 1, "from": frm, "to": to, "count": 1}))])
@@ -745,10 +734,10 @@ def probe_send_fails_cap():
     for i in range(1, 6): put(i, act=15, **ho("home-peer", 12))
     for n in ("team-back", "team-aux", "other-back", "lone-back"): panes[n] = "idle"
     real_b = audit_ticks_svc._balance_builders; audit_ticks_svc._balance_builders = lambda project: ["team-back", "team-aux", "other-back", "lone-back"]
-    real = telling.tell_woken; telling.tell_woken = raising_handoff_tell
+    restore_tell = _env.notices(raising_handoff_tell)
     try:
         with _Err(): got = tick()
-    finally: telling.tell_woken = real; audit_ticks_svc._balance_builders = real_b
+    finally: restore_tell(); audit_ticks_svc._balance_builders = real_b
     return len(got) == 3
 rule("13 …and the cap of three per pass still holds", probe_send_fails_cap, [(HI, "mark_balanced", lambda meta, now, frm, to: meta.__setitem__("balance", {"at": now + 1, "from": frm, "to": to, "count": 1}))])
 

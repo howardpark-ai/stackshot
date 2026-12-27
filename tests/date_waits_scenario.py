@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite date_waits  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_until():
@@ -32,17 +32,9 @@ holds that every reader takes it, and that an item without one reads as it alway
     sys.path.insert(0, STACK)
 
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml      # never the host's session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1                 # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "home/.claude/sessions").mkdir(parents=True)                                           # an isolated HOME
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True, prefixes=True, require_marks=False, rulebook=False, home=True)
     for d in ("store/a", "brain/projects", "fleet/a", "state", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "marsh-builder", "quill-agent", "home-other"), 1)}
@@ -67,7 +59,7 @@ holds that every reader takes it, and that an item without one reads as it alway
     from stackshot.service import wakes as wakes_svc, watching as watching_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
-    from stackshot.service import gates, telling
+    from stackshot.service import gates
     from stackshot.web.ui import render as UR
 
     H = 3600.0; DAY = 86400.0
@@ -160,8 +152,8 @@ holds that every reader takes it, and that an item without one reads as it alway
     UO = item(until=day(-1))["metadata"]; UF = item(until=day(2))["metadata"]; UT = item(until=at(2, "09:30"))["metadata"]
     check("stored_kind: an until-only item reads time; a stored kind stands; none is none", WK.stored_kind(UF) == "time" and WK.stored_kind({"wait_kind": "relay", "until": day(2)}) == "relay" and WK.stored_kind({}) == "" and WK.stored_kind({"wake": day(2)}) == "")
     check("time_epoch / backstop_epoch / next_moment: the until, by the minute when it has one", WK.time_epoch(UT) == ep(at(2, "09:30")) and WK.backstop_epoch(UT) == ep(at(2, "09:30")) and WK.next_moment(UT) == ep(at(2, "09:30")) and WK.time_epoch(UF) == ep(day(2)))
-    check("time_epoch: the until wins over a wake, and a verifying item's end date is only the fallback", WK.time_epoch({"until": day(3), "wake": day(1)}) == ep(day(3)) and WK.time_epoch({"state": "verifying", "end": day(2)}) == W.due_epoch(day(2))
-          and WK.time_epoch({"state": "verifying", "end": day(2), "until": day(5)}) == ep(day(5)))
+    check("time_epoch: the until wins over a wake, and an old end date is no date to it", WK.time_epoch({"until": day(3), "wake": day(1)}) == ep(day(3))
+          and WK.time_epoch({"state": "verifying", "end": day(2), "until": day(5)}) == ep(day(5)) and WK.time_epoch({"state": "verifying", "end": day(2)}) is None)
     check("can_end / watches: an until-only wait can be ended and is watched", WK.can_end(UF) and WK.watches({"status": "open", "metadata": UF}) and not WK.watches({"status": "completed", "metadata": UF}) and not WK.watches({"status": "open", "metadata": {"needs": [BACK]}}))
     check("due: an until-only wait is due as time once its minute has passed, not before", WK.due({"metadata": UO}, now) == "time" and WK.due({"metadata": UF}, now) == "" and WK.due({"metadata": UT}, ep(at(2, "09:30")) - 1) == "" and WK.due({"metadata": UT}, ep(at(2, "09:30"))) == "time")
     check("due: a turn that failed is left alone for the backoff, and next_moment says when it is looked at again", WK.due({"metadata": {**UO, "watch": {"failed_at": now - 60}}}, now) == ""
@@ -260,9 +252,9 @@ holds that every reader takes it, and that an item without one reads as it alway
     # ---- 6. the server's own paths: the write refusal, clear_wait, a close, the wake sweep, the recycle release, the arrival text (a store of fixture items)
     import logging
     logging.disable(logging.INFO)
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     def sitem(i, status="open", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": status, "updated": now - 10 * DAY,
                                                           "state_updated": now - 10 * DAY, "confirmed": now - 10 * DAY, "metadata": {"owner": U["home-owner"], "project": "projects/quill", "next": f"{BACK}: do it", **meta}}))
@@ -306,8 +298,6 @@ holds that every reader takes it, and that an item without one reads as it alway
     check("held_only_for_recycle (both renderers): a hold that stands on an until is not released by a recycle, as one that stands on a wake is not",
           all(not mod_.held_only_for_recycle(hu, []) and not mod_.held_only_for_recycle(hw, []) and mod_.held_only_for_recycle(hn, []) and not mod_.held_only_for_recycle(hn, ["a9"]) for mod_ in (RR, UR)))
     check("recycle_svc._held_only_for_recycle: the same through the server, from the files", not recycle_svc._held_only_for_recycle(hu) and recycle_svc._held_only_for_recycle(hn))
-    vf = lambda **kw: {"status": "open", "metadata": {"state": "verifying", "end": day(2), "needs": [BACK], "project": "projects/quill", **kw}}
-    check("waits_on_end (both renderers): a verifying item waits on its end date only when it stores no until", all(mod_.waits_on_end(vf()) and not mod_.waits_on_end(vf(until=day(3))) for mod_ in (RR, UR)))
 
     # the wake park reads an until as the wake
     w4 = sitem(914, until=day(3), needs=[BACK], mover=BACK)
@@ -361,17 +351,9 @@ which is alive: the wait wins ...", and the advice it gave (a bare hold=true wit
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
     tmp = _scratch.mkdtemp(prefix="untilwrite-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     (T / "home/.claude/sessions").mkdir(parents=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, require_marks=False, home=True)
     for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -407,7 +389,7 @@ which is alive: the wait wins ...", and the advice it gave (a bare hold=true wit
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import update as _wt_update
-    _web_publish._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     BACK = "team-back"
     def bupd(i, **kw):
@@ -475,16 +457,9 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="waitingtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the wake and the waiting rule, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about the wake and the waiting rule, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone"), 1)}
     _midnight.wait_out("Asia/Dubai")      # a local midnight inside the run would move the "today" and "tomorrow" the checks read: start on the far side of one that is close
@@ -539,17 +514,15 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
     from stackshot.audit import audit as _audit_mod
-    from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    real_tell = telling.tell_woken
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
     def wk(offset):                                     # a wake as a session writes it, minute resolution, in the instance timezone
         return time.strftime("%Y-%m-%dT%H:%M", time.gmtime(now0 + offset + ZONE_OFFSET))
 
@@ -621,16 +594,9 @@ def part_wait_reason():
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="waitingtest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the wake and the waiting rule, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about the wake and the waiting rule, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, require_marks=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone"), 1)}
     _midnight.wait_out("Asia/Dubai")      # a local midnight inside the run would move the "today" and "tomorrow" the checks read: start on the far side of one that is close
@@ -685,17 +651,15 @@ def part_wait_reason():
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
     from stackshot.audit import audit as _audit_mod
-    from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    real_tell = telling.tell_woken
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
     def wk(offset):                                     # a wake as a session writes it, minute resolution, in the instance timezone
         return time.strftime("%Y-%m-%dT%H:%M", time.gmtime(now0 + offset + ZONE_OFFSET))
 

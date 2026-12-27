@@ -35,6 +35,7 @@ from stackshot.core import boards as _boards
 from stackshot.core import config as _config
 from stackshot.core import config_notes as _config_notes
 from stackshot.core import local_socket
+from stackshot.core import proc as _proc
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
@@ -225,7 +226,7 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
             canvases = any((state / "canvas").iterdir())
         except OSError as e:
             bad("[canvas] write", f"{state / 'canvas'} cannot be read ({_why(e)}), so whether it holds canvases is not known", "make the folder readable by the user that runs the board")
-    if canvases and _get(cfg, "canvas", "write") is not True:
+    if canvases and not _config.CANVAS_WRITE.read(_get(cfg, "canvas", "write"), False):
         bad("[canvas] write", f"false while {state / 'canvas'} holds canvases, so the `canvas` tool refuses to save", "set write = true")
     found = installed_units(unit_dir, config)
     for kind, _, tpl in UNITS:
@@ -380,7 +381,7 @@ def unit_enabled(unit: str) -> str | None:
     if not exe:
         return None
     try:
-        r = subprocess.run([exe, "--user", "is-enabled", unit], capture_output=True, text=True, timeout=10)
+        r = _proc.run([exe, "--user", "is-enabled", unit], text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     if "connect" in r.stderr.lower() and not r.stdout.strip():
@@ -392,7 +393,7 @@ def probe_app(config: Path, main_config: Path, origins: list[str]) -> dict[str, 
     """The board's own rules about the sala app (tools/app_probe.py), asked in a process that reads `config`: {"refused": [...], "let_in": n, "own_admin": bool} or {"skip": why}. Never raises."""
     env = {**os.environ, "STACKSHOT_CONFIG": str(config), "PYTHONPATH": str(_paths.ROOT)}
     try:
-        r = subprocess.run([sys.executable, "-m", "stackshot.tools.app_probe", str(main_config), *origins], cwd=_paths.ROOT, env=env, capture_output=True, text=True, timeout=60)
+        r = _proc.run([sys.executable, "-m", "stackshot.tools.app_probe", str(main_config), *origins], cwd=_paths.ROOT, env=env, text=True, timeout=60)
         got = json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
         return {"skip": f"the probe could not run here ({type(e).__name__})"}

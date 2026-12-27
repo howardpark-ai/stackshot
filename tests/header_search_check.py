@@ -10,7 +10,7 @@ localhost with one made-up board and two people: ada, who runs it and has the ap
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="header-search-check-"); T = pathlib.Path(tmp)
 NAME = "northwind"
@@ -82,9 +82,9 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _ui.PREFIX = "/" + NAME
 with _writes.ITEM_LOCK:
     _writes.save("a1", _svcstore._load("a1"))

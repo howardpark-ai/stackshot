@@ -41,6 +41,8 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro      # on a read-only standby copy the index lives in memory only (no file, no directory in the state dir)
 from stackshot.model import title_label as _tl      # the leading tag an older title carries is not indexed or shown (title_label.py)
 from stackshot.model import actor_names as _actors      # a session actor never opens a line of next in a result
+from stackshot.core.text import one_line
+from stackshot.model.item import meta_of
 
 SCHEMA = 3                   # a change to the tables or to what is indexed bumps it (2: an item's title is indexed without the leading tag an older title carries; 3: an item's title holds every form of its id, board#N and <board name>#N): the next start drops the index and builds it again
 MIN_CHARS = 2                # a query shorter than this finds nothing
@@ -215,7 +217,7 @@ def _id_words(gid: str, names: tuple[str, ...] | None = None, prefix: str | None
 
 def item_fields(r: dict[str, Any]) -> list[Any]:
     """The texts of an item's record that its body is made of, in order: goal, description, outcome, next, ask (those that hold something)."""
-    m = r.get("metadata") or {}
+    m = meta_of(r)
     return [x for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), _actors.text(m.get("next")), m.get("ask")) if x and str(x).strip()]
 
 
@@ -228,7 +230,7 @@ def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any
     try:                                                              # the file as it is now, not the Board's copy (a first build outlives the Board it started with)
         with open(r["_path"], encoding="utf-8") as f:
             cur = json.load(f)
-        r = {**r, "subject": cur.get("subject"), "description": cur.get("description"), "metadata": cur.get("metadata") or {}, "status": cur.get("status") or r.get("status")}
+        r = {**r, "subject": cur.get("subject"), "description": cur.get("description"), "metadata": meta_of(cur), "status": cur.get("status") or r.get("status")}
     except (OSError, ValueError, KeyError):
         pass
     body = "\n".join(_clean(x, CAP["item"]) for x in item_fields(r))
@@ -568,7 +570,7 @@ def query(q: str, limit: int = LIMIT) -> dict[str, list[dict[str, Any]]]:
     """The results by kind, best first: [{"key", "sub", "ts", "snip", "more"}]; `snip` holds \\x02 and \\x03 round each match. A query under MIN_CHARS characters, or
     with no word in it, finds nothing. At most `limit` per kind; the first row of a kind that has more carries more=True."""
     out: dict[str, list[dict[str, Any]]] = {k: [] for k in KINDS}
-    q = " ".join(str(q or "").split())
+    q = one_line(q)
     ts_ = terms(q)
     if len(q) < MIN_CHARS or not ts_:
         return out
@@ -622,16 +624,22 @@ def _holds(title: str, body: str, ws: list[str]) -> bool:
     return all(w in t or w in b for w in ws)
 
 
-def find(ws: list[str]) -> list[dict[str, Any]]:
+def find(ws: list[str], held: str | None = None) -> list[dict[str, Any]]:
     """Every row that holds every unit (see `words`), all kinds, in no order: [{"kind", "key", "sub", "ts", "rowid"}]. `ts` is the index's own (an event's time; 0.0 for the other kinds,
-    whose time the page reads from the board). No snippet is made here: `snippets` makes the excerpts of the few rows a page shows."""
+    whose time the page reads from the board). No snippet is made here: `snippets` makes the excerpts of the few rows a page shows.
+    `held`: the address or name of a viewer who does not run the instance (member_scope.restricted), None for one who does. For them a session row has no machine and is not matched by it."""
     out: list[dict[str, Any]] = []
     if not ws:
         return out
     with _LOCK:
         con = _con()
         for kind in KINDS:
-            rows = [(i, k, s, t) for i, k, s, t, ti, bo in con.execute("select rowid, key, sub, ts, title, body from doc where kind=?", (kind,)).fetchall() if _holds(ti, bo, ws)]
+            docs = con.execute("select rowid, key, sub, ts, title, body from doc where kind=?", (kind,)).fetchall()
+            if kind == "session" and held is not None:      # a session row's `sub` is its machine, and its body opens with it
+                if any(d[2] for d in docs):
+                    print(f"search: machine names withheld from {held!r}", file=sys.stderr, flush=True)
+                docs = [(i, k, "", t, ti, str(bo or "").removeprefix(str(s or "")).strip()) for i, k, s, t, ti, bo in docs]
+            rows = [(i, k, s, t) for i, k, s, t, ti, bo in docs if _holds(ti, bo, ws)]
             out += [{"kind": kind, "key": k, "sub": s, "ts": float(t or 0.0), "rowid": i} for i, k, s, t in rows]
     return out
 

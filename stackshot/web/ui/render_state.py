@@ -2,10 +2,8 @@
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. This module imports render_text and never render.py."""
 import contextlib, os, datetime, re
 from stackshot.web.i18n import t as _t
-from stackshot.core import filecache as _filecache
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
-from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import fleet as _fleet   # whether a machine has a name (machine_columns)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -18,16 +16,18 @@ from stackshot.model import ref_links as _reflinks   # the reference links of a 
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
 from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
-from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui import under
-from stackshot.web.render import mockup_hit   # the one rule for what counts as a mockup link (render.py): server.py's write gate uses it too
+from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN,   # the ask line, its options
+                                        _watcher_ask, mockup_hit, options_of, parse_ask)   # and the mockup rule (model/ask_shape.py): server.py's write gate uses them too
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from pathlib import Path
 from stackshot.web.ui.render_text import age_words, esc
 from stackshot.service import translate as _translate
 from stackshot.web.ui import item_words as _iw
+from stackshot.model.schema import NEEDS_KINDS
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)
@@ -63,14 +63,6 @@ def receiver_state(v):
     """A receiver's status as (word, class): ("healthy ✓", "ok"), ("unreachable ✗", "warn") or ("error ✗", "bad")."""
     if v.get("ok"): return _t("js.rcv.ok"), "ok"
     return (_t("js.rcv.warn"), "warn") if re.search(_NET_ERR, str(v.get("error") or ""), re.I) else (_t("js.rcv.bad"), "bad")
-def load_dir(d, test=False, skip_status=""):
-    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it. `skip_status`: items of that status are left out too."""
-    out = {}
-    for p, t in _filecache.read_json_dir(d, skip_status):     # parsed once per written file; each call gets its own dicts, which the Board writes into
-        if not isinstance(t, dict) or "id" not in t: continue      # not a task file
-        if not test and _cstore.is_test(t): continue
-        t["_path"] = p; out[str(t.get("id"))] = t
-    return out
 def num(r):
     try: return int(r["id"])
     except Exception: return 0
@@ -82,11 +74,10 @@ def sort_key(r):  # due date first (dated before undated), then machine, then id
 def needs_of(r):
     """An item's needs as the list it is since an earlier change (decision, external and session names); a stored word (the form before) reads
     as a one-entry list. The one place here that knows the field's two shapes."""
-    v = (r.get("metadata") or {}).get("needs")
+    v = meta_of(r).get("needs")
     if isinstance(v, list): return [str(x).strip() for x in v if str(x).strip()]
     v = str(v or "").strip()
     return [v] if v else []
-NEEDS_KINDS = ("decision", "external")
 def needs_sessions(r): return [x for x in needs_of(r) if x.lower() not in NEEDS_KINDS]
 def needs_kind(r):
     """The lane: "call" when needs holds decision, else "relay" when it holds external (or, in the old one-word form, any other
@@ -94,7 +85,7 @@ def needs_kind(r):
     ns = [x.lower() for x in needs_of(r)]
     if not ns: return ""
     if "decision" in ns: return "call"
-    if "external" in ns or isinstance((r.get("metadata") or {}).get("needs"), str): return "relay"
+    if "external" in ns or isinstance(meta_of(r).get("needs"), str): return "relay"
     return ""
 def shown_ref(x):
     """A stored session reference (a permanent id, an old name, a transcript id) as the page names it: the registry's current name, else as stored."""
@@ -105,19 +96,14 @@ def same_ref(a, b):
     return t if t is not None else a == b
 def after_of(r):
     """The items an item waits on (metadata.after): ids, in the stored order."""
-    v = (r.get("metadata") or {}).get("after")
+    v = meta_of(r).get("after")
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else []
 def state_words(r):
     """"state: doing" for an open item that stores a state; "" for a closed one and for one that stores none (states.py)."""
     return _states.words(r, after_open)
 def observers_of(r):
-    v = (r.get("metadata") or {}).get("observers")
+    v = meta_of(r).get("observers")
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else []
-def answers_of(r):
-    """The owner's answers on an item (metadata.answers): [{ts, kind: decision | comment | step-reply (his note on a step), choice?, text?, via, …}],
-    in the stored order; a comment the owner wrote on the item's GitHub issue has via "github" with its url and comment_id."""
-    v = (r.get("metadata") or {}).get("answers")
-    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 def after_open(r):
     """The items in `after` still open, as the Board sets them on each row (`_after`); [] for a version without it."""
     return list(r.get("_after") or [])
@@ -131,10 +117,6 @@ def n_apart(rs):
     """(the rows that are not verifying, how many are): a project's or the board's open count, and its verifying count beside it."""
     rest = [r for r in rs if not is_verifying(r)]
     return rest, len(rs) - len(rest)
-def waits_on_end(r):
-    """A verifying item whose wait is its end date (no wake of its own): held until then, like a parked item."""
-    m = r.get("metadata") or {}
-    return is_verifying(r) and not _wt.wake_value(m) and bool(m.get("end"))
 def anchor(r): return f"task-{r['L']}-{r['id']}"
 def is_held(r):
     """On hold: parked, out of the queue; drawn as a kind of on agent, never your call or on others. A
@@ -147,7 +129,7 @@ def is_held(r):
     its stored flag says; it is in the owner's queue (the server's _is_held, the same rule; its update drops such a flag). A
     wake an item still carries with no hold and no until (a hand-off's backstop, or one stored before until) is no wait and leaves it in its lane."""
     st = str(r.get("status") or "")
-    m = r.get("metadata") or {}
+    m = meta_of(r)
     return (st == "on_hold" and needs_kind(r) != "call") or _wt.is_parked(r)        # the retired status on_hold here; the hold flag and a wait on a date alone (an until with no kind, or the kind time) are waiting.is_parked, the one definition
 def _when_of(v):
     v = str(v or "").strip().replace(" ", "T")
@@ -158,12 +140,12 @@ def _when_of(v):
 def wake_of(r):
     """An item's wake (on hold: when it is released; not on hold: a hand-off's backstop): a date ("YYYY-MM-DD", start of that day), a datetime in the instance timezone ("YYYY-MM-DDTHH:MM", the owner
     "until friday evening"), or None. Board.when() draws either: "Fri Mar 6th" or "Fri Mar 6th 12:00"."""
-    md = r.get("metadata") or {}
+    md = meta_of(r)
     return _when_of(str(md.get("until") or "").strip() or str(md.get("wake", "")).strip())      # a stored `until` first, else the wake
 def wait_date_of(r):
     """The date an item's wait ends on as History compares it between two versions: its wake as above, else the date the old fields give for its kind (a relay's ask_by), so that rewriting a stored wait as
     `until` (the data migration) reads as no change of date."""
-    md = r.get("metadata") or {}
+    md = meta_of(r)
     if not _wt.stored_until(md) and str(md.get("ask_by") or "").strip():
         return _when_of(_wt.until_of(md)) or wake_of(r)        # old fields with both dates: the one date they give for the kind, as the rewrite stores it
     return wake_of(r) or _when_of(_wt.until_of(md))
@@ -187,7 +169,7 @@ def hold_whys(r, item_anchors, after_words=""):
 HOLD_AT_MAX = 4102444800                          # 2100-01-01: a hold's time beyond it is a malformed value, not a moment
 def hold_set_of(r):
     """Who set a hold and when (metadata.hold_set {at: epoch, by: a session's name}, written by the server when a hold is set); {} for a hold stored before the record."""
-    v = (r.get("metadata") or {}).get("hold_set")
+    v = meta_of(r).get("hold_set")
     return v if isinstance(v, dict) else {}
 def hold_at(r):
     """When a hold was set, epoch seconds; 0.0 when there is no record or its value is malformed (never an error)."""
@@ -205,7 +187,7 @@ def new_holds(rows, now, hours=24):
     """The items on hold whose hold was set in the last `hours` hours (`now` a datetime), newest first, for the briefings: the
     board.md head, the brief shown at the start of a session and the `brief` tool's head. A hold with no record (set before it) never counts as new."""
     cut = now.timestamp() - hours * 3600
-    out = [r for r in rows if r.get("status") == "open" and is_held(r) and hold_at(r) >= cut > 0]
+    out = [r for r in rows if is_open(r) and is_held(r) and hold_at(r) >= cut > 0]
     return sorted(out, key=lambda r: -hold_at(r))
 def provision_lag(now) -> list[tuple[str, bool]]:
     """The boxes whose stackshot puller reports a VERSION behind this checkout's, as (hostname, online), sorted (the owner,
@@ -274,7 +256,7 @@ def waits_recycle(r):
     """The item waits for the panes to be recycled: a truthy metadata.recycle, which the
     server's update tool sets. Set = true, 1, or the strings "true" / "yes" / "1" (any case); anything else (false, 0, "",
     "no", absent) is not. The one place here that knows the field."""
-    v = (r.get("metadata") or {}).get("recycle")
+    v = meta_of(r).get("recycle")
     if isinstance(v, bool): return v
     if isinstance(v, (int, float)): return v == 1
     return isinstance(v, str) and v.strip().lower() in ("true", "yes", "1")
@@ -283,14 +265,14 @@ def held_only_for_recycle(r, open_after):
     after (`open_after`: the ids in its `after` still open, as the caller knows them; the server reads the files, the Board its
     rows). An anchor-scoped hold always carries a backstop wake (the rule in the server's update), so the wake test covers
     it. The one definition: the server's _recycled releases such a hold with the recycle, and recycle_due() counts the item."""
-    m = r.get("metadata") or {}
-    return r.get("status") == "open" and bool(m.get("hold")) and not _wt.wake_value(m) and not open_after
+    m = meta_of(r)
+    return is_open(r) and bool(m.get("hold")) and not _wt.wake_value(m) and not open_after
 def recycle_due(r, open_after):
     """The item is one a pane recycle would serve now, as far as the item itself says: open, flagged
     (waits_recycle), and either not on hold or on hold for the recycle alone (held_only_for_recycle). Both the server's
     recycle-wanted (the fleet tool's watchdog, which adds its per-machine filters) and the board's "Pane recycle pending" line use it,
     so the two never disagree about which items wait."""
-    if r.get("status") != "open" or not waits_recycle(r): return False
+    if not is_open(r) or not waits_recycle(r): return False
     return not is_held(r) or held_only_for_recycle(r, open_after)
 _LANE_KINDS = {"call": _ui.YOUR_MOVE, "relay": _ui.WAITING, "": _ui.AGENT}      # needs_kind → the lists' state kind, for an item with no stored state
 _STATE_KINDS = {"doing": _ui.AGENT, "your-call": _ui.YOUR_MOVE, "your-step": _ui.YOUR_MOVE,
@@ -303,54 +285,16 @@ def list_word(state, kind=None):
     k = _STATE_KINDS.get(state) if isinstance(state, str) else None
     k = k or _LANE_KINDS.get(kind)
     return _ui.word(k) if k else ""
-# The ask line: what a needs=decision item asks of him, in one line of four
-# labelled parts in this order, separated by " · " (space, U+00B7, space). The shape lives here, importable; the server validates
-# through parse_ask. The By part is free text by design: the rulebook's date form ("Thu Mar 12th") or "no date".
-ASK_MAX = 240
-ASK_RE = re.compile(r"Decide: (?P<decide>\S.*?) · Recommend: (?P<recommend>\S.*?) · Stakes: (?P<stakes>\S.*?) · By: (?P<by>\S.*)")
-ASK_FORM = "Decide: … · Recommend: … · Stakes: … · By: …"
-def parse_ask(text):
-    """An ask line → {"decide", "recommend", "stakes", "by"}; None when it is misshaped (a part missing or out of order, a
-    separator other than " · "), longer than ASK_MAX characters, or holds a line break. Surrounding spaces are not counted."""
-    t = str(text or "")
-    if any(c in t for c in "\r\n\v\f\x85\u2028\u2029"): return None   # one line: a break anywhere, even a trailing one, is refused
-    t = t.strip()
-    if not t or len(t) > ASK_MAX: return None
-    m = ASK_RE.fullmatch(t)
-    return {k: v.strip() for k, v in m.groupdict().items()} if m else None
-# The options (the board shows them in a well-readable form for every item with choices):
-# metadata.options on an item that asks him to
-# pick, a list of OPTIONS_MIN to OPTIONS_MAX entries {label, line, recommended}, exactly one recommended (a relay or "stop waiting?" question the server writes itself marks none: only the owner knows whether the news came). The server validates
-# (service/wait_gates.py `_gate_options`); the renderer draws what options_of returns, so a hand-edited list that broke the shape draws nothing.
-OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX = 2, 6, 40, 160
-def _watcher_ask(r):
-    """Is this item's question one the waits' watchers wrote (a relay or "stop waiting?" ask)? Those alone may carry no recommended option."""
-    m = r.get("metadata") or {}
-    return _watchers.asked_of(m) != ""
-def options_of(r, raw=False):
-    """An item's options → [{"label", "line", "recommended"}], [] when it has none or they are misshaped. The labels are as the card shows them: with three or more options whose labels all open
-    with their own place's letter, that letter is dropped (option_labels.strip_letters; the badge draws it). `raw=True` gives the labels as stored. Nothing is written."""
-    v = (r.get("metadata") or {}).get("options")
-    if not isinstance(v, list) or not OPTIONS_MIN <= len(v) <= OPTIONS_MAX: return []
-    out = []
-    for o in v:
-        if not isinstance(o, dict) or not str(o.get("label") or "").strip() or not str(o.get("line") or "").strip(): return []
-        out.append({"label": str(o["label"]).strip(), "line": str(o["line"]).strip(), "recommended": o.get("recommended") is True})
-    n = sum(o["recommended"] for o in out)
-    if n != 1 and not (n == 0 and _watcher_ask(r)): return []
-    if not raw:
-        for o, label in zip(out, _ol.strip_letters([o["label"] for o in out])): o["label"] = label
-    return out
 def answers_of(r):
     """The owner's answers from the board as stored (metadata.answers), oldest first; [] when none or misshaped."""
-    v = (r.get("metadata") or {}).get("answers")
+    v = meta_of(r).get("answers")
     return [a for a in v if isinstance(a, dict)] if isinstance(v, list) else []
 def open_options(r, viewer=None):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
     keeps them in its History, on the line where the decision left the needs. The consent step's answers (model/consent_step.py) are the asked member's own, not an open decision: they come only for the
     `viewer` it asks (the signed-in member the page or frame is drawn for; "" on a board of one member), never for none (`get`, the client payload, the brief)."""
-    if r.get("status") == "completed": return []
+    if is_completed(r): return []
     if needs_kind(r) == "call": return options_of(r)
     return _cwords.options(_cstep.asking(r.get("metadata"))) if viewer is not None and _cstep.asks(r.get("metadata"), viewer) else []
 YESNO_OPTIONS = ({"label": "Yes", "line": "Answer yes.", "recommended": True}, {"label": "No", "line": "Answer no.", "recommended": False})
@@ -359,7 +303,7 @@ def yesno_options(r):
     choices with the box beside them. [] for any other item: one with stored options shows only those (never Yes/No, Approve or
     Decline added to them; nor to a hand-edited list that broke the shape), and so does one that asks no decision or is closed. The server takes the same two labels on the same test
     (`_answer` of service/answer.py), so an answer to an ask that has since gained options, or left the decision, reads as stale."""
-    if r.get("status") == "completed" or "decision" not in [x.lower() for x in needs_of(r)] or (r.get("metadata") or {}).get("options"): return []
+    if is_completed(r) or "decision" not in [x.lower() for x in needs_of(r)] or meta_of(r).get("options"): return []
     return [dict(o) for o in YESNO_OPTIONS]
 def option_lines(r):
     """The options as plain lines, "label (recommended): line", for a tool reply or a tooltip."""
@@ -379,35 +323,35 @@ _FRESH_KEY = {"call": "call_days", "": "agent_days", "relay": "external_days"}
 def freshness(r, now):
     """("fresh" | "stale" | "held", age in seconds) of an item; computed only, never sent. age = now − confirmed_at(r)
     (the wake pass moves state_updated but never `confirmed`, so a woken item reads stale until its owner refreshes it). An
-    item on hold, or after an open item, and a verifying item that waits on its end date, is "held", never stale: it is held
-    until its own wake, its blocker's close or its end date (waiting.py); a completed one is never stale. Otherwise stale once
+    item on hold, or after an open item, is "held", never stale: it is held
+    until its own wake or its blocker's close (waiting.py); a completed one is never stale. Otherwise stale once
     the age reaches its lane's limit ([freshness] call_days for your call, agent_days for on agent, external_days for on others;
     config.freshness_days). now = an aware datetime or epoch seconds."""
     t = now.timestamp() if isinstance(now, datetime.datetime) else float(now)
     age = max(0.0, t - confirmed_at(r))
-    if is_parked(r) or waits_on_end(r):     # held until its own wake, its blocker's close or its end date: no stale mark
+    if is_parked(r):     # held until its own wake or its blocker's close: no stale mark
         return "held", age
-    if r.get("status") == "completed": return "fresh", age
-    days = _cfg.freshness_days()[_FRESH_KEY[needs_kind({"metadata": r.get("metadata") or {}})]]
+    if is_completed(r): return "fresh", age
+    days = _cfg.freshness_days()[_FRESH_KEY[needs_kind({"metadata": meta_of(r)})]]
     return ("stale" if age >= days * 86400 else "fresh"), age
 def ask_of(r):
     """An item's ask line as stored (metadata.ask, stripped), "" when it has none."""
-    return str((r.get("metadata") or {}).get("ask") or "").strip()
+    return str(meta_of(r).get("ask") or "").strip()
 def open_ask(r, viewer=None):
     """The ask line while it is an open question, as open_options for the options: an open item that still needs his
     decision (an item whose decision had left its needs still showed its ask on its page and in
     get, and read as waiting on him). "" otherwise; the stored line stays (a decision put back brings it back), and the item
     page's History names it on the line where the decision left the needs. The consent step's question (model/consent_step.py) is no open decision but the asked member's own, drawn from its record in their language:
     it comes only for the `viewer` it asks (open_options), never for none."""
-    if r.get("status") == "completed": return ""
+    if is_completed(r): return ""
     if needs_kind(r) == "call": return ask_of(r)
     c = _cstep.asking(r.get("metadata")) if viewer is not None and _cstep.asks(r.get("metadata"), viewer) else None      # a waiting item cannot hold a decision
     return _cwords.ask_line(c) if c else ""
 def mockup_url(r):
     """The first mockup link (a claude.ai artifact page or a /mockup/<n> page) of an open decision item, looked for in the ask, then the options, then the description, then next; "" when it names
     none or is no open decision."""
-    if r.get("status") == "completed" or needs_kind(r) != "call": return ""
-    m = r.get("metadata") or {}
+    if is_completed(r) or needs_kind(r) != "call": return ""
+    m = meta_of(r)
     opts = " ".join(f'{o.get("label") or ""} {o.get("line") or ""}' for o in (m.get("options") or []) if isinstance(o, dict))
     for text in (ask_of(r), opts, str(r.get("description") or ""), str(m.get("next") or "")):
         hit = mockup_hit(text)
@@ -416,7 +360,7 @@ def mockup_url(r):
 def ref_links(r):
     """The reference links of an open decision (metadata.links, model/ref_links.py) as the one row of chips drawn beside its question, "" when it has none or is no open decision. Every place the ask is
     drawn (the home row, the item page, the brief) calls this and nothing else, so the links sit in one place in one style and never inside the draft. Each chip is an outside link (a new tab); label and url are escaped."""
-    if r.get("status") == "completed" or needs_kind(r) != "call": return ""
+    if is_completed(r) or needs_kind(r) != "call": return ""
     ls = _reflinks.of(r.get("metadata"))
     own = _cfield.current(r.get("metadata"))
     if own: ls = [x for x in ls if (_cfield.first_link(x["url"]) or ("", 0))[1] != own]      # a link to the item's own canvas is the canvas line (canvas_line) already: drawn once
@@ -510,6 +454,6 @@ def outcome_ui(oc):
 def outcome_of(r):
     """How a completed item ended: (outcome, reason, superseded_by), or ("", "", "") for an open item or one closed before
     the close carried them (no backfill)."""
-    if r.get("status") != "completed": return "", "", ""
-    m = r.get("metadata") or {}
+    if not is_completed(r): return "", "", ""
+    m = meta_of(r)
     return str(m.get("outcome") or ""), str(m.get("reason") or ""), str(m.get("superseded_by") or "")

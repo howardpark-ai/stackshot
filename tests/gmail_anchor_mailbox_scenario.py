@@ -41,20 +41,12 @@
     tests/run-suite gmail_anchor_mailbox        → exit 0 / 1"""
 import json, logging, os, pathlib, queue, re, sys, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="gmail-mbx-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^gmail_names = \{\}', 'gmail_names = { work = "Ada@Example.test", home = "bo@example.test" }', toml); assert n == 1   # a label, an address in another case
 toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1      # a Gmail anchor is an account read: only a personal board's owner adds one
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"))
 os.environ.pop("ANCHOR_HUB_ALLOW_SELF", None)
 for d in ("store/a", "fleet/a", "brain/projects", "transcripts/-scratch-t"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -143,7 +135,7 @@ AT, AT2 = "gmail:q:from:pat@example.test", "gmail:q:from:pat@example.test subjec
 OR1, OR2, OR3 = "gmail:q:from:(zed OR pat)", "gmail:q@home:from:zed OR subject:quarterly", "gmail:q:from:zed OR from:amy"      # the grammar: OR, a key group, no match
 AND1, GRP = "gmail:q@work:from:pat AND subject:quarterly", "gmail:q:(from:zed OR from:pat) AND (subject:budget OR subject:numbers)"
 STOREDBAD = "gmail:q:subject:quarterly(x"      # stored before the grammar, which refuses it: the old matcher reads it, and it matches nothing here
-h = core.Hub(); h.status["receivers"] = {}; h.triggers = FastQ()
+h = core.Hub(); h.status["receivers"] = {}; h.triggers["google"] = FastQ()
 h.bindings = {a: {"sess"} for a in (UN, W, H, WH, GONE, WGONE, OTHER, EMPTY, AT, AT2, OR1, OR2, OR3, AND1, GRP, STOREDBAD)}
 events = []
 h.event = lambda anchor, summ, kind="slack": events.append((anchor, summ["text"]))
@@ -154,7 +146,7 @@ def _stop_after_health(*a, **k):
     try: return _health(*a, **k)
     finally: h.stopping.set()      # the pass that reads the mailboxes ends with the health report: one pass
 h.health = _stop_after_health
-for em in (ADA, BO, CY): h.triggers.put(("gmail", em))
+for em in (ADA, BO, CY): h.trigger("gmail", em)
 loop()
 heard = lambda anchor: sorted(t for a, t in events if a == anchor)
 check("reader: an anchor scoped to work hears the mail in work and not the same mail in home", heard(W) == [ADA], events)
@@ -208,7 +200,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import text as _wt_text
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 def anchors(**kw): return _wt_anchors._anchors("projects/alpha", who="you@example.com", **kw)
 def stored(): return [e["url"] for e in json.loads((T / "store/anchors.json").read_text()).get("projects/alpha", [])]
@@ -514,12 +506,12 @@ def run_paged(cap, size):
     try:
         pathlib.Path(core.ENVF).write_text(f"GMAIL_ACCOUNTS={ADA}\n")
         pg = accts[ADA] = Paged(ADA, size); gw.HISTORY_PAGES = cap; gw.HEALTH = 10 ** 12
-        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers = FastQ(); hp.bindings = {UN: {"sess"}}
+        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers["google"] = FastQ(); hp.bindings = {UN: {"sess"}}
         got = []; hp.event = lambda anchor, summ, kind="slack": got.append(summ["text"]); pg.stop = hp.stopping.set
         n = len(caught); gw.run(hp)
         lp = next(t for t in caught[n:] if t.__name__ == "loop")
-        hp.triggers.put(("gmail", ADA)); lp()
-        return got, pg.calls, hp.savers["google"]()[ADA]["hist"], not hp.triggers.empty()
+        hp.trigger("gmail", ADA); lp()
+        return got, pg.calls, hp.savers["google"]()[ADA]["hist"], not hp.triggers["google"].empty()
     finally:
         pathlib.Path(core.ENVF).write_text(env0); accts[ADA], gw.HISTORY_PAGES, gw.HEALTH = acct0, cap0, hl0
         pathlib.Path(core.STATUS).write_text(saved_status)
@@ -548,12 +540,12 @@ def run_fake(make, bindings, total=None, saved=None, saved_all=None, peek=None, 
         pathlib.Path(core.ENVF).write_text(f"GMAIL_ACCOUNTS={ADA}\n")
         pg = accts[ADA] = make(); gw.HEALTH = 10 ** 12
         for k, v in consts.items(): setattr(gw, k, v)
-        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers = FastQ(); hp.bindings = {k: {"sess"} for k in bindings}
-        if queue_of: hp.triggers = queue_of(hp)
+        hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers["google"] = FastQ(); hp.bindings = {k: {"sess"} for k in bindings}
+        if queue_of: hp.triggers["google"] = queue_of(hp)
         if push is not None: hp.push = push      # what the push channels say per kind and mailbox (mode push: Google tells the hub of new inbox mail)
         if saved is not None: hp.saved = {"google": {ADA: saved}}
         if saved_all is not None: hp.saved = {"google": saved_all}
-        got = []; pg.stop = hp.stopping.set; pg.poke = lambda: hp.triggers.put(("gmail", ADA))
+        got = []; pg.stop = hp.stopping.set; pg.poke = lambda: hp.trigger("gmail", ADA)
         def heard_(anchor, summ, kind="slack"):
             got.append((anchor, summ["text"]))
             if total is not None and len(got) >= total: hp.stopping.set()      # everything expected is heard: the pass in hand ends the run
@@ -561,8 +553,8 @@ def run_fake(make, bindings, total=None, saved=None, saved_all=None, peek=None, 
         n = len(caught); gw.run(hp)
         if peek is not None: peek.append(hp.savers["google"]()[ADA])
         lp = next(t for t in caught[n:] if t.__name__ == "loop")
-        hp.triggers.put(poll); lp()
-        return got, pg, hp.savers["google"]()[ADA], not hp.triggers.empty()
+        hp.triggers["google"].put(poll); lp()
+        return got, pg, hp.savers["google"]()[ADA], not hp.triggers["google"].empty()
     finally:
         pathlib.Path(core.ENVF).write_text(env0); accts[ADA] = acct0
         for k, v in old.items():

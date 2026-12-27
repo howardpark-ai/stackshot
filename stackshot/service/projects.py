@@ -15,7 +15,6 @@ import datetime as dt
 import json
 import logging
 import os
-import subprocess
 import sys
 import threading
 from typing import Any
@@ -25,6 +24,7 @@ from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import interp as _interp
+from stackshot.core import proc as _proc
 from stackshot.fleet import clients as _clients
 from stackshot.projects import brains as _brains
 from stackshot.projects import project_archive as _archive
@@ -375,8 +375,8 @@ def _agent_name_elsewhere(key: str, names: list[str]) -> str:
         if len(held) != 1 or not held[0][0].config:
             return ""
         b = held[0][0]
-        r = subprocess.run(_interp.resilient([sys.executable, "-m", "stackshot.service.projects", "agent-name", held[0][1], ",".join(names)]), capture_output=True, text=True,
-                           timeout=AS_BOARD_TIMEOUT, cwd=str(_paths.ROOT), env={**os.environ, "STACKSHOT_CONFIG": b.config})
+        r = _proc.run(_interp.resilient([sys.executable, "-m", "stackshot.service.projects", "agent-name", held[0][1], ",".join(names)]), text=True,
+                      timeout=AS_BOARD_TIMEOUT, cwd=str(_paths.ROOT), env={**os.environ, "STACKSHOT_CONFIG": b.config})
         d = json.loads(r.stdout) if r.returncode == 0 else None
         if not isinstance(d, dict) or not isinstance(d.get("results"), list) or d.get("key") != held[0][1]:
             raise RuntimeError(((r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or [""])[-1] or f"exit {r.returncode}")[:160])
@@ -508,7 +508,7 @@ def follow_session_rename(old: str, new: str) -> None:
     """The registry saw a session renamed `old` → `new` (fleet/clients.py, ON_RENAME): each project record that lists `old` as an agent and does not list `new` has the entry moved by the
     one verb `post project-agent-rename` runs (project_verbs.agent_rename: the entry, the keeper mark, the board's fields, the page's lines), so there is one implementation. A project that lists
     `new` already keeps today's alias and is left as it is; a name another project holds, a refusal or a failing write is one log line and changes nothing more, and the registry's rename stands.
-    Run again with the same pair it finds `old` listed nowhere and does nothing."""
+    An agent no project lists, named only in the board's fields (front, back, …), has those fields and the sub-page marks moved (project_verbs.board_agent_rename), the items' contacts follow, and so do the sub-pages' `agent:` lines (board_agent_pages). Run again with the same pair it finds `old` listed nowhere and does nothing."""
     try:
         old, new = str(old or "").strip(), str(new or "").strip()
         if not (_verbs.NAME_RE.fullmatch(old) and _verbs.NAME_RE.fullmatch(new)) or old.casefold() == new.casefold():
@@ -519,11 +519,26 @@ def follow_session_rename(old: str, new: str) -> None:
             status, out = _rename_run(lambda pid=pid: _rename_target(pid, old, new, "session-rename", session=True))
             if status != 200:
                 log.warning("rename %s → %s: the entry on %s was not moved (%s: %s)", old, new, pid, status, str((out or {}).get("error") or out)[:200])
+        _follow_board_rename(old, new)
     except Exception as e:  # noqa: BLE001
         log.warning("rename %s → %s: the project entries were not moved (%s: %s)", old, new, type(e).__name__, e)
 
 
+def _follow_board_rename(old: str, new: str) -> None:
+    """The step of follow_session_rename for an agent that is named only in the board's fields; every other rename writes nothing here."""
+    with _PROJECT_LOCK:
+        res = _verbs.board_agent_rename(old, new, by="session-rename")
+    if res.get("warning"):
+        log.warning("rename %s → %s: %s", old, new, res["warning"])
+    if res["board"]:
+        _projects_sync_safe(force=True)
+        _contacts._contact_after_agent((200, {}), "rename", old, new)
+        for why in _verbs.board_agent_pages(old, new, io=_page_io())[1]:
+            log.warning("rename %s → %s: a sub-page's agent: line was not moved: %s", old, new, why)
+
+
 _clients.ON_RENAME.append(follow_session_rename)
+_clients.ON_UNFOLLOWED.append(_verbs.board_forget_ids)
 
 
 def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

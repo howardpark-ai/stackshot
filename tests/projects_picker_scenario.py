@@ -31,18 +31,12 @@ and that its key opens no rename, retire, mandate, For you or color call for a m
 import contextlib, io, json, os, re, shutil, socket, sys, pathlib, tempfile, logging, time, datetime
 BID_A = 9157
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _form_pass
+import _scratch, _instance, _stored_roles, _form_pass, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="pickertest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), gbrain=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's sala store (session links off)
+_env.write(tmp, toml, prefixes=True)
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
 NAMES = ("home-sparrow", "home-sparrow-main", "home-sparrow-docs", "home-outsider", "ops-tool", "home-fresh", "home-mand", "home-mand-main")
@@ -110,7 +104,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.projects import project_registry as _projects_registry
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
 def idfile(): return json.loads((T / "store/project-record.json").read_text())
 def pj(): return json.loads((T / "state/projects.json").read_text())
@@ -1623,6 +1617,33 @@ check("project_archive.verdict (a project with no record entry): never staffed, 
       ARC.verdict("---\nagents:\n  a-main: x\n---\n", 0, ["a1"])[0] == "never" and ARC.verdict("---\ntitle: t\n---\n", 0, [])[0] == "never" and ARC.verdict("---\ntitle: t\n---\n", 1, ["a1"], need_map=False)[0] == "staffed"
       and ARC.verdict("---\ntitle: t\n---\n", 0, [], need_map=False)[0] == "archive" and ARC.verdict("---\ntitle: t\n---\n", 0, ["a1"], need_map=False)[0] == "wait")
 check("archive: (end) only the project whose sub-page still holds an open item is waiting", wait_keys() == {"projects/arc-hub"}, wait_keys())
+
+# which item files the archive check counts, and which it parses
+from stackshot.core import filecache as _fc, store as _cs
+def pin(n, status="open", **meta): item_file(n).write_text(json.dumps({"id": str(n), "subject": "pin-marker", "status": status, "metadata": {"project": "projects/pin-read", **meta}}))
+def counted(): return ARC.open_items_by_key(["projects/pin-read"], {})["projects/pin-read"]
+pin(970); pin(971, status="on_hold"); pin(972, status="completed"); pin(973, test=True)
+item_file(974).write_text("{"); item_file(975).write_text("[1]"); (T / "store/a/.976.json").write_text(item_file(970).read_text())
+check("archive: the count takes open and old-form held items; a completed, test, unreadable, non-object or hidden file is none", counted() == ["a970", "a971"], counted())
+pin(977)
+check("archive: an item written since the last count is in the next one", counted() == ["a970", "a971", "a977"], counted())
+fresh_ns, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next count is warm
+counted()
+parsed, loads = [], json.loads
+def counting(s, *a, **kw):
+    if "pin-marker" in str(s): parsed.append(s)
+    return loads(s, *a, **kw)
+json.loads = counting
+try: warm = counted()
+finally: json.loads, _fc.FRESH_NS = loads, fresh_ns
+check("archive: a warm count with an open item parses no unchanged file", warm == ["a970", "a971", "a977"] and not parsed, (warm, len(parsed)))
+read_items = _cs.read_items
+_cs.read_items = lambda *a, **kw: {} if kw.get("cached", True) else read_items(*a, **kw)
+try: confirmed = counted()
+finally: _cs.read_items = read_items
+check("archive: an empty answer from the kept parses is not taken: the files are read again", confirmed == ["a970", "a971", "a977"], confirmed)
+for f in (970, 971, 972, 973, 974, 975, 977): item_file(f).unlink()
+(T / "store/a/.976.json").unlink()
 
 # the dry-run tool: projects the rule covers that nothing archived
 import importlib.util as _ilu, io as _io, contextlib as _ctx

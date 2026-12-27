@@ -19,30 +19,23 @@ his Done checks all of them, and the step field is a one-line summary (step_scen
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="checklisttest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 
 
 def write_toml():
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                      (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, person=True)   # never the host's sala store (session links off)
 
 
 write_toml()
 (T / "github.token").write_text("test-token\n")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 OWNER = "00000000-0000-4000-8000-000000000001"
 AGENT = "00000000-0000-4000-8000-000000000002"
@@ -104,10 +97,10 @@ from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 def refused(name, f, *want, i=None):
     was = rd(i) if i is not None else None
     try:
@@ -150,7 +143,10 @@ check("the readers of next read the open lines: the home row's first step, the h
 g1 = _get_tool._fmt({**rd(1), "gid": "a1"})
 check("get lists the checklist once a step is done: every step with its position, status, who and when",
       re.search(r"checklist:\n1\. \[done · home-here · [^\]]+\] home-agent: build the thing\n2\. \[open\] home-agent: test it\n3\. \[open\] Oliver: In PowerShell run `ssh -t box-a 'ls'`\n4\. \[open\] home-agent: tell the keeper", g1) is not None, g1[g1.find("next:"):])
-check("get shows no checklist while every step is open", "checklist:" not in _get_tool._fmt({**rd(2), "gid": "a2"}))
+g2 = _get_tool._fmt({**rd(2), "gid": "a2"})
+check("get lists the numbered checklist while every step is still open: the numbers done=[n], dropped=[n] and reword={n:} take",
+      re.search(r"checklist:\n1\. \[open\] home-agent: build the thing\n2\. \[open\] home-agent: test it\n3\. \[open\] Oliver: [^\n]+\n4\. \[open\] home-agent: tell the keeper", g2) is not None, g2[g2.find("next:"):])
+check("the brief keeps the checklist for an item with a marked step only", "checklist:" not in _get_tool._fmt({**rd(2), "gid": "a2"}, brief=True) and "checklist:" in _get_tool._fmt({**rd(1), "gid": "a1"}, brief=True))
 snap()
 
 # ---- 3. done by exact text, by a JSON string and by a digits string; dropped
@@ -822,6 +818,9 @@ _W7, _W9 = f"home-agent: wait for {_BD}7 to close", f"home-agent: wait for {_BD}
 _ra, _rd = _wait_loop.waits_on(_W7), _wait_loop.waits_on(_W9)
 _r142 = _wait_loop.reads({"status": "open", "metadata": mt(142) | {"steps": [op(_W9), op(_W7), op(PB_), op(PC_)], "next": "\n".join([_W7, PB_, PC_, _W9])}})
 check("wait_loop.reads: the ids the open steps wait on come in the order of their lines (7 first), not of the slots (9 first)", len(_ra) == 1 and len(_rd) == 1 and _r142[1] == (*_ra, *_rd), (_r142, _ra, _rd))
+
+aitem(93, [op(A_), op(B_), op(C_)], [C_, A_, B_])
+check("all steps open and written in another order than they were made: get lists them as next does, each under its own number", cl_of(93) == [f"3 open {C_}", f"1 open {A_}", f"2 open {B_}"], cl_of(93))
 
 # ---- 14h. step= beside plain lines of his in next adds its summary step too (by design); dropped=[n] removes it and it is not made again
 P1_, P2_ = "Oliver: p1 gather the papers", "Oliver: p2 visit the office"

@@ -55,7 +55,8 @@ def rss_kib(pid):
 def _board_patches():
     from stackshot.web.auth import signin as _signin
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    import _env
+    _env.sign_in("google")
 
 
 # ---------------------------------------------------------------- modes this file has when it is started by itself (the board process under test, the client of the 90 MiB runs)
@@ -78,7 +79,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--client":
     print(json.dumps({"status": r.status_code, "body": r.text[:300], "seconds": time.monotonic() - t0}))
     sys.exit(0)
 
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="app-root-calls-"); T = pathlib.Path(tmp)
 KEY = secrets.token_hex(24)
@@ -155,7 +156,7 @@ class Up(http.server.BaseHTTPRequestHandler):
             return self._verify()
         n = int(self.headers.get("content-length") or 0)
         h, got, head = hashlib.sha256(), 0, b""
-        rec = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "n": 0, "sha": "", "done": False}
+        rec = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "n": 0, "sha": "", "done": False, "forwarded": self.headers.get_all("x-forwarded-for", [])}
         seen.append(rec)
         while got < n:
             part = self.rfile.read(min(1 << 20, n - got))
@@ -194,18 +195,13 @@ KEYF.write_text(KEY + "\n", encoding="utf-8"); os.chmod(KEYF, 0o600)
 
 # ---------------------------------------------------------------- the board's config: two members (ada runs the board), the sign-in on (ui_open false); the tables come from CFG, and from a file for the board process
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+toml = _env.write(tmp, toml)
 (T / "perf.toml").write_text(toml + f'\n[sessions_proxy]\nurl = "https://127.0.0.1:{PORT}"\nhost = "{NAME}"\nkey_file = "{KEYF}"\n\n[sala_app]\n', encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
@@ -312,6 +308,10 @@ for path, body in CALLS:
     check(f"{path}: the board's own Origin is accepted", st == 200 and len(got) == 1 and "origin" not in got[0]["headers"], (st, bd[:80]))
     st, hs, bd, got, ver = call("POST", path, None, body=body, headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))
     check(f"{path}: the board's own sign-in proves the owner too (sala is not asked)", st == 200 and len(got) == 1 and got[0]["headers"].get("x-forwarded-user") == ADA and not ver, (st, ver))
+# the listener is told where the call came from: the connection's address, never what the caller wrote
+for path, body in CALLS + [("/sessions/api/upload", ZIP)]:
+    st, hs, bd, got, _ = call("POST", path, CK_OWNER, body=body, headers=(ORIGIN, ("x-forwarded-for", "198.51.100.1"), ("x-forwarded-for", "198.51.100.2")))
+    check(f"{path}: the caller's address is the forwarded-for, a forged one does not go on", st == 200 and len(got) == 1 and got[0]["forwarded"] == ["203.0.113.9"], (st, got and got[0].get("forwarded")))
 st, hs, bd, got, _ = call("POST", "/api/call-record", CK_OWNER, body=b"not a zip at all", headers=())
 check("the listener's own 415 for a file that is no zip comes back as it is", st == 415 and len(got) == 1, (st, bd))
 
@@ -374,13 +374,13 @@ n = len(seen)
 bad = [(p, call("POST", p, CK_OWNER, body=b)[0]) for p, b in CALLS]
 check("with no [sala_app] table both root calls are a 404 and nothing is sent", all(s_ == 404 for _, s_ in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = {"max_body_bytes": CAP}
-_orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     n = len(seen)
     r = [call("POST", p, CK_OWNER, body=b)[0] for p, b in CALLS] + [call("POST", "/sessions/api/upload", CK_OWNER, headers=(ORIGIN,), body=b"x")[0]]
     check("a POST on a standby copy is 503 and not sent (the two calls and the upload)", r == [503, 503, 503] and len(seen) == n, (r, len(seen) - n))
 finally:
-    _ro.is_read_only = _orig_ro
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- the page's upload
 _cfg.CFG["sala_app"] = {"max_body_bytes": 4_000_000}

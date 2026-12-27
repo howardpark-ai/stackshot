@@ -18,22 +18,16 @@
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, textwrap, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="bgwant-"); T = pathlib.Path(tmp)
 EXAMPLE = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 example_section = re.search(r"(?ms)^\[background_agent\].*?^(?=\[)", EXAMPLE).group(0)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml, n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert n == 1      # never the host's fleet store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^ui_open = true', 'ui_open = false'),
                  (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^require_marks = true', 'require_marks = false'),
                  (r'(?m)^enabled = false(?=\s+# false: no want)', 'enabled = true')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat      # the instance under test has the switch on (a child process reads this file); the example's own default is checked in part 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)   # never the host's fleet store
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects", "cli"): (T / d).mkdir(parents=True)
 (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
@@ -81,8 +75,6 @@ U = {n: "%08x-0000-4000-8000-%012x" % (i, i) for i, n in enumerate(NAMES, 1)}
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -100,7 +92,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import messaging as _messaging, telling, background_want as bw, handoff as handoff_svc
 from stackshot.projects import projects as _prj
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); pushes = _env.push_log(T)
 _web_page_debts._owing_note = lambda debtor: ""
 handoff_svc.CLI_SESSIONS = T / "cli"
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}

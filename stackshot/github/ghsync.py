@@ -1,60 +1,9 @@
-"""ghsync.py — the board's GitHub mirror, slimmed by an earlier change.
+"""ghsync.py — the board's GitHub mirror.
 
-The local store stays the working copy the board renders from and the queue reads; GitHub Issues in [github] issues_repo is the
-mirror and gives the items their numbers. Every item write goes through the server, which calls on_change() after the file is saved;
-nothing here is on the write path. The hook puts one job in a queue on disk (<state>/github/queue/) when something the issue carries
-changed, and a worker drains it in order, paced well under GitHub's limits (one write every [github] min_interval_seconds, at most
-hourly_budget an hour). A GitHub outage leaves the jobs where they are and the worker tries again later; a refusal moves the job to
-failed/ with the reason.
-
-What an issue carries (the store's files are pushed to a repository
-by publish.py and are the backup, and the mirror is write-mostly): the item's subject (the title), open or closed
-(with the close reason), and its description (the body: the marker below, the description, for a closed item with an outcome text an "## Outcome" section holding it, one footer line linking the item's page).
-Nothing else is on GitHub any more: no history comments, no labels (`on hold` included), no typed issue fields (owner, needs, project,
-priority, due, wake), no blocked-by links, and no Next, Ask, Options, Draft or property line in the body. The History on the item
-page is the store's git (render.Board.item_log), never the issue. A change to a field the issue does not carry makes no job and so no call
-(mirrored(), on_change). What older versions wrote stays on GitHub as it is: nothing is deleted or cleaned up.
-
-Nothing is sent unless [github] sync = true (the default is false: a deploy of this module changes nothing live). The
-id switch, [github] issue_ids, is a second switch: with it on a new item's id is its issue number, kept as <letter><n> in
-the store (`g7` under g/7.json) and shown as (shown()); norm() reads board#N, #7 and g7 as that id. The
-map (<store>/github.json) holds each item's issue number and each migrated item's old id as an alias (resolve()).
-
-migrate() is the move itself (a one-time migration; ghmigrate.py is its CLI): the open items, in id order, become
-issues #1 onward, the files move to the issue letter, and the old ids stay as aliases. A second run creates nothing: the map, and the
-marker each issue body carries (marker()), say what exists. It posts no history comment any more.
-
-Phase 2 prep: with issue_ids on, a create during a GitHub outage is
-not refused: the item takes a local id under [github] local_letter (l1, l2, …; the counter `local_last` lives in the map and
-no number is reused), its create job waits in the queue, and when GitHub answers the worker creates the issue and re-keys the
-item to its number (rekey(): the same move as the migration, the old id kept as an alias, the `after` lists that named it
-rewritten) and tells the server through on_rekey, which tells the item's mover.
-
-A temporary id is written for a person as board-tmp-<machine>#<n> (the preface is the machine name instead of "board"; <machine> is [instance] machine, default
-"local"), so that it is never taken for an issue number; its page is /items/board-tmp-<machine>-<n>
-(href_id()). The store keeps l<n>; norm() reads both written forms as that id, and l<n> itself is always accepted.
-
-Phase 3, the inbound half: the owner's own comments on an issue reach the item and its sessions, kept
-for an emergency. The reader (comments_loop(), a thread beside the worker's) polls the repo's comments every [github] poll_seconds
-(default 60: one GET an hour per minute, far under GitHub's 5,000; a webhook would need a public path through the access proxy and a
-secret) with `since` at its cursor. A comment is a member's when its user is that member's `[[members]] github` login (the first member's falls back to [github] owner_login, then to the login the
-mirror's token belongs to, GET /user; the server writes with the owner's own account) and its body carries no `[author: …]`
-header (is_owner_comment()): the header is what told the mirror's old comments from his. The issue number maps to the item
-through the map (item_of_issue()), and the server's hook (on_comment) records the comment on the item (metadata.answers, via github)
-and tells its mover and the sessions in its needs. The cursor and the ids delivered live in <state>/github/comments.json
-(comments_state()): a restart delivers nothing twice, an edit of a delivered comment is not a new one, and the first run starts at
-"now", so the history before the deploy is never delivered. Reading only: a comment clears no needs, changes no status and owes no
-page. The reader keeps no copy of the comments (it did until an earlier change, for a History drawn from the issue).
-
-One capped queue: the host has one GitHub token and 5,000 REST calls an hour on it, so
-(1) the updates of an issue that already exists wait [github] merge_seconds (300) in the queue, counted from the oldest, and go out together
-as one PATCH of the issue (the fingerprint skip already made it one); a create and a close or reopening go at once, taking whatever waits
-for the same issue with them (drain, _merge_group, _merge_due); the window is read off the jobs' own timestamps, which live on disk, so a restart
-loses none; (2) every call of the server's clients is in the host's one hourly ledger (ghbudget.py, a locked file under <state>/github that
-anchor-hub shares for its `gh api` reads): writes under [github] hourly_budget (250), counted reads under read_budget (1500), a 304 never.
-
-The body form (BODY_FORM, 3 since an earlier change) says which body an issue was last written with; resync_bodies() can bring every stale issue up once on the
-background lane, but runs by itself only with [github] backfill_bodies on (default off): an issue takes the slim body the next time it changes.
+The local store stays the working copy; GitHub Issues in [github] issues_repo is a mostly write-only mirror that gives the items
+their numbers. Nothing is sent unless [github] sync = true (default false), and ids are issue numbers only with [github] issue_ids
+on. What an issue carries, the queue and its limits, temporary ids, the migration and the inbound comment reader:
+docs/github-mirror.md.
 """
 from __future__ import annotations
 
@@ -86,6 +35,7 @@ from stackshot.model import option_labels as _ol  # noqa: E402  — the letter a
 from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby copy makes no GitHub write
 from stackshot.core import ghbudget as _gb   # noqa: E402  — the hourly ledger of GitHub calls shared with the other readers of the host's token
 from stackshot.core import xlock as _xlock   # noqa: E402  — the item lock: one per name, so XLock("item") is the lock the service layer takes (this module is below it and does not import it)
+from stackshot.core import atomic as _atomic
 
 API_DEFAULT = "https://api.github.com"
 MAP_NAME = "github.json"            # in the store, committed with it by the publisher
@@ -315,8 +265,7 @@ def save_map(m: dict[str, Any], store: Path | None = None) -> None:
     p = (store or store_dir()) / MAP_NAME
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(m, ensure_ascii=False, indent=1, sort_keys=True) + "\n", tmp=tmp)
     with _MAP_LOCK:
         _MAP_CACHE.update(path=None, mtime=None, map=None)
 
@@ -659,8 +608,7 @@ def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = Non
                 p = _cfg.state("github", RATE_NAME)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                tmp.write_text(json.dumps(_RATE["last"]) + "\n", encoding="utf-8")
-                os.replace(tmp, p)
+                _atomic.write_text(p, json.dumps(_RATE["last"]) + "\n", tmp=tmp)
         if low:
             reset_at = time.strftime("%H:%M", time.gmtime(rec["reset"]))
             (say or (lambda m: print(m, file=sys.stderr, flush=True)))(
@@ -1076,12 +1024,7 @@ def write_atomic(p: Path, text: str) -> None:
     A write that fails leaves the old file as it was and no temp file behind."""
     _ro.guard("write " + str(p))
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, p)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    _atomic.write_text(p, text, tmp=tmp, unlink_on_error=True)
 
 
 def _job_text(job: dict[str, Any]) -> str:
@@ -1104,8 +1047,7 @@ def enqueue(job: dict[str, Any], background: bool = False) -> Path:
         lead = BACKGROUND if background else FIRST if job.get("kind") == "created" and is_local(str(job.get("gid") or "")) else ""
         p = d / f"{lead}{time.time():017.6f}-{os.getpid()}-{_SEQ[0]:06d}.json"
     tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text(json.dumps(job, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(job, ensure_ascii=False) + "\n", tmp=tmp)
     if not background:
         _EVENT.set()
     return p
@@ -1165,8 +1107,7 @@ def resync_bodies(store: Path | None = None, say: Callable[[str], None] | None =
         queued_n += 1
     fp_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = fp_path.with_name(f".{fp_path.name}.tmp")
-    tmp.write_text(json.dumps({"form": BODY_FORM, "queued": queued_n, "at": time.time()}) + "\n", encoding="utf-8")
-    os.replace(tmp, fp_path)
+    _atomic.write_text(fp_path, json.dumps({"form": BODY_FORM, "queued": queued_n, "at": time.time()}) + "\n", tmp=tmp)
     if queued_n:
         say(f"body form {BODY_FORM}: {queued_n} issue(s) queued for a paced body rewrite")
         _EVENT.set()
@@ -1210,7 +1151,7 @@ def _synced() -> dict[str, str]:
 
 def _save_synced(d: dict[str, str]) -> None:
     p = _synced_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.tmp"); _atomic.write_text(p, json.dumps(d), tmp=tmp)
 
 
 def _fingerprint(title: str, body: str, state: str, reason: str) -> str:
@@ -1527,7 +1468,7 @@ def comments_state() -> dict[str, Any]:
 
 def _save_comments_state(d: dict[str, Any]) -> None:
     p = _comments_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp"); tmp.write_text(json.dumps(d, ensure_ascii=False) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.tmp"); _atomic.write_text(p, json.dumps(d, ensure_ascii=False) + "\n", tmp=tmp)
 
 
 def is_owner_comment(c: dict[str, Any], login: str) -> bool:
@@ -1770,7 +1711,7 @@ def _updated(it: dict[str, Any] | None) -> float:
 def _write_item(q: Path, it: dict[str, Any]) -> None:
     q.parent.mkdir(parents=True, exist_ok=True)
     tmp = q.with_name(f".{q.name}.tmp")
-    tmp.write_text(json.dumps(it, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, q)
+    _atomic.write_text(q, json.dumps(it, ensure_ascii=False, indent=1), tmp=tmp)
     _cstore.wrote()
 
 
@@ -1853,5 +1794,5 @@ def _move_anchors(store: Path, old: str, new: str) -> int:
                     e["items"] = sorted({new if g == old else g for g in e["items"]}); k += 1
         if k:
             tmp = f.with_name(f".{f.name}.tmp")
-            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, f)
+            _atomic.write_text(f, json.dumps(d, ensure_ascii=False, indent=1), tmp=tmp)
         return k

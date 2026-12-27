@@ -20,6 +20,7 @@ import json
 import os
 import re
 import socket
+import sys
 import threading
 import time
 from typing import Any
@@ -34,13 +35,12 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _store
-from stackshot.core.store import _item_files
+from stackshot.fleet import clients as _clients
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model import item_project as _ip
 from stackshot.service import pr_link as _pr_link
 from stackshot.model import model as _model
 from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
@@ -62,12 +62,15 @@ from stackshot.service import contacts as _contacts
 from stackshot.service import foryou as _fy
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import open_items as _open_items
 from stackshot.service import member_scope as _scope
+from stackshot.service import outside_reads as _outside
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
-from stackshot.service.store import _legacy_hold, _legacy_needs, _path
+from stackshot.service.store import _legacy_needs, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import meta_of
 
 
 NO_SUCH_READ = "no such read"       # what the client API answers (404) to a verb no branch of _client_get took; the route reads it to tell a verb it handled from a guess
@@ -116,6 +119,12 @@ def _archived_without_page(key: str) -> dict | None:
         return None
     return {"id": v["id"], "key": v["page"], "title": v["title"], "name": v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"], "agents": {}, "status": "archived", "retired": True,
             "listed": False, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), **(_live_on(v["page"]) if v["page"] else {"live_on": []})}
+
+
+def _no_such_read() -> str:
+    """The 404 of GET /client/{what} for a `what` that is no read: it names every read with what each takes, those the route answers itself and `outside_reads.READS` among them."""
+    forms = ("registry", "rules", "brief", "requests[?done_hours=<n>][&locale=<en|ko>]", "project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread)", "projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + ">[&q=<text>]", "agent-name?key=<project>&names=<a,b,c>", "page-ts?key=<page key or project id>", "items?key=<session>[&locale=<en|ko>]", "involved?key=<session>[&locale=<en|ko>]", "item-facts?key=<session>&ids=<id,…>", "asks-named?key=<session>&since=<epoch>", "item-record?key=<item id>", "search?q=<words>[&limit=<n>][&locale=<en|ko>]", "open-records?key=<session>", "anchors-record", "projects-record", "project-fields?key=<project>|all=1", "agent-listed?key=<name>", "roster", "answer?key=<item id>[&locale=<en|ko>]", "notice?key=<notice id>", "holds[?locale=<en|ko>]", "inbox-holds[?key=<key>]", "inbox-waiting?key=<name[,id]>", "for-you[?locale=<en|ko>]", "your-move[?locale=<en|ko>]", "test-items", "jobs[?machine=<host>]", "whoami", "owners", "config", "roles", "state-files", "consents[?member=<name>]", "decision-time", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", *_outside.READS)
+    return NO_SUCH_READ + ": " + " | ".join(forms)
 
 
 def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
@@ -207,7 +216,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     if what == "notice":                # a script reads what the router did with a notice (client.py get notice <id>): the text get(item_id=<id>) shows
         nid = _hooks().notice_asked("notice " + str(params.get("key") or "").strip())
         if not nid:
-            return 400, "text/plain", "key = a notice id: the six hex characters a message to a project returns (\"notice a1b2c3\")"
+            return 400, "text/plain", "key = a notice id: the twelve hex characters a message to a project returns (\"notice a1b2c3d4e5f6\"; six on an older notice)"
         try:
             return 200, "text/plain; charset=utf-8", _hooks().notice_report(nid)
         except ToolError as e:
@@ -241,7 +250,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | project-fields?key=<project>|all=1 | agent-listed?key=<name> | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | jobs[?machine=<host>] | whoami | config | roles | state-files"
+    return 404, "text/plain", _no_such_read()
 
 
 def _json_file(path: Any) -> Any:
@@ -273,19 +282,31 @@ def _own_roster(doc: dict) -> dict:
             "projects": {k: v for k, v in (doc.get("projects") or {}).items() if v.get("board") == doc.get("board")}, "drift": []}
 
 
+_HELD_MACHINE = ("letter", "fleet", "online", "master", "master_session")      # what of a machine.json a held caller's box mirrors: which machine, and whether it is up
+
+
+_NO_HOST = "-"      # the `host` a member's box is answered: no hostname, and not empty (the puller takes an answer that names no host for a failed read)
+
+
 def _own_fleet(fleet: dict) -> dict:
-    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them."""
+    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them. For a member who is no admin
+    of the instance, a machine that is not the one asking is its letter alone."""
+    who = _scope.CALLER.get()
+    member = _scope.held_member(who)
+    mine_letter = ((_clients.load().get("machines") or {}).get(who.removeprefix(_scope.MACHINE)) or {}).get("letter") if member and who.startswith(_scope.MACHINE) else None
     out = {}
     for letter, v in fleet.items():
         rows = _sr._Index(v["sessions"] or {})
         mine = dict(_scope.own_rows(rows))
         if not mine:
             continue
-        machine = {**(v["machine"] or {})}
+        machine = {k: x for k, x in (v["machine"] or {}).items() if k in _HELD_MACHINE}      # no CLI version, setup or update record
         for field in ("master", "master_session"):
             if machine.get(field) and not _scope.own(machine[field]):
                 machine[field] = ""
-        out[letter] = {"machine": machine, "sessions": mine}
+        if member and letter != mine_letter:
+            machine = {"letter": letter}
+        out[letter] = {"machine": machine, "sessions": {sid: {**row, "url": ""} for sid, row in mine.items()}}
     return out
 
 
@@ -330,17 +351,19 @@ def _state_files() -> tuple[int, str, str]:
     state folder. `projects` is projects.json, `fleet` is {letter: {machine, sessions}} (clients/fleet/<letter>/machine.json and sessions.json, a letter only when both read), `versions` is
     site/versions.json and `advertised_commit` the text of clients/advertised-commit; one that is not there is null (or "" for the commit), never an empty stand-in. `host` is the server's
     own hostname: the puller writes nothing on the box that carries it. roles.json is `get roles`. Read only; the machine token the route checks is the gate. A held caller
-    gets this board's own projects and sessions alone, and no `versions` (the instance's machine list, the admin's in the web panel too)."""
+    gets this board's own projects and sessions alone and no `versions` (the instance's machine list, the admin's in the web panel too). A member who is no admin of the instance gets no hostname in `host`,
+    the name and online state of the asking machine alone, and of any other machine its letter."""
     broken = set(_fleet.sessions_unreadable())
     fleet = {L: {"machine": _fleet.read(L, "machine"), "sessions": _fleet.read(L, "sessions")} for L in _fleet.letters() if L not in broken}
     held = _held()
     if held:
+        print(f"state-files: machine details withheld from {_scope.CALLER.get()!r}", file=sys.stderr, flush=True)
         fleet = _own_fleet(fleet)
     try:
         sha = _cfg.state("clients", "advertised-commit").read_text(encoding="utf-8").strip()
     except OSError:
         sha = ""
-    out = {"host": socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    out = {"host": _NO_HOST if _scope.held_member(_scope.CALLER.get()) else socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "projects": _projects_record(), "fleet": {L: v for L, v in fleet.items() if v["machine"]},
            "versions": None if held else _json_file(_cfg.state("site", "versions.json")), "advertised_commit": sha}
     return 200, "application/json", json.dumps(out, ensure_ascii=False)
@@ -528,18 +551,8 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
             r = canon[who] = frozenset({who, _anc.canonical(who, nm)})
         return r
     entries = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
-        if it.get("status") != "open":
-            continue
-        m = it.get("metadata") or {}
+    for gid, p, it in _open_items():
+        m = meta_of(it)
         try:
             e = _next_edge(m, now, soon_s)
         except Exception:  # noqa: BLE001  — a date that cannot be read drops the view at once: it is built again at the next read
@@ -581,12 +594,12 @@ def _scope_ctx() -> tuple[dict, dict, dict]:
 
 def _item_scope(it: dict[str, Any], sc: tuple[dict, dict, dict]) -> str:
     """An item's group: the scope of the board row its page rolls up to (`anchors.item_scope`, shared with the text renderer's `Board.item_scope`; the home page keeps its own copy of the rule), so it is one of the names in [project_scopes] order."""
-    return _anc.item_scope(it.get("metadata") or {}, *sc)
+    return _anc.item_scope(meta_of(it), *sc)
 
 
 def _item_row(gid: str, p: Any, it: dict[str, Any], ctx: "_agents._WaitCtx", queue: dict[str, str] | None = None, sc: tuple[dict, dict, dict] | None = None) -> dict[str, Any]:
     """An open item's row of the items list, without the asking session's `roles` and `role`. `sc` is `_scope_ctx()`, read once by the caller that builds many rows."""
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     try:
         su = float(it.get("state_updated") or 0) or None
     except (TypeError, ValueError):
@@ -595,7 +608,7 @@ def _item_row(gid: str, p: Any, it: dict[str, Any], ctx: "_agents._WaitCtx", que
         up = float(it.get("updated") or 0) or None    # any write, a filing edit too (a priority or subject edit moves only this; an ask-only write on an open item adds the decision need, a state change)
     except (TypeError, ValueError):
         up = None
-    st_, st_derived = _states.of(it, lambda i_: _item_read._after_open(i_.get("metadata") or {}))     # the item's stored state, or the one derived from its fields (not sent)
+    st_, st_derived = _states.of(it, lambda i_: _item_read._after_open(meta_of(i_)))     # the item's stored state, or the one derived from its fields (not sent)
     return {"gid": gid, "shown": _gh.shown(gid), "subject": _tl.bare(it.get("subject")), "needs": _hooks().shown_needs(_needs_of(m)),
             **({"state": st_, "state_fields": _states.carry_of(it)} if not st_derived else {}),      # only an item that stores a state carries it: the word an item reads as is not sent
             "contact": _contacts._contact_label(dict(it, gid=gid)),
@@ -621,7 +634,7 @@ def _back_on(item: dict[str, Any]) -> str | None:
     A stored date is a wall-clock day of the instance's own time zone, with or without a time of day, so its first ten characters are the day and nothing is converted. None when the item is not waiting, its wait ends on no date or
     the reading fails (the queue is not read: a queued item's wait has no date)."""
     try:
-        end = _hooks().home_end_of(_model.view(item, _item_read._model_of(item), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {})))
+        end = _hooks().home_end_of(_model.view(item, _item_read._model_of(item), after_open=lambda i_: _item_read._after_open(meta_of(i_))))
     except Exception:  # noqa: BLE001  — a reading that fails gives no day, never a failed answer
         return None
     return str(end).strip()[:10] if end else None
@@ -659,18 +672,8 @@ def _client_involved(key: str) -> tuple[int, str, str]:
     base = _inst.BOARD_URL.rstrip("/")
     sc = _scope_ctx()
     found: list[tuple[float, dict[str, Any]]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
-        if it.get("status") != "open":
-            continue
-        m = it.get("metadata") or {}
+    for gid, p, it in _open_items():
+        m = meta_of(it)
         contact = _contacts._contact_of(m, lead=True)
         observers = _observers_of(m)
         if not ((contact and is_me(contact)) or any(is_me(o) for o in observers)):
@@ -689,15 +692,10 @@ def _client_test_items() -> tuple[int, str, str]:
     """`test-items`: every item a proof or a live check made (`create` with test=true), open or closed, newest write first, as JSON: {"items": [{shown, subject, status, project, url, updated}]}. The one list that shows them: the home page, the counts, the brief, board.md, `your-move`, `items` and the audit leave them out."""
     base = _inst.BOARD_URL.rstrip("/")
     rows: list[dict[str, Any]] = []
-    for gid, p in _item_files(test=True):
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
+    for gid, it in sorted(_store.read_items(test=True, must_list=True).items(), key=lambda t: (t[0][0], int(t[0][1:]))):      # the store's order, by number: items written at one time keep it
         if not _store.is_test(it):
             continue
-        rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((it.get("metadata") or {}).get("project") or ""),
+        rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((meta_of(it)).get("project") or ""),
                      "url": _gh.item_link(base, gid) or _gh.item_path(gid), "updated": float(it.get("updated") or 0)})
     rows.sort(key=lambda r: -r["updated"])
     return 200, "application/json", json.dumps({"items": rows}, ensure_ascii=False)
@@ -735,7 +733,7 @@ def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
 def _basis_wait_of(item: dict[str, Any]) -> bool:
     """Is the open item a doing item the board lists as waiting for a wake that states its reason (dated_wait.basis_wait)? The end-of-turn board question skips it like a held one."""
     try:
-        return _dw.basis_wait(item, time.time(), lambda i_: _item_read._after_open(i_.get("metadata") or {})) is not None
+        return _dw.basis_wait(item, time.time(), lambda i_: _item_read._after_open(meta_of(i_))) is not None
     except Exception:  # noqa: BLE001
         return False
 
@@ -745,7 +743,7 @@ def _item_list(item: dict[str, Any], queue: dict[str, str] | None = None) -> str
     rule for an item it cannot place (a failed reading, or a dead one) is Agents at work (home.classify), so the field is never empty: the items sheet groups as the page does."""
     try:
         it = dict(item, gid=str(item.get("gid") or item.get("id") or ""))
-        vw = _saidwait.overlay(it, _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {})))
+        vw = _saidwait.overlay(it, _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_))))
         which = _hooks().home_list_of(_queued.overlay(vw, (_hooks().queue_map() if queue is None else queue).get(it["gid"], "")))     # a doing item with a far wake and every step dated is listed as waiting, and one queued behind its mover's other item
     except Exception:  # noqa: BLE001
         which = ""
@@ -797,7 +795,7 @@ def _client_item_facts(key: str, ids: str) -> tuple[int, str, str]:
         if not isinstance(it, dict):
             continue
         _legacy_needs(it)
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         mover = _item_mover(it)
         th_ = _then_label_raw(dict(it, gid=g))
         row = {"status": str(it.get("status") or ""), "shown": _gh.shown(g),

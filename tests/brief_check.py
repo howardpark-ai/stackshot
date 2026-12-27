@@ -16,13 +16,15 @@ board's cookie then checks that:
   - after a send the next-item button stands clear of the notice's lines, and the notice does not repeat the head's state;
   - without the script a row leads to the item's page.
 
+The checks run as PARTS (at the end of the file), side by side, each in a process of its own with its own store, server and browser.
+
     tests/run-suite brief_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     BRIEF_SHOTS=<folder> also saves screenshots there."""
-import hashlib, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
+import functools, hashlib, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
 from decimal import Decimal
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env, _parts
 tmp = _scratch.mkdtemp(prefix="briefchk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("BRIEF_SHOTS", "")
 EMAIL = "oliver@example.org"
@@ -90,12 +92,12 @@ from stackshot.web import server, board_home, uiprefs
 from stackshot.core import config as _cfg
 from stackshot.service import translate
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import answer as answer_svc, telling
+from stackshot.service import answer as answer_svc
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []
 
 
@@ -104,8 +106,7 @@ def answers(i): return [a for a in (rd(i).get("metadata") or {}).get("answers") 
 
 
 def rewrite(i, **meta):
-    """another session changes an item, and the next read of the home draws it anew"""
-    time.sleep(1.2)                          # the page's stamp counts whole seconds
+    """another session changes an item, and the next read of the home draws it anew, with a later stamp even within the same second (board_pages._stamp_past)"""
     d = rd(i); d["metadata"].update(meta); d["updated"] = d["state_updated"] = time.time()
     (T / f"store/a/{i}.json").write_text(json.dumps(d)); git("add", "-A"); git("commit", "-q", "-m", f"change a{i}")
     board_home._board_home_drop()
@@ -118,7 +119,7 @@ def check(name, cond, got=None):
 
 
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="warning", lifespan="on", ssl_certfile=str(T / "tls.crt"), ssl_keyfile=str(T / "tls.key")))
-th = threading.Thread(target=srv.run, daemon=True); th.start()
+th = threading.Thread(target=srv.run, daemon=True)      # started by the part that serves (part())
 
 
 def cookie():
@@ -178,13 +179,14 @@ def reload_wanted(pg, i):
 
 
 def poll(pg, until=None):
-    """make the page reconnect its event stream, which answers with the current state, until `until` (a JavaScript test) holds"""
-    for _ in range(5):
-        pg.wait_for_timeout(2100)                # a draw under way can finish
-        pg.evaluate("() => window.dispatchEvent(new Event('online'))")
-        if not until: return
-        try:
-            pg.wait_for_function(until, timeout=2500); return
+    """make the page reconnect its event stream, which answers with the current state; with `until` (a JavaScript test), again each second until it holds, for up to 12 s"""
+    if not until:
+        pg.evaluate("() => window.dispatchEvent(new Event('online'))"); return
+    end = time.time() + 12
+    while time.time() < end:
+        try:                                     # a draw under way when this asks answers with the state before it: asked again
+            pg.evaluate("() => window.dispatchEvent(new Event('online'))")
+            pg.wait_for_function(until, timeout=1000); return
         except Exception:  # noqa: BLE001  — the next try asks again; the caller's own wait reports a miss
             pass
 
@@ -235,6 +237,19 @@ def visible(pg, sel):
 PANEL_FORM = """() => { const f = document.querySelector('#brief form.ianswer'), b = f && f.querySelector('.abox'), c = f && f.querySelector('.astepdone > button, .alead > .aside > button, button[value=done]'), a = f && f.querySelector('.attach-btn');
     if (!f || !b || !c) return null; const x = b.getBoundingClientRect(), y = c.getBoundingClientRect(), s = getComputedStyle(f);
     return {attach: !!a, cw: f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), left: y.right <= x.left + 1, above: y.bottom <= x.top + 1} }"""
+def sc_age(pg, say):
+    """a row's age over the page's own tick, every 30 s, which the context's clock is moved on to reach"""
+    pg.clock.install(); home(pg)
+    # work under way, which no check answers: an answered row's age is no longer counted from data-ts, and its mutant runs after the checks that answer items
+    age = f"{row(12)} .ir-age[data-ts]"      # the age says what it counts, and the 30 s redraw keeps those words (an age stamp with a label must not lose it)
+    drawn = pg.eval_on_selector(age, "e => [e.textContent, e.getAttribute('data-l')]")
+    say("a row's age is drawn with the words that say what it counts, and names them for the page script", bool(drawn[1]) and re.fullmatch(r"(your move for|on agent for|in the release queue for|waiting for) \S+", drawn[0]) is not None, drawn)
+    pg.evaluate("(s) => document.querySelector(s).setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 3 * 3600 - 20))", age)
+    pg.clock.fast_forward(30000)
+    soon(pg, "(s) => /for 3h$/.test(document.querySelector(s).textContent)", age)
+    say("the redrawn age keeps its words and counts from its time", pg.eval_on_selector(age, "e => e.textContent") == drawn[0].rsplit(" for ", 1)[0] + " for 3h", pg.eval_on_selector(age, "e => e.textContent"))
+
+
 def desktop(br, errors):
     ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -244,12 +259,8 @@ def desktop(br, errors):
     got = (pg.eval_on_selector_all(".xt-pop", "l => l.length"), state(pg))
     check("a tap on a row's time opens its explanation, not the panel", got[0] == 1 and not got[1]["open"], got)
     pg.keyboard.press("Escape"); pg.mouse.move(5, 5)
-    age = f"{row(2)} .ir-age[data-ts]"      # the age says what it counts, and the 30 s redraw keeps those words (an age stamp with a label must not lose it)
-    drawn = pg.eval_on_selector(age, "e => [e.textContent, e.getAttribute('data-l')]")
-    check("a row's age is drawn with the words that say what it counts, and names them for the page script", bool(drawn[1]) and re.fullmatch(r"(your move for|on agent for|in the release queue for|waiting for) \S+", drawn[0]) is not None, drawn)
-    pg.evaluate("(s) => document.querySelector(s).setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 3 * 3600 - 20))", age)
-    pg.wait_for_function("(s) => /for 3h$/.test(document.querySelector(s).textContent)", arg=age, timeout=45000)      # the page's own tick, every 30 s
-    check("the redrawn age keeps its words and counts from its time", pg.eval_on_selector(age, "e => e.textContent") == drawn[0].rsplit(" for ", 1)[0] + " for 3h", pg.eval_on_selector(age, "e => e.textContent"))
+    said, errs, _ = play(br, sc_age); errors.extend(errs)
+    for what, holds, got in said: check(what, holds, got)
     order = pg.eval_on_selector_all("li.irow.hrow a.ir-link", "l => l.filter(a => a.getClientRects().length).map(a => a.getAttribute('href'))")
     shot(pg, "desktop-home")
     top = "(s) => document.querySelector(s).getBoundingClientRect().top"
@@ -1200,6 +1211,8 @@ MUTANTS = (
      "…and a later check reads the item, so the panel is not left waiting on the read that failed"),
     ("an older read is drawn when it lands", "if(cur!==me||me.n!==n||SENDING[me.k])return;var old", "if(cur!==me)return;var old", sc_older_read, "an older read that lands late does not put the item back"),
     ("a redraw forgets an open ?", "\ndocument.dispatchEvent(new Event('stackshot:redrawn'))}", "}", sc_redrawn_tip, "a ? left open stays open when the item is drawn anew"),
+    ("the ages are not redrawn on the page's tick", "tick();setInterval(tick,30000);", "tick();", sc_age, "the redrawn age keeps its words and counts from its time"),
+    ("the lists are not swapped for a newer draw", "function swap(o,n){", "function swap(o,n){return;", sc_row_redrawn, "the lists' refresh after a send draws the row anew, with no box and one Sent line"),
     ("a closed panel keeps its ? open", "V.innerHTML='';document.dispatchEvent(new Event('stackshot:redrawn'));", "V.innerHTML='';", sc_redrawn_tip,
      "…and one left open when the panel was left is not open when the item is opened again"),
 )
@@ -1235,11 +1248,11 @@ def scenarios(br, errors):
         for what, holds, got in said: check(what, holds, got)
 
 
-def mutants(br):
+def mutants(br, which):
     global SHOTS
     kept, SHOTS = SHOTS, None      # a patched page's screen would be saved over the real one of the same name
     try:
-        for what, old, new, scenario, target in MUTANTS:
+        for what, old, new, scenario, target in which:
             said, errs, found = play(br, scenario, (old, new))
             failed = [name for name, holds, _ in said if not holds]
             broken = [e for e in errs if "SyntaxError" in e]      # a script that does not parse would fail everything and prove nothing
@@ -1510,7 +1523,10 @@ def canvastime(br, errors):
                 pg.frame_locator("#brief iframe").locator("#cv").filter(has_text="ranword").wait_for(); ran = True
             except Exception:  # noqa: BLE001  (the check below says it)
                 ran = False
-            t2 = time.perf_counter(); pg.wait_for_timeout(2500)
+            t2 = time.perf_counter()
+            while time.perf_counter() - t2 < 10:      # the numbers are complete once every ask of the canvas's address has ended and none has followed for 700 ms
+                if asked and len(done) >= len(asked) and time.perf_counter() - max(asked[-1], done[-1]) >= 0.7: break
+                pg.wait_for_timeout(100)
             runs.append((ran, (t1 - t0) * 1000, (t2 - t0) * 1000, ((done[-1] - t0) * 1000) if done else -1, len(asked)))
             ctx.close()
         ms = lambda i: [round(r[i]) for r in runs]
@@ -1770,31 +1786,49 @@ def boxgap(br, errors):
         ctx.close()
 
 
-def run(br):
-    errors = []
+def pages(br, errors):
     boxgap(br, errors)
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    timeline(br, errors); commentimage(br, errors); sentview(br, errors); korean(br, errors)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); briefmarkup(br, errors); canvaslinked(br, errors); canvastime(br, errors)
-    check("no script error on any page", errors == [], errors)
+    timeline(br, errors); commentimage(br, errors); sentview(br, errors); korean(br, errors); noscript(br)
+    mutants(br, [m for m in MUTANTS if m[3] in WITH_PAGES])
 
 
-try:
-    for _ in range(200):
-        if srv.started: break
-        time.sleep(0.05)
-    if not srv.started: print("the test server did not start"); sys.exit(1)
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        try: br = p.chromium.launch()
-        except Exception as e:
-            print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
-        try: run(br)
-        finally: br.close()
-except Exception as e:
-    import traceback; traceback.print_exc(); fails.append(f"stopped: {type(e).__name__}")
-finally:
-    srv.should_exit = True; th.join(timeout=10)
+def other_mutants(br, errors):      # a patched page's own script errors are judged per mutant, not here
+    mutants(br, [m for m in MUTANTS if m[3] not in WITH_PAGES])
 
-print(("ok" if not fails else "FAILED") + f": brief check, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
+
+def scenarios_canvas(br, errors):
+    scenarios(br, errors); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); briefmarkup(br, errors); canvaslinked(br, errors); canvastime(br, errors)
+
+
+WITH_PAGES = (sc_age, sc_row_redrawn)      # their mutants run with the pages, which evens out the parts' lengths
+PARTS = (("pages", pages), ("mutants", other_mutants), ("scenarios", scenarios_canvas))
+
+
+def part(body):
+    """one part, from the server's start to the process's end"""
+    th.start()
+    try:
+        for _ in range(200):
+            if srv.started: break
+            time.sleep(0.05)
+        if not srv.started: print("the test server did not start"); sys.exit(1)
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            try: br = p.chromium.launch()
+            except Exception as e:
+                print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
+            try:
+                errors = []
+                body(br, errors)
+                if body is not other_mutants: check("no script error on any page", errors == [], errors)
+            finally: br.close()
+    except Exception as e:
+        import traceback; traceback.print_exc(); fails.append(f"stopped: {type(e).__name__}")
+    finally:
+        srv.should_exit = True; th.join(timeout=10)
+    print(("ok" if not fails else "FAILED") + f": brief check, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
+
+
+_parts.main(__file__, "brief_check", [(name, functools.partial(part, body), []) for name, body in PARTS], at_once=True)

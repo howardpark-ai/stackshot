@@ -20,17 +20,10 @@ Covers:
     tests/run-suite archived        → exit 0 / 1"""
 import json, os, re, sys, time, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="archivedtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, prefixes=True, require_marks=False, rulebook=False, rules=False)
 S, A, X, B = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"
 for d in ("store/a", "fleet/a", "state/s2", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
@@ -52,6 +45,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router as _router; from stackshot.router import router_live as live
+from stackshot.core import lines as _jl
 from stackshot.web.tools import get as _wt_get
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY, BKEY = "projects/alpha", "projects/beta"
@@ -63,7 +57,7 @@ def rec(key, text, kind="message", who="home-beta", **kw):
 def notice(key, nid): return next(n for n in routing.read(key) if n["id"] == nid)
 def disk(key): return [json.loads(l) for l in routing._file(key).read_text(encoding="utf-8").splitlines()]
 def rulings_on_disk(key, nid): return [d for d in disk(key) if d.get("id") == nid and "ruling" in d and "kind" not in d]
-def live_lines(): return live._router._read(live.live_path())
+def live_lines(): return _jl.records(live.live_path())
 def put_live(d): live.live_path().parent.mkdir(parents=True, exist_ok=True); open(live.live_path(), "a", encoding="utf-8").write(json.dumps(d) + "\n")
 def old_ruling(key, nid, ruling, reason, **kw): routing._append(key, {"id": nid, "ruling": ruling, "to": "", "reason": reason, "by": live.BY, "ts": time.time(), **kw})
 
@@ -81,6 +75,8 @@ ln_call = _router.call_line({"id": n_call["id"], "ruling": "archived", "target":
 ln_old = _router.call_line({"id": n_call["id"], "ruling": "held", "target": "", "reason": "unsure", "for_owner": False}, n_call, KEY, KEY, cx, "t")
 check("1d: the call's answer archived is archived, and its earlier word held is read as archived (a fallback is not made of it)", ln_call["ruling"] == "archived" and ln_old["ruling"] == "archived" and ln_old.get("source") == ln_call.get("source") and ln_old.get("rule") == ln_call.get("rule"), (ln_call, ln_old))
 
+def by_id(last): return {i: ln for (_key, i), ln in last.items()}
+
 n_img = rec(KEY, "[files: photo.png]"); n_page = rec(KEY, "keeper: the page is over budget", who="nightly-job")
 res = live.tick(now=NOW)
 r_img, r_page = notice(KEY, n_img), notice(KEY, n_page)
@@ -90,6 +86,7 @@ check("1f: …the ruling line on disk says archived and carries no next_turn mar
 l_img = [d for d in live_lines() if d.get("id") == n_img and d.get("status") == "ruled"]
 check("1g: …and live.jsonl logs it archived", len(l_img) == 1 and l_img[0]["ruling"] == "archived" and l_img[0]["rule"] == "image", l_img)
 last = live._last()
+bid = by_id(last)
 rows, quiet, pagepass = live._digest_items(KEY, NOW, last, {"sent": {}})
 check("1h: the digest lists the archived notice (main group) and the archived page-pass notice (its own group)", [r[1]["id"] for r in rows] == [n_img] and [r[1]["id"] for r in pagepass] == [n_page] and quiet == [], (rows, pagepass))
 txt = live.digest_text(KEY, rows, "main", False)
@@ -124,7 +121,8 @@ put_live({"id": o2, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "
 put_live({"id": s1, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "held", "hold": "closed", "held_for": "work-osprey-x", "reason": "held: asks nothing (closed)", "ts": NOW - 40})
 put_live({"id": s3, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "held", "hold": "page-owed", "held_for": "", "reason": "held: front agent, the page is owed (page-owed)", "ts": NOW - 30})
 last = live._last()
-check("2g: the last line of an old live.jsonl notice reads archived; one filed for an agent (held_for) reads held, and a hold with no agent filed reads archived", last[o1]["ruling"] == "archived" and last[o2]["ruling"] == "archived" and last[s1]["ruling"] == "held" and last[s3]["ruling"] == "archived", {i: last[i]["ruling"] for i in (o1, o2, s1, s3)})
+bid = by_id(last)
+check("2g: the last line of an old live.jsonl notice reads archived; one filed for an agent (held_for) reads held, and a hold with no agent filed reads archived", bid[o1]["ruling"] == "archived" and bid[o2]["ruling"] == "archived" and bid[s1]["ruling"] == "held" and bid[s3]["ruling"] == "archived", {i: bid[i]["ruling"] for i in (o1, o2, s1, s3)})
 check("2h: the trace of an old notice reads archived", live.trace(o1)["last"]["ruling"] == "archived" and live.trace(o1)["ruled"]["ruling"] == "archived" and live.trace(s1)["last"]["ruling"] == "held", (live.trace(o1), live.trace(s1)))
 rows_b, quiet_b, pagepass_b = live._digest_items(BKEY, NOW, last, {"sent": {}})
 check("2i: the digest lists the old archived ones, a front page-owed hold with no agent filed, and leaves out the one held for an agent (held_for)",
@@ -155,7 +153,7 @@ check("4b: …a word that is no ruling is refused", refused)
 
 # ---- 4c. the route tool's reply names the stored ruling
 from stackshot.web.tools import route as _wt_route
-_wt_route._publish = lambda: None
+_env.no_publish()
 h4 = rec(BKEY, "overruled by hand through the tool")
 reply = _wt_route._route(h4, "held", reason="by hand", sender="")
 check("4c: the route tool's reply says archived (the ruling as stored) when held was asked with no kind, never the word that was asked", reply.startswith(f"ruled {h4} ({BKEY}): archived") and "): held" not in reply, reply)
@@ -168,10 +166,11 @@ q2 = rec(BKEY, "a front hold with no agent filed, as an older router wrote it");
 put_live({"id": q2, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "held", "rule": "message-item", "hold": "page-owed", "held_for": "", "source": "code",
           "reason": "held: front agent, its hook cannot fetch held lines (page-owed)", "ts": NOW - 10})
 last = live._last()
+bid = by_id(last)
 rows_q, _qq, _pq = live._digest_items(BKEY, NOW, last, {"sent": {}})
 ids_q = [r[1]["id"] for r in rows_q]
-check("5a: a notice the gate told to no one reads archived in the routing log and in the live line, and the digest lists it", notice(BKEY, q1)["ruling"] == "archived" and last[q1]["ruling"] == "archived" and q1 in ids_q, (notice(BKEY, q1), last[q1], ids_q))
-check("5b: …and the same for an old line of that kind (a held with no agent filed, its reason not worded as a filed line): archived in the log, the live line and the digest", notice(BKEY, q2)["ruling"] == "archived" and last[q2]["ruling"] == "archived" and q2 in ids_q, (notice(BKEY, q2), last[q2], ids_q))
+check("5a: a notice the gate told to no one reads archived in the routing log and in the live line, and the digest lists it", notice(BKEY, q1)["ruling"] == "archived" and bid[q1]["ruling"] == "archived" and q1 in ids_q, (notice(BKEY, q1), bid[q1], ids_q))
+check("5b: …and the same for an old line of that kind (a held with no agent filed, its reason not worded as a filed line): archived in the log, the live line and the digest", notice(BKEY, q2)["ruling"] == "archived" and bid[q2]["ruling"] == "archived" and q2 in ids_q, (notice(BKEY, q2), bid[q2], ids_q))
 rep_q1, rep_q2 = _wt_get._notice_report(q1), _wt_get._notice_report(q2)
 check("5c: get and the digest say the same word for them: archived, never held for an agent's next turn", "ruling: archived" in rep_q1 and "ruling: archived" in rep_q2 and "held for an agent" not in rep_q1 + rep_q2
       and "archived by the router and not passed" in live.digest_text(BKEY, [r for r in rows_q if r[1]["id"] in (q1, q2)], "main", False), (rep_q1, rep_q2))
@@ -183,7 +182,7 @@ cb0 = routing.counts([BKEY], now=NOW + 10)
 p1 = rec(BKEY, "something unclear for the call"); old_ruling(BKEY, p1, "held", "held: the notice is unclear, kept for later")
 put_live({"id": p1, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "held", "rule": "call", "source": "call", "reason": "held: the notice is unclear, kept for later", "ts": NOW - 5})
 cp = routing.counts([BKEY], now=NOW + 10)
-check("6a: an old router-ruled held whose reason starts 'held: ' with no mark reads archived in routing.read and in the live line and its trace", notice(BKEY, p1)["ruling"] == "archived" and live._last()[p1]["ruling"] == "archived" and live.trace(p1)["last"]["ruling"] == "archived", (notice(BKEY, p1), live._last()[p1]))
+check("6a: an old router-ruled held whose reason starts 'held: ' with no mark reads archived in routing.read and in the live line and its trace", notice(BKEY, p1)["ruling"] == "archived" and by_id(live._last())[p1]["ruling"] == "archived" and live.trace(p1)["last"]["ruling"] == "archived", (notice(BKEY, p1), by_id(live._last())[p1]))
 check("6b: …in the counts (one more archived, held unchanged)", cp["archived"] == cb0["archived"] + 1 and cp["held"] == cb0["held"], (cp, cb0))
 check("6c: …and in the get tool", "ruling: archived" in _wt_get._notice_report(p1), _wt_get._notice_report(p1))
 check("6d: a hold's mark outranks its reason (held with next_turn is held whatever the reason says); with no mark only a reason worded as a filed line keeps held",
@@ -194,7 +193,7 @@ check("6d: a hold's mark outranks its reason (held with next_turn is held whatev
 mk1, mk2 = rec(BKEY, "a live line filed for an agent, reason not worded as a hold"), rec(BKEY, "a live line with a hold name but no agent filed")
 put_live({"id": mk1, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "held", "hold": "fyi", "held_for": "work-osprey-main", "reason": "router hold", "ts": NOW - 4})
 put_live({"id": mk2, "project": BKEY, "key": BKEY, "status": "ruled", "ruling": "held", "hold": "fyi", "held_for": "", "reason": "router hold", "ts": NOW - 3})
-lk = live._last()
+lk = by_id(live._last())
 check("6e: a live line names a hold only by held_for: filed for an agent reads held, the same with no agent reads archived (the reason is not read)", lk[mk1]["ruling"] == "held" and lk[mk2]["ruling"] == "archived", (lk[mk1], lk[mk2]))
 check("6f: …and so does the trace", live.trace(mk1)["last"]["ruling"] == "held" and live.trace(mk2)["last"]["ruling"] == "archived")
 

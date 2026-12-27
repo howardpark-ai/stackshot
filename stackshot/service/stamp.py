@@ -36,7 +36,8 @@ from stackshot.service import migrations as _migrations
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
-from stackshot.service.store import _legacy_hold, _legacy_needs, _path
+from stackshot.service.store import _legacy_needs, _path
+from stackshot.model.item import is_open, meta_of
 
 
 class _Publish:
@@ -67,7 +68,7 @@ def _stamp_values(gid: str, item: dict[str, Any]) -> tuple[str, str]:
     """(phase, waits_on) of an item as the board shows it now: the one reading (model.view of model.derive, so a held or dated or wait_basis doing item is waiting) worked out by model.stamp_values,
     "" = the key is absent. Both the save's stamp (_phase_stamp) and the stamp pass (_stamp_one) take it from here."""
     probe = {**item, "gid": gid}
-    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}), check=False)
+    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(meta_of(i_)), check=False)
     return _model.stamp_values(probe, shown)
 
 
@@ -81,7 +82,7 @@ def _phase_stamp(gid: str, item: dict[str, Any]) -> None:
     meta = item.get("metadata")
     if not isinstance(meta, dict):
         return
-    if item.get("status") != "open":
+    if not is_open(item):
         meta.pop("phase", None)
         meta.pop("waits_on", None)
         return
@@ -158,7 +159,7 @@ def _stamp_open(gid: str, shown: str, closed_ok: bool = False) -> tuple[Path, by
         return p, data, {}, _mig.refuse(shown, "the item file does not read")
     if not isinstance(raw, dict) or not isinstance(raw.get("metadata"), dict):
         return p, data, {}, _mig.refuse(shown, "the item has no metadata")
-    if raw.get("status") != "open" and not closed_ok:
+    if not is_open(raw) and not closed_ok:
         return p, data, raw, _mig.refuse(shown, f"closed: the item is {raw.get('status')}, and a closed item is left as it is")
     return p, data, raw, None
 
@@ -177,7 +178,6 @@ def _stamp_one(gid: str, dry: bool = False) -> dict[str, Any]:
                 return refusal
             h0 = _stamp_sha(data)
             norm = json.loads(data)
-            _legacy_hold(norm)
             _legacy_needs(norm)
             phase, waits_on = _stamp_values(gid, norm)
             before, after = _stamp_pair(raw["metadata"]), {"phase": phase or None, "waits_on": waits_on or None}

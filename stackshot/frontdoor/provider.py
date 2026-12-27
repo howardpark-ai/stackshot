@@ -1,21 +1,8 @@
-"""provider.py: the one tool set of the front door, and the routing of a call to a board or the brain.
+"""provider.py: the one tool set of the front door, and the routing of a call to a board or the brain (a FastMCP `Provider`).
 
-A FastMCP `Provider` lists the tools of the caller's own backends and hands out tools that carry each call to the backend it belongs to:
-
-  * The tool list holds every tool any of the caller's boards offers (a tool several have is listed once, as the first of them in config order gives it), plus the brain's tools when the caller is a member
-    of the brain. A call that lands on a board whose listing lacked the tool is refused (`not_on_board`) and goes to no other board. Every board
-    tool has its schema as the board gives it with one more property, `board` (optional: left out, the call goes to the caller's only board). The list
-    shows only the caller's own backends, each listed and health-checked at the time; a backend that does not answer is named in a warning to the client
-    and left out, and the list fails (`none of your boards answered ...`) only when none answers.
-  * A call names its board (`board`) or defaults to the caller's only one. The refusals are `ToolError` text a client shows as it is (REFUSALS below).
-  * A brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the config, else its name), whether
-    one brain is configured or several. Left out, the call goes to the caller's only brain; a caller on several must name one. It is not passed on to the brain.
-    A brain tool with a `board` property of its own is passed through as it is when one brain is configured, and is not offered when several are.
-  * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member alone, whatever the file says of others: with two members listed,
-    nobody reaches it (and the front door does not start with the file so at its start). Every route to a brain is `Door.brain_for(caller, requested)`; a brain that is not the caller's gets
-    the answer a name that does not exist gets, and a board of the caller's own with no brain for the caller is answered as that (`no_brain_here`), from the caller's boards and brains alone. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
-  * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
-    the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
+The behavior is in docs/front-door.md: *The one tool set*, *The refusals*, *Personal brains*, *Agent keys at the front door*. A change here keeps to it:
+the refusals are `ToolError` text a client shows as it is (REFUSALS below), every route to a brain is `Door.brain_for(caller, requested)`, and what a marked
+agent may call is an allowlist (AGENT_BRAIN_TOOLS), so a tool a brain gains later is refused.
 
 The backend of a call travels in a `ContextVar` that `DoorTool.run` sets for the length of the call; the client factory the proxy tool is built with reads it,
 so two concurrent calls of one session, or of two, never share a backend or a caller.
@@ -36,8 +23,8 @@ from fastmcp.server.providers.proxy import ProxyTool
 from mcp.shared.exceptions import MCPError
 
 from stackshot.core import access_log as _access, board_addresses as _addresses, board_names as _names
-from stackshot.core import frontdoor_identity as _ident
-from stackshot.core.frontdoor_config import Settings
+from stackshot.core import frontdoor_identity as _ident, invites as _invites
+from stackshot.core.frontdoor_config import MemberRule, Settings, agent_backends
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, NotMember, log
@@ -51,6 +38,14 @@ BOARD_PARAM = {"type": "string", "title": "Board",
                "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too. An item id written <board>#N of another of your boards wins over this on get and get_file; a write is refused."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
+
+
+# What an agent key may do in its member's personal brain: read pages, and add to or edit them. Named one by one, so a delete, a secret or stored-file read, a setting, an admin or source tool and a tool the brain gains later
+# are neither listed nor run for an agent.
+AGENT_BRAIN_TOOLS = frozenset("get_page fetch list_pages search query search_exact resolve_slugs get_tags get_links get_backlinks get_timeline traverse_graph get_write_request "
+                              "put_page edit_page append_page add_tag add_link add_timeline_entry".split())
+# The switches of those tools that take content away, write past the revision check, or read what was deleted or set aside: refused from an agent when set.
+AGENT_REFUSED_ARGS = ("force", "allow_empty", "allow_shrink", "drop_timeline", "rename_from", "include_deleted", "include_quarantined")
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
@@ -87,6 +82,11 @@ def actor_of(user: str | None) -> str:
     return f"agent:{agent[1]}" if agent else (user if user and "@" not in user else "")
 
 
+def caller_of(user: str | None) -> str | None:
+    """The caller as a log line of the front door names it: `agent:<name>` for an agent signed in by its key, else the identity as it is."""
+    return actor_of(user) if _ident.agent_of(user) else user
+
+
 def not_a_member(user: str | None) -> str:
     """The refusal of a caller who is on no backend: it names the address that signed in, and the reason where a registration refused the sign-in."""
     agent = _ident.agent_of(user)
@@ -118,6 +118,10 @@ def not_offered(tool: str) -> str:
             f"admin-scoped tools are not part of it).")
 
 
+def agent_may_not(tool: str, switches: list[str]) -> str:
+    return f"tool '{tool}' with {', '.join(switches)} is not offered to an agent key: an agent reads pages and adds to or edits them. Call it without."
+
+
 def not_on_board(tool: str, board: str, others: list[str]) -> str:
     return (f"board '{board}' does not offer the tool '{tool}', so the call was not made. Of your boards, it is offered by: {', '.join(others)}. "
             f"To use it there, pass board={_infer.quoted(others)}.")
@@ -140,6 +144,7 @@ class Door:
         self.settings = settings
         self.backends = backends or Backends(settings)
         self.backends.may_read = self.may_read
+        self.backends.signed_as = self.signed_as
         self.skills = SkillsArea(settings)      # who writes the shared skills of a brain (skills_area.py); inert for a brain with no skills_owner or skills_editors
         self.backend: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_backend")
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
@@ -159,10 +164,37 @@ class Door:
         except Exception as e:      # noqa: BLE001  (a note that cannot even start is a log line, never a failed call)
             log.warning("page-written %s: %s: %s", tool, type(e).__name__, str(e)[:120])
 
-    def caller(self) -> str | None:
-        """The caller of the request in hand: the value of the identity header the reverse proxy set; None with no request, or no such header."""
+    def _identity_header(self) -> tuple[str, str]:
+        """(the app, the identity) the identity header of the request in hand holds (`frontdoor_identity.app_of`); ("", "") with no request, or no such header."""
         v = get_http_headers(include={self.settings.identity_header}).get(self.settings.identity_header, "")
-        return v.strip() or None
+        return _ident.app_of(v.strip())
+
+    def caller(self) -> str | None:
+        """The caller of the request in hand: the identity the reverse proxy set; None with no request, or no such header."""
+        return self._identity_header()[1] or None
+
+    def held_to(self, user: str | None) -> frozenset[str] | None:
+        """The backends the connection in hand is held to for the member `user` (`[frontdoor.members]` `only_backends`), None when it is not held. It is held unless the request says an app that
+        `full_access_apps` names: the host of the callback address the sign-in was made with, which the sign-in service writes from the board's record of the grant. No request, no app: held.
+        An agent marked as the member's own has no app, so it is held."""
+        rule = self.rule_of(user)
+        if rule is None or rule.only is None:
+            return None
+        app, who = self._identity_header()
+        return None if not _ident.agent_of(user) and who == user and app in rule.full_apps else rule.only
+
+    def rule_of(self, user: str | None) -> MemberRule | None:
+        """The `[frontdoor.members]` rule `user` is held to: their own, or, for an agent whose key is marked as a member's own, that member's."""
+        return self.settings.members.get(_ident.agent_member(user) or user or "")
+
+    def withheld(self, user: str | None) -> frozenset[str]:
+        """The tool names the member `user`, or an agent marked as theirs, is not offered."""
+        rule = self.rule_of(user)
+        return rule.withheld if rule else frozenset()
+
+    def signed_as(self, user: str) -> str:
+        """The identity signed to a board for `user`: a held connection is said so, and the board holds it to its own. An agent's identity goes as it is: the board reads no other shape of it."""
+        return user if _ident.agent_of(user) or self.held_to(user) is None else _ident.own_only(user)
 
     def members(self) -> dict[str, list[str]]:
         """{member: [backend names]}, read now. A members file that cannot be read makes nobody a member (and is said in the log), never everybody."""
@@ -176,12 +208,22 @@ class Door:
         """The backends `user` is a member of, in the order the config lists them; a name in the members file that no backend has is left out. A personal brain is one of them only for the one
         member the file lists for it: with none or two or more listed it is nobody's (said in the log), never everybody's."""
         agent = _ident.agent_of(user)
-        if agent:      # an agent signed in by its key is on its one board and on nothing else: no member, no brain, and the members file is not read for it
-            want = agent[0].casefold()
-            return [b.name for b in self.settings.backends if b.kind == "board" and want in {b.name.casefold(), self.name_of(b.name).casefold()}]
+        if agent:      # an agent signed in by its key is on its one board and on no other; it is no member, so the members file is not read for it unless its key is marked
+            boards, brains = agent_backends(self.settings, agent[0], self.name_of)
+            on = [b.name for b in boards]
+            member = _ident.agent_member(user)
+            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
+                members = self.members()
+                if set(on) & set(members.get(member, [])) and _invites.agent_member_in(self.settings.members_file, member, int(agent[2]) / 1000):
+                    on += [b.name for b in brains if self._sole(b.name, member, members)]
+                else:
+                    log.warning("agent %s of board %s: the member its key is marked for is not a joined member of the board, or the key is older than their removal: no personal brain", agent[1], agent[0])
+            only = self.held_to(user)
+            return [b.name for b in self.settings.backends if b.name in on and (only is None or b.name in only)]
         members = self.members()
         mine = members.get(user, []) if user and not _ident.barred_of(user) else []
-        return [b.name for b in self.settings.backends if b.name in mine and (not b.personal or self._sole(b.name, user, members))]
+        only = self.held_to(user)
+        return [b.name for b in self.settings.backends if b.name in mine and (only is None or b.name in only) and (not b.personal or self._sole(b.name, user, members))]
 
     def _sole(self, brain: str, user: str | None, members: dict[str, list[str]]) -> bool:
         who = [m for m, names in members.items() if brain in names]
@@ -277,11 +319,13 @@ class Door:
         board goes where `board` says, like an id of no board."""
         board = args.pop("board", None)
         mine = self.boards_of(user)
+        item = args.get(_infer.ITEM_ARG)
+        word = _infer.split_id(item)[0] if isinstance(item, str) else ""
+        if word and self.held_to(user) is not None and self.pick(mine, word) is None and self.pick([b.name for b in self.settings.boards()], word) is not None:
+            raise ToolError(not_your_board(word[:60], [self.name_of(n) for n in mine]))      # a held connection reads and writes no id of a board outside its hold
         if board in (None, "") and len(mine) > 1:
             return await _infer.infer(self, user, mine, args)
         name = self.resolve(user, board)
-        item = args.get(_infer.ITEM_ARG)
-        word = _infer.split_id(item)[0] if isinstance(item, str) else ""
         right = self.pick(mine, word) if word else None
         if right is None or right == name:
             return name
@@ -346,15 +390,18 @@ class DoorTool(ProxyTool):
             door.refused_call(user, self.name, asked, False, absent=True)
             others = [door.name_of(n) for n in door.boards_of(user) if n in self._on]
             raise ToolError(not_on_board(self.name, door.name_of(name), others))
+        if self._brain is not None and _ident.agent_of(user) and (switches := [k for k in AGENT_REFUSED_ARGS if args.get(k)]):      # which tools an agent gets is decided at the listing; their switches here
+            _access.call(actor_of(user), door.name_of(name), self.name, "refused", "agent_argument")
+            raise ToolError(agent_may_not(self.name, switches))
         note = None
         if self._brain is not None:
             try:
-                args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+                args, note = door.skills.gate(name, caller_of(user), self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
             except ToolError:
-                _access.call(user if "@" not in (user or "@") else "", door.name_of(name), self.name, "refused", "skills_gate")
+                _access.call(actor_of(user), door.name_of(name), self.name, "refused", "skills_gate")
                 raise
         if self._brain is not None and door.backends.by_name[name].personal:
-            log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
+            log.info("personal brain call: caller=%s brain=%s tool=%s", caller_of(user), name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
         outcome = "failed"
         seen = ("error", "backend_failed")      # what the access log says of this call unless a branch below says better
         who = actor_of(user)      # a member's key, or agent:<name>; an identity that is an address is not written
@@ -397,7 +444,7 @@ class DoorProvider(Provider):
     def __init__(self, door: Door):
         super().__init__()
         self.door = door
-        self._cache: dict[str, tuple[float, dict[str, DoorTool]]] = {}
+        self._cache: dict[tuple[str, bool], tuple[float, dict[str, DoorTool]]] = {}      # keyed by (member, whether the connection is held)
 
     def _factory(self) -> Any:
         d = self.door
@@ -417,7 +464,7 @@ class DoorProvider(Provider):
 
         async def listing(n: str) -> Any:
             if d.backends.by_name[n].personal:
-                log.info("personal brain call: caller=%s brain=%s tool=%s", user, n, "tools/list")
+                log.info("personal brain call: caller=%s brain=%s tool=%s", caller_of(user), n, "tools/list")
             async with d.backends.client(n, user) as c:
                 return await c.list_tools()
 
@@ -468,6 +515,8 @@ class DoorProvider(Provider):
             if len({tuple(sorted(t.name for t in ok[n])) for n in brains}) > 1:
                 log.warning("the tool sets of the brains differ: %s; the list is the first answering brain's", {n: sorted(t.name for t in ok[n]) for n in brains})
             for t in ok[brain]:
+                if _ident.agent_of(user) and t.name not in AGENT_BRAIN_TOOLS:
+                    continue
                 if t.name in out:
                     log.warning("brain tool %s has the name of a board tool, so it is not offered", t.name)
                     continue
@@ -480,7 +529,10 @@ class DoorProvider(Provider):
                     continue
                 pt._door, pt._brain, pt._routed = d, brain, schema is not None
                 out[pt.name] = pt
-        self._cache[user] = (time.monotonic(), out)
+        for name in d.withheld(user):
+            out.pop(name, None)      # not listed, so a call of it finds no tool either
+        key = (user, d.held_to(user) is not None)
+        self._cache[key] = (time.monotonic(), out)
         if len(self._cache) > LIST_CACHE_MAX:
             for k, _ in sorted(self._cache.items(), key=lambda kv: kv[1][0])[:len(self._cache) - LIST_CACHE_MAX]:
                 del self._cache[k]
@@ -491,7 +543,7 @@ class DoorProvider(Provider):
 
     async def _get_tool(self, name: str, version: Any = None) -> DoorTool | None:
         user = self.door.caller()
-        have = self._cache.get(user or "")
+        have = self._cache.get((user or "", self.door.held_to(user) is not None))
         age = time.monotonic() - have[0] if have else LIST_CACHE_SECONDS + 1
         if have is None or age > LIST_CACHE_SECONDS or (name not in have[1] and age > MISS_RECHECK_SECONDS):
             tools = await self._tools(warn=False)

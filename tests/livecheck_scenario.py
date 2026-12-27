@@ -13,7 +13,8 @@ import json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env, _no_units
+_no_units.stub()      # the app it serves asks systemd which releases run
 tmp = _scratch.mkdtemp(prefix="livechecktest-"); T = pathlib.Path(tmp)
 TOOL = pathlib.Path(STACK, "tools", "live_check.py")
 fails = []; ran = []
@@ -123,6 +124,7 @@ def commit(msg, files):
     g("add", "-A"); g("commit", "-q", "-m", msg); return g("rev-parse", "HEAD")
 g("init", "-q", "-b", "main")
 (REPO / "deploy.sh").write_text(pathlib.Path(STACK, "deploy.sh").read_text())
+(REPO / "units").mkdir(exist_ok=True); (REPO / "units/restart-map.toml").write_text(pathlib.Path(STACK, "units/restart-map.toml").read_text())
 BASE = commit("base", {"readme": "a"})
 DOCS = commit("docs and tests only", {"docs/a.md": "x", "tests/t.py": "y"})                  # deploy.sh restarts nothing for these
 UNIT = commit("a unit file", {"units/stackshot.service.in": "[Service]"})                   # restarts stackshot.service
@@ -206,14 +208,12 @@ check("no --url: a usage error, exit 64 (2 is SOFT)", rc == 64, (rc, err[:200]))
 
 # ------------------------------------------------------------------ 3. the real web app, over HTTP
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
 toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
+os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 for d in ("store/a", "state/site", "secrets"): (T / d).mkdir(parents=True)
 (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
@@ -228,7 +228,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.routes import board_pages as _bp
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 import uvicorn
 sock = socket.socket(); sock.bind(("127.0.0.1", 0)); PORT = sock.getsockname()[1]
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), log_level="critical", lifespan="on", timeout_graceful_shutdown=3))

@@ -25,7 +25,6 @@ import contextlib
 import datetime as dt
 import fcntl
 import json
-import os
 import sys
 import threading
 import time
@@ -37,6 +36,9 @@ from stackshot.core.store import is_test
 from stackshot.model import item_project as _item_project
 from stackshot.model import title_label as _tl
 from stackshot.projects import brains as _brains
+from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
+from stackshot.model.item import meta_of
 
 CUT = 300               # characters of his words on the line
 RETRY_S = 300.0         # seconds between two tries of a line that did not go
@@ -50,12 +52,12 @@ _LOCK = threading.Lock()
 
 def enabled() -> bool:
     """[answer_timeline] enabled (default false): only a true switches the line on."""
-    return _cfg.get("answer_timeline", "enabled", default=False) is True
+    return _cfg.ANSWER_TIMELINE_ENABLED.value()
 
 
 def second_brain() -> bool:
     """[answer_timeline] second_brain (default false): only a true also writes the plain decision line on a page of a non-default brain, a brain marked `shared` included (that one is the exception to the mark; `enabled` must be on too)."""
-    return _cfg.get("answer_timeline", "second_brain", default=False) is True
+    return _cfg.ANSWER_TIMELINE_SECOND_BRAIN.value()
 
 
 def state_path() -> Path:
@@ -78,27 +80,13 @@ def _locked() -> Iterator[None]:
 def _load() -> dict[str, dict[str, Any]]:
     """The state; a missing file is an empty state. A file that does not parse is moved aside (`answer_timeline.json.corrupt-<unix time>`, the one newest kept) and the state starts empty, so the next save never
     overwrites it; a file that cannot be read (permission, IO) raises OSError: the caller skips its pass and the file stays as it is."""
-    p = state_path()
-    try:
-        text = p.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return {k: {} for k in ("queue", "done", "failed")}
-    try:
-        d = json.loads(text)
-        if not isinstance(d, dict):
-            raise ValueError("not an object")
-    except ValueError:
-        for old in p.parent.glob(p.name + ".corrupt-*"):
-            old.unlink(missing_ok=True)
-        os.replace(p, p.parent / f"{p.name}.corrupt-{int(time.time())}")
-        print(f"answer-timeline: {p} did not parse; kept as {p.name}.corrupt-*, starting empty", file=sys.stderr, flush=True)
-        return {k: {} for k in ("queue", "done", "failed")}
+    d = _statefile.read_json(state_path(), said="answer-timeline") or {}
     return {k: (d.get(k) if isinstance(d.get(k), dict) else {}) for k in ("queue", "done", "failed")}
 
 
 def _save(st: dict[str, dict[str, Any]]) -> None:
     p = state_path()
-    tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    tmp = p.with_suffix(".tmp"); _atomic.write_text(p, json.dumps(st, indent=1, ensure_ascii=False) + "\n", tmp=tmp)
 
 
 def counts(rec: dict[str, Any]) -> bool:
@@ -133,7 +121,7 @@ def note(gid: str, item: dict[str, Any], rec: dict[str, Any], choice: str = "") 
             return False
         if is_test(item) and IO[0] is None:
             return False        # a test item writes nothing to a real page
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         page = _item_project.key_of(meta)
         if not page:
             return False

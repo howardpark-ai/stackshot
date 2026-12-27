@@ -30,10 +30,12 @@ import hashlib
 import re
 from typing import Any, Callable, NamedTuple
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import model_guards as _mg
 from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open
 
 AFTER, WORDS = "after", "words"
 FORMS = (AFTER, WORDS)
@@ -69,9 +71,9 @@ _END = re.compile(r"[.;!?\n]")
 def _clauses(text: Any) -> list[str]:
     """The lines of a step's text that can be read as prose: a fenced block, a code span and a link target blanked, a line the server appends in parentheses left out (the way wait_end.py reads a step)."""
     out: list[str] = []
-    for raw in _mg._FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
         line = _mg.clean(raw)
-        if line and not line.startswith("(") and not _mg._MARK_RX.sub("", line).startswith("("):
+        if line and not line.startswith("(") and not _forms.MARK_RX.sub("", line).startswith("("):
             out.append(_mg._plain(line))
     return out
 
@@ -102,7 +104,7 @@ def waits_on(text: Any) -> list[str]:
 def reads(item: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(the ids the item's `after` and its list of waits name, the `board#N` ids its open steps wait on in words), both in the order written and each id once. A closed item reads as nothing: it waits on nothing.
     Reads only; an item whose steps cannot be read has no words."""
-    if not isinstance(item, dict) or item.get("status") != "open":
+    if not isinstance(item, dict) or not is_open(item):
         return (), ()
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     after: list[str] = []

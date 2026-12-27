@@ -29,20 +29,11 @@ exactly as it was. Fixture items, a fake clock (the passes are given their `now`
     tests/run-suite last_activity       -> exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging, io, math, hashlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="lastact-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-stew")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -114,7 +105,7 @@ from stackshot.service import writes
 from stackshot.model import last_activity as LA, progress as PG, activity as ACT
 from stackshot.anchors import event_log as EL, merge_log as ML
 from stackshot.anchors.anchorhub import core as HUB
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
@@ -418,10 +409,10 @@ check("5 …and the next pass applies them", sorted(saved) == ["a420", "a421"] a
 # a read-only standby copy and a held board run nothing, and keep the offset
 emit(60, "comment", "alice", 70 * MIN)
 off_ = EL.load_offset()
-real_ro, real_hold = _ro.is_read_only, _watch.holding
-_ro.is_read_only = lambda: True
+real_hold = _watch.holding
+_ro._reload_for_test(True)
 try: out_ro = ev_pass(now0 + 71 * MIN)
-finally: _ro.is_read_only = real_ro
+finally: _ro._reload_for_test(False)
 _watch.holding = lambda *a: True
 try: out_hold = ev_pass(now0 + 71 * MIN)
 finally: _watch.holding = real_hold
@@ -513,6 +504,7 @@ check("6c …a text of nothing but control characters is no signal", LA.audit_si
 # ================================================================ 7. the hub's events are as they were: a comment's direct notice is byte for byte the notice it had (no ids from the pull request's body in its meta)
 import types, subprocess
 ghr = __import__("stackshot.anchors.anchorhub.github", fromlist=["x"])
+ghr.PULL_MAX_AGE = 0      # the fixtures here change a pull request's payload without moving its issue's `updated_at` (a push on GitHub moves it): every look reads the pull request
 RP = "/repos/acme/widgets"; AN = "github:acme/widgets#26"; NA = "github:acme/widgets@notifications"; NPATH = f"{RP}/notifications?all=true&per_page=50"
 BODY = "Closes " + BID(440) + " and more"
 def pr_issue(**kw): return {"state": "open", "comments": 0, "updated_at": "2026-10-28T00:00:00Z", "title": "a thing", "html_url": f"{W_}/pull/26", "body": BODY, "pull_request": {"merged_at": None}, **kw}
@@ -1266,10 +1258,10 @@ N17i = 158; A17i = f"github:acme/widgets#{N17i}"; PP17i = f"/repos/acme/widgets/
 g17i = {"/user": {"login": "hubaccount"}, **pr9(N17i)}; real17i = g17i[PP17i]; real_issue17i = g17i[IP17i]; g17i[PP17i] = "404"; g17i[IP17i] = "404"
 with GH(g17i, [A17i]) as G:
     G.one(); G.skew += 700.0; G.one(); G.skew += 2 * H; G.one(); G.skew += 30 * H; G.one()
-    check("17 a number the issue read also answers 404 for: the pull request is asked for once (the first look), never again, however long it is missing", pr_reads(G, N17i) == 1 and G.hub.gh_state["ci"][A17i]["pr"] is False, (G.calls, G.hub.gh_state["ci"][A17i]))
+    check("17 a number the issue read also answers 404 for: the pull request is never asked for, however long it is missing (the issue is read first)", pr_reads(G, N17i) == 0 and G.hub.gh_state["ci"][A17i]["pr"] is None, (G.calls, G.hub.gh_state["ci"][A17i]))
     g17i[IP17i] = real_issue17i; g17i[PP17i] = real17i; G.one(); c17 = G.hub.gh_state["ci"][A17i]
-    check("17 …the issue read that finds it ends the skip (one pass later the pull request is asked for, on the usual back-off)", pr_reads(G, N17i) == 1 and c17["pr"] is False, (G.calls, c17)); G.skew += 700.0; G.one(); c17 = G.hub.gh_state["ci"][A17i]
-    check("17 …and the pull request is then read", pr_reads(G, N17i) == 2 and c17["pr"] is True and c17["head_ref"] == "x/y", (G.calls, c17))
+    check("17 …the issue read that finds it ends the skip: the pull request is read in that same look", pr_reads(G, N17i) == 1 and c17["pr"] is True and c17["head_ref"] == "x/y", (G.calls, c17)); G.skew += 700.0; G.one(); c17 = G.hub.gh_state["ci"][A17i]
+    check("17 …and in the looks after it", pr_reads(G, N17i) == 2 and c17["pr"] is True and c17["head_ref"] == "x/y", (G.calls, c17))
 # a 404 for the issue's comments only is not a missing number
 N17j = 159; A17j = f"github:acme/widgets#{N17j}"; PP17j = f"/repos/acme/widgets/pulls/{N17j}"
 g17j = {"/user": {"login": "hubaccount"}, **pr9(N17j, comments=1)}; g17j[PP17j] = "404"; g17j[f"/repos/acme/widgets/issues/{N17j}/comments?per_page=100&page=1"] = "404"

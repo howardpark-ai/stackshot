@@ -18,19 +18,14 @@ no keep fragment; an existing page keeps its brain; a create and the writes afte
     tests/run-suite brains        -> exit 0 / 1"""
 import contextlib, dataclasses, io, json, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="brainstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1)
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^bin = "[^"]*"', f'bin = "{tmp}/fake-gbrain"', toml); assert n == 1
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", KEEPER_CURRENCY="off")
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
+os.environ.update(KEEPER_CURRENCY="off")
 os.environ.pop("GBRAIN_HOME", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "sala", "brain/projects", "second/projects", "home-second"):
     (T / d).mkdir(parents=True, exist_ok=True)
@@ -174,7 +169,7 @@ from stackshot.service import page_debt as pdebt_svc
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.routes import client_api as _rt_client
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 shutil.move(str(T / "second"), str(T / "second-away"))
 with stderr() as err:
     fms, _rels, skipped_ = _pg.read_pages_ex()

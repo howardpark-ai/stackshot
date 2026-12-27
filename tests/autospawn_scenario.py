@@ -17,21 +17,11 @@ request in sala's own auto-spawn shape (`--auto --item <board>#N`), under the ca
     tests/run-suite autospawn        → exit 0 / 1"""
 import json, os, re, shutil, sys, pathlib, time, logging, datetime as dt
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="autospawn-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "home-peer4", "home-peer5", "home-stew", "home-other-front", "home-desk", "team-desk")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -67,7 +57,7 @@ SALA_ARGS = "op spawn --auto --item {item} --project {project} --lead {lead} --f
 from stackshot.model import last_activity as LA
 from stackshot.anchors import event_log as EL
 from stackshot.anchors import anchors as _anc
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 TOLD = []      # every message the pass hands to the telling: [kind, session id, text]; kind: "woken" (a session) | "own" (a front agent's progress notice)
 REAL_TELL_WOKEN = telling.tell_woken
 def _stand_in(kind):
@@ -149,9 +139,8 @@ check("1 outcome: sala's codes 0, 2, 10..15 are the table (13, 14, 15 are `refus
 check("1 idle: counted from the later of the last progress and the first sight", AS.idle(0, 1000.0, 1000.0 + 3599, 60) is False and AS.idle(0, 1000.0, 1000.0 + 3600, 60)
       and AS.idle(9000.0, 1000.0, 9000.0 + 600, 60) is False and AS.idle(0, 0, 5000.0, 60) is False)
 check("1 busy: MORE than the bound", [AS.busy(n, 6) for n in (6, 7)] == [False, True])
-check("1 defaults: more than 6 started items, 3 engineers a project, 9 in all (3 projects can each reach their cap)", (AS.BUSY_OVER, AS.PER_PROJECT, AS.TOTAL) == (6, 3, 9) and AS.TOTAL >= 3 * AS.PER_PROJECT, (AS.BUSY_OVER, AS.PER_PROJECT, AS.TOTAL))
+check("1 defaults: more than 6 started items, 3 engineers a project, 9 in all (3 projects can each reach their cap)", (_cfg.AUTOSPAWN_BUSY_OVER.default, _cfg.AUTOSPAWN_PER_PROJECT.default, _cfg.AUTOSPAWN_TOTAL.default) == (6, 3, 9) and _cfg.AUTOSPAWN_TOTAL.default >= 3 * _cfg.AUTOSPAWN_PER_PROJECT.default, None)
 check("1 caps: the project's own first, then the total, else none", AS.cap_hit(1, 1, 1, 4) != "" and "project" in AS.cap_hit(1, 1, 1, 4) and "total" in AS.cap_hit(0, 4, 1, 4) and AS.cap_hit(0, 3, 1, 4) == "")
-check("1 settings: a bad count or minutes is the default", AS.count("x", 4) == 4 and AS.count(0, 4) == 4 and AS.count(True, 4) == 4 and AS.count(2, 4) == 2 and AS.minutes(-1) == 60.0 and AS.minutes(30) == 30.0)
 check("1 due: an active item never, a 2 never, a 10 after an hour, a 13 after an hour, a stuck call after five minutes and only twice",
       not AS.due({"active": True, "code": 0, "at": 0}, 1e9) and not AS.due({"code": 2, "at": 0}, 1e9) and not AS.due({"code": 13, "at": 0}, 3599) and AS.due({"code": 13, "at": 0}, 3600) and not AS.due({"code": 10, "at": 0}, 3599) and AS.due({"code": 10, "at": 0}, 3600)
       and not AS.due({"code": AS.STUCK, "at": 0, "tries": 1}, 299) and AS.due({"code": AS.STUCK, "at": 0, "tries": 1}, 300) and not AS.due({"code": AS.STUCK, "at": 0, "tries": 2}, 1e9) and AS.due(None, 0))

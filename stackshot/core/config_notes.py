@@ -88,6 +88,21 @@ def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
     return []
 
 
+def unknown_key_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """One line for each key of a table with typed settings (config.SETTINGS) that no declaration holds: it is read by nothing, so a misspelt key would pass for set."""
+    from stackshot.core import config as _c
+    declared: dict[str, list[str]] = {}
+    for s in _c.SETTINGS:
+        declared.setdefault(s.table, []).append(s.key)
+    out: list[str] = []
+    for table, keys in declared.items():
+        tab = _c.get(table, cfg=cfg)
+        for key in tab if isinstance(tab, dict) else ():
+            if key not in keys and (table, key) not in _c.RETIRED_KEYS:
+                out.append(f"[{table}] {key} is not read by this version, so it is unused: the keys are {', '.join(sorted(keys))}")
+    return out
+
+
 def instance_note(cfg: dict[str, Any] | None = None) -> str:
     """The line that names what a board's own file holds of the instance config's settings (config.Loaded.ignored), "" when it holds none."""
     from stackshot.core import config as _c
@@ -108,10 +123,13 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     from stackshot.core import config as _c      # at the call: config imports this module, and a patched config.get or config.CFG must reach these reads
     out: list[str] = stall_notes(cfg)
     out += _c.keyword_notes(cfg)
+    out += unknown_key_notes(cfg)
     out += _c.gmail_names_notes(cfg)
     out += _c.path_prefix_notes(cfg)
     if note := instance_note(cfg):
         out.append(note)
+    for t in getattr(_c.CFG if cfg is None else cfg, "base_ignored", ()):
+        out.append(f"[{t}] in the included base is not read: only the board's own config file counts")
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)
@@ -214,14 +232,14 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     pgs = _c.get("pages", cfg=cfg)
     if isinstance(pgs, dict) and "copy_project_lines" in pgs and not isinstance(pgs["copy_project_lines"], bool):
         out.append(f"[pages] copy_project_lines = {pgs['copy_project_lines']!r} is not true or false, so the copy stays on (true): write copy_project_lines = false to stop writing project lines onto pages")
-    su = _c.get("steps", "shell_url", cfg=cfg)
+    su = _c.STEPS_SHELL_URL.raw(cfg)
     if su is not None and (not isinstance(su, str) or (su.strip() and not _c.shell_url_ok(su.strip()))):
         out.append(f"[steps] shell_url = {su!r} is not an http(s) URL with a host (no user name or password in it, a port from 1 to 65535 if any) or a path starting with \"/\", so no Open shell link is drawn: write shell_url = \"https://shell.example.com/terminal\" or \"/shell\", or remove the key")
-    elif isinstance(su, str) and su.strip() and _c._shell_mode_of(_c.get("steps", "owner_shell", cfg=cfg)) != "sala-shell":
+    elif isinstance(su, str) and su.strip() and _c._shell_mode_of(_c.STEPS_OWNER_SHELL.raw(cfg)) != "sala-shell":
         out.append('[steps] shell_url only applies with owner_shell = "sala-shell", so no Open shell link is drawn: set owner_shell = "sala-shell" or remove shell_url')
     out.extend(_c.released_notes(cfg))
     out.extend(_c.report_notes(cfg))
-    pm = _c.get("presence", "minutes", cfg=cfg)
+    pm = _c.PRESENCE_MINUTES.raw(cfg)
     if pm is not None:
         try:
             ok = not isinstance(pm, bool) and float(pm) > 0

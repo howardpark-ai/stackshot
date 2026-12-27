@@ -11,6 +11,7 @@ this module imports the domain, core and the services beside it, never web/ and 
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sys
 import time
 from typing import Any, Callable
@@ -20,6 +21,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.store import _item_files
+from stackshot.fleet import clients as _clients
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
@@ -30,15 +32,17 @@ from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _after_of, _waits_decision
 from stackshot.router import routing as _routing
+from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
-from stackshot.service.store import _legacy_hold, _load, _load_open
+from stackshot.service.store import _load, _load_open
 from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 
 
@@ -92,7 +96,7 @@ def _front_to_background(post: str, meta: dict[str, Any]) -> str:
 
 def kept_ask(gid: str, meta: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
     """The question the item already holds for the owner when a wait he picks up ends, or None: a valid stored ask (with its options), else the ask the server took off his move (`metadata.ask_left`, its
-    options with it), else a draft the item still holds (a send decision whose step the park closed: Send / Change it / Don't send)."""
+    options with it), else a draft the item still holds (a send decision whose step the park closed: Send / Change it / Leave it unsent)."""
     ask, opts = str(meta.get("ask") or ""), _hooks().rmod_options_of({"metadata": meta}, raw=True)
     if _hooks().rmod_parse_ask(ask) is not None:      # a valid ask with no options is a yes/no: it comes back as written
         return ask, opts
@@ -149,7 +153,7 @@ def watch_failed(gid: str, now: float) -> None:
     try:
         with _writes.ITEM_LOCK:
             it = _load(gid)
-            m = dict(it.get("metadata") or {})
+            m = dict(meta_of(it))
             w = dict(m.get("watch") or {}) if isinstance(m.get("watch"), dict) else {}
             w["failed_at"] = now
             m["watch"] = w
@@ -174,17 +178,17 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         it = _load(gid)
         if not _watch.watches(it):
             return False
-        if recheck and _watch.due(it, now, _hooks().after_open(it.get("metadata") or {})) != cause:
+        if recheck and _watch.due(it, now, _hooks().after_open(meta_of(it))) != cause:
             return False
         if ev is not None and cause == "event":          # the event is matched again against the wait as it stands under the lock: an update that landed since the caller read the item is respected
             try:
-                if _watch.stored_kind(it.get("metadata") or {}) != "event" or not _ew.matches(event_spec((it.get("metadata") or {}).get("wait_event")), ev):
+                if _watch.stored_kind(meta_of(it)) != "event" or not _ew.matches(event_spec((meta_of(it)).get("wait_event")), ev):
                     return False
             except _ew.EventWaitError:
                 return False
             if ev.get("kind") in _ew.FLOORED and now <= watch_floor(it):
                 return False
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         kind = _watch.stored_kind(meta)
         mod = _hooks().model_of({**it, "gid": gid})
         if mod.state != _model.WAITING or mod.wait is None:
@@ -196,7 +200,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         if kind == _wl.LIST:                            # what arrived and what did not, from the record the wait's fields carry (read before they are dropped below)
             what = _watch.what_list(meta, cause, _gh.shown)
         elif cause == "time":
-            what = detail.get("what") or (_watch.what_until(_wt.stored_until(meta)) if _wt.stored_until(meta) else _watch.what_time(str(meta.get("wake"))) if meta.get("wake") else f"its end date {meta.get('end')} came")
+            what = detail.get("what") or (_watch.what_until(_wt.stored_until(meta)) if _wt.stored_until(meta) else _watch.what_time(str(meta.get("wake"))))
         elif cause == "item":
             what = detail.get("what") or f"every item it waited on has closed ({', '.join(_gh.shown(g) for g in _after_of(meta))})"
         elif cause == "anchor":
@@ -277,6 +281,16 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         return True
 
 
+def _no_machines(what: str) -> str:
+    """`what` with every machine name the fleet knows (hostname or fleet name) replaced by "a machine": whole words, the longest name first."""
+    records = _clients.load().get("machines") or {}
+    names = {str(n).lower() for host, rec in records.items() for n in (host, (rec or {}).get("fleet")) if n}
+    names |= {str(n).lower() for key, (fleet, _letter) in _clients.names_table().items() for n in (key, fleet) if n}
+    for name in sorted(names, key=len, reverse=True):
+        what = re.sub(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", "a machine", what, flags=re.I)
+    return what
+
+
 def watch_text(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> tuple[str, str, list[str]] | None:
     """The message to one session about the items whose wait ended and are now its move: (the text, the mark a front agent takes or "", the item ids), None for no rows. The mark goes only on a front
     agent's message about an item that waits on his decision: that is the one wake with something for the person to do. An item whose open step is the front agent's own is its move, not his: told
@@ -285,9 +299,11 @@ def watch_text(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> tuple[s
     progress notice (watch_tell)."""
     if not rows:
         return None
-    msg_rows = [(_gh.shown(g), what, f"{_anc.notice_title(it)} ({(it.get('metadata') or {}).get('project') or 'no project'})", _telling.notice_link(g)) for g, it, what in rows]
-    marked = next((it for _g, it, _w in rows if _telling.front_keeper(sid, str((m := it.get("metadata") or {}).get("project") or ""))[0] and _waits_decision(m)), None)      # per row, as each row's project reads the recipient (a keeper of one project is a front agent of another): the mark is for what he has to decide; a wake that is the agent's own move is not marked
-    return _watch.message(msg_rows), (_members.for_mark(_members.person_of(_mgates.asked_member(marked.get("metadata") or {}))) if marked is not None else ""), [g for g, *_ in rows]
+    if _scope.members_session(sid):      # the arrival's words can name a machine
+        rows = [(g, it, _no_machines(what)) for g, it, what in rows]
+    msg_rows = [(_gh.shown(g), what, f"{_anc.notice_title(it)} ({(meta_of(it)).get('project') or 'no project'})", _telling.notice_link(g)) for g, it, what in rows]
+    marked = next((it for _g, it, _w in rows if _telling.front_keeper(sid, str((m := meta_of(it)).get("project") or ""))[0] and _waits_decision(m)), None)      # per row, as each row's project reads the recipient (a keeper of one project is a front agent of another): the mark is for what he has to decide; a wake that is the agent's own move is not marked
+    return _watch.message(msg_rows), (_members.for_mark(_members.person_of(_mgates.asked_member(meta_of(marked)))) if marked is not None else ""), [g for g, *_ in rows]
 
 
 def watch_tell(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> None:
@@ -320,7 +336,7 @@ def watch_pass(now: float | None = None, wout: dict[str, list[tuple[str, dict[st
             it = _load_open(gid)
             if it is None or not _watch.watches(it):
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             if _wl.valid(meta):                       # a wait on a list: the lines the clock ends (a date that came, an item that closed unseen) are marked first, then the group is judged
                 if _watch_list_clock(gid, now, out):
                     moved.append(gid)
@@ -345,7 +361,7 @@ def watch_item_closed(g: str, it: dict[str, Any], closed: str, outcome: str, rep
     and the next pass after the pause finds every `after` item closed. A watched wait of another kind keeps its `after` as it was. → True when it turned."""
     with _writes.ITEM_LOCK:
         it = _load(g)
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         if _wl.valid(meta):
             return _watch_list_item_closed(g, closed, outcome, rep, writer, wout, superseded_by)
         if _watch.stored_kind(meta) != "item":
@@ -401,11 +417,11 @@ def watch_mark(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         return False
     with _writes.ITEM_LOCK:
         it = _load(gid)
-        if not _watch.watches(it) or _watch.stored_kind(it.get("metadata") or {}) != _wl.LIST:
+        if not _watch.watches(it) or _watch.stored_kind(meta_of(it)) != _wl.LIST:
             return False
         if ev is not None and ev.get("kind") in _ew.FLOORED and now <= watch_floor(it):
             return False
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         if not _wl_mark_save(gid, it, meta, [(i, what) for i in pick(meta)], now):
             return False
         if not _wl.done(meta):
@@ -442,7 +458,7 @@ def _watch_list_item_closed(g: str, closed: str, outcome: str, rep: str, writer:
     now = time.time()
     with _writes.ITEM_LOCK:
         it = _load(g)
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         marks, notes = _wl_item_closed(meta, closed, outcome, rep, writer, g, superseded_by)
         if notes:
             _wl_mark_save(g, it, meta, [], now, notes)
@@ -459,7 +475,7 @@ def _watch_list_clock(gid: str, now: float, out: dict[str, list[tuple[str, dict[
         it = _load(gid)
         if not _watch.watches(it):
             return False
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         if not _wl.valid(meta):
             return False
         marks = [(i, f"its date {_wl.lines(meta)[i]['until']} came") for i in _wl.lines_for_time(meta, now)]
@@ -467,15 +483,15 @@ def _watch_list_clock(gid: str, now: float, out: dict[str, list[tuple[str, dict[
         for i in _wl.lines_by_kind(meta, "item"):
             after = _wl.lines(meta)[i]["after"]
             if after not in _hooks().after_open({"after": [after]}):        # closed, or no file: closed as the wait treats it
-                c = (_hooks().load_or_none(after) or {}).get("metadata") or {}
+                c = meta_of(_hooks().load_or_none(after) or {})
                 outcome = str(c.get("outcome") or "done")
                 rp = _hooks().follow_superseded(str(c.get("superseded_by") or "")) if outcome == "superseded" and c.get("superseded_by") else ""
-                m_, n_ = _wl_item_closed(meta, after, outcome, rp if rp and (_hooks().load_or_none(rp) or {}).get("status") == "open" else "", "", gid, str(c.get("superseded_by") or ""))
+                m_, n_ = _wl_item_closed(meta, after, outcome, rp if rp and is_open(_hooks().load_or_none(rp) or {}) else "", "", gid, str(c.get("superseded_by") or ""))
                 marks += m_
                 notes += n_
         _wl_mark_save(gid, it, meta, marks, now, notes)
         it = _load(gid)
-        cause = _watch.due(it, now, _hooks().after_open(it.get("metadata") or {}))
+        cause = _watch.due(it, now, _hooks().after_open(meta_of(it)))
         if not cause:
             return False
         try:
@@ -504,7 +520,7 @@ def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, ho
             it = _load_open(gid)                 # a wait is a watcher's only while its item is open (`watches`)
             if it is None:
                 continue
-            m = it.get("metadata") or {}
+            m = meta_of(it)
             if _watch.watches(it) and _watch.stored_kind(m) == _wl.LIST:          # a wait on a list: every open anchor line on this anchor that the notice answers is marked (a notice that does not answer the line's event, as for a single wait, is not its arrival)
                 if not _wl.lines_for_anchor(m, url, same_anchor) or (str(m.get("project") or "") != project and project not in held_by) or at <= watch_floor(it) or not theirs(it):
                     continue
@@ -531,7 +547,7 @@ def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, ho
 
 def watched_anchors(it: dict[str, Any]) -> list[str]:
     """The anchors a watched wait of this open item stands on: an anchor wait's wait_anchor, or the anchors of the anchor lines of a wait on a list that have not arrived; [] for anything else."""
-    wm = it.get("metadata") or {}
+    wm = meta_of(it)
     if not _watch.watches(it):
         return []
     k = _watch.stored_kind(wm)
@@ -574,9 +590,9 @@ def anchor_matches(it: dict[str, Any], store: Any = None) -> tuple[int, float, f
     when the item is not open or does not wait on an anchor. Computed from the routing log on each call, nothing stored. It counts the log's lines, so a burst of events is one line; a read looks back 30 days at
     most (`routing.KEEP_DAYS`), so a floor older than that shows what the log still holds; and the floor is the wait's own stamp, which a wait stamped on first sight has from then, not from when it began. The
     lines are those the pass reads for the wait: the pages that hold the anchor and the item's own, `kind == "anchor"` on the same anchor, none that is only logged (no recipient and not the fleet's own routine line)."""
-    if it.get("status") != "open":
+    if not is_open(it):
         return None
-    meta = it.get("metadata") or {}
+    meta = meta_of(it)
     urls = watched_anchors(it)
     if not urls and _watch.stored_kind(meta) not in ("", "anchor"):      # a time, item, relay, event or list wait has no anchor to count
         return None
@@ -605,7 +621,7 @@ def anchor_matches(it: dict[str, Any], store: Any = None) -> tuple[int, float, f
 
 def watch_floor(it: dict[str, Any]) -> float:
     """The oldest notice an anchor wait may count: after the item's last move and after its wait was set (`watch.set_at`; a wait stored before the stamp existed reads its last write)."""
-    w = (it.get("metadata") or {}).get("watch")
+    w = (meta_of(it)).get("watch")
     try:
         set_at = float(w.get("set_at") or 0) if isinstance(w, dict) else 0.0
     except (TypeError, ValueError):
@@ -624,12 +640,12 @@ def watch_refresh_asks(now: float | None = None) -> list[str]:
     for gid, _p in _item_files():
         try:
             it = _load_open(gid)
-            if it is None or _watch.refreshed(it.get("metadata") or {}, today) is None:      # a cheap read first; the item is read again under the lock
+            if it is None or _watch.refreshed(meta_of(it), today) is None:      # a cheap read first; the item is read again under the lock
                 continue
             with _writes.ITEM_LOCK:
                 it = _load(gid)
-                meta = dict(it.get("metadata") or {})
-                if it.get("status") != "open" or not _watch.apply_refresh(meta, today):
+                meta = dict(meta_of(it))
+                if not is_open(it) or not _watch.apply_refresh(meta, today):
                     continue
                 it["metadata"] = meta
                 _writes.save(gid, it)
@@ -645,9 +661,9 @@ def watch_stamp(gid: str) -> None:
     notice from the days it already waited through."""
     with _writes.ITEM_LOCK:
         it = _load(gid)
-        m = dict(it.get("metadata") or {})
+        m = dict(meta_of(it))
         w = dict(m.get("watch") or {}) if isinstance(m.get("watch"), dict) else {}
-        if w.get("set_at") or it.get("status") != "open":
+        if w.get("set_at") or not is_open(it):
             return
         w["set_at"] = time.time()
         m["watch"] = w

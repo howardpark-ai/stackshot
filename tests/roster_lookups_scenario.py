@@ -32,23 +32,18 @@ lab-hub-slack are surface agents.
     tests/run-suite roster_lookups        → exit 0 / 1"""
     import contextlib, io, json, os, pathlib, re, sys, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="roster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     base = _instance.apply(_instance.base_toml(), owner=True)
     base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
     toml = base
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml += f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'
     for d in ("store", "state", "brain/projects", "secrets", "touch", "boards"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    toml = _env.write(tmp, toml, prefixes=True)
     (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+    os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala")
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -237,7 +232,7 @@ lab-hub-slack are surface agents.
 
     # ---- 8. no reader of membership uses it
     model = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
-    readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/tools/page_agent_report.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py", "stackshot/tools/registry_agents_backfill.py"}      # The agents backfill builds each board's roster to check that the planned rows change no cell; nothing decides membership by it. S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
+    readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/audit/page_agents.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py", "stackshot/tools/registry_agents_backfill.py"}      # The agents backfill builds each board's roster to check that the planned rows change no cell; nothing decides membership by it. S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
     allowed = model | readers
     use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
     users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
@@ -357,22 +352,17 @@ def part_roster_read():
   5  loader     load_roster() is the board's roster from project_registry.roster_build, and answers per project on a two-board fixture (a project of the other board is the fallback with a line naming it, never the roster at hand's answer)
 
     tests/run-suite roster_lookups   → exit 0 / 1"""
-    import contextlib, io, json, os, pathlib, re, sys, logging
+    import contextlib, io, json, os, pathlib, sys, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterread-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for d in ("store", "state", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    _env.write(tmp, toml)
     (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+    os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala")
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -467,24 +457,16 @@ def part_roster_roles():
 
 Covers: the role (front | lead | builder) the record's own writers store (agent-add, the keeper verb, agent-background, agent-rename, agent-mandate) and the verb that changes it (agent-role: the refusals, one lead and
 one builder a project, the same role again changes nothing); the roster reading the stored role (lead_of, builder_of) and nothing else; an agent with no stored role as a `role-missing` drift line, never guessed; the
-S1d membership rule unchanged by a stored role; and the one-time migration (tools/roles_migrate.py): a dry run writes nothing and prints the table, --apply fills the builder both old lookups name (the front agents hold their role already), leaves the ambiguous
-and the builder-less projects unset and lists them, and a second run changes nothing.
+S1d membership rule unchanged by a stored role; and an old record with no roles, where the roster lists each background agent with none as role-missing until agent-role stores one.
 
     tests/run-suite roster_lookups        → exit 0 / 1"""
-    import contextlib, hashlib, io, json, logging, os, pathlib, re, sys
+    import hashlib, json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterroles-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     GM, GB, GX = "home-golf-main", "home-golf-builder", "home-golf-extra"            # golf: one front, a builder, an agent that builds nothing
@@ -514,7 +496,6 @@ and the builder-less projects unset and lists them, and a second run changes not
     from stackshot.router import page_debt
     from stackshot.anchors import anchors
     from stackshot.core import roster as R
-    from stackshot.tools import roles_migrate as RM
     pages.cmd_registry(quiet=True)
     IO = page_debt.PlainIO()
     REC = T / "store/project-record.json"
@@ -616,7 +597,7 @@ and the builder-less projects unset and lists them, and a second run changes not
     rt = R.build_roster("home", REC_T, PAGES_S)
     check("5: a stored role makes no one a member who the record does not list: the page's lab-x-build stays out, the listed lab-x-old is the builder", rt.builder_of("projects/x") == "lab-x-old" and "lab-x-build" not in rt.entries, (rt.builder_of("projects/x"), sorted(rt.entries)))
 
-    # ---- 6. the migration: an old record has no roles at all
+    # ---- 6. an old record has no roles at all
     doc = json.loads(REC.read_text(encoding="utf-8"))
     for e in doc["projects"].values():
         for a in (e.get("agents") or {}).values():
@@ -629,44 +610,18 @@ and the builder-less projects unset and lists them, and a second run changes not
         for a in (e.get("agents") or {}).values():
             if a.get("role") != "front": a.pop("role", None)
     REC.write_text(json.dumps(doc), encoding="utf-8")
-    def run(*argv):
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            rc = RM.main(list(argv))
-        return rc, buf.getvalue()
-    was = sha()
-    rc, out = run()
-    check("6: the dry run writes nothing and prints the table with the old answers and the role it would store", rc == 0 and sha() == was and f"{GB}" in out and "roles to write: " in out and "old lead" in out, out)
-    rows, unsettled = RM.plan(pr.entries(), anchors.registry(), anchors.builder_of)
-    want = {(r["project"], r["agent"]): r["role"] for r in rows}
-    check("6: the builder both lookups name gets builder, and no front agent is given a role (its `front` is stored already)", want[("projects/golf", GM)] == "" and want[("projects/golf", GB)] == "builder" and want[("projects/delta", DB)] == "builder"
-          and want[("projects/delta", DM)] == "" and want[("projects/delta", DS)] == "", want)
-    check("6: an agent the lookups name nothing for stays unset (golf's extra agent, no role)", want[("projects/golf", GX)] == "")
-    check("6: the ambiguous project (two builders, the lookups name two agents) and the one with no builder are listed, their background agents left unset",
-          {u["project"] for u in unsettled} == {"projects/amb", "projects/none"} and want[("projects/amb", AZ)] == "" and want[("projects/amb", AA)] == "" and want[("projects/none", NT)] == "", (unsettled, want))
-    amb = next(u for u in unsettled if u["project"] == "projects/amb")
-    check("6: the listing says what each lookup answered", AA in amb["why"] and AZ in amb["why"], amb)
-    check("6: the dry run lists them too", "unsettled" in out and "projects/amb" in out and "projects/none" in out, out)
-    rc, out = run("--apply")
-    check("6: --apply writes the roles and exits 0", rc == 0 and agents("projects/golf")[GB]["role"] == "builder" and agents("projects/golf")[GM]["role"] == "front" and agents("projects/delta")[DB]["role"] == "builder"
-          and "role" not in agents("projects/amb")[AZ] and "role" not in agents("projects/none")[NT] and "role" not in agents("projects/golf")[GX], out)
-    after = sha()
-    rc, out = run("--apply")
-    check("6: a second --apply changes nothing (roles to write: 0, the record byte for byte the same)", rc == 0 and sha() == after and "roles to write: 0" in out, out)
+    pv.agent_role("projects/golf", GB, "builder", io=IO, by="cli")
+    pv.agent_role("projects/delta", DB, "builder", io=IO, by="cli")
     ros = roster()
-    check("6: the roster now reads the migrated roles and lists the agents left unset as role-missing", ros.builder_of("projects/golf") == GB and ros.builder_of("projects/delta") == DB and ros.builder_of("projects/amb") is None
+    check("6: the roster reads the stored roles and lists the agents with none as role-missing", ros.builder_of("projects/golf") == GB and ros.builder_of("projects/delta") == DB and ros.builder_of("projects/amb") is None
           and drift("role-missing", ros) == sorted([GX, AZ, AA, NT]), (ros.builder_of("projects/golf"), drift("role-missing", ros)))
-    # a role stored by hand is never changed by the migration
     pv.agent_role("projects/amb", AZ, "builder", io=IO, by="cli")
-    rows, unsettled = RM.plan(pr.entries(), anchors.registry(), anchors.builder_of)
-    check("6: a stored role is never changed or taken: with a builder stored the other lookups are not asked, and the stored one is shown as it is", {u["project"] for u in unsettled} == {"projects/none"}
-          and next(r for r in rows if r["agent"] == AZ)["stored"] == "builder" and next(r for r in rows if r["agent"] == AZ)["role"] == "" and next(r for r in rows if r["agent"] == AA)["role"] == "", (unsettled, rows))
 
     # ---- 7. the lead of a project is its builder (the old lookups named one agent for both)
     ros = roster()
-    settled = sorted({r["project"] for r in RM.plan(pr.entries(), anchors.registry(), anchors.builder_of)[0] if r["stored"] == "builder"} - {"projects/golf"})
-    check("7: for every migrated project with a builder and no stored lead, lead_of equals builder_of", bool(settled) and all(ros.lead_of(k) == ros.builder_of(k) is not None for k in settled), [(k, ros.lead_of(k), ros.builder_of(k)) for k in settled])
-    check("7: lead_of and builder_of agree with the old lookup (one agent) on every project the migration settled", ros.lead_of("projects/delta") == anchors.builder_of("projects/delta", anchors.registry())[0] == ros.builder_of("projects/delta"), anchors.builder_of("projects/delta", anchors.registry()))
+    settled = ["projects/amb", "projects/delta"]
+    check("7: for every project with a builder and no stored lead, lead_of equals builder_of", bool(settled) and all(ros.lead_of(k) == ros.builder_of(k) is not None for k in settled), [(k, ros.lead_of(k), ros.builder_of(k)) for k in settled])
+    check("7: lead_of and builder_of agree with the old lookup (one agent) on a project whose builder was stored", ros.lead_of("projects/delta") == anchors.builder_of("projects/delta", anchors.registry())[0] == ros.builder_of("projects/delta"), anchors.builder_of("projects/delta", anchors.registry()))
     pv.agent_role("projects/golf", GX, "lead", io=IO, by="cli")
     ros = roster()
     check("7: a stored lead wins over a builder on the same project", ros.lead_of("projects/golf") == GX and ros.builder_of("projects/golf") == GB, (ros.lead_of("projects/golf"), ros.builder_of("projects/golf")))

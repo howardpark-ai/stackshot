@@ -11,8 +11,8 @@ A link counts as a Shell link when all three hold, each read from the config (no
 Every other link stands as written, a session's own page (/s/<another session>) included."""
 from __future__ import annotations
 
+import dataclasses
 import functools
-import inspect
 import re
 import sys
 from typing import Any, Callable
@@ -108,18 +108,15 @@ def apply(arguments: dict[str, Any], what: str) -> tuple[dict[str, Any], str]:
     return out, f"\nShell link: the address written in {', '.join(sorted(set(changed)))} is not the Shell's; it was saved as {target} (the one configured address; write no other)."
 
 
-def on_write(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Wraps an item write (create_item, which returns (id, reply), or update_item, which returns the reply): its text arguments are rewritten first and the reply says so."""
-    signature = inspect.signature(fn)
+def on_write(fn: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Wraps a write that takes the one object of its call (service/create_args.py, update_args.py) and returns (id, reply) or the reply: the object is made again with its text arguments rewritten, and the reply says so."""
 
     @functools.wraps(fn)
-    def write(*args: Any, **kwargs: Any) -> Any:
-        bound = signature.bind(*args, **kwargs)
-        arguments, note = apply(dict(bound.arguments), f"{fn.__name__} {bound.arguments.get('item_id') or '(new item)'}")
+    def write(call: Any) -> Any:
+        arguments, note = apply(call.named(), f"{fn.__name__.lstrip('_')} {getattr(call, 'item_id', '') or '(new item)'}")
         if not note:
-            return fn(*args, **kwargs)
-        bound.arguments.update(arguments)
-        reply = fn(*bound.args, **bound.kwargs)
+            return fn(call)
+        reply = fn(dataclasses.replace(call, **arguments))
         return (reply[0], reply[1] + note) if isinstance(reply, tuple) else reply + note
 
     return write

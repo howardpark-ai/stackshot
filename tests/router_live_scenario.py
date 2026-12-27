@@ -22,21 +22,12 @@ a batch whose items one agent owns goes whole to it; an owner that cannot be rea
 import json, os, re, sys, threading, time, pathlib, tempfile, logging, subprocess, types
 import _stored_roles
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _notice_ids; _notice_ids.install()
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="routerlivetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), gbrain=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
 toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the live router, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, prefixes=True, person=True, require_marks=False, rulebook=False, rules=False)   # this suite is about the live router, its writes replace next wholesale; the checklist has its own suite: checklist
 PL = "88888888-8888-4888-8888-888888888888"
 AU, ZS = "99999999-9999-4999-8999-999999999999", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 S, A, B, X, G, D, DOC = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333",
@@ -103,6 +94,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 
 from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+from stackshot.core import lines as _jl
 from stackshot.service import gates
 from stackshot.web import server
 from stackshot.web import wiring    # `_router_live_after` is web/wiring.py's
@@ -127,7 +119,7 @@ from stackshot.service import telling
 from stackshot.anchors.anchorhub import core
 live._HOOKS["front_turn"] = lambda target, subject, needs=True: True      # he is with every front agent, so a pass to one is delivered: this suite is about what the router rules and where it delivers; the gate (a turn only while he is there, or on his ask) has its own: front_turn, front_hold
 for _bg in ("work-osprey-x", "work-osprey-docs", "work-zeta-lib"): held.mark_client(_bg)      # the rollout gate: these background agents' hooks fetch held lines (a notice is held only for such a session)
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 # a front agent is told of a close only while Oliver is there and it touched the item (tests/front_quiet_scenario.py covers the gate). These checks are about what the router and
 # the server record and push, so Oliver is there for every front pane unless a check flips PRESENT; with it off the gate's own verdict is used (this fixture runs no panes: nobody is told).
 PRESENT = [True]
@@ -138,7 +130,7 @@ OLIVER_ROUTER = {"general_home": "home-commons-main", "general_ops": "heron-main
                  "watch": [{"page": "projects/example-brain", "anchor": "github:example-upstream/tool#32", "agent": "kestrel-main"}], "quiet": [{"page": "projects/example-site", "agent": "example-site-builder"}]}
 def cfg(**kw): _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20, **OLIVER_ROUTER, **kw}
 def rule_of(i, key="projects/alpha"): return next(n for n in routing.read(key) if n["id"] == i)
-def lines(): return router._read(live.live_path())
+def lines(): return _jl.records(live.live_path())
 def to_name_line(p, name="work-osprey-main"): return [x for x in p if x[0] == name]
 def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": f"canned {i}", "for_owner": fh} for i, r, t, fh in rows])
 
@@ -1015,7 +1007,7 @@ check("14 (b): ruled passed, `to` lists both recipients, the builder included, n
       and not any(v.endswith(": held") for v in l_b["sent"].values()), (l_b, r_b))
 # a notice an earlier try (before) held for the builder: not delivered again, and the "passed to" line names it, "(held)", so it does not look dropped
 b14h = batch(L41, L43, L47); n14h = b14h[0]["id"]; live.stash(n14h, STASH_B)
-router._append(live.live_path(), {"id": n14h, "ts": time.time(), "project": "projects/zeta", "rule": "audit-owners", "status": "error", "error": "delivery to " + ZP + " failed: down",
+_jl.append_record(live.live_path(), {"id": n14h, "ts": time.time(), "project": "projects/zeta", "key": "projects/zeta", "rule": "audit-owners", "status": "error", "error": "delivery to " + ZP + " failed: down",
                                    "split": {ZP: ["a41"], ZL: ["a43", "a47"]}, "sent": {ZL: ZL + ": held"}})
 p14 = len(pushes()); held.take(ZL); live.tick(); g = {x[0]: x[1] for x in pushes()[p14:] if x[0].startswith("work-zeta")}
 l_bh = [x for x in lines() if x.get("id") == n14h][-1]; r_bh = rule_of(n14h, "projects/zeta")

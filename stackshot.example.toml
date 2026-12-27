@@ -102,6 +102,9 @@ letter = "s"                                        # every new item is s<n>: on
                                                     # the fleet machine of that name, else the hostname itself. Set it only to name the box outright (it then always wins).
 # retired_letters = ["x"]                          # letters of boxes that are gone: no card in the Machines panel, not named, no versions or alert card, not listed by the sessions tool. Their sessions and
                                                     # folders are kept as they are (the publisher's letter is never left out). Default: none.
+sala_machines = []                                  # the client token names of the machines sala runs on, when its sessions can run on more than one: only these may claim a session in the
+                                                    # owner record (docs/client-contract.md, "Which machine may run a session"). Empty (the default): no machine may.
+                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 46.
 operator_label = "fleet operator"                   # the fleet operator session the sessions tool names (the fleet state's `master`)
 operator_session = ""                               # the session that is the operator: the one the sessions tool names for fleet work (machine.json `master`). Name it by its name or its session id; a renamed session is followed to its new name. A retired session or one whose pane is gone is not sent to: the item's project keeper is, else that project's lead, else this session all the same (so a call always names someone). Left empty, the keeper or the lead is used, and the audit says the board has no operator. It is also the fleet's builder: the one message a ladder sends when nobody can take a quiet item (the stall pass, the hand-off ladder, the idle pass), and the one told of a pane stopped on an error or a line waiting in the inbox
                                                     # Contract: none (it names a session; nothing is exchanged).
@@ -500,10 +503,10 @@ switch_script = ""                                  # the Disable / Enable butto
 switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so
 switch = true                                       # false: this setup has no CI switch (no pool-mode.sh): no machine's switch is read and no row says "switch not read"
 # token_file = ""                                  # a file (~ allowed) holding the token for every GitHub read of the page; "" = the board's own GitHub token. Set it when the organization's runners belong to another GitHub App installation than that token (a user-installation token answers 403 on an org's runners)
-route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value and change time are shown. "" = not read. Needs the token's "Variables: read"
+route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value, change time and read time are shown, out of the same read as the router variables table (read once per 10 minutes). "" = not read. Needs the token's "Variables: read"
 recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
 recent_s = 10                                       # the recent jobs of one repo are given this long on their own, apart from build_s; a run whose jobs do not answer in time is left out
-recent_cache_s = 600                                # the variable and the recent jobs are kept this long apart from the runners
+recent_cache_s = 600                                # the recent jobs are kept this long apart from the runners
 # GitHub can tell the server about jobs (POST /hook/github; events workflow_job and workflow_run, content type application/json), so the run and job lists are not polled on every build.
 webhook_secret_file = ""                            # a file (`~` allowed, mode 600) holding the webhook's secret; "" = the route answers 404 and everything is polled
 webhook_quiet_s = 900                               # no delivery for this long: the lists are read on every build again, until one comes
@@ -696,6 +699,7 @@ catalog_commit = false                              # true: a changed catalog is
 mode = "google"                                     # google | off (off = local testing only; never in the unit)
 base_url = "https://stackshot.example.com"
 allowed_client_redirect_uris = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
+# full_access_apps = ["portal.example.com"]          # hosts whose apps sign in under any account, beside claude.ai, claude.com, localhost and this board. Every other app (ChatGPT, say) signs in only under an account [frontdoor.members] holds (docs/front-door.md)
 ui_open = true                                      # true: the web UI is served to whoever reaches it and the edge decides who that is (an access proxy in front);
                                                     # false: the server asks for a sign-in itself (the same Google sign-in as /mcp), the members' addresses only
 ui_session_days = 30                                # days a board sign-in lasts; each visit (a browser opening a page) starts them again, so only a machine not opened for this long asks again
@@ -842,6 +846,7 @@ to_background_senders = []                          # the front agents that send
                                                     # that project's live background agent, with its marks and quoted words, and the router passes their messages to it too; with no live background agent, or one that cannot take it, it goes to the board's `back` where one is stored, else it is held for the
                                                     # front agent's next turn, and when it cannot be held either it goes as with the switch off. One that carries a decision or step for the owner and names no open item of the owner's is refused (put it on an
                                                     # item first). Their reply says, in one line, when a hand-off names no open board item. Empty (the default): nothing changes
+request_stand_in_page = ""                             # the project page whose keeper takes another board's hand-off on a board with no front agent, e.g. "projects/mine"; "" (the default) = none, and such a board refuses nothing (docs/handoffs.md)
 request_item_senders = []                           # the agents whose hand-off message files a board item by itself: the first line is the title, the recipient moves it, and its project is the one the
                                                     # board roster gives the recipient. The reply and the message carry the item's id, and `GET /client/requests` lists these items. No item for an fyi, a question, an answer (reply_to), a report, a
                                                     # message naming an open item, a message to a project, a front agent or an agent of another board; the same words to the same agent file one item. Empty (the default): no message files an item
@@ -866,6 +871,11 @@ request_item_senders = []                           # the agents whose hand-off 
 # health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)
 # token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
 # oauth = { client_id_file = "...", client_secret_file = "...", scopes = ["read", "write"] }   #   OAuth client credentials (one credential per backend, never both)
+
+# [frontdoor.members."kim"]                         # what one member is held to (docs/front-door.md, "What a member is held to"); the key is the member's key in the members file. Restart the front door and the sign-in service
+# withheld_tools = ["delete_page", "forget", "forget_fact"]   # tools not offered to them, on any connection
+# only_backends = ["main", "brain"]                 #   the backends a connection reaches unless its app is below
+# full_access_apps = ["claude.ai", "claude.com"]    #   hosts of the sign-in callback addresses that reach every backend of the member ("portal" = the portal's machine token)
 
 # [behind_frontdoor]                                # on a BOARD that sits behind the front door (docs/front-door.md, "A board behind the front door"); absent = the board as it always was. Each key works alone. Restart-only
 # identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # the secret the front door signs the caller's identity with: the same value as [frontdoor] identity_secret_file (private to the owner, mode 600): set = a call to /mcp without a valid signed identity is refused with HTTP 403
@@ -1316,6 +1326,12 @@ model = ""                                          # the model of the calls; ""
 judge = "model"                                     # "model": a tool-less call names who takes the item, and the answer is checked in code. "code": the deterministic order decides, with no call and no tokens
 skip_test_items = true                              # a test item (made with the create tool's test flag) is never checked
 
+[crossing_report]                                   # the daily line of what crossed a board's boundary or was refused at it (stackshot/tools/crossing_report.py): the audit's unit (stackshot/audit/audit.py crossings, once a run, after the scans)
+enabled = true                                      # reads every board's <paths.state>/access/ log and, only on a day with a cross-board request or a board-rule refusal, sends ONE line that asks nothing: the counts and who, never a message's text.
+                                                    # A day with none sends nothing. A log it cannot read, or a run that fails, is said in a line too. true (the default). Read at each run.
+# to = ""                                           # the page key or session name the line goes to; "" = [audit] summary_to
+# sender = "stackshot crossing report"
+
 [agent_keys]                                        # OPTIONAL: a check of the board-boundary write rule against the sender a tool call claims (stackshot/service/agent_keys.py; docs/configuration-integrations.md)
 # mode = "off"                                      # "off" (the default): nothing. "observe": a write the rule would refuse (the sender is no registered agent of the board, or belongs to another board) goes through and writes one `agent_key_shadow` access-log line, except for an agent signed in by its key.
                                                     # "enforce": such a write is refused with the rule named. In "observe" and "enforce" a bearer agent key (`Authorization: Bearer ssk_...`, from the key store) signs in that one agent on this board (never a member or the owner), and the rule refuses its own writes in both. In "off" a bearer key is refused (logged) and the key store is not read.
@@ -1324,3 +1340,11 @@ skip_test_items = true                              # a test item (made with the
 # no_key_log_from = "2027-01-04"                    # Unset: nothing. A date, quoted or not. The day this line is written: a write that claims a sender and carries no agent key is logged that day and the three full days after it, then refused (here from 2027-01-08), in "observe" and "enforce". A member and a personal board's user agent are not held to it.
 # wrong_key_log_from = "2027-01-04"                 # The same wait, then refusal, for a write whose `X-Stackshot-Agent-Key` belongs to another agent than its sender. (An agent signed in by its key is refused that at once already.)
 
+
+[vm_github]                                         # GitHub installation tokens for one VM, minted here so the GitHub App's private key stays on this machine
+                                                    # (stackshot/service/vm_github.py; `stackshot client vm-github-tokens` in the VM). Off until machine, app_dir and a repo list are set.
+                                                    # Put it in the one board's own file: a table in an included base is not read.
+machine = ""                                        # the name of the one machine token (`stackshot client mint <name>`) that may fetch
+app_dir = ""                                        # the folder with app.json (app_id, installations = owner -> installation id) and the App's private key (*.pem)
+write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
+read = []                                           # ["owner/name"]: read only. One owner cannot be in both lists

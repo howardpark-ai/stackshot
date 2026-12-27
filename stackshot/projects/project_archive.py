@@ -27,9 +27,7 @@ The page store is the caller's: an object with get(slug) -> (text, revision), pu
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -44,6 +42,7 @@ from stackshot.projects import project_verbs as _verbs
 from stackshot.projects import projects as _prj
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
+from stackshot.core import atomic as _atomic
 
 STATUS = "archived"
 
@@ -51,30 +50,29 @@ STATUS = "archived"
 def open_items_by_key(keys, reg: dict | None = None) -> dict[str, list[str]]:
     """{key: the ids (letter + number) of its open items} for each of `keys`, from one read of the store: every item that is not completed whose
     `metadata.project` is the page, a page under it or a page that names it as its hub (the same reach as projects.recent_items, which lists a project by
-    the items it has)."""
+    the items it has). The items come from the store's cached reader; for a key with none the files are read again, since that answer archives the project."""
     reg = _prj.registry() if reg is None else reg
-    want = set(keys); out: dict[str, list[str]] = {k: [] for k in want}
+    out = _open_by_key(set(keys), reg, cached=True)
+    if none := {k for k, v in out.items() if not v}: out.update(_open_by_key(none, reg, cached=False))
+    return out
+
+
+def _open_by_key(want: set, reg: dict, cached: bool) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {k: [] for k in want}
     first = (_cfg.page_dirs() or ["projects"])[0]
-    try: dirs = sorted(d for d in _prj._store().iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
-    except OSError: dirs = []
-    for d in dirs:
-        for p in d.glob("*.json"):
-            if p.name.startswith(".") or not p.stem.isdigit(): continue
-            try: it = json.loads(p.read_text(encoding="utf-8"))
-            except Exception: continue
-            if not isinstance(it, dict) or it.get("status") == "completed" or _cstore.is_test(it): continue      # a test item blocks no archive
-            try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
-            except AttributeError: continue
-            if v.endswith(".md"): v = v[:-3]
-            if not v: continue
-            if "/" not in v and not _prj.is_id(v): v = first + "/" + v      # a bare slug is a page of the first dir; a project's id (a project with no page) is its own key
-            parts = v.split("/")
-            ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
-            for k in list(ks):          # a page with a hub: line counts for its hub too
-                h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
-                if h and h in reg and h not in ks: ks.append(h)
-            for k in ks:
-                if k in want: out[k].append(f"{d.name}{p.stem}")
+    for gid, it in _cstore.read_items(_prj._store(), open_only=True, cached=cached).items():      # no test item: it blocks no archive
+        try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
+        except AttributeError: continue
+        if v.endswith(".md"): v = v[:-3]
+        if not v: continue
+        if "/" not in v and not _prj.is_id(v): v = first + "/" + v      # a bare slug is a page of the first dir; a project's id (a project with no page) is its own key
+        parts = v.split("/")
+        ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
+        for k in list(ks):          # a page with a hub: line counts for its hub too
+            h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
+            if h and h in reg and h not in ks: ks.append(h)
+        for k in ks:
+            if k in want: out[k].append(gid)
     return {k: sorted(v, key=lambda g: (g[0], int(g[1:]))) for k, v in out.items()}
 
 
@@ -173,14 +171,7 @@ def waiting() -> dict[str, dict]:
 def _write_wait(d: dict) -> None:
     _ro.guard("archive wait list")
     p = wait_path(); p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".archive-wait-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(d, f, indent=1, sort_keys=True)
-        os.replace(tmp, p)
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    _atomic.write_fresh(p, json.dumps(d, indent=1, sort_keys=True), prefix=".archive-wait-")
 
 
 def _change_wait(add: dict | None = None, drop: tuple | list = ()) -> None:

@@ -9,7 +9,20 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Install](install.md): The three install commands in one place, with a pointer to the full walk-through.
 - [The Windows client](windows.md): How a Windows machine runs Claude Code as a client: the token, the puller and the hooks.
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
+- [The weekly report tools](report-tools.md): What the test-size and release-speed reports measure, their settings and exit statuses.
+- [The merge queue replay tool](merge-queue-replay.md): How the replay cases are made from past pull requests and run on practice branches.
+- [Releases](release.md): How `release.sh` releases a pull request: its commands and steps, the queues, pauses, checks and the session pick.
+- [Branches, reviews and records](branch-model.md): The branch model, builder routing, the second review and where work is recorded.
+- [Commit, PR and page text](commit-text.md): What commit messages, branch names, PR text and page strings may carry.
+- [Testing](testing.md): What to run before a push, suite cleanup, how CI picks suites and the weekly report.
+- [CI operations](ci-operations.md): Where CI runs, the fast lane, GitHub's call budget and the merge queue's replay cases.
+- [Tool text](tool-text.md): The gates on the text that tools show to a model.
+- [Layout and dependencies](layout.md): Where code goes, the dependencies and the generated files.
+- [Operating a live instance](operations.md): When the stall pass misfires, and where the instance's data lives.
+- [Shell style](shell-style.md): How new and changed lines of the shell scripts are written.
+- [Test baseline before the refactor](test-baseline.md): Each suite's check count and run time before the structural changes started, with the commit and CI run they came from.
 - [The deploy unit](deploy-unit.md): The fixed systemd unit that deploys the commit a deploy request ref names (off by default), the request format, its records and the commands a release runs on the server over ssh.
+- [CI: the tests workflow](ci.md): What `tests.yml` runs for each event and why: the gate, the suite selection, the merge queue, the shards, the fast lane and where the jobs run.
 - [Principles](principles.md): The goals stackshot is built to, each with its why where one is recorded and the test that checks it (or `no test yet`).
 - [Which paths run for every board](board-paths.md): The one table of the code paths that run once for every board of a machine and the paths that are the main board's only, each with its reason, and the test that keeps it true.
 - [The main-user check](main-user-check.md): The browser check that acts as the board owner on a seeded two-board Korean board and presses every your-move action of the home, what it asserts, its CI job, and how to run or extend it.
@@ -60,6 +73,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [The client contract](client-contract.md): What a machine needs from stackshot, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the open items a session is the contact of or an observer on, the owner's whole Your move group, a caller's own key (enroll, approve, pass), whether an email address may sign in, a pane waiting in its terminal, the agent state the fleet's session manager pushes, the machine list the fleet manager posts, and a gap in a scheduled job.
 - [The fleet tool](fleet-tool.md): The points of contact between stackshot and an optional fleet tool: session links, lanes, recycles, spawns, reboots, CLI updates and naming.
 - [The agents' box over ssh](agents-box.md): Running the server on another box than the agents: the optional `[agents_box]` setting, what the server then runs and reads on the agents' box over ssh, and what happens when that box does not answer.
+- [A virtual machine for one user](user-vm.md): `vm/create.py`: create, rebuild and remove a user's VM on a libvirt host, what its guest may reach, the host's packages and firewall rules, and what needs root.
 - [A read-only standby copy](read-only-standby.md): How a warm second instance runs from a copy of the data and never writes, with one switch for takeover.
 - [Files on a memo-box note](memo-files.md): the files a person attaches to a note: the upload and download routes, the limits (10 MB a file, 5 MB an image, 4 a note, 100 MB in all), where they are kept, what a session is told and the daily timer that removes them 30 days after the item closes.
 - [The standby-copy command](standby-copy.md): `stackshot standby-copy`, one consistent copy of a running server's data for a standby: what it locks, what it copies and leaves out, the manifest, `--verify` on the receiving side, and `stackshot standby-push`, which sends the copy to a standby over ssh every 5 minutes.
@@ -71,6 +85,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [anchor-hub, the router and the page-debt call](router.md): The receivers that watch external things, the router that rules every notice, the page-debt call, and how a notice is held or answered.
 - [The GitHub mirror](github-mirror.md): Mirroring items to GitHub issues, the write and read budgets, temporary ids, the inbound comment reader and anchor-hub conditional reads.
 - [Projects: the record first](projects.md): How a project is defined by its record, the project verbs and the table of commands, archived projects, and an item's contact.
+- [Project modules](project-modules.md): The module notes of the project record, its verbs and the page move.
 - [Second brains](second-brains.md): Projects whose pages live in a second notes brain: routing of new pages, reads and writes, failing open, secrets and thin clients.
 
 ## Installing the board alone

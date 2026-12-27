@@ -43,6 +43,7 @@ from stackshot.model import states as _states  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
+from stackshot.core.text import one_line
 
 CATEGORY = "board checks"
 KINDS = ("arbitrary-hold", "mislabeled-state")
@@ -135,7 +136,7 @@ def _texts(item: dict[str, Any]) -> list[str]:
 
 def names_event(text: str) -> bool:
     """Does a hold's text name an event it waits for: an item, a PR, a link or a commit, or a wait word (once, when, after, until, waiting on, depends on …) followed by words that are more than a date or a vague word."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     if _REF_RX.search(t):
         return True
     for m in _EVENT_RX.finditer(_date_rx().sub(" ", t)):
@@ -193,7 +194,7 @@ def check_item(item: dict[str, Any], gid: str, items: dict[str, dict[str, Any]],
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     held = _wt.is_held(item)
     out: list[tuple[str, str]] = []
     stored = _states.stored(item)
@@ -244,7 +245,7 @@ def scan(items: dict[str, dict[str, Any]], anchors: dict[str, Any] | None = None
     anchors = anchors or {}
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     findings: list[dict[str, str]] = []
     kinds = {k: 0 for k in KINDS}
     n_open = n_closed = n_items = 0

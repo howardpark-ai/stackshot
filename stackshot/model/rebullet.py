@@ -22,11 +22,14 @@ import unicodedata
 from collections import Counter
 from typing import Any, Callable
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt
 from stackshot.model import title_label as _tl
 from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.model import model_guards as _mg
+from stackshot.core.text import one_line as _norm
+from stackshot.model.item import meta_of
 
 MODEL = "haiku"             # a Haiku-class model: the pass is formatting, not judgement
 MIN_KEEP = 0.35             # the new text is at least this share of the old text's length (prose, links as words): below it, content went with the words
@@ -93,16 +96,12 @@ _QLINE_RX = re.compile(r"(?m)^[ \t]*>[ \t]?(.*)$")
 _BULLET_RX = re.compile(r"^[ \t]*[-*+•][ \t]+\S")
 
 
-def _norm(text: str) -> str:
-    return " ".join(str(text or "").split())
-
-
 def _urls(text: str) -> set[str]:
     return {m.group(0).rstrip(".,;:!?") for m in _URL_RX.finditer(text)}
 
 
 def _fences(text: str) -> list[str]:
-    return [_norm(m.group(0)) for m in _mg._FENCE_RX.finditer(str(text or ""))]
+    return [_norm(m.group(0)) for m in _forms.BLOCK_RX.finditer(str(text or ""))]
 
 
 _RX_LEAD_MARK = re.compile(r"^[ \t]*(?:[-*+•>][ \t]*)?")
@@ -167,7 +166,7 @@ def lost(old: str, new: str) -> list[str]:
 
 def _outside_blocks(text: str) -> list[str]:
     """The non-blank lines of a text that are neither inside a fenced block nor a `>` quote line."""
-    t = _mg._FENCE_RX.sub("\n", str(text or ""))
+    t = _forms.BLOCK_RX.sub("\n", str(text or ""))
     return [ln for ln in t.splitlines() if ln.strip() and not _mg._QUOTE_LINE_RX.match(ln)]
 
 
@@ -409,7 +408,7 @@ def verdict(old: str, new: str, *, max_lines: int = 8, forbid: list[str] | tuple
 
 def build_message(gid_shown: str, item: dict[str, Any]) -> str:
     """The call's message: the item's subject and goal for context, its description as data."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     ctx = {"item": gid_shown, "subject": _norm(_tl.bare(item.get("subject")))[:200], "goal": _norm(m.get("goal"))[:300]}
     return "\n".join(["The item (context only; rewrite the description alone):", json.dumps(ctx, ensure_ascii=False), "",
                       "<description>", str(item.get("description") or "").strip(), "</description>", "", "Answer with the bullets only."])

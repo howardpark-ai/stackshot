@@ -40,6 +40,7 @@ from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import line_forms as _forms
 from stackshot.model import ask_leaves as _askl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
@@ -55,7 +56,6 @@ from stackshot.model import item_project as _iproj
 from stackshot.model import similar as _similar
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
-from stackshot.model import owner_steps as _hs
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import migration as _mig
@@ -78,6 +78,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry, _roles_sync_safe
 from stackshot.router import router_live as _router_live
 from stackshot.service import admission as _admission
+from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
@@ -99,6 +100,7 @@ from stackshot.waits import wait_list as _wl
 from stackshot.waits import wait_list_write as _wlw
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 @dataclass(frozen=True)
@@ -236,7 +238,7 @@ def _front_mover_case(field: str, value: str, sender: str, project: str, current
             _r, skey = h.role_of(s, nm)
             if (skey and skey == key) or same(s, v):
                 return None
-        proj = roles[key]["project"]
+        proj = roles[key]["project"] or "the board"      # "" is the board's front agent that no project lists
         hub = h.hub_sessions(project)[0] if project else ""
         builder = _handoff.handoff_builder(project) if project else []      # the one predicate: no builder = front-only (anchors.front_only)
     except Exception as e:  # noqa: BLE001  — the gate is an extra: a failure in it lets the write through
@@ -364,7 +366,7 @@ def gate_door_item(item: dict[str, Any], before: "dict[str, Any] | None" = None)
     judged too. Raises ToolError, naming the back session."""
     if not _front_turn.door_back():
         return
-    m, b = item.get("metadata") or {}, (before or {}).get("metadata") or {}
+    m, b = meta_of(item), meta_of(before or {})
     old = {_steps.key(x["text"]) for x in _steps.open_in_line_order(_steps.view(b))}
     opened = [_steps.opener(x["text"]) or str(x.get("writer") or "") for x in _steps.open_in_line_order(_steps.view(m)) if _steps.key(x["text"]) not in old]      # a line with no `<actor>:` (a bare sub-line) is its writer's own step
     for field, now, was in (("mover", [m.get("mover")], [b.get("mover")]), ("then", [m.get("then")], [b.get("then")]), ("needs", _needs_sessions(m), _needs_sessions(b)),
@@ -431,7 +433,7 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
     moves the item to it, handover.peer_opener) when an open step comes before its step (handover.open_before: with none, nothing would move the item, so it is refused). A failing read lets the write through,
     except that a failing front_only read leaves a front agent's step refused."""
     h = _hooks()
-    if item.get("status") != "open":
+    if not is_open(item):
         return
     old = {_steps.key(x["text"]) for x in before if x["status"] == _steps.OPEN}
     after = _steps.with_lines(after, item.get("metadata"))      # an update's checklist (steps.apply) has no lines: "in front of" is the order of next
@@ -439,7 +441,7 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
     if not new:
         return
     try:
-        proj = str((item.get("metadata") or {}).get("project") or "")
+        proj = str((meta_of(item)).get("project") or "")
         mover = h.item_mover({**item, "gid": gid})
         mroles, mkey = h.role_of(mover)
         if mkey and mroles[mkey].get("retired"):      # a retired mover is not running: the step cannot be given to it
@@ -461,11 +463,12 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
                 continue
             mv = _session_label(mover) or mover
             # the tail names what works: a plain message to a front agent starts no turn there (it goes to the project's background agent or is held), so it is the hand-over (`mover=`, between front agents of one front-only project) and the `For <agent>,` first line to the agent's page
-            ask = f"ask {key} with a message to {roles[key]['project']} whose first line starts \"For {key},\""
+            listed_on = roles[key]["project"]      # "" for the board's front agent no project lists: a message reaches it by name
+            ask = f"ask {key} with a message to {listed_on or key} whose first line starts \"For {key},\""
             tail = (f"Put an open step before it (the step hand-over moves the item to {key} when that one is done), hand {key} the item with mover={key}, or {ask}." if first
                     else f"Keep the step with {mv}, hand {key} the item with mover={key} (only between front agents of one project that has no builder), or {ask}." if _handoff.ho_same(sender, mover)
                     else f"Give the step to {mv} (open it with \"{mv}:\"), or {ask}.")
-            raise ToolError(f"Refused: the step \"{_clip_line(_steps.first_line(text), 90)}\" opens with {key}, a user-facing agent of {roles[key]['project']}: it gets no work notice and its own wakes are refused, "
+            raise ToolError(f"Refused: the step \"{_clip_line(_steps.quoted(text), 90)}\" opens with {key}, a user-facing agent of {listed_on or 'the board'}: it gets no work notice and its own wakes are refused, "
                             f"so nothing would wake it for the step, and {mv} moves {_gh.shown(gid) if gid else 'the item'}. {tail}")
     except ToolError:
         raise
@@ -495,9 +498,9 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
             return h.store_ref(key)
         ptr = _sibling_pointer(key, verb) if sib else ""
         if _anc.front_only(project) and _bl.front_of(roles[key], project):      # no builder: the peer's part is a hand-over (mover=) or its own item
-            raise ToolError(f"Refused: {key} is a front agent of {roles[key]['project']}, and needs names a background agent or this project's keeper" + (f" ({keeper})" if keeper else f", which {hub or 'the project'} lacks") + ". "
+            raise ToolError(f"Refused: {key} is a front agent of {roles[key]['project'] or 'the board'}, and needs names a background agent or this project's keeper" + (f" ({keeper})" if keeper else f", which {hub or 'the project'} lacks") + ". "
                             f"To hand {key} the item set mover={key} (it is told); for its part of a plan open its own item and link it with after=[{key}'s item]." + (f" {ptr[:1].upper()}{ptr[1:]}." if ptr else ""))
-        raise ToolError(f"Refused: {key} is a user-facing agent of {roles[key]['project']}, and needs names a background agent "
+        raise ToolError(f"Refused: {key} is a user-facing agent of {roles[key]['project'] or 'the board'}, and needs names a background agent "
                         f"of any project, or this project's keeper; a user-facing agent's part is its own item, linked with after=[{key}'s item]. "
                         f"For {hub}: {', '.join(x for x in dict.fromkeys([stew, *back]) if x) or 'no background agent named'}" + (f"; {ptr}" if ptr else ""))
     if key and roles[key].get("retired"):           # the name-line session of a page that lists user-facing agents: its pane is gone, nothing may be sent to it
@@ -712,7 +715,7 @@ def _uncited_refusal(item: dict[str, Any], was: dict[str, Any] | None) -> str:
             if isinstance(it, dict):
                 ids.append((g, it))
         brief = _brief_text.kept(item)
-        miss = [g for g in _similar.settled_by(str((item.get("metadata") or {}).get("ask") or ""), ids) if not _brief_text.cited(brief, g)]
+        miss = [g for g in _similar.settled_by(str((meta_of(item)).get("ask") or ""), ids) if not _brief_text.cited(brief, g)]
     except Exception:
         return ""
     if not miss:
@@ -753,7 +756,7 @@ def gate_draft_offer(item: dict[str, Any], gid: str, saved: dict[str, Any]) -> N
 
 def _refuse_draft(item: dict[str, Any], gid: str, problem: Callable[[], str]) -> None:
     h = _hooks()
-    if not h.model_guards_on() or item.get("status") != "open":
+    if not h.model_guards_on() or not is_open(item):
         return
     why = problem()
     if why:
@@ -762,12 +765,12 @@ def _refuse_draft(item: dict[str, Any], gid: str, problem: Callable[[], str]) ->
 
 def gate_step(item: dict[str, Any], gid: str = "", prior_description: Any = None, step_set: bool = False) -> None:
     """The step guards (step_commands.py): an item this write leaves his to move (the owner is its mover, it is in your-step or your-call, or its needs hold his decision) has no numbered step and no `! ` line in its description, the
-    Background; an item in state your-step with the owner as the mover carries every shell command he runs in a "<owner>:" line of next, not in its description or its step (the step is a one-line summary):
+    Background; an item in state your-step with the owner as the mover carries every shell command he runs inside the "<owner>:" line of next of the step that runs it, not in its description or its step (the step is a one-line summary):
     a step a write sets (`step_set`) that carries a command is refused, and a step stored with one before keeps the old judgement (the command says where it runs, bash for the host has the ssh form) on a write that leaves it alone; the step does not point
     elsewhere ("see the description"). Refused with one line naming the field and the fix. The caller runs it only for a write that sets the state, step, mover, description or draft. A write that sets the description
     (`prior_description`, the one it replaces) is judged only on the commands it adds or changes. [model] guards = false skips it."""
     h = _hooks()
-    if not h.model_guards_on() or item.get("status") != "open":
+    if not h.model_guards_on() or not is_open(item):
         return
     why = _sc.problem(item, prior_description, step_set)
     if why:
@@ -976,7 +979,7 @@ def gate_ask_on_wait(gid: str, item: dict[str, Any], meta: dict[str, Any], was_n
     wins in the model (get lists it as a model conflict). It is refused with one line saying how to resolve it, instead of being left for get to show: clear_wait=true in the same update drops
     the wait; a wait kept means the owner is not asked. The wait is read after the write's own wait fields (_model_apply), so a clear_wait passed here has dropped it already. [model] guards = false skips it."""
     h = _hooks()
-    if closing or item.get("status") != "open" or not h.model_guards_on():
+    if closing or not is_open(item) or not h.model_guards_on():
         return
     kind = str(meta.get("wait_kind") or "").strip().lower()
     if kind not in _model.WAIT_KINDS:
@@ -1030,11 +1033,11 @@ def owner_waiting(meta: Any) -> bool:
 
 
 def holds_end(meta: Any) -> bool:
-    """Does the item hold an end in any field (until, the working fields wake and ask_by, the old ask_by with no wait_kind included, and the date fields older writes left, states.DATE_FIELDS):
+    """Does the item hold an end in any field (until, and the working fields wake and ask_by, the old ask_by with no wait_kind included):
     any value there, a date past or ahead or one that is no date. While it does, the server makes no default end: it never replaces or pushes out an end the item holds (update.py reads
     it on the item as it stood, _wait_end_fill on the item as the write leaves it)."""
     m = meta if isinstance(meta, dict) else {}
-    return any(_model.clean(m.get(k)) for k in ("until", "wake", "ask_by", *_states.DATE_FIELDS))
+    return any(_model.clean(m.get(k)) for k in ("until", "wake", "ask_by"))
 
 
 def _default_wait_end(item: dict[str, Any], gid: str, creating: bool, before: dict[str, Any] | None = None) -> str:
@@ -1063,7 +1066,7 @@ def _wait_end_fill(item: dict[str, Any], meta: dict[str, Any], gid: str, creatin
     h = _hooks()
     project = str(meta.get("project") or "")
     try:
-        w = _model.derive(item, time.time(), lambda i_: h.after_open(i_.get("metadata") or {}), lambda i_: bool(gid and h.scoped_anchors(project, gid))).wait
+        w = _model.derive(item, time.time(), lambda i_: h.after_open(meta_of(i_)), lambda i_: bool(gid and h.scoped_anchors(project, gid))).wait
     except Exception:  # noqa: BLE001
         return ""
     synthetic = False
@@ -1114,13 +1117,13 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
     own or "none" for one, cleared or dropped a wait or its end, or the item held an end or waited on the owner before it, so a wait it leaves with no end is refused as before and no
     default end is made."""
     h = _hooks()
-    if not h.model_guards_on() or item.get("status") != "open":
+    if not h.model_guards_on() or not is_open(item):
         return ""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     project = str(meta.get("project") or "")
     def _run() -> "list[Any]":
         return _mg.check(item, _mg.Ctx(label=_session_label, shown=_gh.shown), touched=touched, gid=gid,
-                         after_open=lambda i_: h.after_open(i_.get("metadata") or {}),
+                         after_open=lambda i_: h.after_open(meta_of(i_)),
                          anchored=lambda i_: bool(gid and h.scoped_anchors(project, gid)),
                          needs=needs, hold=hold, one_mover=bool(_cfg.get("model", "one_mover", default=True)), next_text=next_text, windows_text=windows_text, creating=creating,
                          defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in, work_text=work_text)[0]
@@ -1160,7 +1163,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
 
 # The server's state checks. They note, and refuse only where the design says so:
 #   3  next opens with the owner while the state (stored or derived) is an agent's: a note in get and on the write's reply
-#   4  a third re-park in a row (a move of a parked or verifying item's wake or end with nothing else changed) is refused; a verifying item's end date is its wait (the watchers end the wait that day)
+#   4  a third re-park in a row (a move of a parked item's wake with nothing else changed) is refused
 #   5  next may be stale: another session changed needs, state, hold, wake or after and not next (metadata.next_stale), or next names a date that has passed
 #   6  needs decision put back within an hour of the owner's last answer on the item with the ask line unchanged is refused; a question of his is no answer once the description has answered it
 #   7  (gone: an owner's item with no stored state was once told what storing it took; no call stores a state now)
@@ -1186,7 +1189,7 @@ def _substance(item: dict[str, Any]) -> str:
     or the end is a re-park, whatever it did to next, the description or any other text: an edit of those changes nothing, so it neither resets the count nor stands for a change.
     With [model] guards = false the test is today's: the subject, the description and every metadata field but the wait's own (_REPARK_QUIET), the basis text included."""
     h = _hooks()
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     if not h.model_guards_on():
         mq = {k: v for k, v in m.items() if k not in _REPARK_QUIET}
         if isinstance(mq.get("wait_basis"), dict):
@@ -1210,9 +1213,9 @@ def his_unparked_step(item: dict[str, Any]) -> str:
     """His step (metadata.step, else his first line of next, else the Decide part of the ask: the server adds it to next as his step on the save) of an item that is open, on his move
     (model.stood_his) and holds no wake or until and none of the wait fields; "" for any other item. The one reading the dated-step write check and the server's own park of such a step share."""
     h = _hooks()
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     if _wt.wake_value(m) or m.get("until") or any(m.get(k) for k in _WAIT_KEYS) or not _model.stood_his(item, h.after_open):
         return ""
     return his_step_text(item)
@@ -1220,9 +1223,9 @@ def his_unparked_step(item: dict[str, Any]) -> str:
 
 def his_step_text(item: dict[str, Any]) -> str:
     """His step of an item whatever its mover or wait: metadata.step, else his first line of next, else the Decide part of the ask."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     name = _model.item_name(m)
-    return str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _hs.decide_of(m.get("ask"))
+    return str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _forms.decide_of(m.get("ask"))
 
 
 def dated_step_plan(item: dict[str, Any]) -> "dict[str, Any] | None":
@@ -1233,7 +1236,7 @@ def dated_step_plan(item: dict[str, Any]) -> "dict[str, Any] | None":
 
 def dated_step_moment_any(item: dict[str, Any]) -> "dict[str, Any] | None":
     """`dated_step_plan` for an open item whoever moves it and whether or not it waits: the moment of his step that the server would park, to be left alone when a write ends the wait and takes the item off his move."""
-    chunk = his_step_text(item) if item.get("status") == "open" else ""
+    chunk = his_step_text(item) if is_open(item) else ""
     return _stepmoment.park_plan(chunk, dt.datetime.now(_cfg.tz())) if chunk else None
 
 
@@ -1262,10 +1265,10 @@ def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, s
     opener for him (states.next_names_owner: `<owner>:`, `<alias>:`, `you:`, "the owner to …") while its state, stored or derived, is doing, queued, blocked or verifying. The caller runs it only for a
     write that touches next, the state, needs or the step, so a mover can fix an item step by step; any other write to an item already in that shape keeps the note (_state_check_notes). Writes nothing."""
     h = _hooks()
-    if item.get("status") != "open":
+    if not is_open(item):
         return
     gate_step_ahead(item, gid)
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     who = _states.next_names_owner(m.get("next"), _model.item_name(m))
     if not who:
         return
@@ -1279,7 +1282,7 @@ def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, s
         raise ToolError(head + ". Set needs=decision with an ask (a create stores no state or step), or open next with the agent who takes the step." + tail)
     writer = (_nl.writers_of(m, keeper) or [""])[0]
     if sender and writer and not _handoff.ho_same(writer, sender):      # the first line is another session's, kept at its place by nextlines.write: opening next with an agent cannot move it
-        err = HisStepRefusal(head + f". That line was written by {writer}, not by this write's sender. Drop the step (dropped=[its number], or step='none'), or pass clear_next=true, or pass step=<his step in one line> if it is truly his step. Mark it done only when {who}'s own words for it are recorded on the item." + tail)
+        err = HisStepRefusal(head + f". That line was written by {_session_label(writer)}, not by this write's sender. Drop the step (dropped=[its number], or step='none'), or pass clear_next=true, or pass step=<his step in one line> if it is truly his step. Mark it done only when {who}'s own words for it are recorded on the item." + tail)
     else:
         err = HisStepRefusal(head + ". Pass step=<his step in one line>, or needs=decision with an ask; or open next with the agent who takes the step." + tail)
     err.line, err.gid = first, gid
@@ -1339,21 +1342,20 @@ def gate_decision_again(item: dict[str, Any], meta: dict[str, Any], was_needs: l
 
 
 def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, Any], gid: str, said_l: list[dict[str, Any]]) -> None:
-    """Re-parking forever: count the re-parks of an item that is parked or verifying (a write that moves its wake, or a verifying end, to a new date with nothing
-    else changed but the wake, the end and the hold) in metadata.repark; a change to a structured field (_substance: needs, after, state, mover, the wait's fields) resets it, an edit of next
+    """Re-parking forever: count the re-parks of a parked item (a write that moves its wake to a new date with nothing
+    else changed but the wake and the hold) in metadata.repark; a change to a structured field (_substance: needs, after, state, mover, the wait's fields) resets it, an edit of next
     or the description does not (the test compares the structured fields only). The third in a row is refused, unless the owner's words stand behind it (a checked
     said entry, or his answer on the item since it last moved), which resets it too."""
     h = _hooks()
-    m0 = item_was.get("metadata") or {}
+    m0 = meta_of(item_was)
     was_s, now_s = h.eff_state(item_was), h.eff_state(item)
     same = _substance(item_was) == _substance(item)
     if not same:
         meta.pop("repark", None)                           # something else changed: the count starts again
         return
-    if not (was_s in ("parked", "verifying") and now_s == was_s):
+    if not (was_s == "parked" and now_s == was_s):
         return
-    k = "end" if now_s == "verifying" else "wake"
-    old_d, new_d = str(m0.get(k) or "")[:10], str(meta.get(k) or "")[:10]
+    old_d, new_d = str(m0.get("wake") or "")[:10], str(meta.get("wake") or "")[:10]
     if not (old_d and new_d > old_d):                      # only a move to a later day is a re-park: a pull-in, a time of day on the same day, or no move at all neither counts nor resets
         return
     n = (int(m0.get("repark") or 0) if isinstance(m0.get("repark"), int) else 0) + 1
@@ -1361,10 +1363,8 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
         if h.owner_words_on(item_was, said_l, _wt.cap_days()):
             meta.pop("repark", None)
             return
-        what = "end date" if now_s == "verifying" else "wake"
-        old = m0.get("end") if now_s == "verifying" else m0.get("wake")
-        raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its {what} ({old} → "
-                        f"{meta.get('end') if now_s == 'verifying' else meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_model.item_name(meta)} instead with needs=decision and an ask "
+        raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its wake ({m0.get('wake')} → "
+                        f"{meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_model.item_name(meta)} instead with needs=decision and an ask "
                         "(keep it parked, drop it, or change the plan), or change something real on the item first ("
                         + ("only a change to hold, wake, needs, after or the wait resets the count: an edit of next, the description or the basis text does not). " if h.model_guards_on() else "next, state, what it waits on). ")
                         + f"When {_members.first_name()} has just said to park it again, his words lift this: pass said=[…] with them, or ask him to answer on the item")
@@ -1444,7 +1444,7 @@ def gate_clock_renewal(item_was: dict[str, Any], meta: dict[str, Any], gid: str,
     (the stored mover, else the first session in needs), resolved through the registry, is another session than before AND is not the sender (a holder who sets its own clock is the same
     session by another name, or a flip back and forth). `list_end_words`: the refusal's own words for a write that ends a stored list (`waits=[]`) beside a later day; the refusal is then these, and a write with progress is let through as any other. Writes nothing."""
     h = _hooks()
-    m0 = item_was.get("metadata") or {}
+    m0 = meta_of(item_was)
     struct_progress = _struct_progress(m0, meta)      # first: it records the structure of every write, whether or not a clock moves
     try:
         struct_n = int(m0.get("clock_struct_n") or 0)
@@ -1521,8 +1521,8 @@ def gate_after(after: Any, gid: str = "", line: int = 0) -> list[str]:
         if g == gid:
             raise ToolError(f"Refused: {gid} cannot wait on itself")
         it = _load(g)
-        if it.get("status") != "open":
-            raise ToolError(f"Refused: {g} is already {it.get('status')}" + (f" ({(it.get('metadata') or {}).get('outcome')})" if (it.get("metadata") or {}).get("outcome") else "")
+        if not is_open(it):
+            raise ToolError(f"Refused: {g} is already {it.get('status')}" + (f" ({(meta_of(it)).get('outcome')})" if (meta_of(it)).get("outcome") else "")
                             + "; after names open items that must close first")
         if gid and h.after_reaches([g], gid):
             raise ToolError(f"Refused: a loop: {g} itself waits on {gid}{'' if line else ' (after)'}, so {gid} cannot wait on {g}" + (f"; take {g} out of waits[{line}] or end its wait on {gid} first" if line else ""))
@@ -1549,7 +1549,7 @@ def _watch_others(item: dict[str, Any], sender: str, handed: list[str]) -> list[
     """The sessions other than `sender` that move an ALIVE item as a write leaves it (its mover, and the sessions its next hands the work to); [] for a waiting
     item (a park's timer is the server's), for an item the owner moves, and when the model names none."""
     hk = _hooks()
-    mod = _model.derive(item, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
+    mod = _model.derive(item, after_open=lambda i_: hk.after_open(meta_of(i_)), anchored=lambda i_: False)
     if mod.state != _model.ALIVE:
         return []
     others = [h for h in handed if h and not (hk.same_sess(h, sender) or hk.session_id(h) == hk.session_id(sender))]
@@ -1594,10 +1594,10 @@ _SELF_WAIT_STATES_OUT = ("parked", "outside", "blocked", "verifying", "completed
 
 
 def reads_time_wait(item: dict[str, Any]) -> bool:
-    """The model reads the open item as a wait on a time with no hold flag: a verifying item (its end date is its wait), or any item the model reads as a time wait (wait_kind=time). The snooze guard
+    """The model reads the open item as a wait on a time with no hold flag: a verifying item, or any item the model reads as a time wait (wait_kind=time). The snooze guard
     (model_guards) asks such a wait for its reason like a hold's, so update takes a wait_basis for its wake at any length, as it does for a held item; a wake an alive item
     carries as a hand-off's backstop (no until) is not a wait and reads False."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return False
     try:
         mod = _item_read._model_of(item)    # the reader the hooks carry (wiring.py: model_of)
@@ -1645,9 +1645,9 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
                 return                                              # a wake not in the future is refused there too
         if creating is None:
             item = _load(gid)
-            if item.get("status") != "open":
+            if not is_open(item):
                 return
-            meta = dict(item.get("metadata") or {})
+            meta = dict(meta_of(item))
             subject = str(item.get("subject") or "")
             if mover.strip():
                 meta["mover"] = mover.strip()
@@ -1668,17 +1668,17 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
                 meta.pop("wake", None); meta.pop("until", None)
             if state.strip():
                 meta["state"] = state.strip()
-            mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
+            mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(meta_of(i_)), anchored=lambda i_: False)
             if mod.state != _model.ALIVE or not mod.mover or _members.is_member(mod.mover) or not _handoff.ho_same(mod.mover, sender):
                 return
-            stored_wake = str(_wt.wake_value(item.get("metadata") or {}) or "")
+            stored_wake = str(_wt.wake_value(meta_of(item)) or "")
             if basis_given:
                 tool_item = json.loads(json.dumps(item))
                 _uw.unfold_item(tool_item)                  # the item as the update tool reads it: a stored until stands as the old working fields, so the two read the same held
                 if basis_unneeded(item, wake_given or stored_wake.strip(), basis_held(tool_item)) is None:
                     return                                      # a park that carries its basis (a wake past the cap, or a time wait's window) names its own reason; a basis the update tool drops (a wake within the cap) is no reason, so the wake is judged as if it were not sent
             wake_new = bool(wake_given) and wake_given != stored_wake.strip()      # re-sending the stored wake sets nothing
-            stored_next = str((item.get("metadata") or {}).get("next") or "")
+            stored_next = str((meta_of(item)).get("next") or "")
         else:
             subject = str(creating.get("subject") or "")
             if not mover.strip() or not mine(mover):
@@ -1727,16 +1727,16 @@ def _busy_mover(gid: str, *, mover: str = "", next_text: str = "", clear_needs: 
     whose item it is. Raises what `_load` raises; a caller treats any failure as unknown."""
     hk = _hooks()
     item = _load(gid)
-    if item.get("status") != "open":
+    if not is_open(item):
         return item, None, ""
-    meta = dict(item.get("metadata") or {})
+    meta = dict(meta_of(item))
     if _given(mover):
         meta["mover"] = _model.norm_who(mover)
     if clear_needs:
         meta.pop("needs", None)
     if clear_after:
         meta.pop("after", None)
-    mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
+    mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(meta_of(i_)), anchored=lambda i_: False)
     who = mod.mover or mod.picker
     if not who or _members.is_member(who):
         return item, mod, ""
@@ -1803,9 +1803,9 @@ def park_to_step(gid: str, sender: str, *, hold: bool = False, wake: str = "", a
         if _given(wait_event) or _given(said) or (_given(wait_basis) and wait_basis.strip().lower() not in hk.ask_none):
             return                                                    # the park names its blocker (a relay's event, an outside date, his recorded words): it stands, with the server's timeline line
         item, mod, who = _busy_mover(gid, mover=mover, next_text=next_text, clear_needs=clear_needs, clear_after=clear_after, clear_next=clear_next)
-        if not who or not _handoff.ho_same(who, sender) or item.get("status") != "open":
+        if not who or not _handoff.ho_same(who, sender) or not is_open(item):
             return
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         if mod.wait is not None and mod.wait.kind not in ("time", "relay"):
             return                                                    # the item already stores its blocker
         if any(x.lower() == "decision" or _members.is_member(x) for x in _needs_list(meta.get("needs"))):
@@ -1856,8 +1856,8 @@ def busy_note_answer(gid: str, *, hold: bool = False, next_text: str = "", rewor
         if not (_mg.reads_as_wait(next_text) or (reword and _mg.reads_as_wait(json.dumps(reword, ensure_ascii=False, default=str)))):
             return None
         item = _load(gid)
-        meta = item.get("metadata") or {}
-        if item.get("status") != "open" or meta.get("hold") or meta.get("state") != "doing":
+        meta = meta_of(item)
+        if not is_open(item) or meta.get("hold") or meta.get("state") != "doing":
             return None
         stored = _telling.holder(item)
         who = _model.norm_who(mover) if _given(mover) and not (stored and _handoff.ho_same(mover, stored)) else stored      # the holder by the spelling the registry holds: mover= naming the one who holds it already adds nothing
@@ -1892,7 +1892,7 @@ def ask_pre(item_id: str) -> "dict[str, Any]":
 
 def _ask_pre_read(gid: str, item: dict[str, Any]) -> "dict[str, Any]":
     h = _hooks()
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     held = [item.get("subject"), item.get("description")] + [meta.get(k) for k in _ASK_HELD_KEYS]      # every text the item keeps, one line each below: a line the item holds whole is not new
     for k in _ASK_HELD_TEXT_KEYS:
         v = meta.get(k)
@@ -1924,7 +1924,7 @@ def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
 
 def _named_sessions(item: dict[str, Any] | None) -> set[str]:
     """Every word of the item that names a session: mover, then, the needs and each step's opener, who is to act, and observers and tell_him, who are told of the item later."""
-    meta = (item or {}).get("metadata") or {}
+    meta = meta_of(item or {})
     nxt = meta.get("next")
     lines = "\n".join(map(str, nxt)) if isinstance(nxt, list) else str(nxt or "")
     words = [_model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then")), *_needs_sessions(meta), *_observers_of(meta), *_tell_him_of(meta), *re.findall(r"(?m)^\s*(?:- )?([^\s:]+)(?: \([^)\n]*\))?:", lines)]
@@ -1935,7 +1935,7 @@ def _refuse_foreign(before: dict[str, Any] | None, after: dict[str, Any]) -> Non
     """A caller member_scope holds names no session that is not this board's own: the server tells the sessions an item names."""
     if not _scope.restricted(_scope.CALLER.get()):
         return
-    fallback = _telling.fallback_mover(str((after.get("metadata") or {}).get("project") or ""))
+    fallback = _telling.fallback_mover(str((meta_of(after)).get("project") or ""))
     if any(_scope.foreign(x) for x in _named_sessions(after) - _named_sessions(before) - {fallback}):
         raise ToolError("Refused: an item of this board names only this board's own sessions (the sessions listing shows them), members and outside parties.")
 
@@ -1944,14 +1944,14 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
     """The send-time guard (design section 3): a hand-off made by a write (needs, mover or then set to a session) is refused when that session has no live pane, with the
     project's background agent named: the message tool's rule since an earlier change. A failure of the check itself lets the write through."""
     _refuse_foreign(before, after)      # whatever the hand-off setting
-    if not _handoff.handoff_on() or after.get("status") != "open" or not writer or _ho.is_script(writer):
+    if not _handoff.handoff_on() or not is_open(after) or not writer or _ho.is_script(writer):
         return
     try:
         derive = lambda it: _handoff.ho_derive({**it, "gid": gid})
         to = _ho.detect(before, {**after, "gid": gid}, _session_label(writer) or writer, writer if _anc.is_id(writer) else "", derive, _handoff.ho_same)
         if not to or _members.is_member(to):
             return
-        am = after.get("metadata") or {}
+        am = meta_of(after)
         dflt = _telling.fallback_mover(str(am.get("project") or ""))      # D9: a `then` the server defaulted to the project's builder is no hand-off the writer made
         named = [x for x in (_model.norm_who(am.get("mover")), _model.norm_who(am.get("then")), *_needs_sessions(am)) if x and not (dflt and _handoff.ho_same(x, dflt) and _anc.same_session(x, _model.norm_who(am.get("then"))) and not _anc.same_session(x, _model.norm_who(am.get("mover"))))]
         if not any(_handoff.ho_same(to, x) for x in named):      # a session the write did not name (the project's builder or -main agent, which an item with no mover falls to) is no hand-off the writer made
@@ -1959,7 +1959,7 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         why = _handoff.handoff_pane(to)
         if not why:
             return
-        project = str((after.get("metadata") or {}).get("project") or "")
+        project = str((meta_of(after)).get("project") or "")
         live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_pane(n)]
     except Exception as e:  # noqa: BLE001
         print(f"handoff: {gid} send-time check failed, writing as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -2016,7 +2016,7 @@ def until_in(item_id: str, status: str, until: str, wake: str, ask_by: str, hold
     kind = _model.clean(wait_kind).lower()
     if not kind or kind in h.ask_none:
         try:
-            kind = _watch.stored_kind((_load(_norm_id(item_id, bare=True)).get("metadata") or {})) if not kind else ""
+            kind = _watch.stored_kind((meta_of(_load(_norm_id(item_id, bare=True))))) if not kind else ""
         except Exception:  # noqa: BLE001  — an unknown item is _update's to refuse
             kind = ""
     slot = _uw.slot_of(kind)                                                  # the one working field the date of this kind stands in ("ask_by" for a relay or event wait, else "wake")
@@ -2106,7 +2106,7 @@ def gate_close_steps(gid: str, steps: list[dict[str, Any]], others: list[int]) -
     if not others:
         return
 
-    lines = "; ".join(f"{i + 1}. {_clip_line(_steps.first_line(steps[i]['text']), 90)} (owed by {_steps.opener(steps[i]['text'])})" for i in others[:5])
+    lines = "; ".join(f"{i + 1}. {_clip_line(_steps.quoted(steps[i]['text']), 90)} (owed by {_steps.opener(_steps.shown(steps[i]['text']))})" for i in others[:5])
     more = f" and {len(others) - 5} more" if len(others) > 5 else ""
     n = [i + 1 for i in others]
     many = len(others) > 1
@@ -2119,7 +2119,7 @@ def gate_close_steps(gid: str, steps: list[dict[str, Any]], others: list[int]) -
 def _said_roots() -> tuple[str, ...]:
     """[said] transcripts: where this box keeps Claude Code's transcripts (<root>/*/<session uuid>.jsonl), one path or a list;
     the default is ~/.claude/projects (a second Claude config dir keeps its own)."""
-    return _said.roots_of(_cfg.get("said", "transcripts"))
+    return _cfg.SAID_TRANSCRIPTS.value()
 
 
 def _box_refusal(who: str, sess: str, e: Exception) -> ToolError:
@@ -2169,7 +2169,7 @@ def board_said(item: "dict[str, Any] | None", quote: str) -> "dict[str, Any] | N
     q = _said.norm_ws(quote)
     if not q or not isinstance(item, dict):
         return None
-    answers = (item.get("metadata") or {}).get("answers")
+    answers = (meta_of(item)).get("answers")
     for a in reversed(answers if isinstance(answers, list) else []):
         if not isinstance(a, dict) or not _mgates.owners(a):
             continue
@@ -2262,15 +2262,15 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
     fails the check refuses the whole write, naming the entry and the test; an unreadable one (a cloud session, another
     machine, a name no live pane carries) stores the entry unchecked. [] when nothing was passed. An entry of kind acted (proof he did his steps:
     a queued_command attachment entry of human origin) is stored with tag Done-by and kind acted; it never counts as his words or his decision.
-    `dry`: only the lookups (the registry copy, the transcripts on the agents' box) are made, for `update.said_preread` to run before the item lock; the fixes are not noted and the result is thrown away.
+    `dry`: only the lookups (the registry copy, the transcripts) are made, for `update.said_preread` to run before the item lock; the fixes are not noted and the result is thrown away.
     `item`: the item the write is on (an update; a create has none). A text `said` that no transcript message of his holds is also looked for in his own board answers and comments on that item (board_said):
     found, the entry is checked, with the answer's time, and stands for the same recency and parked-length rules as a transcript message."""
     if said is None or said == [] or (isinstance(said, str) and not said.strip()):
         return []
     faults: list[str] = []
     root = _said_roots()
-    prefixes, phrases = _said.prefixes_of(_cfg.get("said", "injected_prefixes")), _said.phrases_of(_cfg.get("said", "injected_phrases"))   # stopgaps for messages before the marker
-    marker = str(_cfg.get("said", "injected_marker") or "")                   # what the fleet tool puts at the start of text it types; "" = none
+    prefixes, phrases = _cfg.SAID_INJECTED_PREFIXES.value(), _cfg.SAID_INJECTED_PHRASES.value()   # stopgaps for messages before the marker
+    marker = _cfg.SAID_INJECTED_MARKER.value()                   # what the fleet tool puts at the start of text it types; "" = none
     if quote := _said.plain_quote(said):      # text, not the structured form: his words as an Acked-by, his message found by them (the server takes the fix and says so)
         if _scope.caller_may_name(default_session) and (vouched := _said_vouched(quote, default_session, by, dry)):      # sala vouched for this front agent's relay of that quote: no transcript to read here
             return vouched
@@ -2376,7 +2376,7 @@ def basis_unneeded(item: dict[str, Any], wake: str, held: bool = False) -> float
     """The days to `wake` when a wait_basis sent with it is not needed (the gate below would refuse it as such): an open item, a wake, no time wait held (`held` as for the gate) and the wake within
     [waiting] cap_days (or the cap off). None when the basis is needed, or when another refusal of the gate comes first (a closed item, no wake). The update tool drops such a basis and says so
     (call_log.fixed "wait-basis-dropped") instead of refusing it."""
-    if item.get("status") == "completed" or not wake or held:
+    if is_completed(item) or not wake or held:
         return None
     cap = _wt.cap_days()
     days = (_hooks().wake_at(wake).timestamp() - time.time()) / 86400.0
@@ -2393,7 +2393,7 @@ def gate_wait_basis(item: dict[str, Any], text: str, wake: str, held: bool = Fal
     these waits once a week (render.Board)."""
     h = _hooks()
     t = " ".join(str(text or "").split())
-    if item.get("status") == "completed":
+    if is_completed(item):
         raise ToolError("Refused: a completed item waits for nothing; wait_basis goes with an open item's wake")
     if not wake:
         raise ToolError("Refused: wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
@@ -2438,7 +2438,7 @@ def gate_step_gap(meta: dict[str, Any], steps_new: list[dict[str, Any]], steps_o
         n, ref, proof = gaps[0]
         kind = proof.split(" ", 1)[0]
         phrase = f"{_sp.VERB[kind]} {'PR ' if ref.startswith('#') else ''}{ref}"
-        raise ToolError(f"Refused: step {n} ({_clip_line(_steps.first_line(steps_new[n - 1]['text']), 60)}) delivers {ref} and another session's step follows: split it so `{phrase}` is a step of its own (it ticks itself), "
+        raise ToolError(f"Refused: step {n} ({_clip_line(_steps.quoted(steps_new[n - 1]['text']), 60)}) delivers {ref} and another session's step follows: split it so `{phrase}` is a step of its own (it ticks itself), "
                         f"or, if the PR landing finishes the step, add step_proof=[{{\"step\": {n}, \"proof\": \"{proof}\"}}]" + (" (another repository's PR: pr_merged <owner>/<repo>#<n>)" if ref.startswith("#") else "")
                         + (f" (and {len(gaps) - 1} more step{'s' if len(gaps) > 2 else ''})" if len(gaps) > 1 else ""))
 
@@ -2506,7 +2506,7 @@ def other_board_hit(value: str) -> tuple[str, str] | None:
     return None
 
 
-def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False) -> None:
+def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False, sender: str = "") -> None:
     """`refile`: an update that sets a project the item did not have (a create always is one): the project must not live on another board (other_board_refusal)."""
     rules = _cfg.CFG["metadata"]
     for key, rule in rules.items():
@@ -2532,6 +2532,7 @@ def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False)
             raise ToolError(f"Refused: metadata.{key} must be a string")
         if "registry" in rule:
             if rule["registry"] == "projects" and (creating or refile) and (why := other_board_refusal(str(val))):
+                _agent_keys.log_refusal("other-board-project", _agent_keys.verified() or sender, "", "create" if creating else "update", event="board_refused")
                 raise ToolError(why)
             hit, _ = registry_hit(rule["registry"], str(val))
             if not hit and rule["registry"] == "projects":

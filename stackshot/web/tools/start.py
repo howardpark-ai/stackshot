@@ -22,6 +22,8 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.text import load_text, _READS
 from stackshot.web.ui.render import Board
 from stackshot.web.ui.render_state import due_of, open_ask
+from stackshot.core.text import one_line
+from stackshot.model.item import meta_of
 
 log = logging.getLogger("stackshot.start")
 _T = load_text("start")
@@ -41,7 +43,7 @@ if _cfg.get("board", "agents") is False:
 
 
 def _clip(text: object) -> str:
-    line = " ".join(str(text or "").split())
+    line = one_line(text)
     return line if len(line) <= LINE_MAX else line[:LINE_MAX - 1] + "…"
 
 
@@ -85,7 +87,7 @@ def _own_rules(name: str) -> str | None:
 
 def _item(r: dict, name: str) -> dict:
     """One waiting item as named values. The question is left out when it is another member's pick; the steps are the open ones of this member."""
-    m = r.get("metadata") or {}
+    m = meta_of(r)
     rows, _at, whose = _steps.member_rows(m)
     mine = [_clip(rows[i]["text"]) for i in _steps.open_order(rows) if whose[i] == name]
     due = due_of(r)
@@ -99,7 +101,7 @@ def _item(r: dict, name: str) -> dict:
 def _asks(r: dict, name: str) -> bool:
     """Does the item ask something of this member: what it asks is theirs to answer (the rule the item page draws the answer form by), or the checklist holds an open step of theirs.
     The home list alone is wider: a question with no stored mover is listed under the first member's Your move whoever it names."""
-    m = r.get("metadata") or {}
+    m = meta_of(r)
     return _mgates.may_answer(m, name) or name in _steps.open_members(m) or _consent_step.asks(m, name)
 
 

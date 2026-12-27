@@ -11,7 +11,7 @@ Fixture registry, heartbeats and agent-state snapshot; the push is a recorder, t
   6  a script's notice for a gone session no project takes (retired_recipient.handle): a taker has it; with none awake the line says `undelivered` (never `queued`), and a person's message is returned as before
 
     tests/run-suite wake_taken         -> exit 0 / 1"""
-import json, os, pathlib, re, sys, time
+import json, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -84,7 +84,7 @@ def chain(keeper="", lead="", ops="", front=""):
 PUSHES, UNDELIVERED, HANDOFF = [], [], []
 class _R:
     def __init__(self, to): self.stdout, self.stderr = f"delivered → {to}\n", ""
-_telling.subprocess.run = lambda cmd, **kw: (PUSHES.append((cmd[-2], cmd[-1])), _R(cmd[-2]))[1]
+subprocess.run = lambda cmd, **kw: (PUSHES.append((cmd[-2], cmd[-1])), _R(cmd[-2]))[1]
 _telling.record_undelivered = lambda gids, to, tag, why: (UNDELIVERED.append((gids, to, tag, why)), [gids])[1]
 class _Hooks:
     def __init__(self, real): self._real = real
@@ -173,14 +173,14 @@ view = (_sr._sessions_index(), {})
 res = rr.handle("zz-gone", "[stackshot] a stall notice", "stackshot", deliver=deliver, view=view, log_to=T / "retired.jsonl")
 check("6 a script's line for a gone session is undelivered (never queued, never only logged) and nothing is sent", res is not None and res.action == "undelivered" and res.line.startswith("undelivered (retired: zz-gone") and not sent, (res and res.line, sent))
 # the same line, pushed by the server: tell_woken records it on the item and tells the front agent (other tags: the wake tags are routed before the push)
-_sub = _telling.subprocess.run
+_sub = subprocess.run
 class _U:
     stdout, stderr = "undelivered (retired: zz-gone, gone; no project takes its messages) \u2192 zz-gone\n", ""
-_telling.subprocess.run = lambda cmd, **kw: (PUSHES.append((cmd[-2], cmd[-1])), _U())[1]
+subprocess.run = lambda cmd, **kw: (PUSHES.append((cmd[-2], cmd[-1])), _U())[1]
 chain(ops="ops", front="front")
 p, u, h = wake(owner="zz-gone", tag="check")
 check("6 tell_woken records a push that answered undelivered on the item, with the reason", len(u) == 1 and u[0][1] == "zz-gone" and "undelivered (retired" in u[0][3], (p, u))
-_telling.subprocess.run = _sub
+subprocess.run = _sub
 sent.clear()
 sent.clear(); snapshot(ops=("idle", "idle")); chain(ops="ops")
 res = rr.handle("zz-gone", "[stackshot message] a person's words", "front", deliver=deliver, view=view, log_to=T / "retired.jsonl")

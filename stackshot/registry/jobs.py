@@ -168,7 +168,7 @@ class Caller(NamedTuple):
 def _caller(conn, member: str, admins: tuple[str, ...], verb: str) -> Caller:
     own = _member_name(conn, member) if member else ""
     if not own:
-        raise Refused(f"this token is no member's, so it {verb} no job: on the server box mint it with `client.py mint <name> --member <member>`")
+        raise Refused(f"this token is no member's, so it {verb} no job: on the server box mint it with `client.py mint <name> --rotate --member <member>`")
     roles = conn.execute("SELECT mb.board, mb.role FROM member_boards mb JOIN members m ON m.id = mb.member_id WHERE m.name = %s", (own,)).fetchall()
     return Caller(own, any(_member_name(conn, a) == own for a in admins), frozenset(b for b, _ in roles), frozenset(b for b, role in roles if role == "owner"))
 
@@ -357,7 +357,7 @@ def put(conn, name: Any, given: dict[str, Any], member: str = "", admins: tuple[
     edited = old is not None and any(new[c] != old[c] for c in FIELDS)
     archives = archived is not None and archived != bool(old and old["archived"])
     if old is None and "change" not in _allowed(conn, who, new):
-        raise Refused("an operations or server job is defined by the admin alone (`client.py mint <name> --member <the admin> --operations`)")
+        raise Refused("an operations or server job is defined by the admin alone (`client.py mint <name> --rotate --member <the admin> --operations`)")
     if old is not None and (edited or archives):
         if "change" not in may:
             raise Refused(NOT_DEFINER)

@@ -13,17 +13,10 @@ and every API entry that takes a project taking its id (create, update, anchors,
     tests/run-suite project_record        → exit 0 / 1"""
 import contextlib, io, json, os, re, socket, subprocess, sys, pathlib, tempfile, logging, time, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="prjrectest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True)
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
 NAMES = ("home-sparrow", "home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", "home-outsider", "home-beta", "home-sparrow-review", "home-sparrow-triage")
@@ -102,13 +95,13 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 from stackshot.projects import project_registry as _projects_registry
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 check("start-time backfill: stamps every page with its existing id (none minted afresh), once", prj.stamp_registry() is True
       and {k: e["id"] for k, e in reg().items()} == ids0 and prj.stamp_registry() is False, {k: e.get("id") for k, e in reg().items()})
-check("the server's start runs the backfill before the first roles/projects write", "_prj.stamp_registry()" in open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1]
-      and open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1].index("_prj.stamp_registry()") < open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1].index("_roles_sync_safe("))
+import _start_order
+started = _start_order.start_order(server)
+check("the server's start runs the backfill before the first roles/projects write", _start_order.in_order(started, "stamp_registry", "_roles_sync_safe"), started)
 A_ID, B_ID, G_ID, SUB_ID, TOOL_ID = (ids0[k] for k in ("projects/alpha", "projects/beta", "projects/gamma", "projects/alpha/sub", "ops/alpha-tool"))
 
 # ---- 2. lookup: one function, id or key
@@ -182,8 +175,7 @@ check("an empty registry writes nothing (a stale file is the reader's cue, an em
 (T / "store/projects.hold").rename(T / "store/projects.json")
 (T / "state/projects.json").unlink()
 _projects_registry._roles_sync_safe()
-check("the roles pass (start, publish, the create gate, the fleet watch's 20-s tick) writes projects.json too", PJ.exists() and set(pj()["projects"]) == set(ids0.values())
-      and "_projects_sync_safe(now)" in open(f"{STACK}/stackshot/projects/project_registry.py").read().split("def _roles_sync_safe")[1].split("def _projects_sync")[0])
+check("the roles pass (start, publish, the create gate, the fleet watch's 20-s tick) writes projects.json too", PJ.exists() and set(pj()["projects"]) == set(ids0.values()))
 os.chmod(T / "state", 0o500)      # an unwritable state dir is logged, never raised: the board does not stop for it
 try:
     err_real, sys.stderr = sys.stderr, io.StringIO(); _projects_registry._projects_sync_safe(now=time.time() + 5000, force=True); logged = sys.stderr.getvalue()
@@ -399,12 +391,9 @@ check("anchors: remove by id", not _A.load().get("projects/alpha"), _A.load())
 try: _wt_anchors.stackshot_anchors(project="prj_00000000"); r6 = ""
 except ToolError as e: r6 = str(e)
 check("anchors: an unknown id is refused as an unknown project is", "names no page" in r6, r6)
-pushlog = T / "push.log"
-(T / "fakepush.py").write_text("import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
-                               f"open({str(pushlog)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+recorded = _env.push_log(T)
 r7 = _messaging._message(A_ID, "hello alpha, by id", "home-outsider")
-pushes = [json.loads(l) for l in pushlog.read_text().splitlines()] if pushlog.exists() else []
+pushes = recorded()
 from stackshot.router import routing
 check("message: to = the project's id is held for the router as to its key (every project is the router's), delivered to no session, the keeper's name included", r7.startswith("held for the router") and not pushes, (r7, pushes[-1:]))
 check("message: …and it is on the project's routing log under the key, with no recipient", any(n.get("label") == "message to projects/alpha" and n.get("live") is True and not n.get("to") for n in routing.read("projects/alpha")), routing.read("projects/alpha")[-1:])
@@ -573,8 +562,21 @@ def hold():
         with prj.locked(): done.append("nested ok")
 t = threading.Thread(target=hold); t.start(); t.join(10)
 check("the lock can be taken again in the same thread (the registry rebuild holds it while ensure_ids takes it)", done == ["nested ok"] and not t.is_alive())
-src = open(f"{STACK}/stackshot/projects/pages.py").read().split("def cmd_registry")[1].split("def suggestions")[0]
-check("pages.cmd_registry rebuilds under the same lock and writes through write_atomic", "_prj.locked()" in src and "_prj.write_atomic(REG" in src)
+real_wa, real_locked = prj.write_atomic, prj.locked
+depth, at_write = [0], []
+@contextlib.contextmanager
+def counted_lock():
+    with real_locked():
+        depth[0] += 1
+        try: yield
+        finally: depth[0] -= 1
+def watched_write(path, *a, **k):
+    if str(path) == str(p.REG): at_write.append(depth[0])
+    return real_wa(path, *a, **k)
+prj.locked, prj.write_atomic = counted_lock, watched_write
+try: p.cmd_registry(quiet=True)
+finally: prj.locked, prj.write_atomic = real_locked, real_wa
+check("pages.cmd_registry rebuilds under the same lock and writes through write_atomic", at_write == [1], at_write)
 
 # the state dir failing never stops the registry rebuild (fail-open), and write_atomic is durable and still whole
 def rebuild_quiet():

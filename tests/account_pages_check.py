@@ -23,7 +23,7 @@ folder, no live store, no network) and served from a loopback server that answer
     ACCOUNT_PAGES_SHOTS=<folder> also saves a screenshot of each page there."""
 import http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance, _look_assets
+import _page_files, _scratch, _instance, _look_assets, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="account-pages-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ACCOUNT_PAGES_SHOTS", "")
@@ -95,10 +95,10 @@ from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 from stackshot.web.ui import runners as _runners_ui
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: True

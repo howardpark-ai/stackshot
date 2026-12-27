@@ -11,17 +11,11 @@ call after a live check that passed.
     tests/run-suite live_line        → exit 0 / 1"""
 import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="livelinetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's sala store
+_env.write(tmp, toml, prefixes=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/releases", "brain/projects"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-builder", "home-other"), 1)}
 now = time.time()
@@ -105,8 +99,8 @@ from stackshot.anchors import merge_log as _mlog
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-released_svc._OWN_REPO[:] = [REPO]
+_env.no_publish()
+rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 PUSHLOG = T / "push.log"
 (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
@@ -248,7 +242,7 @@ check("no item is tied to it on any board: the line says which boards were looke
 n_sent = len(sent)
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()): rc = client.main(["client.py", "released", "--pr", PR, "--checked", "abc"])
 check("--checked with no --sha: usage, exit 1, nothing sent", rc == 1 and len(sent) == n_sent)
-check("client.py's help and usage name --checked", "--checked <commit>" in pathlib.Path(client.__file__).read_text() and "--checked" in client.RELEASED_USAGE)
+check("client.py's help and usage name --checked", "--checked <commit>" in client._usage() and "--checked" in client.RELEASED_USAGE)
 
 # ---- 7b. a [released.repos] repository: its release deploys the merge to its own checkout, and that deploy is the proof (`released --checked <the checkout's HEAD>`): the live line says "deployed at"
 SIB = "example-owner/sibling"; SC = T / "sib"

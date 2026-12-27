@@ -25,6 +25,9 @@ from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
 from stackshot.model import option_labels as _option_labels
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
 
 def _same(a: str, b: str) -> bool:
@@ -34,50 +37,31 @@ def _same(a: str, b: str) -> bool:
 
 
 OWNER_KIND = _cfg.OWNER_KIND      # the mover kind of an item that is the owner's move, inside the code (the items API words it by [items_api] owner_mover_kind: service/client_reads._wait_fields)
-DEFAULTS = {"cap_days": 7.0, "cap_needs_owner": True, "basis_weekday": 0.0, "dated_wait_min_hours": 1.0}
 MAX_EPOCH = 32503680000.0     # Jan 1st 3000: a date beyond it is not a date (the stored value is garbage), so it counts as no date at all
 _WAKE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$")
-_KINDS = ("decision", "external")
 
 
 # ---------------------------------------------------------------- settings ([waiting], read at use: a reload is live)
-def _num(key: str) -> float:
-    try:
-        v = float(_cfg.get("waiting", key))
-        return v if v >= 0 else DEFAULTS[key]
-    except (TypeError, ValueError):
-        return DEFAULTS[key]
-
-
 def cap_days() -> float:
     """[waiting] cap_days: the longest a wake a session sets may run (7 when unset)."""
-    v = _num("cap_days")
-    return v if v > 0 else DEFAULTS["cap_days"]
+    return _cfg.WAITING_CAP_DAYS.value()
 
 
 def cap_needs_owner() -> bool:
     """[waiting] cap_needs_owner: a wake past cap_days is refused without the owner's words (true when unset; false = allowed)."""
-    v = _cfg.get("waiting", "cap_needs_owner")
-    if isinstance(v, str):
-        return v.strip().lower() not in ("false", "no", "0", "off")
-    return DEFAULTS["cap_needs_owner"] if v is None else bool(v)
+    return _cfg.WAITING_CAP_NEEDS_OWNER.value()
 
 
 def dated_wait_min_hours() -> float:
     """[waiting] dated_wait_min_hours: how far ahead a doing item's wake must lie, with every open step dated for that day or later, for the board to show it as waiting (1 hour when
     unset; dated_wait.py). Closer than that, the item is work in hand."""
-    v = _num("dated_wait_min_hours")
-    return v if v > 0 else DEFAULTS["dated_wait_min_hours"]
+    return _cfg.WAITING_DATED_MIN_HOURS.value()
 
 
 def basis_weekday() -> int:
     """[waiting] basis_weekday: the weekday (0 = Monday … 6 = Sunday, the instance zone) on which the board's head lists the waits that stand on a
     real-world date (metadata.wait_basis); -1 = every day. Monday when unset or not a whole number in -1..6."""
-    try:
-        v = int(float(_cfg.get("waiting", "basis_weekday")))
-    except (TypeError, ValueError):
-        return int(DEFAULTS["basis_weekday"])
-    return v if -1 <= v <= 6 else int(DEFAULTS["basis_weekday"])
+    return _cfg.WAITING_BASIS_WEEKDAY.value()
 
 
 # ---------------------------------------------------------------- an item's fields
@@ -98,6 +82,11 @@ def after_of(m: dict[str, Any]) -> list[str]:
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else []
 
 
+def open_after(item: dict[str, Any], items: dict[str, Any]) -> list[str]:
+    """The ids `item` waits behind (metadata.after) that are open items in `items`."""
+    return [g for g in after_of(item.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+
+
 def wake_epoch(value: Any) -> float | None:
     """A stored wake (YYYY-MM-DD: the start of that day; YYYY-MM-DDTHH:MM: that minute) as an epoch in the instance zone, None when unreadable."""
     m = _WAKE_RE.match(str(value or "").strip())
@@ -116,7 +105,7 @@ _WAIT_KINDS = ("time", "anchor", "item", "relay", "event", "list")      # the st
 
 def stored_until(m: dict[str, Any]) -> str:
     """The `until` an item stores (the one date its wait ends on: YYYY-MM-DD, or YYYY-MM-DDTHH:MM, read as a wake is), on one line; "" when it stores none. An open item with one is waiting."""
-    return " ".join(str(m.get("until") or "").split())
+    return one_line(m.get("until"))
 
 
 def wake_value(m: dict[str, Any]) -> Any:
@@ -133,7 +122,7 @@ def list_holds(m: dict[str, Any]) -> bool:
 def kind_of(m: dict[str, Any]) -> str:
     """The kind of wait an item stores: its wait_kind when it is one of the six (a stored `list` only while the list holds: one that does not is ignored, as the model ignores it, and the
     item reads as the date alone); with none, "time" when it stores an `until` (a wait on the date alone); else ""."""
-    k = " ".join(str(m.get("wait_kind") or "").split()).lower()
+    k = one_line(m.get("wait_kind")).lower()
     if k in _WAIT_KINDS and not (k == "list" and not list_holds(m)):
         return k
     return "time" if stored_until(m) else ""
@@ -145,8 +134,8 @@ def until_of(m: dict[str, Any]) -> str:
     su = stored_until(m)
     if su:
         return su
-    k = " ".join(str(m.get("wait_kind") or "").split()).lower()
-    wake, ask = " ".join(str(m.get("wake") or "").split()), " ".join(str(m.get("ask_by") or "").split())
+    k = one_line(m.get("wait_kind")).lower()
+    wake, ask = one_line(m.get("wake")), one_line(m.get("ask_by"))
     if k == "time":
         return wake
     if k == "relay":
@@ -248,7 +237,7 @@ def basis_of(m: dict[str, Any]) -> str:
     wv = wake_value(m)
     if not isinstance(v, dict) or not wv or v.get("wake") != wv:
         return ""
-    return " ".join(str(v.get("text") or "").split())
+    return one_line(v.get("text"))
 
 
 def reason_of(m: dict[str, Any]) -> str:
@@ -257,7 +246,7 @@ def reason_of(m: dict[str, Any]) -> str:
     wv = wake_value(m)
     if not isinstance(v, dict) or not wv or v.get("wake") != wv:
         return ""
-    return " ".join(str(v.get("text") or "").split())
+    return one_line(v.get("text"))
 
 
 def cap_words(m: dict[str, Any], wait: str = "wake") -> bool:
@@ -353,12 +342,12 @@ def prior_state_ts(gid: str, wake: str, limit: int = 200) -> "float | None | _Un
         rel = os.path.relpath(os.path.join(str(store), gid[0], gid[1:] + ".json"), str(repo))
         if rel.startswith(".."):
             return None
-        log = subprocess.run(["git", "-C", str(repo), "log", f"-n{limit}", "--format=%H", "--", rel], capture_output=True, text=True, timeout=30)
+        log = _proc.git(repo, "log", f"-n{limit}", "--format=%H", "--", rel, text=True, timeout=30)
         if log.returncode != 0:
             return None if "not a git repository" in (log.stderr or "").lower() else UNREADABLE
         hashes = log.stdout.split()
         for h in hashes:
-            show = subprocess.run(["git", "-C", str(repo), "show", f"{h}:{rel}"], capture_output=True, text=True, timeout=30)
+            show = _proc.git(repo, "show", f"{h}:{rel}", text=True, timeout=30)
             if show.returncode != 0:
                 return UNREADABLE
             v = json.loads(show.stdout)
@@ -456,10 +445,10 @@ def answer_words(a: Any) -> str:
     """His words in a stored answer entry: what he typed (`text`); for a button he pressed (a board decision with no text) the option and its line, "<choice>: <choice_line>" (or the one of them there is)."""
     if not isinstance(a, dict):
         return ""
-    text = " ".join(str(a.get("text") or "").split())
+    text = one_line(a.get("text"))
     if text:
         return text
-    pick, line = (" ".join(str(a.get(k) or "").split()) for k in ("choice", "choice_line"))
+    pick, line = (one_line(a.get(k)) for k in ("choice", "choice_line"))
     return f"{pick}: {line}" if pick and line else pick or line
 
 
@@ -467,7 +456,7 @@ def answer_shown(a: Any) -> list[str]:
     """Every way an answer reads on the item's page, as one line each (whitespace folded): his words alone (answer_words), the page's "<option> — <note>" and its ASCII twin "<option> - <note>" (the option as the box shows it, "B · <label>" when lettered, or the label), and a button's "<option>: <line>"."""
     if not isinstance(a, dict):
         return []
-    f = lambda k: " ".join(str(a.get(k) or "").split())
+    f = lambda k: one_line(a.get(k))
     text, pick, line, letter = f("text"), f("choice"), f("choice_line"), f("letter")
     picks = [p for p in dict.fromkeys((pick, _option_labels.pick_words(pick, letter))) if p]
     return [w for w in dict.fromkeys([answer_words(a)] + [f"{p}{d}{text}" for p in picks if text for d in (" \u2014 ", " - ")] + [f"{p}: {line}" for p in picks if line]) if w]
@@ -479,12 +468,12 @@ def answer_parks(a: Any) -> bool:
     "Approve and ship on Mar 3rd" or "Go: start next week" is no park, as typed words with a date alone never were."""
     if not isinstance(a, dict):
         return False
-    if " ".join(str(a.get("text") or "").split()):
+    if one_line(a.get("text")):
         return park_words(a.get("text"))
     s = answer_words(a)
     if not s:
         return False
-    label = " ".join(str(a.get("choice") or "").split())
+    label = one_line(a.get("choice"))
     return park_words(s) or (bool(_WAIT_RX.search(label)) and not _NEG_WAIT_RX.search(label))
 
 

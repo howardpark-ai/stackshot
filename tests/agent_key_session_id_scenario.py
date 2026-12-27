@@ -5,20 +5,18 @@ lists. An id nothing maps (a cse_ id, which no registry holds, or an unknown one
 another session's id is still refused.
 
 Run: tests/run-suite agent_key_session_id (a scratch instance; the live board is not touched)."""
-import contextlib, io, json, os, pathlib, re, sys
+import contextlib, io, json, os, pathlib, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="agentkeyssid-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(tmp, toml, rulebook=False, rules=False, sessions="sala")
+os.environ.pop("STACKSHOT_AUTH", None)
+os.environ.pop("STACKSHOT_FLEET_DIR", None)
 from fastmcp.exceptions import ToolError
 from stackshot.core import config as _cfg
 from stackshot.fleet import sessions_registry as _sr

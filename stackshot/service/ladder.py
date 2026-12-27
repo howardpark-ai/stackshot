@@ -26,7 +26,9 @@ from stackshot.core import instance as _inst
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model.bullet_text import _clip_line
+from stackshot.service import agents as _agents
 from stackshot.service import handoff as _handoff
+from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -35,21 +37,18 @@ from stackshot.service.store import _load
 from stackshot.waits import handoff as _ho
 from stackshot.waits import ladder as _ladder
 from stackshot.waits import stall as _stall
+from stackshot.model.item import is_open, meta_of
 
 
 
 def ladder_on() -> bool:
     """`[ladder] enabled` (default false): the hand-off ladder and the stall ladder are one. True only for a TOML true. Read at use, so a reload turns it on or off."""
-    return _cfg.get("ladder", "enabled", default=False) is True
+    return _cfg.LADDER_ENABLED.value()
 
 
 def ladder_look() -> float:
     """`[ladder] look_minutes` (30): how long after the ask the mover's pane is looked at."""
-    try:
-        v = float(_cfg.get("ladder", "look_minutes", default=_ladder.LOOK))
-        return v if v > 0 else _ladder.LOOK
-    except (TypeError, ValueError):
-        return _ladder.LOOK
+    return _cfg.LADDER_LOOK_MINUTES.value()
 
 
 def ladder_enter_quiet(gid: str, who: str, now: float, detail: str = "") -> bool:
@@ -58,7 +57,7 @@ def ladder_enter_quiet(gid: str, who: str, now: float, detail: str = "") -> bool
     for this stretch). A History line says it; nothing is sent here."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who) or _stall.not_due(item, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})):
+        if not is_open(item) or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who) or _stall.not_due(item, now, lambda i_: _item_read._after_open(meta_of(i_))):
             return False
         clock = _hooks().silence_clock(item, who)
         _stall.note(item.setdefault("metadata", {}), now, f"{_session_label(who)} was asked for news ({_clip_line(detail, 120) or 'no activity'}): the ladder goes on from here")
@@ -81,7 +80,7 @@ def ladder_quiet_look(gid: str, who: str, now: float, minutes: float) -> bool:
     → whether the rung was taken."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who):
+        if not is_open(item) or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who):
             return False
         meta = item.setdefault("metadata", {})
         front = _telling.front_keeper(who, str(meta.get("project") or ""))[0]
@@ -101,7 +100,7 @@ def ladder_quiet_look(gid: str, who: str, now: float, minutes: float) -> bool:
 def ladder_main_to(gid: str, who: str) -> str:
     """Who the ladder's notice about a silent live background mover goes to: the item's project's -main agent (`_main_agent`, a front agent), "" when the project has none or when it is the mover itself."""
     try:
-        to = _hooks().main_agent(str((_load(gid).get("metadata") or {}).get("project") or ""))
+        to = _agents._main_agent(str((meta_of(_load(gid))).get("project") or ""))
     except Exception:  # noqa: BLE001
         return ""
     return "" if not to or _hooks().session_id(to) == _hooks().session_id(who) else to
@@ -111,7 +110,7 @@ def ladder_no_main(gid: str, who: str) -> tuple[bool, str]:
     """Why nobody is told when `ladder_main_to` is empty → (itself, why): `itself` is True when the mover is itself the project's -main agent (nobody above it to tell), False when the project has none;
     `why` is the same thing in words for the History line. Callers branch on `itself`, never on the words."""
     try:
-        main = _hooks().main_agent(str((_load(gid).get("metadata") or {}).get("project") or ""))
+        main = _agents._main_agent(str((meta_of(_load(gid))).get("project") or ""))
     except Exception:  # noqa: BLE001
         main = ""
     itself = bool(main) and _hooks().session_id(main) == _hooks().session_id(who)
@@ -126,7 +125,7 @@ def ladder_main(gid: str, who: str, rec: dict[str, Any], now: float, rows: "list
     (`ladder_main_tell`, as the resend path batches with `_ho.batch`), `info` keeping what a lone item's wording needs; without it the notice for this one item goes at once. → the rung taken."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open" or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who):
+        if not is_open(item) or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who):
             return ""
         last = _hooks().silence_clock(item, who)
         meta = item.setdefault("metadata", {})
@@ -161,7 +160,7 @@ def ladder_main_log(to: str, gids: "list[str]", info: "dict[str, dict[str, str]]
         try:
             with _writes.ITEM_LOCK:
                 item = _load(g)
-                if item.get("status") != "open":
+                if not is_open(item):
                     continue
                 d = info.get(g) or {}
                 _stall.note(item.setdefault("metadata", {}), now, (f"{d['mover']} is live but wrote nothing to it for {d['span']}: " if d.get("mover") and d.get("span") else "its mover is live and silent: ") + said)
@@ -204,7 +203,7 @@ def ladder_enter(item: dict[str, Any], st: "_ho.Step", now: float) -> dict[str, 
     """The hand-off audit brings an item to the ladder: its entry is written to <state>/stall.json (a new episode, `via` = "handoff"). → the entry, or None when the item is not due (a wait, a hold, an
     `after` link: the stall pass's own `not_due`) or is on the ladder already for this mover. The first rung is taken by the caller, once the item lock is let go (`ladder_first`)."""
     who = st.frm
-    if _stall.not_due(item, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})):
+    if _stall.not_due(item, now, lambda i_: _item_read._after_open(meta_of(i_))):
         return None
     with _stallsvc.STALL_LOCK:
         cur = _stallsvc.stall_load()
@@ -226,7 +225,7 @@ def ladder_ask(gid: str, who: str, now: float, act: str) -> str:
     with _writes.ITEM_LOCK:
         item = _load(gid)
         r = _ho.record_of(item)
-        if item.get("status") != "open" or not r or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who):
+        if not is_open(item) or not r or not _handoff.ho_same(_stallsvc.stall_mover(gid, item), who):
             return ""
         meta = item.setdefault("metadata", {})
         front = _telling.front_keeper(who, str(meta.get("project") or ""))[0] and not _handoff.handoff_peer(item, who)

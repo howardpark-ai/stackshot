@@ -14,17 +14,11 @@ audit tick runs it only with the audit on.
     tests/run-suite similar        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="similartest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's sala store (session links off)
+_env.write(tmp, toml, prefixes=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
 NAMES = ("falcon-main", "home-other")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -52,7 +46,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.model import similar as _sim
 from stackshot.web.tools import create as _wt_create
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 MAIN, OTHER = "falcon-main", "home-other"
 STK, ATT, OTH = "projects/example", "projects/example/queue-notes", "projects/other"
 def create(subject, project=STK, owner=MAIN, goal="A thing"):
@@ -234,11 +228,11 @@ try:
     with contextlib.redirect_stderr(err): res = _at._silence_tick()
     check("tick: a failure in it is one stderr line and never escapes the tick", res is None and "the daily twin check not run: RuntimeError: twin bug" in err.getvalue(), err.getvalue())
     _tp.run = real_run
-    sent_to = []; real_fd = _at._wait_gates._filing_deliver
-    _at._wait_gates._filing_deliver = lambda to, text, fyi=False: sent_to.append((to, fyi)) or (True, "ok")
+    sent_to = []; real_fd = _at._messaging._filing_deliver
+    _at._messaging._filing_deliver = lambda to, text, fyi=False: sent_to.append((to, fyi)) or (True, "ok")
     r, fifth = create("[home] Car voice talk for driving", project=OTH, owner=OTHER, goal="Hands-free talk with the assistant while driving, hearing a short listening brief of roads")
     try: out = _at._twin_daily_tick(T0 + 4 * DAY)
-    finally: _at._wait_gates._filing_deliver = real_fd
+    finally: _at._messaging._filing_deliver = real_fd
     check("tick: the pass sends through the audit's own delivery, to the summary page, as a message that asks nothing", out is not None and sent_to == [(_cfg.audit_summary_to(), True)], (out, sent_to))
 finally:
     for n, f in real_t.items(): setattr(_at, n, f)

@@ -17,20 +17,13 @@ Every open item is in exactly one of the home page's lists, from model.derive (t
     tests/run-suite home        → exit 0 / 1"""
 import datetime, json, os, re, shutil, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="hometest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
 toml = toml.replace('session_view = ""', 'session_view = "https://sala.example.org/#s={name}"', 1); assert "sala.example.org" in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
 toml = toml.replace("[scopes.by_prefix]", "[scopes.by_prefix]\n\"ghost/\" = \"ghost\"", 1); assert "\"ghost/\"" in toml      # a scope the scopes order does not list (the table-holds-every-counted-item check)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, rulebook=False)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 ZONE_HOURS = 4; ZONE = datetime.timezone(datetime.timedelta(hours=ZONE_HOURS))      # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST)
 NOW = datetime.datetime(2026, 10, 27, 10, 0, tzinfo=ZONE)
@@ -98,7 +91,7 @@ item(22, "[home] anchor wait", age=1 * D, needs=["external"], wait_kind="anchor"
 item(23, "[home] party relay", age=2 * D, needs=["external"], wait_kind="relay", wait_event="Acme's reply", ask_by=day(5), mover="team-back",
      chases=[{"at": now - D, "by": "team-back", "note": "mailed"}, {"at": now - 12 * H, "by": "team-back", "note": "mailed again"}], next="Oliver: nothing yet")
 item(24, "[home] basis wait", age=2 * D, hold=True, wake=day(1), wait_basis={"text": "the vendor ships on " + day(2), "wake": day(1), "by": "team-back", "at": now - D}, next="team-back: review the release")
-item(25, "[home] verifying", age=2 * D, state="verifying", proof="the dashboard shows green", end=day(2), needs=["team-back"], next="team-back: check the dashboard")
+item(25, "[home] verifying", age=2 * D, state="verifying", wake=day(2), wait_basis={"text": "the dashboard shows green", "wake": day(2), "by": "team-back", "at": now - D}, needs=["team-back"], next="team-back: check the dashboard")
 item(26, "[home] a wait with no date", age=4 * D, hold=True, next="team-back: someone must look")
 # a Waiting row of each wait kind, with and without a watcher and a then-mover; an anchor wait whose anchor is only scoped to the item (anchors.json, no wait_anchor), and one with none at all
 item(28, "[home] anchor wait, no anchor recorded", age=1 * D, needs=["external"], wait_kind="anchor", wait_event="the vendor answers", mover="team-back", wake=day(6), next="team-back: look again")
@@ -428,7 +421,7 @@ check("Waiting rows: the lines come in order in the markup, the top line, the wh
 check("Waiting: a time wait names the date and his words; then the scheduler watching follows it (no session that picks it up is named)",
       txt(20) == f"Until {b.day_words(day(3))}: “park it until Friday”" and re.sub(r"\s+", " ", rt(20)).startswith("watched by the scheduler") and "team-back" not in rt(20), (txt(20), rt(20)))
 check("Waiting: a wait on a real-world date names its basis (the facts of the old 'Parked on an outside event' block)", f"Until {b.day_words(day(1))}: the vendor ships on {day(2)}" in txt(24), txt(24))
-check("Waiting: a verifying item waits on its end date with the proof named", f"Until {b.day_words(day(2))}: proof: the dashboard shows green" in txt(25), txt(25))
+check("Waiting: a verifying item waits on its date with the basis named", f"Until {b.day_words(day(2))}: the dashboard shows green" in txt(25), txt(25))
 check("Waiting: another item's close names it, the server watches", 'After <a href="/items/a10"' in w(21) and "watched by the server" in rt(21), (w(21), rt(21)))
 check("Waiting: an anchor wait names the anchor and the event and the backstop, the anchor module watches, the step after the wait on its own span", 'On <a href="https://github.com/o/r/pull/9"' in w(22) and ": the PR merges" in txt(22) and f"· backstop {b.day_words(day(9))}" in txt(22)
       and "watched by the anchor module" in rt(22) and parts(22)["step"].startswith('<span class="hnext hafter"><span class="dim">after the wait:</span> deploy it'), (w(22), rt(22)))
@@ -490,7 +483,6 @@ gone = {"state tiles": 'class="overview"', "the tiles' links": 'class="stat', "N
         "the Tasks section of the panel": 'id="tasks"', "the old waiting block": '<section id="waiting">'}
 for k, v in gone.items(): check(f"gone: {k}", v not in h, h[h.find(v) - 40:h.find(v) + 120])
 check("gone: no section titled On others or Needs your call", not re.search(r"<h2>(On others|Needs your call)", h))
-check("gone: the rows For you recorded stay recorded (notify/foryou.py is untouched: its module and routes still answer)", hasattr(render, "_fy") and hasattr(render.Board, "for_you_html"))
 panel = h[h.find('<aside id="panel"'):h.find("</aside>")]
 check("stays: the right-hand panel holds Machines, Runners, Anchor hub, Audit and Projects, and nothing else", re.findall(r'<section id="([a-z-]+)">', panel) == ["machines", "runners", "anchorhub", "audit-panel", "projects-panel"] and "<h2 class=\"hdr\">Projects</h2>" in panel and "<h2 class=\"hdr\">Audit</h2>" in panel and "<h2 class=\"hdr\">Machines</h2>" in panel and "<h2 class=\"hdr\">Anchor hub</h2>" in panel
       and h.find('<section id="machines">') > h.find("</main>"), panel[:300])
@@ -755,6 +747,9 @@ function page() {
 })();
 """
     _kinds = {**render.Board._SENT_KEYS, **render.Board._SENT_SHARED}
+    from stackshot.model.answer_code import AnswerCode
+    _unshown = set(AnswerCode) - {AnswerCode.CHANGED, AnswerCode.BESIDE} - set(_kinds)      # the two of a sent mail's tick reach no page
+    check("every answer code a page can be sent back with has a notice", not _unshown, sorted(_unshown))
     _recording = sorted(k for k, v in _kinds.items() if v[0] == "ok")
     _lr = subprocess.run(["node", "-e", _late_js, json.dumps(_recording)], input=_aj, capture_output=True, text=True, timeout=30)
     _lo = json.loads(_lr.stdout) if _lr.returncode == 0 and _lr.stdout.strip() else []

@@ -2,46 +2,15 @@
 
     python -m stackshot.frontdoor.signin            serve, with the settings of the config file's [frontdoor_signin] table
     python -m stackshot.frontdoor.signin --check    read the settings, print the config notes and what would run, exit (0: the service could start, and where this config
-                                                    also holds its board's verify_secret_file, the two hold the same value; `board_secret`)
+                                                    also holds its board's verify_secret_file, the two hold the same value; `board_secret`; and no running board it
+                                                    asks refuses its signature; `probe_secret`)
 
-For each request the proxy asks `GET /verify`, carrying the original request's headers. The service
-  * takes the caller's `Authorization: Bearer <token>`, and asks the board who the token is for: `GET <board_verify_url>` (the board's `/frontdoor/verify`, web/routes/door_verify.py)
-    with the token and the signed header `x-stackshot-verify` (`frontdoor_identity.sign` of the word `token-check` under the secret in `verify_secret_file`; the board checks it first);
-  * on the board's 200, which says who the token is for and never that the person is a member, it takes the address the board names, in lower case, and itself finds the member of the
-    front door's members file whose sign-in addresses hold it (`frontdoor_files.member_of_address`: a person may have several addresses); it answers 200 with the header
-    `X-Verified-User: <the member's key>`, which the proxy copies to the front door's identity header (`copy_headers X-Verified-User>X-Forwarded-User`). An address no member holds is
-    not refused here: it goes on as the identity (lower case), and the front door answers the person in words that they are not a member. One case is refused, 403 with no identity: an
-    address no member holds that is written as a key of the file, because the front door matches keys exactly and would take the caller for that member. A member the file lists
-    under two keys that are one once surrounding spaces are dropped, with different boards, is 503: the member records (what a board reads) take the first entry, the front door's
-    own reader (`read_members`) the last. An address that is not ASCII is no address. The 200 also says what kind of token it was (`via`): a person's own sign-in (`google`) goes on as said; the board's own machine token (`portal`) is 403
-    with no identity unless `accept_portal_token` is true, because that token belongs to one board, and as its person's identity at the front door it would reach every board that
-    person is a member of;
-  * on the board's 200 for an agent key (`{"agent": ..., "board": ..., "via": "agent-key"}`, web/routes/door_verify.py) it answers 200 with the identity `frontdoor_identity.agent(board, agent)`, which the front door reads as an
-    agent of that one board and as a member of nothing (it is no key of the members file and no address). Only a token that starts with `ssk_` is taken for one. The answer is not cached, so a key the board has revoked is refused at the next request;
-  * on the board's 401 (no bearer, a token the board does not know, expired or revoked) it answers 401 with the board's own `WWW-Authenticate` text when the board's answer has one,
-    so a connector's discovery of the sign-in keeps working: nothing of that text is held here;
-  * a token the board refuses (401) is asked, with the same signed header, of each board of `board_verify_urls` in turn (none by default); the first that does not refuse it answers,
-    and when none accepts it and one did not answer, the answer is 503 (`ask`). An agent key only some other board holds writes no refused line on the boards asked before it: one that no board holds writes it on the first;
-  * on the board's 403 that says a registration refuses the sign-in (`{"error": "not_admitted", ...}`, core/invites.py) it answers 200 with an identity that is a member of nothing and
-    carries the reason and the address (`frontdoor_identity.barred`), so the front door tells the person in words; it is not cached;
-  * on anything else it answers 503 with no identity header: any other 403 of the board (a secret that differs, the board's clock), 404 (a board with no sign-in), 5xx, a redirect, a
-    body that is no address or names no kind of token, no answer in `timeout_seconds` (a total deadline), a board that cannot be reached, a secret or members file that cannot be
-    read, or any fault of this service. Never 200, and never 401: a 401 makes a connector throw its token away, which is wrong for an outage.
-
-A 200 of the board that the service accepts, for an address a member holds, is kept for `cache_seconds` (a short time, 5 by default), under a hash of the token, at most MAX_ENTRIES of them. Nothing else is
-kept: a refusal or a failure is never remembered, so a token the board refused is asked again at the next request, and neither is an answer for an address no member holds, so that the next request
-of an address registered a moment later is asked about. An entry can only repeat what the board said of that very token a moment ago (a token revoked at Google keeps working here for at most
-`cache_seconds`). The members file and the secret are read at each request, cached or not. The board is reached directly (a proxy of the environment is ignored), no redirect of it is followed, and
-no cookie it sets is kept: one caller's check carries nothing of another's.
-
-Nothing the caller sent is echoed: the answer's only header of its own is `X-Verified-User`, whatever the request carried under that name. A token, a secret or an address is never
-written to the log or to an answer: a request is logged by the first 8 hex digits of a hash of the token and of the address. There is no access log and no websocket protocol (a
-websocket upgrade is answered as the plain request it also is): both would write a request's query string.
-
-It does not start when the verify secret is the same file as an identity secret the config names (links resolved) or holds the same value, nor when one of them cannot be read
-(`secret_clash`): whoever holds the identity secret can sign any caller's identity to a board, so the token check has a secret of its own.
-
-The service listens on 127.0.0.1 only. See docs/front-door.md, *The sign-in service*.
+What it answers, what it caches and logs, and the verify secret: docs/front-door.md, *The sign-in service* and *What it answers*. Keep to these:
+  * an outage or a fault of this service is 503, never 200 and never 401 (a 401 makes a connector throw its token away);
+  * a refusal or a failure is never cached, and nothing the caller sent is echoed or logged as it is (no access log, which would write query strings);
+  * the board is reached directly (a proxy of the environment is ignored), no redirect of it is followed and no cookie it sets is kept: one caller's check
+    carries nothing of another's;
+  * the members file and the secret are read at each request.
 """
 from __future__ import annotations
 
@@ -59,7 +28,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
-from stackshot.core import access_log as _access, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, local_socket as _local, registry_snapshot as _snapshot
+from stackshot.core import access_log as _access, frontdoor_config as _fc, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, local_socket as _local, registry_snapshot as _snapshot
 from stackshot.core.behind_door import ASKING_OTHERS_HEADER, VERIFY_HEADER, VERIFY_WHO
 
 log = logging.getLogger("stackshot.frontdoor.signin")
@@ -148,6 +117,33 @@ def board_secret(s: _sc.Settings) -> tuple[bool, str]:
     return True, "the same value as the board's"
 
 
+def probe_secret(s: _sc.Settings) -> tuple[list[str], dict[str, str], list[str]]:
+    """What `--check` learns by asking every board the service is set to ask: (the boards that took the signature, {board: one line} for each that refused it, one line for each that could not be
+    asked). A running board is sent the signed header of the service's verify secret and no token: 401 means the header was accepted, 403 that it was not (web/routes/door_verify.py),
+    so two different secret files show without either being read by the other side. No line holds a secret."""
+    from stackshot.frontdoor import check as _check
+    try:
+        secret = _files.read_secret(s.verify_secret_file, "verify_secret_file")
+    except _files.FileError as e:
+        return [], {"": str(e)}, []
+    accepted, refusing, untold = [], {}, []
+    for name, url in ((s.board_name, s.board_verify_url), *s.more_boards):
+        board = f"board {name}" if name else "the board of board_verify_url"
+        try:
+            got = _check.status(url, headers={VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)})
+        except _check.Failed as e:
+            untold.append(f"{board}: not compared ({e})")
+            continue
+        if got == 401:
+            accepted.append(name or url)
+        elif got == 403:
+            refusing[name or url] = (f"{board} refused a request signed with [{_sc.TABLE}] verify_secret_file {os.path.expanduser(s.verify_secret_file)} (403): the file its [behind_frontdoor] "
+                            f"verify_secret_file names holds another value, cannot be read or holds its identity secret, or its clock differs")
+        else:
+            untold.append(f"{board}: not compared (its token check answered {got})")
+    return accepted, refusing, untold
+
+
 def refused(www: str) -> Any:
     from starlette.responses import JSONResponse
     return JSONResponse({"error": "invalid_token"}, status_code=401, headers={"cache-control": "no-store", **({"www-authenticate": www} if www else {})})
@@ -159,9 +155,12 @@ def granted(identity: str) -> Any:
 
 
 class Service:
-    def __init__(self, settings: _sc.Settings, client: Any = None):
+    def __init__(self, settings: _sc.Settings, client: Any = None, held_members: frozenset[str] | None = None):
         import httpx2 as httpx      # installed with the `server` extra. (A check given up on at its deadline leaves its connection free here; with `httpx` it can stay taken.)
         self.s = settings
+        if held_members is None:      # the members the front door holds by their app (`[frontdoor.members]` only_backends): only theirs is the app written into the identity
+            held_members = frozenset(m for m, r in _fc.parse()[0].members.items() if r.only is not None)
+        self.held_members = held_members
         self.cache: OrderedDict[str, tuple[float, str]] = OrderedDict()      # sha256 of the token -> (when it stops counting, the address the board named)
         # The board is reached directly (never through a proxy of the environment), a redirect is not followed (its status is the answer), no cookie is kept (the jar's policy allows
         # no domain), and what is read of an answer is bounded below.
@@ -257,7 +256,7 @@ class Service:
         except (ValueError, RecursionError):
             return "down", "the board's answer is not JSON" if status == 200 else f"the board answered {status}"
         if status == 200 and isinstance(d, dict) and d.get("via") == _ident.KEY_VIA:      # the board holds this agent key: who the agent is and the one board it is of, never an address
-            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or "")) if token.startswith(_ident.KEY_PREFIX) else ""
+            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or ""), str(d.get("member") or "")) if token.startswith(_ident.KEY_PREFIX) else ""
             got = _ident.agent_of(who)
             if not got:
                 return "down", "the board's answer names no agent"
@@ -268,7 +267,7 @@ class Service:
             return "agent", who
         email = d.get("email") if isinstance(d, dict) else None
         email = email.strip().lower() if isinstance(email, str) and email.isascii() else ""      # ASCII first: lower() turns some other characters into ASCII ones
-        named = bool(_ADDRESS.fullmatch(email)) and len(email) <= 254
+        named = bool(_ADDRESS.fullmatch(email)) and len(email) <= 254 and not email.startswith("!")      # "!" starts an identity of the front door's own shapes
         if status == 403:      # a refusal of the header or the board's clock is plain text; a refused registration says so by name
             why = d.get("why") if isinstance(d, dict) and d.get("error") == "not_admitted" else None
             if named and isinstance(why, str) and why in _ident.REFUSALS:
@@ -279,7 +278,10 @@ class Service:
         kind = d.get("via")
         if kind not in KINDS:
             return "down", "the board's answer names no kind of token"
-        return ("machine" if kind == "portal" and not self.s.accept_portal_token else "ok"), email
+        if kind == "portal" and not self.s.accept_portal_token:
+            return "machine", email
+        app = "portal" if kind == "portal" else d.get("app")
+        return "ok", _ident.with_app(app, email)
 
     # ------------------------------------------------------------------ the route
 
@@ -341,13 +343,14 @@ class Service:
                 log.warning("503 token %s: %s", name if token else "-", "the board refused a check that carries no token as a sign-in" if verdict == "barred" else what)
                 return outage()
             email = what
+        app, email = _ident.app_of(email)
         try:
             identity, held = self.identity_of(email)
         except _files.FileError as e:
             log.error("503: %s", e)
             return outage()
         if token and via == "board" and held:      # an address no member holds may be registered at any moment, and its next request has to be asked about (core/invites.py)
-            self._keep(key, email)
+            self._keep(key, _ident.with_app(app, email))
         if not identity:
             log.warning("403 token %s: address %s is no member's sign-in address and is written as a member's key", name, tag(email))
             _access.refusal("token_refused", reason="not_a_sign_in_address")
@@ -356,7 +359,7 @@ class Service:
             log.error("503 token %s: the identity for address %s is not printable ASCII, so it cannot be put in a header", name, tag(email))
             return outage()
         log.info("200 token %s -> %s (%s)", name, tag(identity), via)
-        return granted(identity)
+        return granted(_ident.with_app(app, identity) if identity in self.held_members else identity)
 
     async def health(self, request: Any) -> Any:
         from starlette.responses import JSONResponse
@@ -411,10 +414,16 @@ def serve(settings: _sc.Settings, app: Any) -> None:
     uvicorn.Server(uvicorn.Config(_local.UnixPeer(app, (_sc.HOST, settings.port)), **options(settings))).run(sockets=[sock])
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--accepted-boards"]:      # deploy.sh, before it restarts anything: the boards a refusal after the deploy is the deploy's doing for (check.py check_signin)
+        settings, _ = _sc.parse()
+        if settings.present and not _sc.blocking(settings):
+            print(" ".join(probe_secret(settings)[0]))
+        return 0
     check = "--check" in argv
     if [a for a in argv if a != "--check"]:
-        print("usage: python -m stackshot.frontdoor.signin [--check]", file=sys.stderr)
+        print("usage: python -m stackshot.frontdoor.signin [--check | --accepted-boards]", file=sys.stderr)
         return 2
     from stackshot.core import config as _cfg
     settings, problems = _sc.parse()
@@ -437,6 +446,12 @@ def main(argv: list[str]) -> int:
         if not matches:
             print(f"the sign-in service cannot work as set: {about}", file=sys.stderr)
             return 2
+        _, refusing, untold = probe_secret(settings)
+        for line in untold:
+            print(f"note: {line}", file=sys.stderr)
+        if refusing:
+            print(f"the sign-in service cannot work as set: {'; '.join(refusing.values())}", file=sys.stderr)
+            return 2
         print(f"sign-in service: {settings.socket or f'{_sc.HOST}:{settings.port}'}, asks {settings.board_verify_url}{''.join(f', then {n} at {u}' for n, u in settings.more_boards)}, header {IDENTITY_HEADER}, timeout {settings.timeout_seconds:g}s, "
               f"cache {settings.cache_seconds:g}s, machine token {'accepted' if settings.accept_portal_token else 'refused'}, verify secret {about} (config {_cfg.PATH})")
         return 0
@@ -450,4 +465,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

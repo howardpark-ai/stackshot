@@ -18,19 +18,12 @@ No call sets a state word any more (the inputs state, clear_state, party, chase,
     tests/run-suite state_checks        → exit 0 / 1"""
 import contextlib, datetime, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _midnight
+import _scratch, _instance, _midnight, _env
 tmp = _scratch.mkdtemp(prefix="statechecks-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the state checks, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+# never the host's transcripts
+# this suite is about the state checks, its writes replace next wholesale; the checklist has its own suite: checklist
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-gone")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -80,10 +73,10 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 from stackshot.projects import pages as pg
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told_ = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told_.append((tag, gid, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told_.append((tag, gid, owner, note)))
 telling.front_sender = lambda who: False      # kept stubbed: this suite sets a reminder wake on an alive item another session moves, as home-front, to touch a state field; the real front test would refuse it (suite watch covers the rule)
 ST = T / "state/waiting.json"
 ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -118,7 +111,7 @@ item(2, needs=[BACK], next="AE: try it on the phone")
 check("3: AE opens a line too; a derived doing (a builder in needs) is an agent's state", NOTE3.format(s="doing") in get(2), get(2))
 item(3, needs=[BACK], next="- you: check the link\nteam-back: then merge", after=["a2"])
 check("3: a list marker is skipped, and you opens a line; a derived blocked is an agent's state", NOTE3.format(s="blocked") in get(3), get(3))
-item(4, needs=[BACK], next="AE: check the link", state="verifying", proof="the link opens", end=day(5))
+item(4, needs=[BACK], next="AE: check the link", state="verifying", wake=day(5))
 check("3: a stored verifying is an agent's state", NOTE3.format(s="verifying") in get(4), get(4))
 item(5, needs=[], next="Oliver: run `x y`", state="your-step", step="run `x y`")
 check("3: quiet under your-step", "next names" not in get(5), get(5))
@@ -173,10 +166,10 @@ check("3: a write that touches none of next, state, needs or step (a due date) i
 check("3: the note names the fix: pass step, or needs=decision with an ask", "pass step=… (or needs=decision with an ask)" in get(2), get(2))
 
 # the board item review: another session's Oliver line stays first (nextlines keeps each writer's lines at their place), so a later write by a different session is refused naming the line's writer and the exits
-item(200, needs=[BACK], state="doing", expected_by=hrs(2), next="Oliver: x")      # the line's writer is the keeper of record, U["home-front"] (no writer stored)
+item(200, needs=[BACK], state="doing", expected_by=hrs(2), next="Oliver: x")      # the line's writer is the keeper of record, home-front (no writer stored); the refusal names it, not its id
 refused_nw("3: another session's Oliver line first under a stored doing: a write of needs by a different session is refused, naming the line's writer and the exits", 200,
            lambda: upd(200, sender="home-stew", needs=[BACK, "home-other"]),
-           "Refused", "state is doing", "was written by", U["home-front"], "Drop the step (dropped=[its number], or step='none')", "clear_next=true", "pass step=<his step in one line>", "Mark it done only when")
+           "Refused", "state is doing", "was written by home-front,", "Drop the step (dropped=[its number], or step='none')", "clear_next=true", "pass step=<his step in one line>", "Mark it done only when")
 try: upd(200, sender="home-stew", needs=[BACK, "home-other"]); _x_msg = ""
 except Exception as e_: _x_msg = str(e_)
 check("3: …and it does not advise opening next with an agent", _x_msg and "open next with" not in _x_msg, _x_msg)
@@ -245,19 +238,19 @@ item(25, needs=[BACK], hold=True, wake=day(20), wait_basis={"text": f"visit on {
 upd(25, wake=day(21), wait_basis=f"visit on {day(40)}"); upd(25, wake=day(22), wait_basis=f"visit on {day(40)}")
 refused_nw("4: …three moves with the same basis text are refused as before", 25, lambda: upd(25, wake=day(23), wait_basis=f"visit on {day(40)}"), "third move of its wake")
 
-# verifying (a stored one, fixture data: no call sets an end or a state any more): the end date is the wait
+# verifying (a stored one, fixture data: no call sets an end or a state any more): an old end stays on the item and is no date of a wait
 item(30, needs=[BACK], state="verifying", proof="one real stuck-pane notice arrives", end=day(25))
-check("4: a stored verifying end 25 days out reads with no wake (the cap on a wake does not apply to an end)", mt(30)["end"] == day(25) and "wake" not in mt(30), mt(30))
+check("4: a stored verifying end 25 days out is kept as it is, with no wake", mt(30)["end"] == day(25) and "wake" not in mt(30), mt(30))
 check("4: …the item's mover is the session in needs, and nothing derives an expected time from the end", W.mover_for({**rd(30), "gid": "a30"})["kind"] == "session" and not hasattr(W, "compute"), W.mover_for({**rd(30), "gid": "a30"}))
 upd(30, priority="p2")
 check("4: …a write that moves nothing it stands on keeps the stored state, proof and end, and counts no re-park", mt(30)["state"] == "verifying" and mt(30)["end"] == day(25) and mt(30)["proof"] == "one real stuck-pane notice arrives" and "repark" not in mt(30), mt(30))
 # a verifying item with a wake of its own: the wake is read as before
 item(34, needs=[BACK], state="verifying", proof="p", end=day(20), wake=day(2), hold=False)
 check("4: …a wake of its own (an explicit reminder) is still read as a wake, ahead of the end", W.wake_epoch(wk_(mt(34))) is not None and W.wake_epoch(wk_(mt(34))) < W.due_epoch(mt(34)["end"]), mt(34))
-# the item stays fresh until its end: render.freshness reads the end as a wait
+# the old end holds nothing: render.freshness reads the item as any other
 r30 = {**rd(30), "gid": "a30", "L": "a", "id": "30"}; r30["metadata"] = dict(r30["metadata"]); r30["confirmed"] = now0 - 10 * DAY
 r30n = json.loads(json.dumps(r30)); r30n["metadata"].pop("state")
-check("4: no stale mark before the end date: freshness reads `held`; without the state the same item reads stale", render.freshness(r30, time.time())[0] == "held" and render.freshness(r30n, time.time())[0] == "stale",
+check("4: an old end holds off no stale mark, with the stored state or without it", render.freshness(r30, time.time())[0] == "stale" and render.freshness(r30n, time.time())[0] == "stale",
       (render.freshness(r30, time.time()), render.freshness(r30n, time.time())))
 # the tool text says so
 import asyncio

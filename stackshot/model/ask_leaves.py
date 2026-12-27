@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
+from stackshot.core.text import one_line
 
 REC = "ask_rec"
 LEFT = "ask_left"
@@ -89,28 +90,28 @@ def text_leaves(value: Any) -> list[str]:
 
 def standing(meta: dict[str, Any], decision_kinds: list[str], watcher_ask: bool) -> str:
     """The ask that stands on the owner's move now, "" when none does: an open item's ask line with a decision in needs, and not a watcher's own fixed ask (the watchers answer for those)."""
-    ask = " ".join(str(meta.get("ask") or "").split())
+    ask = one_line(meta.get("ask"))
     return ask if ask and "decision" in [k.lower() for k in decision_kinds] and not watcher_ask else ""
 
 
 def rec_of(meta: dict[str, Any]) -> dict[str, Any]:
     """The record of the ask that stands: {by, at, text}, {} when none is kept or it is of another ask."""
     r = meta.get(REC)
-    if isinstance(r, dict) and " ".join(str(r.get("text") or "").split()) == " ".join(str(meta.get("ask") or "").split()):
+    if isinstance(r, dict) and one_line(r.get("text")) == one_line(meta.get("ask")):
         return r
     return {}
 
 
 def changed(meta: dict[str, Any], before_meta: dict[str, Any] | None) -> bool:
     """Does this save set an ask that differs from the one before it (whitespace aside)? Only then does `stamp` use its `who`, so a caller computes the writer's label only when this is true."""
-    ask = " ".join(str(meta.get("ask") or "").split())
-    return bool(ask) and ask != " ".join(str((before_meta or {}).get("ask") or "").split())
+    ask = one_line(meta.get("ask"))
+    return bool(ask) and ask != one_line((before_meta or {}).get("ask"))
 
 
 def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, now: float) -> None:
     """Keep who wrote the ask and when, on a save that changes it (`who` "" for a server save). A save that leaves the ask as it was keeps the record; one that removes the ask drops it. A save that brings
     the record along under the new words (the server wording its own question again: waits/watchers.py apply_refresh) asks nothing new, so the record's author and time stand."""
-    ask = " ".join(str(meta.get("ask") or "").split())
+    ask = one_line(meta.get("ask"))
     if not ask:
         meta.pop(REC, None)
         return
@@ -208,7 +209,7 @@ def notes_since(meta: dict[str, Any], since: float, member: str) -> list[dict[st
     """The comments and step notes of `member` (the one the ask is asked of) made after `since` (an epoch), oldest first: [{ts, kind, text}]. Their answers to a decision are no notes (they closed the
     ask). On a board of several members another member's note is none of these (member_gates.said_by)."""
     out = []
-    for a in meta.get("answers") if isinstance(meta.get("answers"), list) else []:
+    for a in answers if isinstance(answers := meta.get("answers"), list) else []:
         if isinstance(a, dict) and a.get("kind") in ("comment", "step-reply") and float(a.get("ts") or 0) > since and str(a.get("text") or "").strip() and _mgates.said_by(a, member):
             out.append({"ts": float(a["ts"]), "kind": a["kind"], "text": " ".join(str(a["text"]).split())})
     return sorted(out, key=lambda x: x["ts"])

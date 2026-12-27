@@ -52,6 +52,8 @@ finally:
 check("harness: release.sh's stubs (scenario()) and the git calls (genv) are started without the COVERAGE_ variables of a measured run, and keep the rest",
       "RT_DIR=" in _stub_env and "COVERAGE_" not in _stub_env and "GIT_AUTHOR_NAME=t" in _git_env and "COVERAGE_" not in _git_env
       and _h.without_coverage({"COVERAGE_PROCESS_START": "x", "COVERAGE_FILE": "y", "PATH": "p"}) == {"PATH": "p"}, ([l.split("=")[0] for l in _stub_env.splitlines() if l.startswith("COVERAGE_")], [l.split("=")[0] for l in _git_env.splitlines() if l.startswith("COVERAGE_")], "RT_DIR=" in _stub_env, "GIT_AUTHOR_NAME=t" in _git_env))
+_asked = subprocess.run(["bash", "-c", "command -v systemctl systemd-run; echo \"$HOME\""], env=_h.ENV0, capture_output=True, text=True).stdout.split()
+check("harness: what the suite starts gets stand-ins for the host's unit tools and an empty home, never the host's own", _asked == [str(_h.HOST / "bin/systemctl"), str(_h.HOST / "bin/systemd-run"), str(_h.HOST / "home")], _asked)
 # the caller's own SALA_CODEX_*, SALA_CONFIG and XDG_STATE_HOME (a shell with the review switched off, say) must not reach a scenario: ENV0 leaves them out, and a scenario that sets one itself (extra=) still gets its own value
 _callers = {"SALA_CODEX_REVIEW": "off", "SALA_CODEX_BIN": "from-shell-codex", "SALA_CONFIG": "/nonexistent/from-shell-salamander.cfg", "XDG_STATE_HOME": "/nonexistent/from-shell-state"}
 _held2 = {k: os.environ.get(k) for k in _callers}
@@ -99,7 +101,7 @@ check("clean (main's tests first): once it is live the server is asked to settle
       len(s["released"]) == 1 and s["released"][0] == RELEASED_ARGS + MERGE
       and "items of PR #23: closed a1" in s["log"] and s["log"].index("done: ") < s["log"].index("items of PR #23"), (s["released"], s["log"]))
 check("clean: the items call goes through the server extra (uv run with the checkout as project, locked, the server extra), the python that has the registry database's driver, not the bare system python3",
-      len(s["uv"]) == 1 and s["uv"][0] == f"run --project {s['dir']}/box --locked --extra server python stackshot/fleet/client.py released --pr https://github.com/example-owner/stackshot/pull/23 --sha {MERGE}", s["uv"])
+      len(s["uv"]) == 1 and s["uv"][0] == f"run --project {s['dir']}/box --locked --extra server python {s['dir']}/box/stackshot/fleet/client.py released --pr https://github.com/example-owner/stackshot/pull/23 --sha {MERGE}", s["uv"])
 check("clean: no branch call besides the one lookup (the branch is already gone)", len(refchecks(s)) == 1 and not deletes(s), s["gh"])
 s = scenario("clean-uv-fails", merge="ok", uv_fail="1")
 check("uv itself fails: no item is settled, a log line says so, the release still exits 0 with its green report", s["rc"] == 0 and s["released"] == [] and "the items of PR #23 were not settled: error: uv failed" in s["log"]
@@ -393,9 +395,9 @@ RULES = ("Run one plain `release.sh N` per command", "pr-N.log", "` done: ` or `
 check("front door: the usage line is followed by the rules for running it (one plain command, wait on the log, no chained waiters, auto mode and loops) and what happens to a branch behind main",
       all(t in s["out"] for t in RULES) and "set -uo pipefail" not in s["out"], s["out"])
 home = subprocess.run(["bash", os.path.join(STACK, "release.sh"), "--help"], capture_output=True, text=True)
-check("--help: exits 2, starts at the header, carries the same rules and the steps, and stops before the code",
-      home.returncode == 2 and home.stdout.startswith("# release.sh") and all(t in home.stdout for t in RULES) and "3a. WAIT FOR THE MERGE" in home.stdout
-      and "4b. DEPLOY GATE" in home.stdout and "update.lock" not in home.stdout and "update-branch" not in home.stdout
+check("--help: exits 2, starts at the header, carries the same rules, names the page that holds the steps, and stops before the code",
+      home.returncode == 2 and home.stdout.startswith("# release.sh") and all(t in home.stdout for t in RULES) and "docs/release.md" in home.stdout
+      and all(t in pathlib.Path(STACK, "docs", "release.md").read_text(encoding="utf-8") for t in ("3a. WAIT FOR THE MERGE", "4b. DEPLOY GATE")) and "update.lock" not in home.stdout and "update-branch" not in home.stdout
       and "set -uo pipefail" not in home.stdout and "read_view" not in home.stdout, (home.returncode, home.stdout[:300]))
 # ---- 10. the deploy lock
 s = scenario("lock-held-by-release", merge="ok")
@@ -571,7 +573,7 @@ bx = dp / "box"; cs = []
 for i in range(1, 5):
     (bx / f"notes{i}.txt").write_text(f"{i}\n")
     if i == 1:   # the real deploy.sh and its stubs are part of the tree from c1 on
-        shutil.copy(os.path.join(STACK, "deploy.sh"), bx / "deploy.sh"); (bx / "units").mkdir()
+        shutil.copy(os.path.join(STACK, "deploy.sh"), bx / "deploy.sh"); (bx / "units").mkdir(); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), bx / "units")
         (bx / "stackshot/core").mkdir(parents=True); (bx / "stackshot/core/config.py").write_text('import sys\nif sys.argv[1:] == ["get", "server.port"]: print("1")\n')
         (bx / "units/scope.sh").write_text('server_ctl() { :; }\nxdg_repair() { :; }\n')
         (bx / "install.sh").write_text("#!/bin/sh\n"); (bx / "install.sh").chmod(0o755)
@@ -903,11 +905,11 @@ check("pick: a file loaded at the session's start picks a recycle, over nothing:
       and "sessions: recycle (from client/hooks/session-start.sh)" in s["msgs"][0] and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["log"], s["msgs"]))
 check("pick: the log lists each changed file with its need", all(t in s["log"] for t in ("recycle  client/hooks/session-start.sh", "nothing  docs/windows.md", "nothing  server.py")), s["log"])
 # a PR that needs a recycle and also a notice does both: a recycle does not deliver a notice's change (the tools' text, the write rules)
-s = scenario("pick-mixed", merge="ok", pickfiles="server.py,stackshot/model/next_rules.py,client/hooks/session-start.sh,tests/tool_text.snapshot.json", notice="notify --all")
+s = scenario("pick-mixed", merge="ok", pickfiles="server.py,stackshot/model/next_rules.py,client/hooks/session-start.sh,tests/tool_text.snapshot/create.json", notice="notify --all")
 check("pick: files that need a recycle and a notice do both: recycle-due on the PR, and [fleet] notice_cmd run with the notice files only, green",
       s["rc"] == 0 and recycled(s) and s["notice"][0] == "--all" and len(s["notice"]) == 2 and s["notice"][1].startswith("release: stackshot PR #23: a change \u2014 ")
-      and "stackshot/model/next_rules.py, tests/tool_text.snapshot.json" in s["notice"][1] and "session-start.sh" not in s["notice"][1] and "a recycle does not deliver it" in s["notice"][1]
-      and "session pick: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py, tests/tool_text.snapshot.json)" in s["log"]
+      and "stackshot/model/next_rules.py, tests/tool_text.snapshot/create.json" in s["notice"][1] and "session-start.sh" not in s["notice"][1] and "a recycle does not deliver it" in s["notice"][1]
+      and "session pick: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py, tests/tool_text.snapshot/create.json)" in s["log"]
       and "sessions: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py" in s["msgs"][0]
       and "notice: sent" in s["msgs"][0] and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["notice"], s["log"], s["msgs"]))
 check("pick: the log lists the notice file and the recycle file with their needs", all(t in s["log"] for t in ("recycle  client/hooks/session-start.sh", "notice   stackshot/model/next_rules.py", "nothing  server.py")), s["log"])
@@ -948,8 +950,8 @@ check("pick: a rules-text file picks a notice: [fleet] notice_cmd runs with one 
       s["rc"] == 0 and not recycled(s) and s["notice"][0] == "--all" and len(s["notice"]) == 2 and s["notice"][1].startswith("release: stackshot PR #23: a change \u2014 stackshot PR #23 is live at ")
       and "stackshot/model/next_rules.py, audit_rubric.txt" in s["notice"][1] and "\n" not in s["notice"][1]
       and "session pick: notice (from stackshot/model/next_rules.py, audit_rubric.txt)" in s["log"] and "notice: sent" in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["notice"], s["log"], s["msgs"]))
-s = scenario("pick-tool-text", merge="ok", pickfiles="server.py,tests/tool_text.snapshot.json", notice="notify")
-check("pick: a change to the tools' text is a notice, never a recycle", s["rc"] == 0 and not recycled(s) and len(s["notice"]) == 1 and "session pick: notice (from tests/tool_text.snapshot.json)" in s["log"], (s["log"], s["notice"]))
+s = scenario("pick-tool-text", merge="ok", pickfiles="server.py,tests/tool_text.snapshot/create.json", notice="notify")
+check("pick: a change to the tools' text is a notice, never a recycle", s["rc"] == 0 and not recycled(s) and len(s["notice"]) == 1 and "session pick: notice (from tests/tool_text.snapshot/create.json)" in s["log"], (s["log"], s["notice"]))
 s = scenario("pick-notice-unset", merge="ok", pickfiles="audit_rubric.txt")
 check("pick: a notice with no [fleet] notice_cmd set logs that none is set and does not fail the release (still green)",
       s["rc"] == 0 and s["deployed"] and "notice: none sent, no [fleet] notice_cmd is set" in s["log"] and not s["notice"]
@@ -1137,7 +1139,7 @@ STUB_SCOPE = 'server_ctl() { echo "server_ctl $*" >> "${RT_LOG:-/dev/null}"; }\n
 def stub_tree(b, template):
     """The files of a throwaway checkout that deploy.sh reads: its own deploy.sh, a config.py stub, the runner's file module (the real one: the heartbeat check reads what the runner writes through it) and a scope.sh and install.sh stub.
     `template`: the minute unit's template is in the tree (a commit from after the unit was added) or not (from before)."""
-    shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
+    shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), b / "units"); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
     for pk in ("stackshot", "stackshot/core"): (b / pk / "__init__.py").write_text("")      # a regular package, so a real stackshot installed in the python on PATH (an editable install) never wins over the stub: deploy.sh runs from this folder, which comes first on sys.path
     for m in ("runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
     (b / "units/scope.sh").write_text(STUB_SCOPE)
@@ -1321,6 +1323,21 @@ try:
           rc == 0 and f"WARNING: {BS}: /healthz did not answer on port 8101, the boards were not checked before this deploy" in out and f"{BT}: healthz ok" in out, (rc, log, out[-500:]))
 finally:
     genv.pop("DEPLOY_BOARDS_DOWN_BEFORE", None)
+# DEPLOY_RESULT_FILE: the same facts in a file, what release.sh reads instead of the lines
+RT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-result-")); dirs.append(RT)
+try:
+    for name, kw, extra, want_rc in (("a deploy that succeeds", {"boards": (B2, BT_)}, [], 0), ("a board that does not answer", {"boards": (B2, BT_), "curl_fail": "8101"}, ["failed board_health"], 1)):
+        f = RT / f"made/by-deploy-{want_rc}"; genv["DEPLOY_RESULT_FILE"] = str(f)
+        rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, **kw)
+        said = [l.strip() for l in out.splitlines() if l.startswith("  restarted ")]
+        got = f.read_text().splitlines() if f.exists() else []
+        check(f"deploy.sh writes its result file, {name}: the restarts it said, in order, and `complete` last, no half file beside it",
+              rc == want_rc and f"restarted {BS}" in said and got == said + extra + ["complete"] and not f.with_name(f.name + ".tmp").exists(), (rc, got, out[-500:]))
+    genv["DEPLOY_RESULT_FILE"] = "/dev/null/no/such"
+    rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE)
+    check("deploy.sh, a result file that cannot be written: the deploy still succeeds and says the same lines", rc == 0 and "  restarted stackshot.service" in out and "/dev/null" not in out, (rc, out[-500:]))
+finally:
+    genv.pop("DEPLOY_RESULT_FILE", None)
 # a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only
 MD = "stackshot-minute-second.service"
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2, BT_), minutes=("second",))
@@ -1754,6 +1771,7 @@ RESULT = f"-o BatchMode=yes -o ConnectTimeout=15 {SSHH} cd ~/stackshot && python
 s = fast("unit-fwd", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md")
 check("deploy_request: one request (the merge, the last good commit to go back to), the unit started and its result read; no deploy.sh and no record copy over ssh",
       s["rc"] == 0 and unit_log(s) == [f"write {MERGE} {GOOD}", "result " + "ab" * 20] and [l for l in ssh_all(s) if "release_running" not in l] == [START, RESULT] and s["deploys"] == [] and s["lastgood"] == MERGE, (s["rc"], unit_log(s), ssh_all(s), s["log"][-600:]))
+check("deploy_request: the request is written from the released checkout, not from where the script is", (s["dir"] / "unit.checkout").read_text().splitlines() == [str(s["dir"] / "box")], (s["dir"] / "unit.checkout").read_text())
 s = fast("unit-off", merge="ok", deploy_ssh=SSHH, localdiff="docs/x.md")
 check("deploy_request off (the default): deploy.sh over ssh as before, no request", s["rc"] == 0 and unit_log(s) == [] and ssh_calls(s) == [SSH_FWD], (s["rc"], ssh_calls(s)))
 s = fast("unit-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"})

@@ -22,8 +22,8 @@ timezone. It is handed to the builder only by the hold itself (service/telling.p
 fetch, the hold is off, the write failed) nothing is sent and `told` is empty. At most FYI_PER_BUILDER (10) fyis go to one builder in an hour of the clock, whatever the panes and senders (counted in memory: a
 restart counts again). A project with no builder, a send that could not be held or one over the cap loses nothing: the line is written first.
 
-A caller held to what is their own (service/member_scope.py) names no one through a catch: their `sender` is dropped before anything reads it, so the project is the pane's or none, and the held word goes
-only to a builder of this board.
+A caller held to what is their own (service/member_scope.py) reaches no session through a catch: their `sender` is dropped before anything reads it, so the project is the pane's or none, the line is
+written and no word of it is sent to anyone (`told` is empty).
 
 A service module: it reads the config, the roles and the clock, writes its own log and sends through the message path. The route that calls it (`_client_post`) is the surface's. The id is looked up in the month file of `t`'s day only: a replay must send the same `t` (the hook keeps it with the id).
 
@@ -41,6 +41,7 @@ from typing import Any, Iterator
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import instance as _inst
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.service import agents as _agents
@@ -48,6 +49,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import telling as _telling
 from stackshot.waits import held as _held
+from stackshot.core.text import one_line as _fold
 
 SOURCES = ("router notice", "stackshot message", "background-agent hand-back", "front peer", "script", "other")
 FIELDS = ("hook", "id", "t", "pane", "kind", "sender", "outcome", "first")
@@ -64,13 +66,9 @@ FYI_PER_BUILDER = 10                                          # held fyis one bu
 _BUDGET: dict[tuple[str, str], int] = {}                      # (builder, UTC hour of the clock) -> fyis sent; in memory
 
 
-def _ord(n: int) -> str:
-    return f"{n}th" if 10 <= n % 100 <= 20 else f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
-
-
 def shown_day(d: dt.date) -> str:
     """A date as a person reads it: Mon Nov 2nd."""
-    return f"{d:%a %b} {_ord(d.day)}"
+    return f"{d:%a %b} {d.day}{_datewords.ordinal(d.day)}"
 
 
 def shown_time(when: dt.datetime) -> str:
@@ -91,10 +89,6 @@ def _is_server_label(sender: str) -> bool:
     """Is the sender the instance's own name ([instance] name), alone or followed by a space and more (`stackshot`, `stackshot audit`)? A name that only begins with it (`stackshot-builder`, `stackshotx`) is not."""
     s, n = sender.casefold(), _inst.NAME.casefold()
     return s == n or s.startswith(n + " ")
-
-
-def _fold(text: Any) -> str:
-    return " ".join(str(text or "").split())
 
 
 def _clip(text: str, n: int) -> str:
@@ -206,12 +200,12 @@ def _fyi_line(row: dict[str, Any], when: dt.datetime) -> str:
     return _owner_words._no_ping(_fold(line))
 
 
-def _tell_builder(row: dict[str, Any], when: dt.datetime, own_only: bool) -> str:
+def _tell_builder(row: dict[str, Any], when: dt.datetime) -> str:
     """The held fyi to the builder of the catch's project -> the builder's name, "" when none was held (no project, no builder, a builder whose hook does not fetch held lines, a hold that is off or failed, a builder
     over its hour's cap: said on stderr when it failed, never raised). It goes through the hold alone, never as a turn: `telling.hold_notice` answers False for anything it cannot hold and sends nothing."""
     try:
         to = _agents._builder_agent(row["project"]) if row["project"] else ""
-        if not to or (own_only and not _scope.own(to)):
+        if not to:
             return ""
         text = f"[stackshot message] from {FYI_SENDER}: {_fyi_line(row, when)}"        # the envelope a held message carries (messaging._message): what the builder reads
         if _held._owner_mark().search(text):         # the line is fixed words and cleaned fields: this is a guard, never a way the owner's mark reaches a builder's next turn
@@ -241,7 +235,7 @@ def _tell_builder(row: dict[str, Any], when: dt.datetime, own_only: bool) -> str
 def _catch_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py post catch` / POST /client/catch: one catch of a hook, `{hook, id, t, pane, kind, sender, outcome, first}` (see the module's text) -> (200, {ok, duplicate, id, source, project, day, told}) or (400, {error}).
     The line is written once per id (the month of its day is searched: a replay is answered ok with duplicate true and written, and told, no more; a held caller's line counts for its own machine alone). `told` is the builder the held fyi went to, "" when
-    none was held: the first catch of an hour for one pane and sender holds one, a project with no builder, a builder that does not fetch held lines or one over its hour's cap none."""
+    none was held: the first catch of an hour for one pane and sender holds one, a held caller's catch, a project with no builder, a builder that does not fetch held lines or one over its hour's cap none."""
     f, bad = _clean(body)
     if bad:
         return bad
@@ -276,5 +270,5 @@ def _catch_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
                 fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
         except OSError as e:
             return 503, {"error": f"the catch could not be written ({e.__class__.__name__}); send it again, a replay of its id is safe"}
-    told = _tell_builder(row, when, held) if first_of_hour else ""
+    told = _tell_builder(row, when) if first_of_hour and not held else ""      # a held caller's words reach no session
     return 200, {"ok": True, "duplicate": False, "id": f["id"], "source": source, "project": project, "day": day, "told": told}
