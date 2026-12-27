@@ -308,7 +308,7 @@ for who in (MEMBER, AGENT, "agent:kit-worker"):
     check(f"{who}: a machine anchor is refused alike for a known and an unknown name", not said[0][0] and said[0] == said[1] and "testbox" not in said[0][1], said)
 
 # a wait on a machine coming online: one answer whatever the machine and its state, on an update and on a create
-import contextlib, io, time
+import contextlib
 from stackshot.service import member_scope as _scope, wait_gates as _wait_gates
 later = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
 for who in (MEMBER, AGENT, "agent:kit-worker"):
