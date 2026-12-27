@@ -1028,7 +1028,7 @@ With a `[sala_app]` table (it reuses the address, certificate name and key file 
 | Call | Goes to the listener as |
 | --- | --- |
 | `POST /app-signin/nonce`, `POST /app-signin/google`, `POST /app-signin/pickup` | the same path, on the key door |
-| `GET /app-signin/signout` | the same path; also deletes the board's own session cookie |
+| `GET /app-signin/signout` | the same path; also deletes the board's own session cookie. Answered only for a page opened from the board's own origin or a typed address, as `/ui/logout` is; another site's link, a frame or an image is a 403 with nothing sent |
 | `GET /app-update/latest`, `GET /app-update/apk` | the same path, the unsigned update route of the key door |
 
 - **The board mints nothing and checks no sign-in here.** The listener decides. The board sends its key header (the relay's own, never the caller's) and the caller's address as `X-Forwarded-For`; it sends no door header, no cookie, no authorization and no `Origin`.
