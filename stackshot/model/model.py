@@ -46,7 +46,6 @@ from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
 from stackshot.model.item import is_completed, is_open, meta_of
-from stackshot.model.schema import NEEDS_KINDS as _KINDS_IN_NEEDS
 
 DEAD, ALIVE, WAITING = "dead", "alive", "waiting"
 PHASES = (ALIVE, WAITING)       # what an open item stores as `phase` (a closed item is dead and stores none)

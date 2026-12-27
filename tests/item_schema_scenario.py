@@ -83,7 +83,7 @@ def module_constants(tree):
             if isinstance(t, ast.Name) and constant(n.value) is not None:
                 out[t.id] = n.value.value
             elif isinstance(t, ast.Tuple) and isinstance(n.value, ast.Tuple):
-                out.update({a.id: b.value for a, b in zip(t.elts, n.value.elts) if isinstance(a, ast.Name) and constant(b) is not None})
+                out.update({a.id: b.value for a, b in zip(t.elts, n.value.elts, strict=False) if isinstance(a, ast.Name) and constant(b) is not None})
     return out
 
 
