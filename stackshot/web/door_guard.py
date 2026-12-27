@@ -52,7 +52,9 @@ class DoorGuard:
                        "headers": [(b"content-type", b"text/plain; charset=utf-8"), (b"content-length", str(len(body)).encode("ascii")), (b"cache-control", b"no-store")]})
             await send({"type": "http.response.body", "body": body})
             return
-        scope[_door.SCOPE_KEY] = res.who
+        member = _ident.own_only_of(res.who)
+        scope[_door.SCOPE_KEY] = member or res.who
+        scope[_door.OWN_KEY] = bool(member)
         await self.app(scope, receive, send)
 
 

@@ -265,7 +265,7 @@ temporary); a letter that left the server's view goes after two fetches in a row
 the mirror never reaches the poll loop; the --once branch mirrors after a poll the server answered, when the setting is on, and writes nothing with --dry-run; a plain file where a letter folder is expected does not stop the pass; an empty view clears the removal counters.
 
     tests/run-suite puller_runs        → exit 0 / 1"""
-    import contextlib, http.server, io, json, os, re, socket, sys, threading, pathlib, logging, urllib.parse
+    import contextlib, http.server, io, json, os, re, signal, socket, sys, threading, pathlib, logging, urllib.parse
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     sys.path.insert(0, STACK)
@@ -316,7 +316,9 @@ the mirror never reaches the poll loop; the --once branch mirrors after a poll t
     sf2 = json.loads(svc._client_get("state-files", {})[2])
     check("state-files: a file that is missing or torn is null (an empty string for the commit), not an empty stand-in", sf2["versions"] is None and sf2["advertised_commit"] == "" and sf2["projects"] is None, sf2)
     (S / "site/versions.off").rename(S / "site/versions.json"); fill_server()
-    check("get state-files is listed in the client's usage", "roles | state-files" in pathlib.Path(STACK, "stackshot/fleet/client.py").read_text(encoding="utf-8"))
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): client.main(["client.py"])
+    check("get state-files is listed in the client's usage", "roles | state-files" in said.getvalue(), said.getvalue()[:300])
 
     # ---- the throwaway server: the real reads of the service behind a loopback port, or an answer the test sets
     OVER = {}; HITS = []
@@ -560,8 +562,19 @@ the mirror never reaches the poll loop; the --once branch mirrors after a poll t
             with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): r = puller._mirror_safe()
         finally: puller.mirror_state = real_ms
         check("a failure inside the mirror never reaches the poll loop (logged, the pass fails)", r == "failed" and "disk on fire" in e.getvalue())
-        src = pathlib.Path(STACK, "stackshot/fleet/puller.py").read_text(encoding="utf-8")
-        check("the loop mirrors after every poll the server answered", re.search(r"if rc != 2:\n\s+_mirror_safe\(\)", src) is not None)
+        # the loop: two answered polls, one the server did not answer, then the loop is told to stop
+        calls = []; polls = [0, 1, 2]; kept = (puller.once, puller._mirror_safe, puller.keep_current, puller.config_tick, puller.reload_due, puller.time.sleep, signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+        def poll(*a, **k):
+            if not polls: raise puller._Stopped()
+            calls.append(("poll", polls[0])); return polls.pop(0)
+        puller.once = poll; puller._mirror_safe = lambda: calls.append("mirror") or "done"
+        puller.keep_current = lambda *a, **k: None; puller.config_tick = lambda: ""; puller.reload_due = lambda *a, **k: False; puller.time.sleep = lambda *_a: None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()): got = puller.main(["puller.py", "--registry", str(T / "reg")])
+        finally:
+            puller.once, puller._mirror_safe, puller.keep_current, puller.config_tick, puller.reload_due, puller.time.sleep = kept[:6]
+            signal.signal(signal.SIGTERM, kept[6]); signal.signal(signal.SIGINT, kept[7])
+        check("the loop mirrors after every poll the server answered", got == 0 and calls == [("poll", 0), "mirror", ("poll", 1), "mirror", ("poll", 2)], (got, calls))
         # the --once branch mirrors after a poll the server answered, when the setting is on
         calls = []; real_once, real_safe, real_cfg_state = puller.once, puller._mirror_safe, puller._cfg.state
         puller._mirror_safe = lambda: calls.append(1) or "done"

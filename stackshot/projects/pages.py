@@ -95,6 +95,11 @@ from stackshot.projects import project_registry as _pr   # the project record's 
 from stackshot.projects import keeper as _kp   # the keeper as a mark on one agent: the page's `keeper:` line, the record's flag, the derived keeper
 from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id
 from stackshot.projects import brains as _brains   # which brain holds a page: [paths] brain, or a second brain's own copy ([[brains]])
+from stackshot.core import proc as _proc
+from stackshot.core import atomic as _atomic
+from pathlib import Path as _Path
+from stackshot.core.text import one_line
+from stackshot.core.nums import float_or_zero as _num
 REPO = str(_cfg.path("paths", "repo"))
 STORE = str(_cfg.path("paths", "store"))
 REG = os.path.join(STORE, "projects.json")
@@ -369,8 +374,7 @@ def keeper_problems(key, fms, names):
 
 def git_ts(path, base=None):
     try:
-        out = subprocess.run(["git", "-C", base or BRAIN, "log", "-1", "--format=%ct", "--", path],
-                             capture_output=True, text=True, timeout=20).stdout.strip()
+        out = _proc.git(base or BRAIN, "log", "-1", "--format=%ct", "--", path, text=True, timeout=20).stdout.strip()
         return int(out) if out else None
     except Exception: return None
 
@@ -420,7 +424,7 @@ GT_WALKS = [0]      # whole-history walks made, counted for the suite that pins 
 
 def _head_sha(base):
     try:
-        r = subprocess.run(["git", "-C", base, "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True, text=True, timeout=20)
+        r = _proc.git(base, "rev-parse", "--verify", "--quiet", "HEAD", text=True, timeout=20)
         return r.stdout.strip() if r.returncode == 0 else ""
     except Exception: return ""
 
@@ -437,7 +441,7 @@ def git_times(subs=None, base=None):
     try:
         # --relative: paths relative to the pages dir even when it sits inside a larger repo (setup's <data>/pages)
         GT_WALKS[0] += 1
-        r = subprocess.run(["git", "-C", base, "log", "--relative", "--format=@@%ct", "--name-only", "--", *subs], capture_output=True, text=True, timeout=60)
+        r = _proc.git(base, "log", "--relative", "--format=@@%ct", "--name-only", "--", *subs, text=True, timeout=60)
         cur = None
         for ln in r.stdout.splitlines():
             if ln.startswith("@@"): cur = int(ln[2:] or 0); continue
@@ -660,9 +664,7 @@ def cmd_registry(quiet=False):
             old_ids()
     if not written:
         os.makedirs(os.path.dirname(REG), exist_ok=True)
-        tmp = REG + ".tmp"
-        open(tmp, "w", encoding="utf-8").write(text())
-        os.replace(tmp, REG)
+        _atomic.write_text(_Path(REG), text(), tmp=_Path(REG + ".tmp"))
         _fc.drop()      # the server's own registry readers build again at the next look (core/filecache.py)
     if not quiet: print(f"projects.json: {len(pages)} pages")
     return 0
@@ -1202,7 +1204,7 @@ def ct_at(key, ts):
     (no commit by ts, or the last one removed it). Raises when git fails or takes too long: that is "cannot tell", never "no version"."""
     base = _base(key)
     def git(*a):
-        r = subprocess.run(["git", "-C", base, *a], capture_output=True, text=True, timeout=20)
+        r = _proc.git(base, *a, text=True, timeout=20)
         if r.returncode != 0: raise OSError(f"git {a[0]} failed ({r.returncode}) in the pages checkout")
         return r.stdout
     h = git("log", "-1", f"--before={int(ts)}", "--format=%H", "--", key + ".md").strip()
@@ -1851,10 +1853,6 @@ def owned_items(sid, timeout=6.0):
         return [it for it in items if isinstance(it, dict) and it.get("gid")] if isinstance(items, list) else None
     except Exception: return None
 
-def _num(v):
-    try: return float(v or 0)
-    except (TypeError, ValueError): return 0.0
-
 def named_asks(sid, start, timeout=3.0):
     """The items with a standing ask that a message which reached the session since its turn began (`start`) names, when the session wrote the ask or moves the item
     (client API `asks-named`: rows {gid, shown, subject, ask}); [] when the turn's start is not known, under half a second is left for the read, or the server
@@ -1870,7 +1868,7 @@ def asked_lines(asked, alone=False):
     out = ""
     for a in asked[:BOARD_LIST]:
         from stackshot.anchors import anchors as _anc   # the group+bare title a notice names an item by, not its raw stored subject
-        sh = item_shown(a); ask = _display_safe(" ".join(str(a.get("ask") or "").split()))
+        sh = item_shown(a); ask = _display_safe(one_line(a.get("ask")))
         if len(ask) > 200: ask = ask[:199].rstrip() + "…"
         out += (f'\n{sh} "{_anc.notice_title(a)}" (ask: {ask}): still on {_cfg.owner()}\'s move: withdraw it now (update with clear_ask) if it can no longer be '
                 f"answered as written, else answer `- {sh}: ask stands, <reason>` in the Board block.")

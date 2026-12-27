@@ -53,6 +53,7 @@ except ModuleNotFoundError:      # Windows: no flock, and the server does not ru
     fcntl = None  # type: ignore[assignment]
 
 from stackshot import paths as _paths
+from stackshot.core import proc as _proc
 
 FORMAT = 1
 MANIFEST = "manifest.json"
@@ -679,7 +680,7 @@ def _inside(path: str, root: str) -> bool:
 
 def _commit(repo: str, limit: float = 10.0) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, timeout=min(10.0, limit))
+        r = _proc.git(repo, "rev-parse", "--verify", "HEAD", timeout=min(10.0, limit), text=True)
     except (OSError, subprocess.SubprocessError):
         return None
     return (r.stdout.strip() or None) if r.returncode == 0 else None

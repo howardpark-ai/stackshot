@@ -1762,7 +1762,7 @@ def _updated(it: dict[str, Any] | None) -> float:
 def _write_item(q: Path, it: dict[str, Any]) -> None:
     q.parent.mkdir(parents=True, exist_ok=True)
     tmp = q.with_name(f".{q.name}.tmp")
-    tmp.write_text(json.dumps(it, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, q)
+    _atomic.write_text(q, json.dumps(it, ensure_ascii=False, indent=1), tmp=tmp)
     _cstore.wrote()
 
 
@@ -1845,5 +1845,5 @@ def _move_anchors(store: Path, old: str, new: str) -> int:
                     e["items"] = sorted({new if g == old else g for g in e["items"]}); k += 1
         if k:
             tmp = f.with_name(f".{f.name}.tmp")
-            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, f)
+            _atomic.write_text(f, json.dumps(d, ensure_ascii=False, indent=1), tmp=tmp)
         return k

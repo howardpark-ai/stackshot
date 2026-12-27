@@ -29,7 +29,7 @@ def main(argv: list[str]) -> int:
     except _config.ConfigError as e:
         print(str(e).splitlines()[0], file=sys.stderr)
         return 2
-    if bad := _config.personal_faults(settings):
+    if bad := _config.personal_faults(settings) + _config.member_rule_faults(settings):
         print(f"the front door does not start: {'; '.join(bad)}", file=sys.stderr)
         return 2
     if check:

@@ -1,0 +1,34 @@
+exit 1
+## steps
+git remote
+python3 config.py
+say release of PR #N starts in <path> (example-owner/stackshot)
+gh pr view
+say PR #N: a change (head <sha>)
+call systemd-run review
+say codex review of PR #N started in its own unit salamander-codex-review-N-<sha> (output <path>); the release does not wait for it
+call salamander ci-runs
+say checks pass
+git cat-file
+git cat-file
+git cat-file
+git archive
+python3 review_gate.py
+gh api graphql mergeQueue
+gh api graphql enqueuePullRequest
+say enqueued: the merge queue accepted the head <sha>
+gh api graphql mergeQueueEntry
+say in the merge queue (QUEUED position N): N min since the enqueue, up to N min; reading it every N s
+gh api graphql mergeQueueEntry
+gh api graphql mergeQueueEntry
+gh api graphql mergeQueueEntry
+gh api graphql mergeQueueEntry
+gh api graphql mergeQueueEntry
+gh api graphql timelineItems
+say removed from the merge queue: the merge group failed its required checks
+gh pr view
+say FAILED at merge queue: removed from the merge queue: the merge group failed its required checks
+client message
+## deployed
+## messages
+message | projects/example | [release] PR #23 FAILED at merge queue: removed from the merge queue: the merge group failed its required checks · log @D@/releases/pr-23.log | --sender | release

@@ -56,6 +56,7 @@ from stackshot.service import telling as _telling
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- a failed run of a scheduled job (client.py job-failed, job-ok)
@@ -309,11 +310,7 @@ def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: 
         rec["last"] = max(rec["last"], when, key=lambda t: _jobalert_instant(t))
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        try:
-            tmp.write_text(json.dumps(rec, sort_keys=True) + "\n", encoding="utf-8")
-            os.replace(tmp, p)
-        finally:
-            tmp.unlink(missing_ok=True)
+        _atomic.write_text(p, json.dumps(rec, sort_keys=True) + "\n", tmp=tmp, unlink_on_error=True)
     return rec
 
 

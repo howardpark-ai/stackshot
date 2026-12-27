@@ -79,9 +79,9 @@ and <= {{NEXT_LINE_FULL}} in all (a link counts by its text); only the text you 
 remembers the session whose write put it there, and a later update changes only its own sender's lines. A command
 {{OWNER}} runs goes in a next line that starts `{{OWNER}}:`, in backticks or a ``` block, never in the description or in the
 step (step=…: a one-line summary, see step below); his item page shows it in Your step as its own block with a copy
-button. Words say what to do and what a good result looks like, on the same line (restart the sync, `the command`; good:
-it prints ok) or on a `{{OWNER}}:` line before it, each further line holding one command whole; a command with no words on
-any open step of his is refused. A command does not count to the line limit. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
+button. The command goes inside the line of the step that runs it, with words that say what to do and what a good result
+looks like (restart the sync, `the command`; good: it prints ok); a line
+that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
 `https://…``); a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
 `{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
 value alone in backticks so it shows as a copy box. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
@@ -313,8 +313,7 @@ keeps the stored one; draft_head={} (or "none") removes it, and so does clear_dr
 The alternatives of a decision, one per line: options=[{"label": "Approve", "line": "Approve the schema",
 "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended": false}]
 ({{OPTIONS_MIN}}-{{OPTIONS_MAX}} entries, exactly one recommended, each line at most {{OPTION_LINE_MAX}} characters).
-A yes/no decision lists Approve and Decline. Name who acts in every option, label and line ({{OWNER}}, a session's name,
-a role), never I, you, we, us or me (nor their Korean words, such as the ones for I, we and me). A label never opens with a lone letter ("B: strip", "Option C"): the board letters
+A yes/no decision lists Approve and Decline. An option, label and line, says what happens. The member asked reads the card: never name them as the one who acts (write "Connect on the workspace", with no name before it). Name anyone else who acts (a session's name, a role, another person). Never I, you, we, us or me (nor their Korean words, such as the ones for I, we and me). Name an account by its service and sign-in, never by a person's name. A label never opens with a lone letter ("B: strip", "Option C"): the board letters
 options itself, except with a mockup linked, where it draws them by name in the order given: name them as the mockup
 does, in its order.
 
