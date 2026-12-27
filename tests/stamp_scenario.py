@@ -83,7 +83,7 @@ would store it, and counts in model.UNSTAMPED. Everything else (until, event, th
   6  mutations            the checks above fail for a reader that works the decision out from the fields and ignores the stored pair, and for one that takes the stored waiting without its kind
 
     tests/run-suite stamp        -> exit 0 / 1"""
-import collections, contextlib, copy, datetime, datetime as dt, fcntl, inspect, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time, zoneinfo
+import collections, contextlib, copy, datetime, datetime as dt, fcntl, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time, zoneinfo
 import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
@@ -1021,7 +1021,7 @@ def part_phase():
 
 # ================================================================ part phase_sweep
 def part_phase_sweep():
-    import collections, contextlib, copy, datetime as dt, inspect, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time, zoneinfo
+    import collections, contextlib, copy, datetime as dt, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time, zoneinfo
     import _scratch, _instance
     tmp, T = _boot("phasesweep-")
     ran, fails, check = _checker()
@@ -1154,15 +1154,14 @@ def part_phase_sweep():
     with contextlib.redirect_stderr(buf), frozen(TL):
         server._on_hup()
     check("2 E6: …the reload that puts it back restamps it waiting", pair(50) == ("waiting", "time"), pair(50))
-    check("2 the start runs the sweep after the wake pass and before the runner starts", (lambda s: 0 < s.index("wake_pass()") < s.index("_phase_tick()") < s.index("_runner.start()"))(inspect.getsource(server._start_background)), None)
-    import ast as _ast, textwrap
-    _start_tree = _ast.parse(textwrap.dedent(inspect.getsource(server._start_background)))
-    _start_calls = [_ast.unparse(n.func) for n in sorted((n for n in _ast.walk(_start_tree) if isinstance(n, _ast.Call)), key=lambda n: (n.lineno, n.col_offset))]
-    _start_order = [c for c in _start_calls if c in ("_migrations.migrate_holds", "_migrations.migrate_needs", "_migrations._session_ids_pass", "_migrations.migrate_owner_mover", "_migrations._retire_rank_pass",
-                    "_migrations._mover_backfill_pass", "_handoff.handoff_repair_pass", "_migrations._close_marks_pass", "_migrations._nested_steps_pass", "_wakes.wake_pass", "_stamp_svc._phase_tick", "_runner.start")]
+    import _start_order
+    started = _start_order.start_order(server)
+    check("2 the start runs the sweep after the wake pass and before the runner starts", _start_order.in_order(started, "wake_pass", "_phase_tick", "start"), started)
+    passes = ["migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
+    ran_order = [s for s in started if s in passes or s in ("_close_marks_pass", "_nested_steps_pass")]
     check("2 the start passes run in the order they always did (holds, needs, session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
-          _start_order == ["_migrations.migrate_holds", "_migrations.migrate_needs", "_migrations._session_ids_pass", "_migrations.migrate_owner_mover", "_migrations._retire_rank_pass", "_migrations._mover_backfill_pass",
-                           "_handoff.handoff_repair_pass", "_wakes.wake_pass", "_stamp_svc._phase_tick", "_runner.start"], _start_order)
+          ran_order == passes, ran_order)
+    import ast as _ast
     # the order the server's import wires itself in (web/wiring.py: the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's switch, the router's and the queue's switches, THEN the MCP build, THEN
     # the hand-off clock's name and the thirteen other hook tables) is the order it had in server.py before the move: read from the source of both files, in the order the statements run
     _wiring_tree = _ast.parse(pathlib.Path(STACK, "stackshot/web/wiring.py").read_text(encoding="utf-8"))
