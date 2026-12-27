@@ -220,7 +220,8 @@ A change no test can exercise (docs, Markdown, comment-only lines, CI workflow r
 
 A lock is an open file descriptor: git, gh, python3 and sleep run through functions that close 6-9 (and the client, the fleet tool and deploy.sh through redirects), so a child that outlives its command (git gc --auto) never holds the deploy lock or a pending-verify record's.
 
-release.sh is replaced by the deploy it runs: every arm of the dispatch at the end ends in an explicit exit, so bash never reads on from a stale offset.
+Every release unit runs a private copy of the engine (`engine_for_unit`), so the deploy it runs cannot change the script bash is reading or a helper it calls; deploy.sh is the released checkout's, on purpose.
+A run by hand from the checkout is replaced by the deploy it runs: every arm of the dispatch at the end ends in an explicit exit, so bash never reads on from a stale offset.
 
 The message is sent with client.py (this box's token) after the deploy, when the server is back; a deploy whose server never answers again leaves the message unsent and the log tells the story (`--status`). Log: \<paths.state>/releases/pr-\<n>.log
 

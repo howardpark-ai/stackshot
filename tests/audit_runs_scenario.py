@@ -1109,7 +1109,7 @@ store, no network, no model call, no message really sent. The timelines run the 
 
 
 def part_audit_recheck():
-    """Scenario test for what the audit model is shown of a wait, and for the send-time recheck (audit_run.stored_wait_text, recheck_fresh, already_satisfied) — fixture items with fake names, a fake `claude`
+    """Scenario test for what the audit model is shown of a wait, and for the send-time recheck (audit_run.stored_wait_text, send_recheck.recheck_fresh, already_satisfied) — fixture items with fake names, a fake `claude`
 binary, messages replaced by a recorder; no live store, no network, no server.
 
 Covers: the message of a model call shows the item's stored wait (the date it ends on, its kind, a wake, a hold) in plain words, or "none"; an older-than-page finding about a wait the item already stores
@@ -1141,7 +1141,7 @@ the live item shows it.
     (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 
-    from stackshot.core import config as _cfg; from stackshot.audit import audit_run as AR
+    from stackshot.core import config as _cfg; from stackshot.audit import audit_run as AR; from stackshot.audit import send_recheck as SR
     _cfg.CFG["audit"]["pattern_review"] = "off"
     H = 3600; now = time.time()
     BID = 9301; SID = f"board#{BID}"; GID = f"a{BID}"; SID7 = f"board#{BID + 6}"      # a fake item number: the shown id and the store id are made from it
@@ -1218,7 +1218,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     check("an item with no stored wait reads as none", AR.stored_wait_text(bare) == "none", AR.stored_wait_text(bare))
     check("a wake that is the date the wait ends on is not said twice", AR.stored_wait_text(same) == "ends on 2099-11-24 · kind time", AR.stored_wait_text(same))
     check("a long date or wake is clipped, not shown whole", len(AR.stored_wait_text(long_)) < 160, len(AR.stored_wait_text(long_)))
-    check("the dates a text names are read as written (ISO, month name, slash) and nothing else", AR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6") == {(2099, 11, 23), (None, 11, 23), (None, 11, 16)}, AR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6"))
+    check("the dates a text names are read as written (ISO, month name, slash) and nothing else", SR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6") == {(2099, 11, 23), (None, 11, 23), (None, 11, 16)}, SR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6"))
 
     # ---- 2. the item that already stores the wait: the finding is asked of the model, answered yes, and not told
     fake({SID: ASK})
@@ -1270,13 +1270,13 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     fnd = lambda cat, detail=f"parked until {DAY}", fix=f"record the park until {DAY}": {"id": SID, "category": cat, "detail": detail, "fix": fix, "project": "projects/alpha", "mover": "home-agent", "source": "model"}
     satisfied = dict([parked(BID, **STORED)])
     seen = parked(BID)[1]
-    kept, dropped = AR.recheck_fresh(env(item_of=lambda g: satisfied[g]), {GID: seen}, by, [fnd("ask-missing"), fnd("why-not-now"), fnd("older-than-page")])
+    kept, dropped = SR.recheck_fresh(env(item_of=lambda g: satisfied[g]), {GID: seen}, by, [fnd("ask-missing"), fnd("why-not-now"), fnd("older-than-page")])
     check("a kind that is not in the list is never dropped, even when the live item holds what it says", [f["category"] for f in kept] == ["ask-missing", "why-not-now"] and [d["category"] for d in dropped] == ["older-than-page"], (kept, dropped))
     closed = parked(BID, **STORED)[1]; closed["status"] = "completed"
     OTHERS = ("ask-missing", "wrong-needs", "unneeded-escalation", "obsolete-wait", "why-not-now", "goal-unclear", "mislabeled-state", "reads-as-wait", "wait-end", "stale", "stuck-elsewhere")
-    kept, dropped = AR.recheck_fresh(env(item_of=lambda g: closed), {GID: seen}, by, [fnd(c) for c in OTHERS] + [fnd("next-done"), fnd("older-than-page")])
+    kept, dropped = SR.recheck_fresh(env(item_of=lambda g: closed), {GID: seen}, by, [fnd(c) for c in OTHERS] + [fnd("next-done"), fnd("older-than-page")])
     check("with the live item closed, only the listed kinds are dropped: every other kind is told", [f["category"] for f in kept] == list(OTHERS) and sorted(d["category"] for d in dropped) == ["next-done", "older-than-page"], (kept, dropped))
-    other = lambda detail, fix: AR.already_satisfied(fnd("older-than-page", detail, fix), satisfied[GID], seen, D0.year)
+    other = lambda detail, fix: SR.already_satisfied(fnd("older-than-page", detail, fix), satisfied[GID], seen, D0.year)
     check("the board-shaped finding (the page's date is the stored one, the steps say another) is dropped", other(f"the page says it is parked until {DAY}; the item's steps say {OLD}", f"record the park until {DAY}") != "")
     check("a finding that names a change of another kind with the date is not read as a wait finding", other(f"the page says it is done, parked until {DAY}", "tick the step") == "" and other(f"the page says the mover is now someone else, parked until {DAY}", "move it") == "")
     check("a finding that says the stored wait is wrong is told, however it words it", other(f"page says park until the PR merges, not until {DAY}", "change the wait") == ""
@@ -1286,16 +1286,16 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     check("a finding that names the stored date and another that the item never said is not dropped", other(f"parked until {DAY}, then until {LATER}", "record both") == "")
     check("a finding that names only the date the steps already say is not dropped", other(f"the item says parked until {OLD}", "record the park") == "")
     far = parked(BID, until=stamp(FAR, "T09:00"), wait_kind="time")[1]
-    check("a finding that names a day without a year is not the same day in a far year", AR.already_satisfied(fnd("older-than-page", f"parked until {DAY_FAR}"), far, seen, D0.year) == "" and AR.already_satisfied(fnd("older-than-page"), satisfied[GID], seen, D0.year) != "")
-    check("a finding that names the year too is matched on the year", AR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR)}", "record the park"), far, seen, D0.year) != ""
-          and AR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR.replace(year=FAR.year + 1))}", "record the park"), far, seen, D0.year) == "")
+    check("a finding that names a day without a year is not the same day in a far year", SR.already_satisfied(fnd("older-than-page", f"parked until {DAY_FAR}"), far, seen, D0.year) == "" and SR.already_satisfied(fnd("older-than-page"), satisfied[GID], seen, D0.year) != "")
+    check("a finding that names the year too is matched on the year", SR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR)}", "record the park"), far, seen, D0.year) != ""
+          and SR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR.replace(year=FAR.year + 1))}", "record the park"), far, seen, D0.year) == "")
     with_until = parked(BID, until=stamp(D0, "T09:00"))[1]; bare_wake = parked(BID, wake=stamp(D0, "T09:00"))[1]
-    check("a date with no wait kind reads as a time wait and is dropped; a wake with no until and no kind stores no wait for the check", AR.already_satisfied(fnd("older-than-page"), with_until, seen, D0.year) != "" and AR.already_satisfied(fnd("older-than-page"), bare_wake, seen, D0.year) == "")
-    check("a finding for an item that is closed now is dropped", AR.already_satisfied(fnd("next-done"), closed, None, D0.year) == "the item is closed now" and "closed" in AR.already_satisfied(fnd("older-than-page"), closed, None, D0.year))
+    check("a date with no wait kind reads as a time wait and is dropped; a wake with no until and no kind stores no wait for the check", SR.already_satisfied(fnd("older-than-page"), with_until, seen, D0.year) != "" and SR.already_satisfied(fnd("older-than-page"), bare_wake, seen, D0.year) == "")
+    check("a finding for an item that is closed now is dropped", SR.already_satisfied(fnd("next-done"), closed, None, D0.year) == "the item is closed now" and "closed" in SR.already_satisfied(fnd("older-than-page"), closed, None, D0.year))
     nostat = {"metadata": {}}
-    check("an item with no status key keeps its finding", AR.already_satisfied(fnd("next-done"), nostat, None, D0.year) == "" and AR.already_satisfied(fnd("older-than-page"), nostat, None, D0.year) == "")
+    check("an item with no status key keeps its finding", SR.already_satisfied(fnd("next-done"), nostat, None, D0.year) == "" and SR.already_satisfied(fnd("older-than-page"), nostat, None, D0.year) == "")
     cites = parked(BID, next=f"home-agent: wait for {SID7} to close")[1]; none = parked(BID, next="home-agent: build it")[1]
-    check("next-done: dropped when no open step cites an item any more, told while one does", AR.already_satisfied(fnd("next-done"), none, cites, D0.year) != "" and AR.already_satisfied(fnd("next-done"), cites, cites, D0.year) == "")
+    check("next-done: dropped when no open step cites an item any more, told while one does", SR.already_satisfied(fnd("next-done"), none, cites, D0.year) != "" and SR.already_satisfied(fnd("next-done"), cites, cites, D0.year) == "")
 
     fails and print(f"{len(fails)} of {len(ran)} checks failed")
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
