@@ -197,7 +197,8 @@ private_files() {
 # is_off VM WHEN: waits for it, whatever stopped it
 is_off() {
     local n
-    for n in $(seq 90); do V list --name | grep -qx "$1" || break; sleep 2; done
+    # no `V list | grep -q`: grep leaves at its match, virsh dies of the closed pipe, and pipefail reads that as "not listed"
+    for n in $(seq 90); do [ "$(V domstate "$1")" != "shut off" ] || break; sleep 2; done
     expect ok "$2: $1 is off" test "$(V domstate "$1")" = "shut off"
 }
 disk_owners() { stat -c %U:%G /var/lib/stackshot-vm/"$1"/{os.qcow2,data.qcow2,seed.iso} | sort -u; }
@@ -211,7 +212,7 @@ roots_alone() {
     expect ok "$when: every file of $vm is root's" test "$(stat -c %U:%G "$d"/* | sort -u)" = root:root
     expect ok "$when: the disks and keys of $vm have mode 600" test "$(stat -c %a "$d"/{os.qcow2,data.qcow2,seed.iso,tls.key,relay.key,user-data,vm.json} | sort -u)" = 600
 }
-hook_lines() { journalctl -b --no-pager -o cat -t stackshot-vm | grep -cx "$1 is off: its disks are root's"; }
+hook_lines() { journalctl --sync; journalctl -b --no-pager -o cat -t stackshot-vm | grep -cx "$1 is off: its disks are root's"; }
 # shuts_itself_down VM IP WHEN: from inside, as a user of the guest would: no command of ours is there to see it
 shuts_itself_down() {
     local vm=$1 ip=$2 when=$3 lines
