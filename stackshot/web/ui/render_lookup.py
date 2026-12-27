@@ -118,18 +118,18 @@ class LookupMixin:
         click such as `sala gate` and a lone word stay inline) leaves the line for its own block with a copy button (an inline shell command is hard to copy, so it sits in an isolated code block). fmt turns the
         rest of the line into HTML (default linkify; the item page passes md_line, the markdown subset)."""
         fmt = fmt or self.linkify
-        def kind(m):      # code inside a link's label is the label's; this line is addressed to him, so a span with a space that is no name to click is a command here as it always was (`a b`)
+        def kind(m):      # code inside a link's label is the label's; this line is addressed to him, so a span with a space after a run word is a command even when it reads as none (`a b`)
             if m.group(3) is None: return "text"
-            k = _sc.span_kind(m.group(3), x[:m.start()])
-            return "command" if k == "text" and " " in m.group(3).strip() else k
+            k = _sc.span_kind(m.group(3), x[:m.start()], x[m.end():])
+            return "command" if k == "text" and " " in m.group(3).strip() and _sc.asks_to_run(x[:m.start()]) else k
         boxes = [(m, kind(m)) for m in _LINK_OR_CODE.finditer(x)] if re.match(rf"\s*{re.escape(self._owner_name())}\b", x) else []
         boxes = [(m, k) for m, k in boxes if k in ("command", "value")]
         if not boxes: return fmt(x, own)
         marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
         words = _home.box_words_for(x)
         line = _LINK_OR_CODE.sub(lambda m: words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
-        what = "home.value" if all(k == "value" for _m, k in boxes) else "home.command"
-        return fmt(line, own) + _cmd_blocks([m.group(3).strip() for m, _k in boxes], context=x, label=_t("home.copy_the", label=_t(what)))
+        seen: list[bool] = [False]      # the line's one shell link, over its boxes
+        return fmt(line, own) + "".join(_cmd_blocks([_sc.boxed(m.group(3), k)], seen, context=x, label=_t("home.copy_the", label=_t("home.value" if k == "value" else "home.command"))) for m, k in boxes)
     def due_badge(self, r):
         d = due_of(r)
         if not d: return ""

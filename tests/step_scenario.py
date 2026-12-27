@@ -970,6 +970,7 @@ CASES16 = (
     ("a command with no flag pasted into a shell", "open a shell and paste `{}`", "sala sign-in-link", "command"),
     ("a URL with a command before it", "paste `{}`", CURL16, "command"),
     ("a span called a command", "paste this command: `{}`", "git pull", "command"),
+    ("a system tool's command handed over with no word of a shell", "enter `{}`", "sudo reboot", "command"),
 )
 for what, line, span, kind in CASES16:
     said, got = SC.split_spans(line.format(span))
