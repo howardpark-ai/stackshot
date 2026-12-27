@@ -61,8 +61,13 @@ A second run, in a throwaway virtual machine (Ubuntu 26.04, dummy data), on the 
 A third run, in a throwaway virtual machine (Ubuntu 26.04, Docker Engine 29.10.2, installed units, fake data and tokens, a stub in place of `claude`):
 
 - Passed: the switch over the installed units. The host reaches the server, sign-in, front door, splitter and anchor hub, and a container reaches the host's loopback. An item write lands before and after, and the files stay the account's. The registry database is read over its socket. Unit state and a unit restart work from inside the server's container. Reload, stop and restart work. The anchor hub takes a Notion handshake and a signed event, and refuses a forged one. Audit, stale-waits, memo-files-clean, pages-mirror, standby-push, health and unit-freshness exit 0. After a reboot every service starts at the first try. After a daemon restart and a daemon stop the services come back.
-- Failed: the way back as `remove`, `daemon-reload`, restart. Three containers kept running and the host units for minute and sign-in could not run beside them. The stop-first order above is not tried.
+- Failed: the way back as `remove`, `daemon-reload`, restart. Three containers kept running and the host units for minute and sign-in could not run beside them. The stop-first order above comes from this failure.
 - Not tried: the Slack, Google and GitHub receivers with real sign-ins, a model job against a model, and personal-boards and portal-sync, which this setup did not install.
+
+A fourth run, in a throwaway virtual machine (Docker Engine 29.10.2, rootless with slirp4netns, fake data), of the switch and the stop-first way back:
+
+- Passed: 187 checks, none failed. After the way back as written above (stop, `remove`, `daemon-reload`, start), `docker ps` listed no container and the service answered.
+- Not tried: the receivers with real sign-ins, a model job against a model, and personal-boards and portal-sync.
 
 The full run, on a machine with rootless Docker that serves nothing, with a throwaway account, a copy of the example config and ports no other service uses:
 
