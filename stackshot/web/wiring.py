@@ -23,9 +23,7 @@ from stackshot.model import queued as _queued
 from stackshot.model import holders as _holders
 from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.waits import handoff as _ho
-from stackshot.waits import wait_end as _wait_end
 from stackshot.service import runner as _runner
-from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import watching as _watching
 from stackshot.service import event_waits as _evwaits
@@ -75,7 +73,6 @@ from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import messaging as _messaging
 from stackshot.service import asks as _asks
-from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import audit_ticks as _audit_ticks
 from stackshot.service import answer_handover as _handover
