@@ -251,16 +251,16 @@ def pullers():
             ports[b] = free_port()
             logs[b] = open(root / f"{b}.server.log", "w+", encoding="utf-8")
             procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--serve", str(root / b), str(ports[b])], stdout=logs[b], stderr=subprocess.STDOUT))
-        for b, p in zip(HOME_OF, procs):
+        for b, p in zip(HOME_OF, procs, strict=True):
             until = time.time() + 120
             while True:
                 try:
                     socket.create_connection(("127.0.0.1", ports[b]), 1).close()
                     break
-                except OSError:
+                except OSError as err:
                     if p.poll() is not None or time.time() > until:
                         logs[b].seek(0)
-                        raise SystemExit(f"the server of {b} did not start: {logs[b].read()[-3000:]}")
+                        raise SystemExit(f"the server of {b} did not start: {logs[b].read()[-3000:]}") from err
                     time.sleep(0.3)
         for b, m in HOME_OF.items():      # each machine's first poll registers its session with its board
             r = pull(m, b)
