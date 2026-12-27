@@ -45,7 +45,8 @@ def run_all():
         for _, _, proc in procs: proc.wait()
     print(("FAILED" if broken else "ok") + f": page currency scenario, {total} checks" + (f", {failed} failed" if failed else "") + (f" (parts that failed: {', '.join(broken)})" if broken else ""))
     sys.exit(1 if broken else 0)
-if "PART" not in globals():      # the file as run: no argument is every part, a part's name is that part alone
+PART = globals().get("PART")    # set by run_part
+if PART is None:                 # the file as run: no argument is every part, a part's name is that part alone
     if len(sys.argv) == 1: run_all()
     if sys.argv[1] not in PARTS: sys.exit(f"page currency scenario: no such part {sys.argv[1]!r} (one of {', '.join(PARTS)})")
     run_part(sys.argv[1]); sys.exit(0)
