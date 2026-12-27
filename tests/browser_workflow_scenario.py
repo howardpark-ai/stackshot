@@ -29,7 +29,7 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "all_boards": {"stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py", "tests/item_address_check.py", "tests/header_search_check.py"} | COMMON,
     "fragment": {"stackshot/web/**", "tests/fragment_check.py"} | COMMON,
     "answer_frame": {"stackshot/**", "tests/answer_frame_check.py"} | COMMON,
-    "brief": {"stackshot/**", "tests/brief_check.py"} | COMMON,
+    "brief": {"stackshot/**", "tests/brief_check.py", "tests/brief_perf_check.py"} | COMMON,
     "canvas": {"stackshot/**", "tests/embedded_links_check.py", "tests/canvas_check.py", "tests/decision_block_check.py"} | COMMON,
     "explain": {"stackshot/web/**", "shared/**", "tests/explain_check.py"} | COMMON,
     "font_slices": {"stackshot/web/**", "fonts/**", "tests/font_slices_check.py"} | COMMON,
@@ -62,7 +62,7 @@ cases = {   # a changed path -> the checks that run
     "stackshot/service/x.py": {"answer_frame", "brief", "canvas", "main_user", "pending_buttons", "item_flows", "phone_width"}, "stackshot/other/x.py": {"answer_frame", "brief", "canvas", "item_flows", "phone_width"},
     "shared/x.js": {"all_boards", "explain", "home_look", "link_chips", "main_user", "memo_box_attach", "pending_buttons", "release_stage", "item_flows", "phone_width"},
     "tests/canvas_check.py": {"canvas"}, "tests/embedded_links_check.py": {"canvas"}, "tests/decision_block_check.py": {"canvas"}, "tests/home_look_check.py": {"home_look"},
-    "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/runners_hold_check.py": {"account_pages"}, "tests/runners_graph_check.py": {"account_pages"}, "tests/fragment_check.py": {"fragment"}, "tests/font_slices_check.py": {"font_slices"}, "fonts/slices.json": {"font_slices"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"},
+    "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/runners_hold_check.py": {"account_pages"}, "tests/runners_graph_check.py": {"account_pages"}, "tests/fragment_check.py": {"fragment"}, "tests/font_slices_check.py": {"font_slices"}, "fonts/slices.json": {"font_slices"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"}, "tests/brief_perf_check.py": {"brief"},
     "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/item_address_check.py": {"all_boards"}, "tests/header_search_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"}, "tests/link_chips_check.py": {"link_chips"},
     "tests/memo_box_attach_check.py": {"memo_box_attach"}, "tests/phone_width_check.py": {"phone_width"},
     "tests/panel_order_check.py": {"item_flows"}, "tests/rendered_line_check.py": {"item_flows"}, "tests/panel_history_check.py": {"item_flows"}, "tests/home_sent_notice_link_check.py": {"item_flows"}, "tests/answer_back_check.py": {"item_flows"}, "tests/home_send_folds_check.py": {"item_flows"},
@@ -97,7 +97,7 @@ home_want = ["home_look_check", "dark_default_check", "hcard_height_check", "hom
 check("home-look runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"]))) == sorted(home_want), re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"])))
 LIGHT = {   # each check of light-checks -> the plan output that asks for it
     "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
-    "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
+    "brief_perf_check": "brief", "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
     "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "runners_graph_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach", "member_pages_check": "member_pages",
     "panel_order_check": "item_flows", "rendered_line_check": "item_flows", "panel_history_check": "item_flows", "home_sent_notice_link_check": "item_flows", "answer_back_check": "item_flows", "home_send_folds_check": "item_flows",
     "phone_width_check": "phone_width"}

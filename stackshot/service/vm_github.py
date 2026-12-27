@@ -1,0 +1,177 @@
+"""vm_github.py: one VM's GitHub installation tokens, minted by the server so the GitHub App's private key never leaves this machine.
+
+  `POST /client/vm-github-tokens`  `Authorization: Bearer <the machine token [vm_github] machine names>`; the body and the query are never read
+  → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
+  404 while [vm_github] is not set; 401 for no machine token (a pass, a session's key, a sign-in and no header alike); 403 for another machine's token; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
+
+[vm_github] machine, app_dir, write, read (stackshot.example.toml). `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem
+there unless `key` names it). One token per owner, since an installation belongs to one account and a token has one permission set for all of its repositories.
+
+Each token is asked of GitHub with the repositories and the permissions written here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
+error text holds a token, the key or a text GitHub sent."""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import http.client
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from stackshot.core import config as _cfg
+
+WRITE = {"actions": "read", "checks": "read", "contents": "write", "issues": "write", "metadata": "read", "pull_requests": "write"}
+READ = {k: "read" for k in WRITE}
+_REPO = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*)/((?!\.{1,2}$)[A-Za-z0-9._-]+)")
+
+
+class Failed(Exception):
+    """A mint that cannot be done. The text is written by this module alone, so it is safe to log and to answer."""
+
+
+def machine() -> str:
+    """The one machine whose token is served, "" while the route is off."""
+    v = _cfg.get("vm_github", default=None)
+    if not isinstance(v, dict) or not v.get("app_dir") or not (v.get("write") or v.get("read")):
+        return ""
+    return str(v.get("machine") or "").strip()
+
+
+def _grants() -> dict[str, tuple[dict[str, str], list[str]]]:
+    """{owner: (permissions, [repository names])} of [vm_github] write and read."""
+    out: dict[str, tuple[dict[str, str], list[str]]] = {}
+    for key, perms in (("write", WRITE), ("read", READ)):
+        repos = _cfg.get("vm_github", key, default=[])
+        if not isinstance(repos, list):
+            raise Failed(f"[vm_github] {key} is a list of owner/name")
+        for repo in repos:
+            m = _REPO.fullmatch(repo) if isinstance(repo, str) else None
+            if not m:
+                raise Failed(f"[vm_github] {key} is a list of owner/name")
+            have, names = out.setdefault(m[1].lower(), (perms, []))
+            if have is not perms:
+                raise Failed(f"[vm_github] {m[1]} is in both write and read: one token has one permission set for all repositories of one account")
+            names.append(m[2])
+    return out
+
+
+def _app() -> tuple[str, dict[str, int], Path]:
+    """(the JWT issuer, {owner: installation id}, the key file) of [vm_github] app_dir."""
+    d = _cfg.path("vm_github", "app_dir")
+    try:
+        raw = json.loads((d / "app.json").read_text(encoding="utf-8"))
+        iss = str(raw.get("client_id") or raw.get("app_id") or "")
+        installs = {str(k).lower(): int(v) for k, v in raw["installations"].items()}
+        name = str(raw.get("key") or "")
+        keys = [d / name] if name and Path(name).name == name else [] if name else list(d.glob("*.pem"))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        raise Failed("[vm_github] app_dir has no usable app.json (app_id, installations)") from None
+    if not iss or len(keys) != 1 or not keys[0].is_file():
+        raise Failed("[vm_github] app_dir needs app_id in app.json and exactly one private key file")
+    return iss, installs, keys[0]
+
+
+def _b64(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
+
+
+def _jwt(iss: str, key: Path) -> str:
+    """GitHub's app JWT, RS256 signed by the openssl CLI (the server has no dependency that signs RSA)."""
+    now = int(time.time())
+    head = _b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + "." + _b64(json.dumps({"iat": now - 60, "exp": now + 540, "iss": iss}).encode())
+    r = subprocess.run([shutil.which("openssl") or "openssl", "dgst", "-sha256", "-sign", str(key)], input=head.encode(), capture_output=True, timeout=30, check=False)
+    if r.returncode != 0 or not r.stdout:
+        raise Failed("openssl could not sign with the app key")
+    return head + "." + _b64(r.stdout)
+
+
+def _api(method: str, path: str, bearer: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    url = str(_cfg.get("github", "api_url") or "https://api.github.com").rstrip("/") + path
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {bearer}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "stackshot"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            out = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        raise Failed(f"GitHub answered HTTP {e.code} to {method} {path}") from None
+    except (OSError, ValueError, http.client.HTTPException) as e:     # a cut answer (IncompleteRead) is no OSError
+        raise Failed(f"GitHub could not be asked ({type(e).__name__}) for {method} {path}") from None
+    if not isinstance(out, dict):
+        raise Failed(f"GitHub's answer to {method} {path} is not an object")
+    return out
+
+
+def _revoke(token: str) -> None:
+    try:
+        _api("DELETE", "/installation/token", token)
+    except Failed as e:     # it expires within the hour; said, never with the token
+        print(f"vm-github: a token that was not served could not be revoked: {e}", file=sys.stderr, flush=True)
+
+
+def _checked(owner: str, perms: dict[str, str], names: list[str], got: dict[str, Any]) -> dict[str, Any]:
+    """The entry to serve, when GitHub's answer is exactly what was asked; Failed otherwise."""
+    want = sorted(f"{owner}/{n}".lower() for n in names)
+    try:
+        have = sorted(str(r["full_name"]) for r in got["repositories"])
+        expires = dt.datetime.fromisoformat(got["expires_at"].replace("Z", "+00:00")).timestamp()
+        token = got["token"]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Failed(f"GitHub's token answer for {owner} lacks its token, expiry or repositories") from None
+    if not isinstance(token, str) or not token or got.get("permissions") != perms or [r.lower() for r in have] != want:
+        raise Failed(f"GitHub's token for {owner} is not limited to the asked repositories and permissions: not served")
+    return {"token": token, "expires_at": int(expires), "repositories": have, "permissions": perms}
+
+
+def mint() -> dict[str, dict[str, Any]]:
+    """{owner: the entry} for every owner of the config, all or none: when one cannot be had, those already minted are revoked."""
+    grants = _grants()
+    iss, installs, key = _app()
+    missing = sorted(set(grants) - set(installs))
+    if missing:
+        raise Failed(f"app.json lists no installation for {', '.join(missing)}")
+    out: dict[str, dict[str, Any]] = {}
+    made: list[str] = []
+    try:
+        for owner, (perms, names) in sorted(grants.items()):
+            jwt = _jwt(iss, key)
+            account = _api("GET", f"/app/installations/{installs[owner]}", jwt).get("account")
+            if not isinstance(account, dict) or str(account.get("login", "")).lower() != owner:
+                raise Failed(f"the installation app.json lists for {owner} is on another account")
+            got = _api("POST", f"/app/installations/{installs[owner]}/access_tokens", jwt, {"repositories": names, "permissions": perms})
+            if isinstance(got.get("token"), str):
+                made.append(got["token"])
+            out[owner] = _checked(owner, perms, names, got)
+    except BaseException:
+        for token in made:
+            _revoke(token)
+        raise
+    return out
+
+
+def answer(who: str) -> tuple[int, dict[str, Any]]:
+    """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line. While the route is off no line is written here, so a stranger cannot fill the log; the request log still has the request."""
+    allowed = machine()
+    if not allowed:
+        return 404, {"error": "no such write"}
+    status, out, said = 500, {"error": "the tokens could not be minted"}, "failed"
+    try:
+        if not who:
+            status, out, said = 401, {"error": "unauthorized: a machine token is required"}, "refused: not a machine token"
+        elif who != allowed:
+            status, out, said = 403, {"error": "this machine's token may not fetch these"}, "refused: not the configured machine"
+        else:
+            tokens = mint()
+            status, out, said = 200, {"tokens": tokens}, "minted for " + ", ".join(r for t in tokens.values() for r in t["repositories"])
+    except Failed as e:
+        status, out, said = 503 if str(e).startswith(("[vm_github]", "app.json")) else 502, {"error": str(e)}, f"failed: {e}"
+    except Exception as e:  # noqa: BLE001  — its text could quote an input, so only its type is said
+        said = f"failed: {type(e).__name__}"
+    print(f"vm-github: machine={who or 'none'} {said}", file=sys.stderr, flush=True)
+    return status, out

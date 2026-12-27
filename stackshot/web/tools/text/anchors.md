@@ -46,7 +46,7 @@ may have several machines, and each message says which one came back. Nothing is
 online when the anchor is added, no item turns and nothing is saved on it (a machine anchor is a notice, not a wait;
 an item with its own box_online wait on that machine is told by the wait instead), and a project-wide machine anchor
 (no items) tells the movers of the project's open items whose open step names the machine. A closed item leaves the
-scope. remove=["machine:<name>"] drops it; the list shows the machine anchors after the URLs. The page that holds an
+scope. remove=["machine:<name>"] drops it; the list shows the machine anchors after the URLs. A caller who does not run the instance cannot add one and is shown none. The page that holds an
 anchor keeps it, and nobody is asked about it: it stays there until a rule below ends it or you remove it, and its
 receivers are bound from it (on a page with a keeper the keeper, on a page with none the page's session and the movers
 of every open item it is scoped to, of any project). An item
