@@ -1,24 +1,10 @@
 """tools/registry_boards_backfill.py: fill in the kind and role of the registry's board links (stage 8 of the data model: boards are personal or shared, a personal board has one user, a shared board has an owner).
 
-    uv run --extra server python -m stackshot.tools.registry_boards_backfill            DRY RUN (the default): reads the registry database and the boards' configs, writes nothing
-    uv run --extra server python -m stackshot.tools.registry_boards_backfill --apply    writes `boards` and the kind and role of every member_boards row, in one transaction
+How it works: docs/script-notes.md, "tools/registry_boards_backfill.py".
 
-It runs between migration 0003 (which adds the `boards` table and the nullable columns) and 0004 (which makes the kind required and adds the foreign keys):
-    tools/registry_provision.py --migrate --through 3 ...   then this tool, dry run, then --apply   then   tools/registry_provision.py --migrate ...
-The dry run also works before 0003 (it then has no `boards` table to read).
+    uv run --extra server python -m stackshot.tools.registry_boards_backfill [--apply]    a dry run unless --apply
 
-For each board name that member_boards or board_addresses holds:
-  kind    the registry's own `boards` row when it has one (a second run changes nothing); else the board's own config (`[board] kind` of its folder under [board_create] boards_dir, and the home
-          instance's through `config.board_kind`, named as the members file knows it: core/personal_boards.py `kinds_in`); else the board is `unmapped`.
-  brain   a name ending in -brain (team-brain) is a board's brain access, not a board of its own: it takes its board's kind and roles, and is never counted as a personal board. A personal board's brain access may be held by that board's one user only; otherwise it counts among the personal boards with other than one user.
-  role    a personal board's one user is its owner. On a shared board the user listed first in the registry (the lowest `members.ord`) is the owner and the others are members.
-The table prints one line per board: board, kind, where the kind came from, the users with their role. A user's name is printed as the registry holds it, except a name that is an address (it is printed
-as `member#<position>`): no address is printed, and never the database password. The last line is the summary:
-
-    unmapped N, personal boards with other than one user M, users with other than one personal board K
-
-`--apply` refuses unless all three are 0 (the line before it names the boards and users). It also refuses a database below schema 3, and takes the lock of `registry_state` so no writer runs beside it.
-Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.
+No address is printed, and never the database password.
 """
 from __future__ import annotations
 
