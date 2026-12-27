@@ -12,6 +12,10 @@ an agent whose key records such a member (`agent_keys.member_of`, vm/keys.py), a
 its member's own alone (`_reach`), itself only when nothing else says which are theirs. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
 
+One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and the machine [vm_github] names on every call, to the
+board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. Such a token is no member's, so an agent the board's record or roster places here is one its machine may report and send as (one a
+`[[members]]` entry lists stays that member's).
+
 A service module: imports point down only."""
 from __future__ import annotations
 
@@ -44,6 +48,8 @@ from stackshot.model.item import is_open, meta_of
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
 # true for a tool call of a connection the front door holds to some backends (web/middleware.py sets it): the caller is held to this board's own, an admin of the instance included
 OWN_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar("own_only", default=False)
+# true for a call that came in on the board's client API at its own name (web/app.py BoardAddress)
+BY_NAME: contextvars.ContextVar[bool] = contextvars.ContextVar("by_name", default=False)
 SERVER, AGENT, MACHINE = "server", "agent:", "machine:"      # what an identity that is no person's reads (oauth.AGENT_LABEL, service/wait_gates.py, web/routes/client_api.py)
 
 
@@ -135,13 +141,36 @@ def vm_pair(who: str, sender: str, to: str) -> bool:
         return False
 
 
+class _Board:
+    """What `_token_person` answers for a token held to the board and to no member (`_board_only`): no name, and every agent of the board is one its machine runs."""
+    name, aliases, agents, emails = "", (), (), ()
+
+
+_BOARD: Any = _Board()
+
+
+def _board_only(who: str) -> bool:
+    """Whether the machine token or key pass `who` is held to this board's own whoever it names: its call came in by the board's name, or it is the machine [vm_github] names on a board that serves its client API there."""
+    if not who.startswith(MACHINE):
+        return False
+    if BY_NAME.get():
+        return True
+    vm = str(_cfg.get("vm_github", "machine") or "").strip()
+    return bool(vm) and who.removeprefix(MACHINE) == vm and _cfg.web_client_api_under_name()
+
+
 def restricted(who: str) -> bool:
     """Whether `who` is held to what is this board's own (the module's docstring)."""
     if not who or who == SERVER:
         return False
     if OWN_ONLY.get() and who == CALLER.get():      # the caller of this call only: what it asks about another name is answered as ever
         return True
-    return held_member(who)
+    return _board_only(who) or held_member(who)
+
+
+def closed_out(who: str) -> bool:
+    """Whether `who` is refused the routes not opened to a held caller (web/app.py). Not one the board's name alone holds (`_board_only`): it is no member's, so those routes stay open to it and each answer is narrowed."""
+    return restricted(who) and (held_member(who) or not _board_only(who))
 
 
 def held_member(who: str) -> bool:
@@ -269,7 +298,9 @@ def _same(ref: str, name: str) -> bool:
 def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     """Whether `name`, in any case, is an agent of this board that is not the member `p`'s: one the record lists or holds pending, or the roster places here. A record entry names the member it
     belongs to (`member`, written when their machine listed it). The front the board's record writes is one of them too, though the roster lists the name its session has now. An agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
-    is theirs. A record or a roster that cannot be read makes every name someone else's."""
+    is theirs. A record or a roster that cannot be read makes every name someone else's. For a token held to the board and no member (`_BOARD`) none is."""
+    if p is _BOARD:
+        return False
     if p is not None and any(_same(name, a) for a in p.agents):
         return False
     try:
@@ -411,7 +442,9 @@ def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     try:
         roster = _roster_read.load_roster()
         held = _sr.resolve(sid)
-        return any(_sr.resolve(s) not in (None, held) or roster.board_of(s) not in (None, roster.board) for s in _spellings(name, roster))
+        # the board's own machine restarts the board's agents: an agent the roster places here may come back under a new transcript id
+        return any(roster.board_of(s) not in (None, roster.board) or _sr.resolve(s) not in (None, held) and not (p is _BOARD and roster.board_of(s) == roster.board)
+                   for s in _spellings(name, roster))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
@@ -450,7 +483,10 @@ def _reported(machine: str, p: _members.Person | None) -> list[str]:
 
 def _token_person(machine: str) -> _members.Person | None:
     member = _token_member(machine)
-    return _recorded(member) if member else None
+    p = _recorded(member) if member else None
+    if _board_only(MACHINE + machine) and (member == "" or p is not None and _runs_instance(p)):
+        return _BOARD
+    return p
 
 
 def anothers_agent(who: str, name: str) -> bool:
@@ -553,7 +589,7 @@ def may_send_as(who: str, sender: str) -> bool:
         mine += _reported(machine, p)
     else:
         p = person(who)
-    if p is not None:
+    if p is not None and p is not _BOARD:
         if ref.casefold() in {n.casefold() for n in (p.name, *p.aliases, _members.write_label(p))}:      # the label is what the server puts for a signed-in member's writes (web/middleware.py)
             return True
         mine += p.agents
