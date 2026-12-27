@@ -171,13 +171,10 @@ def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words
         added = _added_by_a_twin(vals["anchor"], key)
         try:
             add_anchor(key, vals["anchor"], me.name)      # the first write: the project lists the anchor, which the wait must stand on
-            _writes.TERMINAL_ROW.on = True      # a script's item: it owes no page
-            try:
+            with _writes.row_write():      # a script's item: it owes no page
                 gid, _reply = _create_svc.create_item(subject=subject, description="- " + line, project=key, owner=owner, next=f"{mover}: wait for {vals['condition']}", mover=mover,
                                                       by=f"{vals['sender']} (a script on a client machine)", wait_kind="anchor", wait_anchor=vals["anchor"], wait_event=vals["condition"],
                                                       ask_by=ASK_BY, extra={MARK: pointer, ANCHOR_MARK: "had" if _watching.anchor_key(vals["anchor"]) in have and not added else "added"})
-            finally:
-                _writes.TERMINAL_ROW.on = False
         except ToolError as e:
             return 400, {"error": str(e)}
     return 200, {"twin": _gh.shown(gid), "pointer": pointer, "project": key, "made": True}

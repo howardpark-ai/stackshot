@@ -53,6 +53,7 @@ tools/release_config.py
 
 # CI, and the tests that prove the guards
 .github/workflows/
+.github/scripts/
 tests/review_gate_scenario.py
 tests/board_create_scenario.py
 tests/personal_boards_scenario.py

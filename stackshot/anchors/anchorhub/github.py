@@ -1,7 +1,8 @@
 """anchorhub.github — GitHub through the gh CLI: issues and PRs (comments, state, CI), a repo's releases, a repo's notifications (read with a person's token: the one `gh` runs as when it is a person's, else the token in the file `[anchor_hub] notifications_token_file` names, used for that one endpoint; with an App token and no such file they are not read or counted, and each is said unreadable, naming that setting)."""
-import json, os, re, stat, subprocess, threading, time
+import os, re, stat, subprocess, threading, time
 from datetime import datetime, timezone
 from .core import Hub, Transient, _anc, _cfg, _events, _merges, _ts, guarded_loop, log, now_iso, now_iso_at
+from .github_read import held, reader
 from stackshot.core import check_runs as _runs
 from stackshot.core import ghbudget as _gb   # the host's one hourly ledger of GitHub calls, shared with the stackshot server (a locked file under <state>/github)
 
@@ -44,7 +45,6 @@ def refusal_why(e):
     t = str(e)
     if NOTIF_WAIT.search(t) or not REFUSED_READ.search(t): return ""
     return f"{REFUSED_WHY} (HTTP {'401' if re.search(r'HTTP(?:/\d(?:\.\d)?)? 401\b|Bad credentials', t, re.I) else '403'})"
-def scrub(text, token): return str(text).replace(token, "***") if token else str(text)      # an error text never carries a token
 class TooManyChanges(Exception): """A repo's list of changed issues runs past LIST_PAGES pages."""
 def zulu(t: float) -> str: return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # GitHub's time form (a `since` parameter, an `updated_at`)
 def finished(st) -> bool:
@@ -87,42 +87,10 @@ def run(hub: Hub):
         if isinstance(obj, dict) and isinstance(obj.get("id"), int) and not isinstance(obj.get("id"), bool) and obj["id"] > 0: repo_ids[repo.lower()] = obj["id"]
         if isinstance(obj, dict) and isinstance(obj.get("archived"), bool): archived.setdefault(repo.lower(), time.time()) if obj["archived"] else archived.pop(repo.lower(), None)
     def rid(repo): return repo_ids.get(repo.lower(), 0)
-    def held():
-        """Seconds until the hourly read cap has room (0 = it has): the cap is the ledger's, shared with the server (ghbudget.py, [github] read_budget)."""
-        return _gb.wait(_gb.READ, _gb.read_cap())
     def paced():
         """Seconds until a catch-up may start another anchor (0 = it may): the ledger's count of the hour, the server's reads included, against CATCHUP_SHARE of the cap. Not the cap itself, so this wait is no failure."""
         return _gb.wait(_gb.READ, max(1, int(_gb.read_cap() * CATCHUP_SHARE)))
-    def caller_of(path):
-        """The ledger tag of a read, by endpoint."""
-        p = path.split("?", 1)[0]
-        for tag, pat in (("hub_comments", r"/(comments|reviews)$"), ("hub_checks", r"/check-runs$|/git/commits/"), ("hub_release", r"/releases"), ("hub_notifications", r"^/?notifications"),
-                         ("hub_list", r"/issues$"), ("hub_issue", r"/issues/\d+$"), ("hub_pull", r"/pulls/\d+$")):
-            if re.search(pat, p): return tag
-        return "receivers"
-    def counted(r, path):
-        """A `gh` call GitHub answered goes into the ledger; a call that never reached it (no network) does not."""
-        if r.returncode == 0 or not re.search(r"error connecting|could not resolve|timed? ?out|connection (refused|reset)", r.stderr or "", re.I): _gb.note(_gb.READ, caller=caller_of(path))
-    def gh(path, conditional=False, capped=True, tags=None, token=None):
-        """`tags`: the ETags this read sends and updates (the poll's `etags` unless a caller keeps its own). `token`: read with this token instead of the one `gh` holds (it goes to the child's environment as GH_TOKEN,
-        never to its arguments, and is struck from any error text)."""
-        if capped and (w := held()) > 0: raise RuntimeError(f"the hourly cap on GitHub reads is spent; reads resume in {_gb.held_words(w)}")
-        tags = etags if tags is None else tags
-        args = ["gh", "api", "-i", path] if conditional else ["gh", "api", path]
-        if conditional and tags is etags: touched.append(path)
-        if conditional and path in tags: args += ["-H", f"If-None-Match: {tags[path]}"]
-        r = subprocess.run(args, capture_output=True, text=True, timeout=30, **({"env": {**os.environ, "GH_TOKEN": token}} if token else {}))
-        if conditional:
-            head, _, body = r.stdout.partition("\n\n")
-            if head.startswith("HTTP/") and " 304" in head.split("\n")[0]: return None        # unchanged, free: not in the ledger
-            counted(r, path)
-            for line in head.split("\n"):
-                if line.lower().startswith("etag:"): tags[path] = line.split(":", 1)[1].strip()
-            if r.returncode: raise RuntimeError(scrub((r.stderr or head).strip(), token)[:120])
-            return json.loads(body)
-        counted(r, path)
-        if r.returncode: raise RuntimeError(scrub(r.stderr.strip(), token)[:120])
-        return json.loads(r.stdout)
+    gh = reader(lambda *a, **kw: subprocess.run(*a, **kw), etags, touched)      # run is looked up on each call: a test puts its fake in this module's `subprocess`
     def start_check():
         """The start check → (the login whose own activity is not news, whether the token is a GitHub App's). `gh api /user` answers for a person's login. An App's installation token
         (the bot a server box's `gh` runs as) is answered 403 "Resource not accessible by integration" there and for the notifications, though it reads repositories and pull requests

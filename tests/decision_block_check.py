@@ -11,7 +11,7 @@ of a decision block in a canvas (docs/canvas.md), at 390 px, on the item's page 
     CANVAS_SHOTS=<folder> also saves screenshots there."""
 import base64, hashlib, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="canvasdecchk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("CANVAS_SHOTS", "")
 EMAIL = "oliver@example.org"
@@ -62,7 +62,7 @@ import uvicorn
 from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 from stackshot.service import canvas as _canvas
-_signin._auth_mode = lambda: "oauth"
+_env.sign_in("oauth")
 
 PAGE = ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>decision</title><body><p><a href="__BOARD__/items/1">the item</a></p>'
         '<section data-decision="1"><h2 id="q">Ship it today?</h2><p>I recommend shipping.</p>'

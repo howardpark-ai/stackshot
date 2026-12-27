@@ -33,6 +33,7 @@ from typing import Any
 
 from stackshot.core import members as _members
 from stackshot.core import config as _cfg
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.model import owner_steps as _os
 from stackshot.model import steps as _steps
@@ -122,7 +123,7 @@ def his_open(item: dict[str, Any]) -> set[str]:
     if owner_steps(item) and clean(m.get("step")):
         keys.add(_steps.owner_key(_os.line_of(m.get("step"), m)))
     if _asks_decision(m) and clean(m.get("ask")):
-        keys.add(_steps.owner_key(_os.line_of(_os.decide_of(m.get("ask")), m)))
+        keys.add(_steps.owner_key(_os.line_of(_forms.decide_of(m.get("ask")), m)))
     return keys
 
 

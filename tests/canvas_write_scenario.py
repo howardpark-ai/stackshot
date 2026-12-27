@@ -12,7 +12,7 @@ too long or whose first line has no question or no recommendation, in the save r
 import hashlib, json, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="canvaswrite-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -249,8 +249,7 @@ check("list: numbers in order", [int(x.split()[0]) for x in rows] == sorted(int(
 
 # ---------------------------------------------------------------- 8. what a reader gets: stored as written, served with the defaults
 from starlette.testclient import TestClient
-from stackshot.web.auth import signin as _signin
-_signin._auth_mode = lambda: "off"
+_env.sign_in("off")
 tipped = page(9, "<p>An <span data-tip='what it means'>idea</span> and <a href='#a'>a link</a></p>")
 n_tip = int(call(action="add", page=tipped).split("\n")[0].rsplit("/", 1)[1])
 with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=False) as c:

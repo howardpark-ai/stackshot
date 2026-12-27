@@ -16,7 +16,7 @@ import asyncio, datetime, hashlib, http.server, io, json, logging, os, pathlib, 
 from urllib.parse import unquote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="app-signin-start-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -163,7 +163,7 @@ from stackshot.web.routes import app_passthrough as AP
 from stackshot.web import app as _webapp
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 TABLES = {"sessions_proxy": {"url": f"https://127.0.0.1:{PORT}", "host": NAME, "key_file": str(KEYF)}, "sala_app": {}}
 for k_, v_ in TABLES.items():
     _cfg.CFG[k_] = dict(v_)

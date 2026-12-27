@@ -22,7 +22,7 @@ A click in the canvas picks on the form (tests/decision_blocks_scenario.py) and 
     import base64, hashlib, json, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="canvasdecision-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
@@ -99,7 +99,7 @@ A click in the canvas picks on the form (tests/decision_blocks_scenario.py) and 
             FAILS.append(name)
 
 
-    _signin._auth_mode = lambda: "oauth"
+    _env.sign_in("oauth")
     COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
     AUTH = {"Authorization": "Bearer " + TOKEN}
 

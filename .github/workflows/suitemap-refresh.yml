@@ -202,7 +202,7 @@ jobs:
       - name: the fan-out ceilings
         if: always() && hashFiles('.suitemap/new.json') != ''
         run: uv run --locked --only-group tests python tests/suitemap.py lock --map .suitemap/new.json
-  # A failed refresh is raised as an issue, and closed again by the next green run. It needs `issues: write` and nothing else; every value goes in through env.
+  # A failed refresh is raised as an issue, and closed again by the next green run. It reads the checkout and writes issues, nothing else; every value goes in through env.
   report:
     needs: [shards, measure, refresh]
     if: ${{ !cancelled() && needs.shards.outputs.fresh != 'true' }}   # a fresh run skips the jobs above on purpose; the `skipped` check below is for the real failure paths only
@@ -210,6 +210,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read   # the checkout
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -218,17 +219,12 @@ jobs:
       RESULTS: ${{ needs.shards.result }} ${{ needs.measure.result }} ${{ needs.refresh.result }}
       TITLE: the suite map refresh failed
     steps:
+      - uses: actions/checkout@v4   # the script alone
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - name: open, update or close the issue
         run: |
-          n=$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == \"$TITLE\")] | first | .number // empty") || n=
-          case $n in *[!0-9]*) n= ;; esac
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*|*" skipped "*)
-              body="The scheduled refresh of the suite map did not finish (shard plan, shards, merge: $RESULTS). Run id: $RUN_ID. The last good map stays in use; pull requests pick by it, and pick more suites as it ages."
-              if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"; else gh issue create --repo "$REPO" --title "$TITLE" --body "$body"; fi
-              exit 1   # the run itself ends red too, so it shows in the Actions list
-              ;;
-            *)
-              if [ -n "$n" ]; then gh issue close "$n" --repo "$REPO" --comment "A refresh finished green (run id $RUN_ID)."; fi
-              ;;
-          esac
+          BODY="The scheduled refresh of the suite map did not finish (shard plan, shards, merge: $RESULTS). Run id: $RUN_ID. The last good map stays in use; pull requests pick by it, and pick more suites as it ages." \
+          GREEN="A refresh finished green (run id $RUN_ID)." \
+          bash .github/scripts/run_issue.sh
