@@ -37,6 +37,7 @@ from stackshot.core.keep_span import KEEP, unkeep  # noqa: F401  (unkeep is the 
 from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
+from stackshot.github import ghsync as _ghsync
 from stackshot.model import brief_text as _bt, bullet_text as _bullets, ref_links as _reflinks, steps as _steps
 from stackshot.model import josa as _josa, option_labels as _ol
 from stackshot.service import canvas as _canvas
@@ -100,18 +101,25 @@ ANSWER_FORM = "\n\nAnswer now with the numbered lines only: every line starts wi
 _STATED = ("title",)       # not "choice": a correct label may be a sentence (`Not yet`), and one out of tries holds its whole decision in English (`held`)
 _UNASKED = ("closed-title", "goal", "status")       # roles that take no request
 _REQUEST = ("\uC138\uC694", "\uC2ED\uC2DC\uC624")
+_HONORIFIC = ("\uC548 \uACC4\uC138\uC694", "\uC548\uACC4\uC138\uC694", "\uC5C6\uC73C\uC138\uC694", "\uC544\uB2C8\uC138\uC694")      # an honorific statement: none of these is asked of anyone
 _NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
-_DONT = ("\uB9C8\uC138\uC694", "\uB9C8\uC2ED\uC2DC\uC624", "\uB9D0\uC544 \uC8FC\uC138\uC694", "\uB9D0\uC544\uC8FC\uC138\uC694", "\uB9D0\uC544 \uC8FC\uC2ED\uC2DC\uC624")     # how a prohibition ends
-_FORBIDS = re.compile(r"(?:\A|[.!?:;]\s+|\n)\W*(?:please\s+)?(?:do not|don['" + chr(0x2019) + r"]t|never|warning:\s*not)\b", re.I)        # a sentence or a `WARNING:` that opens by forbidding
+_DONT = ("\uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624", "\uB9C8\uC138\uC694", "\uB9C8\uC2ED\uC2DC\uC624", "\uB9D0\uC544 \uC8FC\uC138\uC694", "\uB9D0\uC544\uC8FC\uC138\uC694", "\uB9D0\uC544 \uC8FC\uC2ED\uC2DC\uC624")     # how a prohibition ends
+# the words after `never` or `do not` that make it a description with its subject left out (`Never deployed`, `Never fails`, `Don't know yet`), not an order: a past or participle (-ed), a third person (-s), a state of mind, an article.
+# A word this wrongly names only leaves its line in English, as before
+_NOT_AN_ORDER = (r"(?:(?:ever|even|yet|actually|fully|really|properly)\s+)*(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
+                 r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|"
+                 r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|again|before)(?![\w-])")
+_FORBIDS = re.compile(r"\W*(?:warning:\s*)?(?:please\s+)?(?:(?:do not|don['" + chr(0x2019) + r"]t|never)(?![\w-])(?!\s+" + _NOT_AN_ORDER + r")|warning:\s*not\b)", re.I)      # how a sentence that forbids opens
+_CLAUSE_END = re.compile(r"(?<=[.!?:;])(?<!warning:)\s+|\n", re.I)        # where a source's sentences part; `WARNING: not` is one
 _PRODUCTS = re.compile(r"(?<![A-Za-z0-9_-])(?:gbrain|stackshot|salamander)(?![A-Za-z0-9_-])", re.I)      # product names the model has dropped
 _RD = re.compile(r"(?<![A-Za-z])[A-Za-z]*rd(?![A-Za-z])", re.I)       # card, board: said with a final vowel
 
 
 def _fitted(kept: str, tail: str) -> str:
-    """`tail`, the answer's words after `kept` (what a mark stands for, or nothing), with its particles put right. `kept` only says what the first one follows: it is never changed."""
+    """`tail`, the answer's words after `kept` (what a mark stands for, or nothing), with its particles put right. `kept` only says what the first one follows (the `]]` of a page link may stand between): it is never changed."""
     out = kept + tail
     for m in reversed(list(_RD.finditer(out))):
-        if m.end() >= len(kept):
+        if m.end() >= len(kept) or not kept[m.end():].strip("*_)]\"'"):      # nothing but closing marks, as _josa.fit passes over, between the word and the tail
             out = out[:m.end()] + _josa.fit(m.group(), out[m.end():], final=0)
     return _TWICE.sub(r"\1", out[len(kept):])         # after it: it turns `\uC774(\uAC00)` behind such a word into the same particle twice
 
@@ -126,7 +134,7 @@ def _as_said(source: str, out: str) -> bool:
     """Does `out` end in -\uC138\uC694 only because `source` says so: a prohibition kept as one, or a question kept as one?"""
     if source.rstrip(" \"')*").endswith("?") and out.rstrip(" \"')*").endswith("?"):
         return True
-    return bool(_FORBIDS.search(source)) and out.rstrip(" .!").endswith(_DONT)
+    return bool(_FORBIDS.match(_CLAUSE_END.split(source.strip())[-1])) and out.rstrip(" .!").endswith(_DONT)
 
 
 def item_roles(item: dict[str, Any]) -> dict[str, str]:
@@ -161,7 +169,9 @@ _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
 _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
 _THING_ID = re.compile(r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+|PRs? ?\d+|[a-z]\d{1,6}")      # an item, issue or PR
 _AGENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}")       # a session's id or name
-_PRONOUN = re.compile(r"\b(?:he|him|his|himself|she|her|hers|herself|they|them|their|theirs|themselves)\b", re.I)        # one that can stand for a person
+_PRONOUN = re.compile(r"\b(?:he|him|his|himself|she|her|hers|herself|they|them|their|theirs|themselves|themself)\b", re.I)        # one that can stand for a person
+_PLURAL = re.compile(r"\b(?:they|them|their|theirs|themselves)\b", re.I)      # one that can stand for all of `A and B`
+_LISTED = re.compile(f"{_MARK.pattern}(?:(?: *,)? *(?:and |& )?{_MARK.pattern})+")      # marks side by side, as in `A, B and C`
 _TWICE = re.compile("(\uC774|\uAC00|\uC740|\uB294|\uC744|\uB97C|\uC640|\uACFC)\\(\\1\\)")        # a particle written with itself in brackets
 _HANGUL = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}{chr(0x3131)}-{chr(0x318E)}]")
 _LATIN = re.compile(r"[A-Za-z]")
@@ -203,6 +213,11 @@ _PROTECT = re.compile("|".join((
     # a session name: three or more hyphenated words, none of them a joining word (end-to-end, up-to-date stay words)
     r"(?<![A-Za-z0-9_-])(?![a-z0-9-]*(?<![a-z0-9])(?:to|of|by|and|the|in|on|for|a)(?![a-z0-9]))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}" + _END,
 )))
+
+
+def _holds(gid: str) -> bool:
+    """Is `gid` (a letter and a number) the id of an item of this board, now or before it was migrated?"""
+    return _ghsync.resolve(gid) != gid or (_cstore.STORE / gid[0] / f"{gid[1:]}.json").is_file()
 
 
 def _plain(out: str) -> bool:
@@ -596,7 +611,7 @@ class Prepared:
             out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
         if any(_cnodes.has_tags(text) for _, text, _ in self.sent):
             out += CANVAS_TAGS
-        if self.role in _STATED + _UNASKED and any(_FORBIDS.search(text) for _, text, _ in self.sent):
+        if self.role in _STATED + _UNASKED and any(_FORBIDS.match(part) for _, text, _ in self.sent for part in _CLAUSE_END.split(text)):
             out += FORBIDDEN_NOTE
         if self.option:
             out += OPTION_NOTE.format(form="a noun-form label" if self.role in ("title", "choice") else "a statement or a noun-form label")
@@ -621,7 +636,7 @@ class Prepared:
                     kind = f"{what}, the name of an AI agent: a worker that can itself be the one who acts"
                 elif what in self.names:
                     kind = f"{what}, the name of a person, an AI agent or an event"
-                elif _THING_ID.fullmatch(what):
+                elif _THING_ID.fullmatch(what) and ("#" in what or what.startswith("PR") or _holds(what)):      # s3, q3 and p95 have the form of an older item's id
                     kind = f"{what}, the id of a work item, issue or PR: a thing, never the one who acts (`the <mark> pick` is the pick made on that item)"
                 elif what.startswith("`") and len(what) <= LEGEND_CHARS:
                     kind = what
@@ -667,7 +682,9 @@ class Prepared:
             out = self._written_out(text, out, marks)
             wanted, given = Counter(_MARK.findall(text)), Counter(_MARK.findall(out))
             again = given - wanted
-            if wanted - given or not set(map(marks.get, again)) <= self.names or sum(again.values()) > len(_PRONOUN.findall(text)):      # Korean repeats a name where the English says `his`, once for each at most
+            pronouns = len(_PRONOUN.findall(text))      # Korean repeats a name where the English says `his`, once for each at most; a `their` after `A and B` may name each of them
+            joined = max((len(_MARK.findall(m.group())) for m in _LISTED.finditer(text) if re.search(r" and |&", m.group())), default=1)
+            if wanted - given or not set(map(marks.get, again)) <= self.names or max(again.values(), default=0) > pronouns or sum(again.values()) > pronouns + len(_PLURAL.findall(text)) * (joined - 1):
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
@@ -679,7 +696,7 @@ class Prepared:
                 raise Rejected("plain register")
             if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE) and not _as_said(text, out):
                 raise Rejected("a statement where a title or a choice is meant")
-            if self.role in _UNASKED and out.rstrip(" .!?").endswith(_REQUEST) and not _as_said(text, out):
+            if self.role in _UNASKED and out.rstrip(" .!?").endswith(_REQUEST) and not out.rstrip(" .!?").endswith(_HONORIFIC) and not _as_said(text, out):
                 raise Rejected("a request where no one is asked")
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
@@ -714,7 +731,7 @@ class Prepared:
         for n, ko in _named(text, self.mapped).items():
             if ko not in out and not latin(n):
                 wrong[n] = ko
-        seen = self.request() + "\n" + self.context
+        seen = self.request() + "\n" + _PROTECT.sub(" ", self.context)      # a name inside an address, a path or a URL is no use of it as a word
         for n in dict.fromkeys(_POSSESSED.findall(text)):
             common = re.search(rf"(?<![A-Za-z0-9_-]){re.escape(n.lower())}(?![A-Za-z0-9_-])", seen)      # `Upstream's` where the item also writes `upstream`
             if n.lower() not in _NOT_PERSON and not common and not any(n in k.split() for k in self.mapped) and not latin(n):

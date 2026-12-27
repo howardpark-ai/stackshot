@@ -1495,5 +1495,46 @@ a, b = MARK.findall(p.request())
 got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
 check("repeat: one pronoun is not spent on two names", got.startswith("rejected"), got)
 
+for source in ("Never deployed to production", "Never tested on Windows", "Don't know yet which branch ships", "Never-used flags are removed from the config", "Never fails on the new host", "Never fully tested on Windows"):
+    check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
+    told = tr.prepare(source); told.role = "status"
+    check(f"prohibition: ... and {source!r} is not told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
+for source in ("Never embed the key in the page", "Never pass the token on the command line", "Note: never merge early", "Rebase the branch first. Do not force-push"):
+    check(f"prohibition: {source!r} is taken", not refusal(source, DONT, "status"), refusal(source, DONT, "status"))
+for source in ("Do not force-push. Rebase the branch first", "Never merge early: the release is waiting for the pick"):
+    check(f"prohibition: {source!r} forbids before its last sentence: an answer ending in a prohibition is refused", refusal(source, DONT, "status"), source)
+unspaced = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624"
+check("prohibition: the unspaced formal ending is taken", not refusal("Do not merge before the pick", unspaced, "status"), refusal("Do not merge before the pick", unspaced, "status"))
+
+for link in ("[[ops/card]]", "[[ops/board]]"):
+    p = tr.prepare(f"The page {link} is the source of the whole list")
+    got = restored(p, f"1| {first_mark(p)}\uC774 {KO}")
+    check(f"rd: the particle after the page link {link} is put right", got == f"{link}\uAC00 {KO}", got)
+
+p = tr.prepare("Robin moves the branch by themself", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: themself can stand for a person", not got.startswith("rejected"), got)
+for source, ok in (("Robin and Dana move their branch", True), ("Robin and Dana move his branch", False), ("Robin asks Dana to move their branch", False)):
+    p = tr.prepare(source, ["Robin", "Dana"])
+    a, b = MARK.findall(p.request())
+    got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
+    check(f"repeat: {source!r} with both names again is {'taken' if ok else 'refused'}", got.startswith("rejected") != ok, got)
+
+for context in ("Mail robin@example.com today", "See /srv/robin/notes", "Open https://example.com/robin/page"):
+    p = tr.prepare("Robin's report is ready for the team"); p.context = context
+    got = restored(p, f"1| \uB85C\uBE48 {KO}")      # the name in Hangul
+    check(f"possessed: {context!r} does not make the name a common word", got.startswith("rejected"), got)
+
+reset()
+put(1, "Keep the numbers in view")
+got = legend("Compare s3, q3 and p95 with a1 before #12 and PR 7")
+thing = [x for x in got if "the id of a work item" in x]
+check("marks: only an id of the board is told as a work item", sorted(w for w in ("s3", "q3", "p95", "a1", "#12", "PR 7") if any(f"for {w}," in x for x in thing)) == ["#12", "PR 7", "a1"], got)
+
+for role in ("status", "goal"):
+    for ending in ("\uC790\uB9AC\uC5D0 \uC548 \uACC4\uC138\uC694", "\uB2F4\uB2F9\uC790\uAC00 \uC544\uB2C8\uC138\uC694"):
+        out = KO + " " + ending
+        check(f"unasked: an honorific statement is taken for a {role}", not refusal("The owner is away from the desk", out, role), refusal("The owner is away from the desk", out, role))
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
