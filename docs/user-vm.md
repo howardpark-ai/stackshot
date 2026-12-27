@@ -32,7 +32,7 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   only mounts it, by its label. A disk without that filesystem is left as it is, cloud-init ends with an error, and `/home` is not
   the data disk until someone repairs or replaces it.
 - Two accounts. The one that runs everything has no sudo and no SSH key. It is `member`, or the name `create --account` gave, which is
-  kept in `vm.json` for `rebuild` and `adopt`; `root`, `maint` and the names of the system's own accounts and groups are refused.
+  kept in `vm.json` for `rebuild` and `adopt`; `default`, `root`, `maint` and the names of the system's own accounts and groups are refused.
   `maint` takes the operator's SSH key and has sudo.
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
@@ -208,7 +208,7 @@ sudo stackshot-vm adopt NAME                        # the plan
 sudo stackshot-vm adopt NAME --apply
 ```
 
-`adopt` refuses a VM whose subnet or forwarded port is taken there, and a failed one leaves the folder as it was. Remove the old
+`adopt` refuses a VM whose subnet or forwarded port is taken there, or with a disk that refers to another file, and a failed one leaves the folder as it was. Remove the old
 one with `remove` only after the new one answers: `remove` deletes both disks.
 
 Under WSL the host also needs systemd, nested virtualization and nftables in its kernel, and Windows has to pass the forwarded port

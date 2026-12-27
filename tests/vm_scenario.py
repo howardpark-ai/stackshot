@@ -122,6 +122,9 @@ def work():
     if name == "ip": print(os.environ.get("FAKE_ROUTES", "[]"))
     elif name == "mkfs.ext4": (state / "rawmode").write_text(oct(os.stat(args[-1]).st_mode & 0o777))
     elif name == "virt-install": (state / ("dom-" + args[args.index("--name") + 1])).write_text("running")
+    elif name == "qemu-img" and args[0] == "info":
+        kind = "qcow2" if "-f" in args else "raw"
+        print(os.environ.get("FAKE_DISK_" + pathlib.Path(args[-1]).name.split(".")[0].upper()) or '{"format": "%s"}' % kind)
     elif name == "qemu-img" and args[0] != "resize": pathlib.Path(args[-1] if args[0] == "convert" else args[-2]).write_text("disk")
     elif name == "genisoimage": pathlib.Path(args[args.index("-output") + 1]).write_text("iso")
 
@@ -419,20 +422,20 @@ def guest_users(folder):
 
 
 h = host("account"); vm = h / "var/lib/stackshot-vm/alice"
-rc, out = run(h, *create("alice", "--account", "hp"))
-check("the plan of --account hp names hp, and no `member`", rc == 0 and '"name": "hp"' in out and '"owner": "root:hp"' in out and "member" not in out, out)
-rc, out = run(h, *create("alice", "--account", "hp"), "--apply")
-check("--account hp is the guest's account, with the fixed uid, and is recorded",
-      rc == 0 and guest_users(vm) == ([("hp", "2000"), ("maint", "2001")], {"root:hp"}) and json.loads((vm / "vm.json").read_text())["account"] == "hp", (rc, out))
+rc, out = run(h, *create("alice", "--account", "tester"))
+check("the plan of --account tester names tester, and no `member`", rc == 0 and '"name": "tester"' in out and '"owner": "root:tester"' in out and "member" not in out, out)
+rc, out = run(h, *create("alice", "--account", "tester"), "--apply")
+check("--account tester is the guest's account, with the fixed uid, and is recorded",
+      rc == 0 and guest_users(vm) == ([("tester", "2000"), ("maint", "2001")], {"root:tester"}) and json.loads((vm / "vm.json").read_text())["account"] == "tester", (rc, out))
 (vm / "user-data").unlink()
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
-check("a rebuild keeps the account", rc == 0 and guest_users(vm) == ([("hp", "2000"), ("maint", "2001")], {"root:hp"}), (rc, out))
+check("a rebuild keeps the account", rc == 0 and guest_users(vm) == ([("tester", "2000"), ("maint", "2001")], {"root:tester"}), (rc, out))
 moved_to = host("account-moved"); shutil.copytree(h / "var/lib/stackshot-vm", moved_to / "var/lib/stackshot-vm")
 there = moved_to / "var/lib/stackshot-vm/alice"
 rc, out = run(moved_to, "adopt", "alice", "--apply")
 (there / "user-data").unlink()
 rc2, out2 = run(moved_to, "rebuild", "alice", "--image", str(image), "--apply")
-check("an adopted VM keeps the account, at its rebuild too", rc == 0 and rc2 == 0 and guest_users(there)[0][0] == ("hp", "2000"), (out, out2))
+check("an adopted VM keeps the account, at its rebuild too", rc == 0 and rc2 == 0 and guest_users(there)[0][0] == ("tester", "2000"), (out, out2))
 record = json.loads((vm / "vm.json").read_text())
 (vm / "vm.json").write_text(json.dumps({**record, "account": "root"}))
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
@@ -442,7 +445,7 @@ rc, out = run(h, *create("alice"), "--apply")
 check("without --account it is `member`", rc == 0 and guest_users(h / "var/lib/stackshot-vm/alice") == ([("member", "2000"), ("maint", "2001")], {"root:member"}), (rc, out))
 h = host("account-refused")
 before = tree(h)
-for bad in ("root", "maint", "daemon", "nobody", "www-data", "sshd", "sudo", "admin", "systemd-network", "_apt", "Hp", "1hp", "h p", "ab:cd", "", "a" * 33):
+for bad in ("default", "root", "maint", "daemon", "nobody", "www-data", "sshd", "sudo", "admin", "systemd-network", "_apt", "Hp", "1hp", "h p", "ab:cd", "", "a" * 33):
     rc, out = run(h, *create("alice", "--account", bad), "--apply")
     check(f"--account {bad!r} is refused with nothing changed", rc == 1 and "not a new user name" in out and tree(h) == before and not known(h), out)
 
@@ -513,6 +516,13 @@ rc, out = run(dst, "adopt", "alice", "--apply", FAKE_FAILS="virt-install")
 check("a failed adopt keeps the folder", rc == 1 and "adopt failed" in out and (vm / "data.qcow2").read_text() == "the user's files"
       and not list((dst / "etc/systemd/system").glob("*.service")), out)
 for f in vm.iterdir(): f.chmod(0o644)      # an archive unpacked any which way
+for what, disk, said in (("a system disk with a backing file", "OS", '{"format": "qcow2", "backing-filename": "/etc/shadow"}'),
+                         ("a data disk with a data file", "DATA", '{"format": "qcow2", "format-specific": {"type": "qcow2", "data": {"data-file": "/dev/sda"}}}'),
+                         ("a seed that is a qcow2 disk", "SEED", '{"format": "qcow2", "backing-filename": "/etc/shadow"}'),
+                         ("a disk qemu-img says nothing readable about", "OS", "nothing")):
+    before = tree(dst)
+    rc, out = run(dst, "adopt", "alice", "--apply", **{"FAKE_DISK_" + disk: said})
+    check(f"adopt refuses {what}, with nothing changed", rc == 1 and "refused:" in out and tree(dst) == before and not known(dst), out)
 rc, out = run(dst, "adopt", "alice", "--apply", FAKE_ROUTES='[{"dst": "11.88.0.0/24", "dev": "eth0"}]')
 check("adopt succeeds", rc == 0, out)
 check("adopt makes the disks, the keys and the record the host user's alone",
@@ -533,6 +543,20 @@ for verb in (["remove", "bob"], ["rebuild", "bob", "--image", str(image)], ["ado
     rc, out = run(h, *verb, "--apply")
     check(f"{verb[0]} of a folder whose record names another VM is refused", rc == 1 and "records the VM alice" in out
           and (h / "var/lib/stackshot-vm/alice/data.qcow2").is_file() and (tmp / "renamed-fake/dom-alice").read_text() == "running", out)
+
+# a removal that is cut short keeps the record, so the same remove finishes it
+if os.geteuid() != 0:              # root deletes from a locked folder too
+    h = host("cut-short")
+    run(h, *create("alice"), "--apply")
+    stuck = h / "var/lib/stackshot-vm/alice/stuck"
+    stuck.mkdir()
+    (stuck / "file").write_text("held")
+    stuck.chmod(0o500)
+    rc, out = run(h, "remove", "alice", "--apply")
+    check("a remove that cannot delete all of the folder keeps the record", rc == 1 and (stuck.parent / "vm.json").is_file(), out)
+    stuck.chmod(0o700)
+    rc, out = run(h, "remove", "alice", "--apply")
+    check("... and the same remove then finishes", rc == 0 and not stuck.parent.exists(), out)
 
 # 8. a guest is started only with the unit that holds its rules active and their table loaded. rebuild asks before anything changes, and again
 # before the start; create and adopt ask before virt-install

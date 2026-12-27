@@ -12,8 +12,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 ACCOUNT, MAINT = "member", "maint"        # the guest's two accounts: the one that runs everything (--account), and the operator's
-# accounts and groups a guest holds or a package makes, so that none of them is taken for the account that runs everything
-RESERVED = frozenset("""root maint daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc gnats nobody nogroup adm tty disk
+# accounts and groups a guest holds or a package makes, so that none of them is taken for the account that runs everything, and `default`,
+# which cloud-init reads as the image's own user, with sudo that asks no password
+RESERVED = frozenset("""default root maint daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc gnats nobody nogroup adm tty disk
     kmem dialout fax voice cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users input sgx kvm render
     lxd netdev admin crontab rdma clock syslog messagebus uuidd tss sshd ssh pollinate tcpdump landscape fwupd-refresh polkitd usbmux
     dhcpcd libuuid ssl-cert mlocate plocate lpadmin scanner colord avahi ntp chrony dnsmasq docker libvirt libvirt-qemu libvirt-dnsmasq""".split())
@@ -439,13 +440,28 @@ def run_step(step, spec):
         write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key")), 0o600)
     elif step.kind == "delete":
         if path.is_dir():
-            shutil.rmtree(path)
+            remove_folder(path)
         else:
             path.unlink(missing_ok=True)
             unfinished(path).unlink(missing_ok=True)
     elif step.kind == "prune":
         if path.is_dir() and not any(path.iterdir()):
             path.rmdir()
+
+
+def remove_folder(folder):
+    """a VM's record goes after everything else in its folder: a removal that is cut short can be run again"""
+    record = folder / "vm.json"
+    if record.is_file():
+        for entry in folder.iterdir():
+            if entry == record:
+                continue
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        sync_folder(folder)
+    shutil.rmtree(folder)
 
 
 def unfinished(path):
@@ -682,6 +698,20 @@ def new_spec(host, a):
     return spec, linked
 
 
+def stands_alone(disk, kind):
+    """a disk that came from elsewhere is the kind create makes, and names no other file: the guest would be given that file of this host's"""
+    asked = ["-f", kind] if kind == "qcow2" else []        # the seed is probed, as virt-install probes it
+    said = ask(["qemu-img", "info", *asked, "--output=json", str(disk)])
+    try:
+        info = json.loads(said)
+        other = "backing-filename" in info or "data-file" in info.get("format-specific", {}).get("data", {})
+        found = info["format"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Refused(f"cannot tell what {disk} is: qemu-img info answered {said.strip()[:200]!r}") from None
+    if other or found != kind:
+        raise Refused(f"{disk} is not a {kind} file that stands alone ({'it refers to another file' if other else f'it is {found}'})")
+
+
 def moved_spec(host, name):
     """the record of a folder copied from another host, checked against what this host holds already"""
     spec = load(host, name)
@@ -691,6 +721,8 @@ def moved_spec(host, name):
     missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.crt", "tls.key", "relay.key") if not (host.vm(name) / f).is_file()]
     if missing:
         raise Refused(f"not in {host.vm(name)}: {', '.join(missing)}")
+    for f, kind in (("os.qcow2", "qcow2"), ("data.qcow2", "qcow2"), ("seed.iso", "raw")):
+        stands_alone(host.vm(name) / f, kind)
     others = [load(host, p.name) for p in sorted(host.state.glob("*")) if p.name != name and (p / "vm.json").is_file()]
     if spec.index in {s.index for s in others} or spec.forward_port in {s.forward_port for s in others}:
         raise Refused(f"index {spec.index} or port {spec.forward_port} is another VM's here; the guest's address is set on its disks")

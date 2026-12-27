@@ -19,7 +19,7 @@ CREATE=(python3 "$REPO/vm/create.py")
 SERVER=198.51.100.10
 SERVER_SIDE=198.51.100.1       # the host's address on the link to the server stand-in
 # the first guest's account is given with --account, the second takes the default
-ACC=hp
+ACC=tester
 # the two inner guests and their gateways: the first and second VM a host makes
 ONE=10.231.1.2 ONE_GW=10.231.1.1
 TWO=10.231.2.2 TWO_GW=10.231.2.1
