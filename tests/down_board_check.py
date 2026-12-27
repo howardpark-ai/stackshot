@@ -5,12 +5,13 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
   - a board that goes down after a good load keeps its counts and rows, a notice names it, and the notice goes when it answers again;
   - a board that is down from the first load shows a dash, never 0, on the cards and the headings (of `/` and of `/closed`), a notice names it, and its numbers appear when it answers;
   - with another board that does answer, no card or heading reads 0 while one board is unknown;
+  - after a restart (at 390 px, light and dark) a board that is down keeps its counts, marked as last known with their time;
   - on the real `/closed` route with its real event stream, a board that answers after 2 s is shown from its last read as slow, then its new rows are swapped in and the notice goes, with no reload;
   - in each state the page does not scroll sideways and the notice, the cards and the sections lie inside the window.
 
     tests/run-suite down_board_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
-import asyncio, json, logging, os, pathlib, re, subprocess, sys, threading, time, types
+import asyncio, importlib, json, logging, os, pathlib, re, subprocess, sys, threading, time, types
 import http.server
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _look_assets, _live_stub
@@ -61,12 +62,16 @@ async def over_http(settings, backend, member, page=1, lang="en", lean=False, ca
     return _ab.Read(backend.name, "", _ab.OK, json.loads(json.dumps(ROWS)))
 
 
-# this server is the board "main"; "side" is asked over HTTP (the call above)
-_ab._members = types.SimpleNamespace(board_ids_of=lambda address: BOARDS, member_key_of=lambda address: "ada")
-_ab._door = types.SimpleNamespace(settings=lambda: types.SimpleNamespace(board="main"))
-_ab._fc = types.SimpleNamespace(parse=lambda: (types.SimpleNamespace(backends=[types.SimpleNamespace(name="side", kind="board")], identity_secret_file="x"),))
-_ab._over_http = over_http
-_ab.CACHE_SECONDS = 0      # each request reads again
+def wire():
+    """this server is the board "main"; "side" is asked over HTTP (the call above)"""
+    _ab._members = types.SimpleNamespace(board_ids_of=lambda address: BOARDS, member_key_of=lambda address: "ada")
+    _ab._door = types.SimpleNamespace(settings=lambda: types.SimpleNamespace(board="main"))
+    _ab._fc = types.SimpleNamespace(parse=lambda: (types.SimpleNamespace(backends=[types.SimpleNamespace(name="side", kind="board")], identity_secret_file="x"),))
+    _ab._over_http = over_http
+    _ab.CACHE_SECONDS = 0      # each request reads again
+
+
+wire()
 _mb._own = lambda name: name == "main"
 _mb.enabled = _mbl.enabled = lambda: True
 
@@ -192,6 +197,22 @@ try:
             check(f"{tag}: no count reads 0 and a notice names the board", s["heads"] == [chr(0x2013)] * 2 and "0" not in s["cards"] and "side" in s["notice"], s)
             fits(tag, s); pg.close()
             ctx.close()
+        shade = []
+        for scheme in ("light", "dark"):
+            tag = f"390 px {scheme}, down after a restart"
+            ctx = br.new_context(viewport={"width": 390, "height": 800}, color_scheme=scheme); ctx.add_init_script(_live_stub.ONE_SHOT)
+            pg, errs = fresh(ctx, URL + "/?board=side", ())
+            good = pg.evaluate(STATE)
+            importlib.reload(_ab); wire(); DOWN.add("side")      # a restart: nothing of the board is held in memory
+            pg.reload(); s = pg.evaluate(STATE); DOWN.clear()
+            check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good, s))
+            marks = pg.locator("#boards p.lastk").all_inner_texts()
+            check(f"{tag}: the notice and each section say the numbers are last known, with their time", "last known numbers, from " in s["notice"] and marks and all(re.match(r"Last known, .*\d\d:\d\d", m) for m in marks), (s["notice"], marks))
+            check(f"{tag}: the marks are drawn", pg.locator("#boards details[open] p.lastk").first.is_visible())
+            fits(tag, s)
+            shade.append(pg.evaluate("() => getComputedStyle(document.body).backgroundColor"))
+            check(f"{tag}: no script error", not errs, errs); ctx.close()
+        check("the light and dark pages differ", len(set(shade)) == 2, shade)
         # the real route and its real event stream, served by uvicorn: a board that is only slow
         import socket, uvicorn
         from starlette.applications import Starlette
