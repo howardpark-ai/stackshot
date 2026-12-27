@@ -21,6 +21,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import board_fields as _bf
 from stackshot.core import members as _members
 from stackshot.core import front_pick as _fp
 from stackshot.core.store import _item_files
@@ -87,7 +88,7 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     `… <marker> refresh --line "<fact>" [--line ...] [--sender L]` and `… <marker> close [--reason "<why>"] [--sender L]`: a script keeps ONE board item in step with a condition it checks.
     body: action (open | refresh | close), marker (`<kind>:<what>`, the item's mark: item-open's form), sender (the script's own label, one word; default client.py), and for open project (an id, a page key or a bare slug),
     subject (the action and its object, no tag: the server adds none), description (the bullets: a list of lines or one text of lines, as item-open takes them), mover (the person the instance names, or the
-    project's lead as the roster stores it: nobody else), then (an agent the project's page lists, front or background, or the lead that keeps the item: it takes the item after his step) and step (one line, what he does; his name is put before it, and one the caller wrote is not doubled); for refresh the description; for close an optional
+    project's lead as the roster stores it: nobody else), then (an agent the project's page lists, front or background, the lead that keeps the item, or the board record's back agent: it takes the item after his step) and step (one line, what he does; his name is put before it, and one the caller wrote is not doubled); for refresh the description; for close an optional
     reason (one line, cut to [close] reason_max; default says the script saw the condition gone). Any other key is refused.
     open: the item is filed through create_item (service/create.py), the create tool's own code, so the create tool's subject and next gates, the project page and the GitHub mirror all apply and a refusal is the tool's text (400); the description's line count and line length are item-open's own pre-checks; the caller picks no
     field the route does not take (no needs, ask, priority or date). The mover is the person, the item's `then` the agent, its creator the project's front agent (its -main first; else the configured one front; else its lead, as item-open: _itemopen_keepers), its only step his; the state is your-step, as the terminal prompt's row.
@@ -179,7 +180,8 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     front, lead = _item_open._itemopen_keepers(key, "item_sync")
     if not front and not lead:
         return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
-    agents = {*front, *back, *([lead] if lead else [])}
+    board_back = _bf.get(_bf.BACK)      # the board's own back agent belongs to no project: then may name it on any project of the board (the front agent is not added: it is sent nothing directly)
+    agents = {*front, *back, *([lead] if lead else []), *([board_back] if board_back else [])}
     to_lead = ""      # the lead that takes the item as mover, "" for an item on the person
     if not _members.is_member(mover):
         leads = list(dict.fromkeys([*_anc.stored_lead(key, lambda: [], "item_sync"), *([lead] if lead else [])]))
@@ -197,7 +199,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     if len(step) > _states.LINE_MAX:      # …and the step field's own limit, which a line with a long link can pass the gate above and still break
         return {}, (400, {"error": f"step is one line of at most {_states.LINE_MAX} characters — got {len(step)}; say what the mover does in one line"})      # a lead found on a sibling page is on none of this page's lists
     if then not in agents:
-        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted(agents))})
+        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map) nor the board's back agent: " + ", ".join(sorted(agents))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]
     subject = _svcstore._shown_ids(subject)
     while (hit := next((b for b in prefixes if subject.startswith(b) and (len(subject) == len(b) or subject[len(b)].isspace() or any(subject[len(b):].startswith(o) for o in prefixes))), "")):
