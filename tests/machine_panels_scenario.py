@@ -140,10 +140,9 @@ validates it strictly, keeps the last good one in one file in the state folder a
     check("2 …a refusal names what is wrong (the field) and holds no part of the body", all(re.search(r"schema|written|machines|name|hostname|letter|ssh|addresses|roles|retired|sources|not_read|JSON object", o["error"]) for _, o in res.values()) and "keeper" not in json.dumps(res), res["an unknown role"])
 
     # ================================================================ 3. a bad post never replaces the last good one; a standby copy and a file that cannot be written
-    ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try: st, out = SVC.post("box-far", good([mach("x")]))
-    finally: _ro.is_read_only = ro
+    finally: _ro._reload_for_test(False)
     check("3 a read-only standby copy answers 503 and stores nothing", st == 503 and stored() == keep, (st, out))
     real_replace = os.replace
     def boom(*a, **k): raise OSError("disk full")

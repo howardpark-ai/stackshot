@@ -43,6 +43,7 @@ from typing import Any, Iterable
 from stackshot.model import progress as _progress
 from stackshot.model import steps as _steps
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open
 
 FIELD = "last_activity"
 PR_FIELD = "last_pr_event"      # the newest event on a tied pull request, whatever came after it
@@ -335,7 +336,7 @@ def apply(item: dict[str, Any], events: Iterable[Any] = (), now: float | None = 
 def stamp(item: dict[str, Any], before: dict[str, Any] | None, now: float, real: bool = True, extra: Iterable[Any] = ()) -> bool:
     """Apply one save: the signals it made (save_signals) become the record when later (and a merge among them the pull request event, `apply`). `extra` are further signals of the same save the caller found (the mover's `update`, `update_signals`); they come first, so of signals at the same time a
     progress signal wins over them (the last given wins). Only an open item has one. → True when a field changed."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return False
     sigs = [*extra, *save_signals(before, item, now, real)]
     return bool(sigs) and apply(item, sigs, now)

@@ -409,10 +409,10 @@ check("5 …and the next pass applies them", sorted(saved) == ["a420", "a421"] a
 # a read-only standby copy and a held board run nothing, and keep the offset
 emit(60, "comment", "alice", 70 * MIN)
 off_ = EL.load_offset()
-real_ro, real_hold = _ro.is_read_only, _watch.holding
-_ro.is_read_only = lambda: True
+real_hold = _watch.holding
+_ro._reload_for_test(True)
 try: out_ro = ev_pass(now0 + 71 * MIN)
-finally: _ro.is_read_only = real_ro
+finally: _ro._reload_for_test(False)
 _watch.holding = lambda *a: True
 try: out_hold = ev_pass(now0 + 71 * MIN)
 finally: _watch.holding = real_hold
