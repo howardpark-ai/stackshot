@@ -96,7 +96,7 @@ FLAG_SETTINGS = {
     "old_keys": {"instance": {"owner": '""', "owner_aliases": "[]"}, "auth": {"allowed_emails": "[]"}},      # as_old_keys() sets these (apply() has no flag for them): the tables are patched
 }
 # Tables whose header line a suite's pattern anchors on (`(?m)^(\[audit\][^\n]*\n)enabled = false`): a key added right under the header would break it.
-PINNED_TABLES = ("audit", "anchor_hub")
+PINNED_TABLES = ("audit", "anchor_hub", "server")
 # NAMES THE SELECTION READS (tests/suitemap.py, *The example config*): SETTINGS, KEYWORDS, FLAG_SETTINGS, TABLES and PINNED_TABLES are read from this file
 # by `ast.literal_eval` at the target commit, so they stay plain literals. A change to stackshot.example.toml selects the suites that read it through
 # tests/example_base.toml unless it only adds or removes blank lines and plain prose comments; a comment that contains a word of one of these names (or of any
