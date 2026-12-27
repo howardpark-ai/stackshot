@@ -16,6 +16,8 @@ What it covers, each as a scenario on the real code:
   5. Notion's and Google's receivers together: a notice pushed to either webhook reaches that receiver, whichever loop looks first.
   6. When each receiver's polls run, on a clock the scenario sets: the health re-read of Google, Notion and Slack, the once-per-slot fallback
      polls of Google and Notion, and the trigger queue emptied by one pass.
+  7. What each receiver's start leaves on the hub: its threads, resolvers, catch-ups, savers and hooks by name, and a saved state that comes
+     back the same after a second start.
 
     tests/run-suite receiver_reliability      → exit 0 / 1"""
 import sys, os, re, io, base64, hmac, hashlib, json, time, types, queue, pathlib, threading, logging, subprocess, ssl
@@ -194,7 +196,7 @@ def _urlopen(req, timeout=None):
     if armed[0]: hn.stopping.set()          # the pass after the failed one made its call: end the loop after it
     raise urllib.error.URLError("offline")
 real_urlopen = urllib.request.urlopen; urllib.request.urlopen = _urlopen
-nr.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
+nr.threading = types.SimpleNamespace(Lock=threading.Lock, Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
 try:
     caught.clear(); nr.run(hn); calls = raise_once(hn, "write_status"); n_log = len(records)
     def _arm(n): armed[0] = True; hn.trigger("notion", PAGE)      # during the pause after the failed pass a webhook event arrives
@@ -364,6 +366,38 @@ try:
 finally:
     pathlib.Path(core.ENVF).write_text(env_text); urllib.request.urlopen = real_urlopen
 
+# ---- the Notion handshake is taken while nothing is stored, and signed pushes are checked against what was stored
+def _notion_hub():
+    h = core.Hub(); h.status["receivers"] = {}; caught.clear(); nr.run(h); return h
+def _register(h, value): return h.hooks["/hook/notion"]({}, json.dumps({"verification_token": value}).encode())
+def _stored(): return (json.load(open(core.WATCHES)).get("notion") or {}).get("verification_token") if os.path.exists(core.WATCHES) else None
+pathlib.Path(core.WATCHES).unlink(missing_ok=True); urllib.request.urlopen = _notion_api
+ping = b'{"entity": {}}'
+try:
+    h = _notion_hub(); push = h.hooks["/hook/notion"]
+    early = push(_signed(ping, "fixture-first"), ping)
+    unusable = [_register(h, v)[0] for v in ("", None, 7)]
+    check("registration: before the handshake a signed push is refused, and an unusable value is not stored",
+          early[0] == 401 and unusable == [400, 400, 400] and _stored() is None, (early, unusable, _stored()))
+    first_answer = _register(h, "fixture-first")
+    check("registration: the handshake is accepted and stored", first_answer[0] == 200 and _stored() == "fixture-first", (first_answer, _stored()))
+    later = [_register(h, v) for v in ("fixture-second", "fixture-first", "")]
+    check("registration: a later handshake is refused, the stored value stays, and the answer does not carry either value",
+          [a[0] for a in later] == [409, 409, 409] and _stored() == "fixture-first" and "fixture-" not in str(later), (later, _stored()))
+    answers = [push(_signed(ping, "fixture-first"), ping)[0], push(_signed(ping, "fixture-second"), ping)[0], push({}, ping)[0]]
+    check("registration: a signed push passes, a wrong or missing signature is refused", answers == [200, 401, 401], answers)
+    h.write_status()
+    check("registration: status.json does not carry the value", "fixture-first" not in pathlib.Path(core.STATUS).read_text())
+    h2 = _notion_hub()
+    check("registration: after a restart the stored value still holds", _register(h2, "fixture-second")[0] == 409 and _stored() == "fixture-first", _stored())
+    state = json.load(open(core.WATCHES)); del state["notion"]; pathlib.Path(core.WATCHES).write_text(json.dumps(state))
+    h3 = _notion_hub()
+    again = _register(h3, "fixture-second")
+    check("registration: with the entry removed and a restart, a new handshake is accepted",
+          again[0] == 200 and _stored() == "fixture-second" and h3.hooks["/hook/notion"](_signed(ping, "fixture-second"), ping)[0] == 200, (again, _stored()))
+finally:
+    urllib.request.urlopen = real_urlopen
+
 # ---- two receivers save at the same moment: the first save is held in its write while the second one runs
 pathlib.Path(core.WATCHES).unlink(missing_ok=True)
 real_write = core.write_atomic
@@ -499,6 +533,33 @@ hs2.stopping.wait = StopAfter(hs2, len(ats) + 1, on_wait=lambda n: tick.__setite
 try: caught[0]()
 finally: Web.conversations_history = real_history
 check("slack: no catch-up at the start; one HEALTH s after it, and one HEALTH s after each catch-up", history == [sl.HEALTH, 2 * sl.HEALTH], history)
+
+# ---- 7. what a start leaves on the hub: the thread targets, the registrations, and the saved state handed back as it was loaded
+def left(run, name, saved):
+    """Start receiver `run` on a new hub holding `saved` as its saved state. → (the names of its thread targets, what it registered, what its saver returns before any pass)."""
+    h = core.Hub(); h.status["receivers"] = {}; h.bindings = {}; h.saved = {name: saved}; caught.clear()
+    run(h)
+    regs = {k: sorted(getattr(h, k)) for k in ("resolvers", "catchups", "savers", "hooks")}
+    return [t.__name__ for t in caught], regs, h.savers[name]()
+
+got = left(sl.run, "slack", {"hw": {"C1": 5.0}})
+check("slack: a start runs the watch thread, registers its resolver, catch-up and saver, and keeps the saved high-water marks",
+      got == (["watch"], {"resolvers": ["slack"], "catchups": ["slack"], "savers": ["slack"], "hooks": []}, {"hw": {"C1": 5.0}}), got)
+urllib.request.urlopen = _urlopen
+try:
+    got = left(nr.run, "notion", {"pages": {PAGE: {"edited": "e1", "comments": ["c1"]}}, "dbs": {PAGE: {"base": 1.0, "sources": ["s1"], "rows": {"r1": {"edited": "e2", "comments": ["c2"]}}}}})
+finally: urllib.request.urlopen = real_urlopen
+check("notion: a start runs the poll thread, registers its resolver, catch-up, saver and webhook, and keeps the saved pages and databases",
+      got == (["loop"], {"resolvers": ["notion"], "catchups": ["notion"], "savers": ["notion"], "hooks": ["/hook/notion"]},
+              {"pages": {PAGE: {"edited": "e1", "comments": {"c1"}}}, "dbs": {PAGE: {"base": 1.0, "sources": {"s1"}, "rows": {"r1": {"edited": "e2", "comments": {"c2"}}}}}}), got)
+got = left(gw.run, "google", {EMAIL: {"page": "p9", "hist": "77", "sent": ["m1"]}})
+check("google: a start runs the poll and renewal threads, registers its resolvers, saver and webhooks, and keeps the saved cursors",
+      got[:2] == (["loop", "renewals"], {"resolvers": ["drive", "gmail"], "catchups": [], "savers": ["google"], "hooks": ["/hook/drive", "/hook/gmail"]})
+      and {k: got[2][EMAIL][k] for k in ("page", "hist", "sent", "retry", "split")} == {"page": "p9", "hist": "77", "sent": ["m1"], "retry": [], "split": []}, got)
+got = left(ghr.run, "github", {"me": "oliver", "state": {"github:o/r@releases": {"tag": "v1"}}, "etags": {"github:o/r@releases": {"/x": "t"}}, "repo_ids": {"o/r": 7}})
+check("github: a start runs the poll thread, registers its resolver and savers, and keeps the saved state, ETags and repository ids",
+      got[:2] == (["loop"], {"resolvers": ["github"], "catchups": [], "savers": ["github", "github_repos"], "hooks": []})
+      and (got[2]["me"], got[2]["state"], got[2]["repo_ids"]) == ("oliver", {"github:o/r@releases": {"tag": "v1"}}, {"o/r": 7}), got)
 
 print(f"{checks - fails}/{checks} checks passed")
 sys.exit(1 if fails else 0)

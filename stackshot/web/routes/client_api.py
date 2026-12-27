@@ -54,7 +54,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import stopping as _stopping
+from stackshot.web import member_reach as _reach, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -80,6 +80,7 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import vm_github as _vm_github
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -234,7 +235,7 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     who = _scope.MACHINE + machine
     if all(_scope.may_hold(who, k.strip()) for k in keys if isinstance(k, str) and k.strip()):
         return None
-    return 403, {"error": "keys = sessions of your own or of this board"}
+    return 403, {"error": "keys = sessions of your own"}
 
 
 @dataclass(frozen=True)
@@ -269,17 +270,15 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
-    sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
+    if what in _VERBS and what not in _reach.CLIENT_WRITES:
+        return 403, {"error": _reach.CLIENT_CLOSED}
+    sender, pane = (str(body.get(k) or "").strip() for k in ("sender", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
     if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
         sender = body["sender"] = _PROMPT_LABEL
     if not verb.own_sender and sender and sender not in verb.labels and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
-    if what in ("handover", "repoint") and to and not _scope.own(to):
-        return 403, {"error": "to = a session of this board"}
-    if what == "repoint" and (frm := str(body.get("from") or "").strip()) and not _scope.may_prompt(who, frm):
-        return 403, {"error": "from = a session of your own"}
     if what == "catch" and pane and (not _scope.may_send_as(who, pane) or pane.startswith("cse_")):      # a catch's pane is a terminal's, never a cloud id
         return 403, {"error": "pane = a session of your own"}
     if what == "terminal-prompt" and pane and not _scope.may_prompt(who, pane):
@@ -288,8 +287,11 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
         uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
         if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
             return 403, {"error": "uuid and name = a session of your own"}
-    if what == "event" and str(body.get("machine") or machine) != machine:
-        return 403, {"error": "machine = the machine of this token"}
+    if what == "event":
+        if str(body.get("machine") or machine) != machine:
+            return 403, {"error": "machine = the machine of this token"}
+        body.pop("text", None)        # free words that the wake would hand the waiting session: the server's own line about the event goes instead
+        body.pop("result", None)
     if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
@@ -315,7 +317,10 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         refused = _held_refusal(who, machine, what, body)
         if refused and what in _outside.ACCESS:
             _outside.log_refused(machine, what, refused[0], "held_member")
-        return refused or _client_verb(machine, what, body)
+        answer = refused or _client_verb(machine, what, body)
+        if answer[0] == 403 and _holds_machine(machine):      # the refusal above, or the verb's own
+            _reach.log_client_refusal(who, "post", what)
+        return answer
     finally:
         _scope.CALLER.reset(held_as)
 
@@ -436,6 +441,8 @@ def _message(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}), **({"reply_to": body["reply_to"]} if isinstance(body.get("reply_to"), str) and body["reply_to"] else {}))
     except ToolError as e:
         _messaging.count_client_call(to, text, sender, e, token=tok)          # its refusal is logged here, as the tool's is
+        if getattr(e, "kind", "") == "member-no-message":      # answered 400 as every refused message, so no 403 writes this line
+            _reach.log_client_refusal(_scope.MACHINE + machine, "post", "message")
         return 400, {"error": str(e)}
     except BaseException:
         _messaging.end_client_call(tok)
@@ -714,6 +721,8 @@ async def client_write(request: Request):
     if refused:
         if what in _outside.ACCESS:
             _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
+        if _caller_pass.held(pm := _caller_pass.pass_machine(request.headers.get("authorization", ""))):
+            _reach.log_client_refusal(_scope.MACHINE + pm[:len(_caller_pass.MACHINE_PREFIX) + 16], "post", what)
         return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
@@ -886,7 +895,12 @@ async def client_api(request: Request):
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
     try:
-        resp = await _client_api_read(request, machine, what)
+        if what not in _reach.CLIENT_READS and what not in _outside.READS and _scope.restricted(_scope.CALLER.get()):      # an outside read has its own list of who may (outside_reads._may_read)
+            resp = PlainTextResponse(_reach.CLIENT_CLOSED, status_code=403, headers={"Cache-Control": "no-store"})
+        else:
+            resp = await _client_api_read(request, machine, what)
+        if resp.status_code == 403 and _scope.restricted(_scope.CALLER.get()):
+            _reach.log_client_refusal(_scope.CALLER.get(), "get", what)
     finally:
         _scope.CALLER.reset(caller)
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):
@@ -950,6 +964,13 @@ async def _client_api_read(request: Request, machine: str, what: str):
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
+async def client_vm_github(request: Request):
+    """`POST /client/vm-github-tokens`: the GitHub tokens of the one VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    from starlette.concurrency import run_in_threadpool
+    status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
 # The caller's own key: enroll it (no token, a rate limit for each source address, at most 5 keys waiting and 3 from one address) and trade a claim signed with it for a pass. What each takes and answers is service/caller_pass.py's text and docs/client-contract.md's.
 _KEYS_BODY_MAX = 8192
 
@@ -999,6 +1020,7 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     """Add the routes to the server's `mcp`, in the order they were declared in server.py. Called once."""
     global _client_get, _recycle_wanted_tokens
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
+    mcp.custom_route("/client/vm-github-tokens", methods=["POST"])(client_vm_github)     # before the {what} route, which would take it
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
     mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item)

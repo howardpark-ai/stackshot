@@ -591,6 +591,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=F
         ("routes/answers.py", ""): "_BACK_PATH: the check of a page path of the board, with the prefix taken off first",
         ("routes/answers.py", "item_answer"): "a route table", ("routes/answers.py", "register"): "the route table, which the prefix is taken off of",
         ("routes/memo_files.py", "register"): "the route table", ("routes/answer_frame.py", "register"): "the route table",
+        ("member_reach.py", ""): "route templates as the routes declare them, compared with a request's route, not linked",
         ("app.py", ""): "_UI_WRITES: the path as the routes see it (the prefix is off)",
         ("ui/fragment.py", ""): "PAGES: the routes of the fragment pages as the route list gives them, under the board's own mount (the shell puts the prefix in front)",
         ("routes/sessions_proxy.py", ""): "_ITEM: a pattern of the addresses to frame, matched with the prefix taken off (_framed, _HELD) or behind an optional board name (_framed_at)",

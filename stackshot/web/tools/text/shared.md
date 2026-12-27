@@ -81,8 +81,9 @@ remembers the session whose write put it there, and a later update changes only 
 step (step=…: a one-line summary, see step below); his item page shows it in Your step as its own block with a copy
 button. The command goes inside the line of the step that runs it, with words that say what to do and what a good result
 looks like (restart the sync, `the command`; good: it prints ok); a line
-that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
-`https://…``); a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
+that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes, types or sends (a URL, a URI, an id, a name or message with spaces, or a command) stands alone in
+backticks and shows as a copy box (`paste `https://…``); one with spaces follows the word that hands it over (enter the
+name `…`, send `…`), so that it is not read as a command (a line that names a shell reads it as one), which alone names the machine it runs on; a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
 `{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
 value alone in backticks so it shows as a copy box. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
 as run, type, execute, enter, or a place phrase such as {{P_EX}}; a line where someone else runs it, "say go and I
@@ -220,7 +221,7 @@ A wait on a decision or an event names it: wait_event="item_answered <decision i
 box_online <machine> waits for a machine to be online (its puller checking in, within the minutes the server counts as
 online; not proof ssh reaches it): the server reads it itself and the item turns within a minute or two of the machine's return, so an item
 waiting on a date for an offline machine says wait_event="box_online <machine>" with that date as until instead; the
-machine must be one the fleet knows (an unknown name is refused with the known ones). The backstop must be after now,
+machine must be one the fleet knows (an unknown name is refused with the known ones), and only a caller who runs the instance may set this wait. The backstop must be after now,
 and a day (until=YYYY-MM-DD) falls due at 00:00 of that day in the instance timezone, so today's date is already
 past: give tomorrow at the earliest (a relay or event wait takes the day alone: a time of day is dropped). A step of his, or needs holding decision, makes him the mover: a
 write that names a session as mover beside it is refused (leave mover out, or mover={{OWNER}}, and put the session in
@@ -358,7 +359,7 @@ he has answered a decision on it, get keeps printing it after its step closes (n
 said later, so send it from there, then pass clear_draft=true or close the item. A write that asks or rewords a decision
 after an answer, or with an option such as Send, while the draft stays retired is refused unless it passes draft= or clear_draft=true. An open decision shows its current draft. A text a
 session can send itself (a Slack message, an email in his name, new or a reply) is not his step: it goes to him as a decision (needs=decision, an ask, the options Send / Change it /
-Don't send, the text in draft), and the session sends it when he picks Send; a step with a draft is for what only he
+Leave it unsent, the text in draft), and the session sends it when he picks Send; a step with a draft is for what only he
 can post or paste himself (an app or account a session cannot reach). An item whose step is such a post, send or paste
 carries the text: a write that sets the step or mover of an item so that it is his step, or that sets or clears its
 draft, with a step that names a text to post, send or paste ({{DRAFT_STEMS}}, and the instance's own words of

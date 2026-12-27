@@ -578,8 +578,9 @@ and never printed; release.sh calls the guard after each live check and reports 
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     sys.path.insert(0, SCR)
-    import _scratch
+    import _scratch, _no_units
 
+    _no_units.stub()      # the app it serves asks systemd which releases run
     GUARD = os.path.join(STACK, "tools", "live_guard.py")
     THEME = "stackshot/core/theme.css"
     CATALOG = "stackshot/web/i18n_catalog.json"

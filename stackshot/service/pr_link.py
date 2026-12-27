@@ -24,6 +24,7 @@ from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
 from stackshot.service.store import _load
 from stackshot.waits import stall as _stall
+from stackshot.model.item import is_open
 
 BY = "server"
 _KEY_LOCK = threading.Lock()
@@ -103,7 +104,7 @@ def _link(row: dict[str, Any], t: dict[str, Any], now: float) -> bool:
     try:
         with _writes.ITEM_LOCK:
             item = _load(gid)
-            if item.get("status") == "open":
+            if is_open(item):
                 _stall.note(item.setdefault("metadata", {}), now, f"PR {row['repo']}#{row['n']} carries this item's reference: the server anchored it, so the item follows its merge", width=300)
                 _writes.save(gid, item, note="pr link: anchored")
     except Exception as e:  # noqa: BLE001  — the anchor is stored; the History line is only a note
@@ -129,7 +130,7 @@ def link(rows: list[dict[str, Any]], now: float | None = None) -> list[str]:
         return []
     by_name: dict[str, dict[str, Any]] = {}
     # the store lists items in file-system order, which differs between machines: sort, so the greater id (by number when the id is digits, else by text) wins a clash whatever the listing order
-    for t in sorted((t for t in _anc.items() if t.get("status") == "open"), key=_rank):
+    for t in sorted((t for t in _anc.items() if is_open(t)), key=_rank):
         nm = _ref.token(k, str(t["gid"]))
         if nm in by_name:      # the greater id wins; say so
             print(f"pr link: items {by_name[nm]['gid']} and {t['gid']} have the same name: {t['gid']} is the one linked", file=sys.stderr, flush=True)

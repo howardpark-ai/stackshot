@@ -80,7 +80,10 @@ with mb.Boards("vmkeys-", instance=True) as b:
     check("revoke of a machine with no token from here", keys("revoke", "--machine", "vm-one")[0] == 1)
 
     # ---------------------------------------------------------------- the bundle
+    def logged():
+        return [(x["event"], x["detail"].get("rotated")) for f in (shop / "state/access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"].startswith("client_token_") and x["actor"] == "cli"]
     bundle = b.root / "bundle"
+    seen = len(logged())
     began = time.monotonic()
     rc, out = issue(bundle)
     took = time.monotonic() - began
@@ -93,6 +96,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
     key = {a: (bundle / f"agent-keys/{a}.key").read_text().strip() for a in (FRONT, BACK)}
     check("nothing printed is a token or a key", not any(s in out for s in (token, *key.values())))
     check("the token carries the member mark", records()["vm-one"].get("member") == "zed")
+    check("issue logs the mint", logged()[seen:] == [("client_token_minted", False)], logged())
     check("no readable copy of the token stays on the server", not list((shop / "secrets/client-tokens").glob("*")))
     owner = [p.read_text().strip() for p in (b.root / "main/secrets").iterdir() if p.is_file() and p.suffix != ".key"] + [(shop / "secrets/identity").read_text().strip()]
     everything = "".join(p.read_text() for p in bundle.rglob("*") if p.is_file())
@@ -123,7 +127,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
         return http("shop", "POST", "/client/message", bearer(token, **{"content-type": "application/json"}), json.dumps(body))
 
     r = post({"to": FRONT, "text": "hello", "sender": "main-build"})
-    check("token: refused sending as an owner agent's name", r.status_code == 400 and "your own name" in r.text, (r.status_code, r.text[:300]))
+    check("token: refused sending as an owner agent's name", r.status_code == 400 and "reaches no session" in r.text, (r.status_code, r.text[:300]))
     r = post({"to": THEIRS, "text": "hello", "sender": "zed"})
     check("token: refused writing to an owner session", r.status_code != 200 and "queued" not in r.text, (r.status_code, r.text[:300]))
 
@@ -170,9 +174,9 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- an agent key reaches its member's own agents alone
     r = post({"to": MATE, "text": "hello", "sender": "zed"})
-    check("control: the other session is this board's, which the member's token may write to", r.status_code == 200, (r.status_code, r.text[:300]))
+    check("token: a member's message reaches no session, this board's own included", r.status_code == 400 and "reaches no session" in r.text, (r.status_code, r.text[:300]))
     error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
-    check("key: writes to the member's other agent", not error, text[:400])
+    check("key: a member's key writes to no session, the member's other agent included", error and "reaches no session" in text, text[:400])
     for other in (THEIRS, MATE, "00000000-0000-4000-8000-0000000000f0", "projects/mainsecret"):
         error, text = call(FRONT, "message", {"to": other, "text": "hello from the VM", "sender": FRONT})
         check(f"key: refused writing to {other}", error and "queued" not in text, text[:400])
@@ -192,6 +196,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
     rc, out = keys("revoke", "--machine", "vm-one")
     check("revoke", rc == 0 and FRONT in out and BACK in out and not any(s in out for s in (token, *key.values())), (rc, out))
     check("no token and no key is left", not records() and not key_holders(), (list(records()), key_holders()))
+    check("revoke logs the token's end", logged()[-1:] == [("client_token_revoked", None)], logged())
     check("token: refused after revoke", read("shop").status_code == 401, read("shop").status_code)
     for a in (FRONT, BACK):
         check(f"key of {a}: refused after revoke, a new connection", connect("shop", key[a])[0] == 401)

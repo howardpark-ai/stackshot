@@ -9,14 +9,20 @@ from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.web import home as _home, i18n as _i18n
-from stackshot.model import item_project as _iproj, model as _model, said as _said, step_commands as _sc, work as _work
+from stackshot.web import board_home as _board_home, home as _home, i18n as _i18n
+from stackshot.service import member_scope as _scope
+from stackshot.model import item_project as _iproj, josa as _josa, model as _model, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
 from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
 from stackshot.waits import waiting as _wt
 from stackshot.web.ui.render_state import after_open, clean_anchor_entries, due_of, hold_at, hold_by, hold_set_of, hold_whys, is_held, item_href, num, proj_key, rid, shown, wake_of
 from stackshot.web.ui.render_parts import NO_AGENT, _AFLAG, _BOARD_MENTION, _KIND_ORDER, _MSKIP
+
+
+def _links() -> bool:
+    """Whether what is drawn now may link a session's view (member_scope.opens_sessions; board_home.links_open for a reader no viewer names)."""
+    return _board_home.links_open() or _scope.opens_sessions(_board_home.viewer())
 
 
 class LookupMixin:
@@ -32,6 +38,10 @@ class LookupMixin:
         try: return str((self.sess_of(who) or {}).get("name") or who)
         except Exception: return str(who)
     def sess_of(self, owner, owner_name=""):
+        """`_sess_row`, without the session's address for a viewer who may open no session (member_scope.opens_sessions)."""
+        x = self._sess_row(owner, owner_name)
+        return {**x, "url": ""} if x and x.get("url") and not _links() else x
+    def _sess_row(self, owner, owner_name=""):
         """Resolve an item's owner (session id, or a legacy name) to {id, kind, name, url, machine}."""
         o = str(owner or "")
         if not o: return None
@@ -60,7 +70,10 @@ class LookupMixin:
     # Every place that shows a session name draws it here, inline mentions too; the view is another site, so it opens in a new
     # tab, which the installed app's click handler (_APP_HEAD) leaves outside the app window.
     def sess_href(self, name) -> str:
-        """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane, else ""."""
+        """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane and the page's viewer may open it (member_scope.opens_sessions), else ""."""
+        return LookupMixin._pane_href(self, name) if _links() else ""
+    def _pane_href(self, name) -> str:
+        """sess_href before the viewer is asked about: the same for everyone, so what the Board keeps (`_mention_rx`) is built on it."""
         tpl, n = str(_cfg.get("client", "session_view") or ""), str(name or "")
         x = self.sess.get("name:" + n) if n else None
         if not tpl or not x or x.get("kind") != "pane" or not _fleet.present(x): return ""
@@ -87,7 +100,7 @@ class LookupMixin:
             mach = set(self.fleet.values())
             self._mids = {r["gid"]: r for r in self.rows}                                      # open, on hold and completed
             self._mnames = {k[5:] for k in self.sess if k.startswith("name:") and k[5:] not in mach
-                            and self.sess_href(k[5:])}   # the names with a live pane (sess_href): each links to its view
+                            and self._pane_href(k[5:])}   # the names with a live pane: each is drawn by sess_html, a link for who may open it
             alt = "".join(re.escape(n) + "|" for n in sorted(self._mnames, key=len, reverse=True))
             self._mrx = re.compile(_MSKIP + r"|(?<![\w-])(?P<m>" + _BOARD_MENTION.replace("<B>", _gh.text_word()) + "|" + alt + r"[a-z]\d+)(?![\w-]|\.\d)", re.S)
         return self._mrx
@@ -118,18 +131,20 @@ class LookupMixin:
         click such as `sala gate` and a lone word stay inline) leaves the line for its own block with a copy button (an inline shell command is hard to copy, so it sits in an isolated code block). fmt turns the
         rest of the line into HTML (default linkify; the item page passes md_line, the markdown subset)."""
         fmt = fmt or self.linkify
-        def kind(m):      # code inside a link's label is the label's; this line is addressed to him, so a span with a space that is no name to click is a command here as it always was (`a b`)
+        def kind(m):      # code inside a link's label is the label's; this line is addressed to him, so a span with a space that the line asks him to run (_sc.asks_to_run) is a command even when it reads as none (`a b`)
             if m.group(3) is None: return "text"
-            k = _sc.span_kind(m.group(3), x[:m.start()])
-            return "command" if k == "text" and " " in m.group(3).strip() else k
+            k = _sc.span_kind(m.group(3), x[:m.start()], x[m.end():])
+            said = re.sub(opener, "", x[:m.start()])      # a place phrase opens the line after his name
+            return "command" if k == "text" and " " in m.group(3).strip() and _sc.asks_to_run(m.group(3), said, x[m.end():]) else k
+        opener = rf"\A\s*{re.escape(self._owner_name())}\b[^:`]*:"
         boxes = [(m, kind(m)) for m in _LINK_OR_CODE.finditer(x)] if re.match(rf"\s*{re.escape(self._owner_name())}\b", x) else []
         boxes = [(m, k) for m, k in boxes if k in ("command", "value")]
         if not boxes: return fmt(x, own)
         marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
         words = _home.box_words_for(x)
-        line = _LINK_OR_CODE.sub(lambda m: words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
-        what = "home.value" if all(k == "value" for _m, k in boxes) else "home.command"
-        return fmt(line, own) + _cmd_blocks([m.group(3).strip() for m, _k in boxes], context=x, label=_t("home.copy_the", label=_t(what)))
+        line = _josa.replace(x, [(m.start(), m.end(), words(*marks[m.start()], len(boxes))) for m, _k in boxes])
+        seen: list[bool] = [False]      # the line's one shell link, over its boxes
+        return fmt(line, own) + "".join(_cmd_blocks([_sc.boxed(m.group(3), k)], seen, context=x, label=_t("home.copy_the", label=_t("home.value" if k == "value" else "home.command"))) for m, k in boxes)
     def due_badge(self, r):
         d = due_of(r)
         if not d: return ""

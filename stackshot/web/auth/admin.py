@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
 from stackshot.core import access_log as _access, frontdoor_identity as _ident, members as _members
+from stackshot.service import member_scope as _scope
 from stackshot.web.auth import signin as _signin
 
 REFUSED = "refused: this is for the board's admin"
@@ -43,26 +44,21 @@ def log_refusal(account: str, page: str) -> None:
 
 
 def is_admin_caller(who: str) -> bool:
-    """`is_admin` for a tool call, `who` being what `oauth._who` answered. An agent signed in by its key counts as the member it is listed as; one no member lists is the board's own and reads it whole.
+    """`is_admin` for a tool call, `who` being what `oauth._who` answered. An agent signed in by its key counts as the member it is listed as; one no member lists is the board's own and reads it whole,
+    unless it is held as a member's who does not run the instance (member_scope.restricted: its key records one, or the key store cannot be read).
     "" is a board with auth off: nobody signed in, as on the web."""
     if not who:
         return _members.is_admin_viewer("")
     if who.startswith(_ident.AGENT_LABEL):
         p = _members.agent_member(who.removeprefix(_ident.AGENT_LABEL))
-        return p is None or p in _members.admins()
+        return p in _members.admins() if p is not None else not _scope.restricted(who)
     p = _members.person_of_email(who) or next((p for p in _members.members() if p.declared and p.name == who), None)      # a front door's member with no address is answered by name
     return p is not None and p in _members.admins()
 
 
 def is_machine_admin_caller(who: str) -> bool:
-    """`is_machine_admin` for a tool call: an agent no member lists is the board's own."""
-    if not is_admin_caller(who):
-        return False
-    if who.startswith(_ident.AGENT_LABEL):
-        p = _members.agent_member(who.removeprefix(_ident.AGENT_LABEL))
-    else:
-        p = _members.person_of_email(who) or next((p for p in _members.members() if p.declared and p.name == who), None)
-    return p is None or _members.runs_instance(p)
+    """`is_machine_admin` for a tool call: an admin of the board who also runs the instance. A caller whose standing cannot be looked up is not one (member_scope.restricted)."""
+    return is_admin_caller(who) and not _scope.restricted(who)
 
 
 def guard(request: Request, machines: str = ""):
@@ -84,6 +80,20 @@ _MD_HIDDEN = ("Machines", "Anchor hub")      # board.md's sections that only the
 _MD_HEAD = re.compile(r" · machines: .*?(?= · rendered by |_?$)", re.M)
 _MD_PROVISION = re.compile(r"^(## Your move\n\n)Provision needed for .*\n\n", re.M)      # the line leading Your move that names the boxes to provision: the admin's, as the Machines section is
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
+
+
+_MD_SESSION_LINK = re.compile(r" · \[open\]\(<[^>\n]*>\)")
+
+
+def without_session_links(text: str) -> str:
+    """board.md for who may open no session (member_scope): each agent's name stays, the `[open]` link after it goes."""
+    return _MD_SESSION_LINK.sub("", text)
+
+
+def may_open_sessions(request: Request) -> bool:
+    """False for a signed-in member who is held to what is their own (member_scope.restricted)."""
+    email = _signin._ui_email(request)
+    return not (email and _scope.restricted(email))
 
 
 def board_md_for(text: str, admin: bool, machines: bool = True) -> str:

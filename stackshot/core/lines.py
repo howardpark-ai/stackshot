@@ -2,9 +2,14 @@
 
 `str.splitlines()` also cuts at a vertical tab, a form feed, the file, group and record separators, U+0085, U+2028 and U+2029. JSON leaves U+0085, U+2028
 and U+2029 raw inside a string (`ensure_ascii=False`, which the logs and stores here use), so a record that holds one is cut in two by `splitlines()` and
-neither half reads. A reader of a one-record-per-line file uses `newline_lines` instead.
+neither half reads. A reader of a one-record-per-line file uses `newline_lines` instead; a file of one JSON object per line is written with `append_record`
+and read with `records`.
 """
 from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
 
 MSG_MAX = 4000          # the message tool's length limit, in characters: the tool refuses a longer text, its text states it, and a held message (waits/held.py) arrives whole up to it
 
@@ -30,3 +35,26 @@ def newline_lines(text: str) -> list[str]:
     if parts and parts[-1] == "":
         parts.pop()
     return [p[:-1] if p.endswith("\r") else p for p in parts]
+
+
+def append_record(path: Path, record: dict[str, Any]) -> None:
+    """`record` added as one line of the file at `path`, making its folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def records(path: Path) -> list[dict[str, Any]]:
+    """The objects of the file at `path`, in order. A line that does not parse or holds no object is skipped; a file that cannot be opened reads as none."""
+    out = []
+    try:
+        for ln in newline_lines(path.read_text(encoding="utf-8")):
+            try:
+                d = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                out.append(d)
+    except OSError:
+        pass
+    return out

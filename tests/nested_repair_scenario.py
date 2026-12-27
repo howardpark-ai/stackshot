@@ -66,10 +66,9 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import migrations as migsvc
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._refuse_if_owing = lambda debtor: None
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 def upd(i, **kw): return _wt_update.stackshot_update(f"a{i}", sender="home-agent", **kw)
 def st(i): return [(x["status"], x["text"]) for x in S.view(mt(i), keeper=OWNER)]
 def his(i): return [(s, t) for s, t in st(i) if t.startswith("Oliver:")]

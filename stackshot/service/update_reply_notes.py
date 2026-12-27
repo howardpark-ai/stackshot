@@ -15,6 +15,7 @@ from stackshot.service import update_notes as _notes
 from stackshot.service import update_waits as _waits
 from stackshot.service import writes as _writes
 from stackshot.service.update_hooks import _hooks
+from stackshot.model.item import is_open, meta_of
 
 
 class ReplyNotes(NamedTuple):
@@ -53,15 +54,15 @@ def after_save(gid: str, item: dict[str, Any], item_was: dict[str, Any], *, keep
             # a write that names the item anew, moves its Goal under the same title or gives it its first Goal is told when the open item's title does not read as work. A question title is told on every write once no
             # ask is open: it has been answered, and no write would name the title again
             title, first_goal = str(item.get("subject") or ""), stated_goal(item_was.get("description")) is None and goal_of(item.get("description")) is not None
-            answered = not (item.get("metadata") or {}).get("ask") and _fg.subject_reads_as(subject_sent or title) == "a question"
-            if item.get("status") == "open" and (goal_note or first_goal or answered or title.strip() != str(item_was.get("subject") or "").strip()):
+            answered = not (meta_of(item)).get("ask") and _fg.subject_reads_as(subject_sent or title) == "a question"
+            if is_open(item) and (goal_note or first_goal or answered or title.strip() != str(item_was.get("subject") or "").strip()):
                 goal_note += _fg.subject_form_note(title, subject_sent)
         except Exception as e:  # noqa: BLE001  — as above
             print(f"update: {gid} title note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     try:      # text a session's write put in that is not in the language its project is marked with: a note, never a refusal (the server's own lines are English by design, and a script's write is not judged)
         if _writes.session_next() and not sender.strip().startswith("a script on "):
-            goal_note += _fg.language_note(_iproj.language_of(item.get("metadata")), {"subject": item.get("subject"), "description": item.get("description"), "next": (item.get("metadata") or {}).get("next")},
-                                           {"subject": item_was.get("subject"), "description": item_was.get("description"), "next": (item_was.get("metadata") or {}).get("next")})
+            goal_note += _fg.language_note(_iproj.language_of(item.get("metadata")), {"subject": item.get("subject"), "description": item.get("description"), "next": (meta_of(item)).get("next")},
+                                           {"subject": item_was.get("subject"), "description": item_was.get("description"), "next": (meta_of(item_was)).get("next")})
     except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
         print(f"update: {gid} language note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     pr_note = h.pr_anchor_note(gid, item, keeper)      # a pull URL an open step or work line names that no anchor lists is added scoped to this item, and said: a note, never a refusal

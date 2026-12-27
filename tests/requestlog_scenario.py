@@ -436,13 +436,12 @@ check("client verbs: guesses on GET and POST, 404 or 401, all collapse to one ro
 check("client verbs: no guess is in the file, the known verbs' caller is the machine", "guess" not in all_text(dcl) and [x["caller"] for x in rcl if x.get("route") == "/client/whoami" and x["status"] == 200] == ["box-far"], all_text(dcl)[:400])
 check("client verbs: template alone never keeps the verb, whatever the status", {WR.template("/client/anything", {"what": "anything"}, st, True) for st in (200, 204, 301, 401, 404, 500)} == {"/client/{other}"})
 from stackshot.core import readonly as _ro
-_was = _ro.is_read_only
 try:
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     probe = FastMCP("probe"); WR.install(probe)
     check("wiring: install does nothing on a read-only standby copy", not isinstance(probe.http_app(path="/mcp"), WR.RequestLogMiddleware))
 finally:
-    _ro.is_read_only = _was
+    _ro._reload_for_test(False)
 
 # the day is read under the lock: a writer that waited for it uses the clock of its own turn, so a line never reopens a day that was gzipped meanwhile
 held = []

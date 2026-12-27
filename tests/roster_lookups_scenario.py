@@ -237,7 +237,7 @@ lab-hub-slack are surface agents.
 
     # ---- 8. no reader of membership uses it
     model = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
-    readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/tools/page_agent_report.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py", "stackshot/tools/registry_agents_backfill.py"}      # The agents backfill builds each board's roster to check that the planned rows change no cell; nothing decides membership by it. S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
+    readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/audit/page_agents.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py", "stackshot/tools/registry_agents_backfill.py"}      # The agents backfill builds each board's roster to check that the planned rows change no cell; nothing decides membership by it. S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
     allowed = model | readers
     use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
     users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
@@ -472,18 +472,11 @@ S1d membership rule unchanged by a stored role; and an old record with no roles,
     tests/run-suite roster_lookups        → exit 0 / 1"""
     import hashlib, json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterroles-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     GM, GB, GX = "home-golf-main", "home-golf-builder", "home-golf-extra"            # golf: one front, a builder, an agent that builds nothing

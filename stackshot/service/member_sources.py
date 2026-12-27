@@ -19,8 +19,8 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.service import member_scope as _scope
-from stackshot.service import released as _released
 from stackshot.service import released_live as _live
+from stackshot.model.item import meta_of
 
 PROSE = ("description", "links", "draft", "draft_head", "said", "happened", "brief", "outcome_text")      # no server pass reads a source out of these
 NAMES_SOURCES = ("create", "update", "anchors")      # the tools whose arguments the server reads repositories and pages from
@@ -69,7 +69,7 @@ def _ids(names: list[str]) -> set[str]:
 def _held_sessions() -> set[str]:
     out: set[str] = set()
     for item in _anc.items():
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         said = [e.get("session") for e in meta.get("said") or [] if isinstance(e, dict)]
         for v in [item.get("owner"), *(meta.get(k) for k in ("owner", "mover", "then", "agent", "observers", "contact")), *said]:
             out.update(m for s in _strings(v) for m in _CLOUD.findall(s))
@@ -78,7 +78,7 @@ def _held_sessions() -> set[str]:
 
 def refusal(tool: str, args: Any, who: str) -> str:
     """Why this call of `who` is refused, "" when it is not."""
-    if _cfg.board_kind() != "shared" or not restricted(who) or not isinstance(args, dict):
+    if (tool == "message" and _scope.held_member(who)) or _cfg.board_kind() != "shared" or not restricted(who) or not isinstance(args, dict):      # a member's message is refused whole (service/messaging.py)
         return ""
     sessions = {m for s in _strings(args) for m in _CLOUD.findall(s)}
     if sessions and (new := sorted(sessions - _held_sessions())):
@@ -92,7 +92,7 @@ def refusal(tool: str, args: Any, who: str) -> str:
     if not repos and not ids:
         return ""
     held = [_anc.anchor_id(_anc.split_fragment(str(e.get("url") or ""))[0]) or "" for es in _anc.load().values() for e in es if not restricted(str(e.get("by") or ""))]
-    own = [str(_cfg.get("github", "issues_repo") or ""), _released._own_repo(), *_live.released_named(), *(str(r) for r in _cfg.get("green_pr", "repos") or [])]
+    own = [str(_cfg.get("github", "issues_repo") or ""), _live._own_repo(), *_live.released_named(), *(str(r) for r in _cfg.GREEN_PR_REPOS.raw() or [])]
     allowed = {_repo(r) for r in own if r} | {_repo(re.split(r"[#@]", a[len("github:"):])[0]) for a in held if a.startswith("github:")}
     if new := sorted(repos - allowed):
         return _say(f"the repository {new[0]}", "An admin of the instance can anchor it first")

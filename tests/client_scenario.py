@@ -167,11 +167,32 @@ def part_client():
     rc, out = _cli("mint", "box-help", "--jobs-only")
     check("--jobs-only on a name with an ordinary token is refused and changes nothing", rc == 1 and "revoke" in out and _kept() == _before, (rc, out))
     rc, out = _cli("mint", "box-help")
-    check("an ordinary re-mint of an ordinary name still works", rc == 0 and _kept() != _before, (rc, out))
-    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--jobs-only")
+    check("mint of a name that has a token is refused without --rotate and changes nothing", rc == 1 and "--rotate" in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help", "--rotate")
+    check("mint --rotate replaces an ordinary name's token", rc == 0 and _kept() != _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--rotate", "--jobs-only")
     check("a jobs-only name is minted and re-minted with --jobs-only", rc == 0 and rc2 == 0 and client._clients()["box-help-jobs"].get("jobs_only") is True, (rc, out, rc2, out2))
+    client.mint("box-help-jobs", "Ann", True, True); _before = _kept()
+    for flags, printed in ((("--rotate", "--jobs-only"), "--rotate --member Ann --operations --jobs-only"),
+                           (("--rotate", "--jobs-only", "--member", "Ann"), "--rotate --member Ann --operations --jobs-only")):
+        rc, out = _cli("mint", "box-help-jobs", *flags)
+        check("a jobs-only name's refusal prints a command with --jobs-only", rc == 1 and printed in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--rotate", "--member", "Ann", "--operations", "--jobs-only")
+    check("…and the printed command replaces the token", rc == 0 and _kept() != _before, (rc, out))
+    _lines = [json.loads(x) for f in sorted(client._cfg.state("access").glob("*.jsonl")) for x in f.read_text().splitlines()]
+    _mine = [(x["event"], x["reason"]) for x in _lines if x["actor"] == "cli" and x.get("detail", {}).get("name") == "box-help-jobs"]
+    check("a command-line refusal and a rotate are each logged", ("client_access_refused", "refused") in _mine and ("client_token_minted", "") in _mine, _mine)
+    check("…with no token in a line", client._clients()["box-help-jobs"]["sha256"] not in json.dumps(_lines) and (pathlib.Path(client.TOKENS) / "box-help-jobs.token").read_text().strip() not in json.dumps(_lines))
+    rc, out = _cli("mint", "box-help")
+    check("a mint refused for a name that has a token is logged as name_taken", any(x["reason"] == "name_taken" and x["actor"] == "cli" for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines())), (rc, out))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
+    def _logged(event, key, name):
+        return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
+    rc, out = _cli("mint", "box-first")
+    check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
+    check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
     _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
     rc, out = _cli("revoke", "--", "-h")
@@ -901,10 +922,10 @@ def part_client():
     check("roster: no file asks for one sync, and 503 when that writes none", st == 503 and _syncs == [1], (st, _syncs, b))
     from stackshot.core import readonly as _ro_roster
     from stackshot.projects import project_registry as _pr_roster
-    _real_ro = _ro_roster.is_read_only; _real_rs = _pr_roster._roster_sync; _ro_roster.is_read_only = lambda: True
+    _real_rs = _pr_roster._roster_sync; _ro_roster._reload_for_test(True)
     _pr_roster._roster_sync = lambda *a: (ROF_.write_text(json.dumps(ROS_)), True)[1]       # a sync that would write the file, so a sync made on the standby shows
     try: ROF_.unlink(missing_ok=True); st, ct, b = cr._client_get("roster", {}); wrote_ro = ROF_.exists()
-    finally: _ro_roster.is_read_only = _real_ro; _pr_roster._roster_sync = _real_rs
+    finally: _ro_roster._reload_for_test(False); _pr_roster._roster_sync = _real_rs
     check("roster: on a read-only standby an absent file is 503 and nothing is written (a read never writes there, as roles does not)", st == 503 and not wrote_ro, (st, wrote_ro, b[:200]))
     ROF_.unlink(missing_ok=True)
     check("roster: the 404 text of an unknown read lists it", "roster" in cr._client_get("no-such-read", {})[2].split("answer?key")[0], cr._client_get("no-such-read", {})[2][:300])
@@ -1533,9 +1554,9 @@ def part_caller_keys():
             e = Caller(); r = enroll(e)
             check("a project that does not exist raises no item and still keeps the key (the command line is the way)", r.status_code == 200 and r.json()["item"] == "" and e.fp in K.pending(), r.text)
             _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
-            real = _ro.is_read_only; _ro.is_read_only = lambda: True
+            _ro._reload_for_test(True)
             try: stand = (enroll(Caller()).status_code, trade(d.claim()).status_code)
-            finally: _ro.is_read_only = real
+            finally: _ro._reload_for_test(False)
             check("a standby copy answers enroll and pass 503", stand == (503, 503), stand)
 
             # ---- 7. the claim

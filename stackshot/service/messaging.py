@@ -69,6 +69,7 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
 from stackshot.waits import quiet as _quiet
 from stackshot.waits import reports as _reports
+from stackshot.model.item import is_completed, is_open, meta_of
 
 _FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent names the member that agent acts as (`_front_member(name)`) and carries that member's mark (`_members.for_mark(...)`)
 def _marks_said() -> str:
@@ -392,9 +393,9 @@ def _note_onto(target: str, gids: list[str], text: str, kind: str) -> list[str]:
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                if it.get("status") != "open" or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
+                if not is_open(it) or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
                     continue
-                meta = dict(it.get("metadata") or {})
+                meta = dict(meta_of(it))
                 if _quiet.note(meta, time.time(), text):
                     it["metadata"] = meta
                     _writes.save(gid, it, note=text[:120], activity=kind)
@@ -483,7 +484,7 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
             return ""
         tid = _session_id(target)
         for gid in gids:                                  # an item that waits on his decision, or names the front agent in its needs, is the front agent's business
-            m_ = _svcstore._load(gid).get("metadata") or {}
+            m_ = meta_of(_svcstore._load(gid))
             if "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):
                 return ""
         line, cut = _history(f"{sname} reported to {target}", body)
@@ -678,9 +679,9 @@ def handed_to(front: str, sender: str, idx: dict[str, dict[str, Any]], text: str
         for gid in _agent_names._item_refs(text)[:REPORT_ITEMS_MAX]:
             try:
                 it = _svcstore._load(gid)
-                m_ = it.get("metadata") or {}
+                m_ = meta_of(it)
                 rec = m_.get("handoff")
-                if it.get("status") != "open" or not isinstance(rec, dict):
+                if not is_open(it) or not isinstance(rec, dict):
                     continue
                 if not _anc.same_session(front, str(rec.get("from") or "").strip()):
                     continue
@@ -1088,8 +1089,8 @@ def answer_route(front: str, project: str, sender: str, raw: str, idx: dict[str,
             ok = True
             for gid in gids:
                 it_ = _svcstore._load(gid)
-                m_ = it_.get("metadata") or {}
-                if it_.get("status") == "completed" or "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):      # a closed item is read by nobody: the answer is held for the agent instead
+                m_ = meta_of(it_)
+                if is_completed(it_) or "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):      # a closed item is read by nobody: the answer is held for the agent instead
                     ok = False
             if ok:
                 sname = _sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or "")) or _msg_label(sender, idx)
@@ -1652,6 +1653,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record), marked or not, whether or not the person is there, at most `[front] result_turn_cap_per_hour` times an hour per sender; `fyi` never is. The row of such a message carries `"result_turn": true`."""
     # g7 → for what is delivered and logged only: the gates, the length cap and the handover's naming
     # read the text as the sender wrote it (`raw`), so a message is refused, passed and names items exactly as it did before
+    if _scope.held_member(auth):      # a member who is no admin of the instance, by any door (member_scope.py): no session takes their words, whatever `to`, `sender` or `reply_to` say
+        raise Refused("member-no-message", "Refused: a member's message reaches no session. Put it on a board item instead: the one it concerns, or a new one.")
     to, raw, sender = to.strip(), text.strip(), sender.strip()
     to = _prj.to_key(to)                            # phase A: a project's id addresses it as its key does (an unknown id stays as written and is refused below)
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
@@ -1669,7 +1672,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if len(raw) > _hooks().msg_max():
         raise Refused("message-too-long", f"Refused: message longer than {_hooks().msg_max()} characters — put the long form somewhere both sessions can read (a gbrain page, a file in the repo) and send the pointer")
     idx = _sr._sessions_index()
-    scoped = _scope.restricted(auth)      # a member who is no admin of the instance: only this board's own sessions are looked up, listed or written to (member_scope.py)
+    scoped = _scope.restricted(auth)      # here only an admin of the instance on a held connection: only this board's own sessions are looked up, listed or written to (member_scope.py)
     if scoped and not _scope.may_send_as(auth, sender):
         mine = _scope.own_name_of(auth)
         raise Refused("not-own-sender", "Refused: you send under your own name" + (f" (sender={mine!r})" if mine else "") + " or an agent listed as yours")
@@ -1690,7 +1693,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         if re.match(_cfg.page_dirs_re() + "/", to):
             return _to_page_as_member(to, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
         if not _scope.own(ref):      # one text whether or not such a session exists
-            raise Refused("not-own-session", f"Refused: {_clip_line(ref, 80)!r} is not a session of this board. A member's message goes only to one of this board's own sessions (the sessions tool lists them) "
+            raise Refused("not-own-session", f"Refused: {_clip_line(ref, 80)!r} is not a session of this board. A message on this connection goes only to one of this board's own sessions (the sessions tool lists them) "
                                              f"or to a page of this board (projects/<slug>).")
     if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
         raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")

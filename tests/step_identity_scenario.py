@@ -69,10 +69,9 @@ from stackshot.model import steps as S
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 kk = lambda t: hashlib.sha1(t.strip().encode("utf-8")).hexdigest()[:10]
 op = lambda t: {"text": t, "status": "open"}
 dn = lambda t: {"text": t, "status": "done", "by": "home-agent", "at": now - 100}

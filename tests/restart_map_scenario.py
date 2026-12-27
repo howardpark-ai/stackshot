@@ -66,6 +66,9 @@ others = [f for f in tree if f not in puller] + ["tests/x.py", "docs/a.md"]
 out = follow(STACK, others)
 check("release.sh restarts nothing for the files deploy.sh leaves the puller alone for", "systemctl" not in out, out)
 
+got = flags(STACK, ["stackshot/core/proc.py"])
+check("the shared child-process helper restarts every long-running unit that imports it", {"server", "minute", "hub", "puller"} <= set(got), got)
+
 copy = T / "copy"; (copy / "units").mkdir(parents=True)
 shutil.copy(STACK / "deploy.sh", copy / "deploy.sh")
 NEW = "stackshot/fleet/a_new_puller_file.py"

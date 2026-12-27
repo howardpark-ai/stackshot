@@ -67,6 +67,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _pm
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
+from stackshot.fleet import sessions_registry as _sr  # noqa: F401 — sets board_fields.NAME_OF, so whatever answers from the board's fields follows a renamed session
 from stackshot.projects import keeper as _kp         # the keeper as a mark on one agent: stdlib only at load (its router import is lazy, in keeper.derive)
 
 SCHEMA = 1

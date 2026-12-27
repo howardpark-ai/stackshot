@@ -181,17 +181,11 @@ text is used as before (its uuid, its time); the structured form is unchanged; a
     import _scratch, _instance, _midnight
     tmp = _scratch.mkdtemp(prefix="saidboard-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1      # never the host's transcripts
     toml += '\n[[members]]\nname = "Pat"\nemails = ["pat@example.org"]\n'                                          # a second member: his comment is not the owner's word
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     _midnight.wait_out("Asia/Dubai")
@@ -352,17 +346,11 @@ leave none; a refused write leaves none. Fixture data, no network, the transcrip
     import _scratch, _instance, _midnight
     tmp = _scratch.mkdtemp(prefix="saidboard-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1      # never the host's transcripts
     toml += '\n[[members]]\nname = "Pat"\nemails = ["pat@example.org"]\n'                                          # a second member: his comment is not the owner's word
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     _midnight.wait_out("Asia/Dubai")
@@ -860,4 +848,98 @@ release runs is under Queued for release whether it read on an agent or waiting 
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "said_lines", [("acted", part_acted, []), ("board_answer", part_board_answer, []), ("unverified_log", part_unverified_log, []), ("vouch", part_vouch, []), ("wait", part_wait, [])])
+def part_lock_reads():
+    """A write's `said` reads the long transcript on this box BEFORE the item lock; under it only what was appended since."""
+    import builtins, io, json, logging, os, pathlib, re, sys, threading
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="saidlock-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
+                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml = _instance.set_person(toml)
+    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1      # never the host's transcripts
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
+    (T / "brain/projects/alpha.md").write_text("# alpha\n", encoding="utf-8")
+    sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+    from stackshot.web import server  # noqa: F401  (wires the services)
+    from stackshot.model import said
+    from stackshot.service import create, update, writes
+
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+    def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
+    SESS, FILLER = uid(1), 3000
+    WORDS = "yes, send the refund of 12 dollars"      # line uid(10) says it from the start; uid(11), the one the write cites, is appended later
+    def user(n, text): return json.dumps({"type": "user", "uuid": uid(n), "origin": {"kind": "human"}, "message": {"role": "user", "content": text}, "timestamp": "2026-11-01T01:00:00Z"}) + "\n"
+    def asst(n): return json.dumps({"type": "assistant", "uuid": uid(n), "message": {"role": "assistant", "content": [{"type": "text", "text": "working"}]}, "timestamp": "2026-11-01T01:00:00Z"}) + "\n"
+    path = T / "transcripts/-home-x" / f"{SESS}.jsonl"
+    path.write_text(user(10, WORDS) + "".join(asst(100 + i) for i in range(FILLER)), encoding="utf-8")
+
+    gid, _ = create.create_item("[home] a new thing to do", "- A thing\n- It lives here\n- Done when done", "projects/alpha", SESS, next="home-owner: look", mover=SESS)
+
+    read = []      # every line of the transcript any reader takes, in order
+    class Counting:
+        def __init__(self, f): self.f = f
+        def __enter__(self): return self
+        def __exit__(self, *a): self.f.close()
+        def __getattr__(self, name): return getattr(self.f, name)
+        def __iter__(self):
+            for line in self.f:
+                read.append(line); yield line
+    real_open = builtins.open
+    def counting_open(file, *a, **kw):
+        f = real_open(file, *a, **kw)
+        return Counting(f) if str(file) == str(path) else f
+
+    preread_done = threading.Event(); real_preread = update.said_preread
+    def preread(call):
+        real_preread(call); preread_done.set()
+    out = {}
+    def write():
+        try: out["reply"] = update.update_item(gid, said=[{"tag": "Acked-by", "quote": "refund of 12 dollars", "msg": uid(11), "session": SESS}], sender=SESS)
+        except Exception as e: out["error"] = str(e)
+        finally: preread_done.set()
+
+    update.said_preread = preread; builtins.open = io.open = counting_open
+    try:
+        with writes.ITEM_LOCK:      # another write holds the lock for as long as this block runs
+            t = threading.Thread(target=write, daemon=True); t.start()
+            preread_done.wait(30)
+            early = len(read)
+            check("the whole transcript is read while another write holds the item lock", early > FILLER and not out, (early, out))
+            with real_open(path, "a", encoding="utf-8") as f: f.write(user(11, "again: " + WORDS))     # the message the write cites lands after the first read
+            read.clear()
+        t.join(30)
+    finally:
+        update.said_preread = real_preread; builtins.open = io.open = real_open
+    check("the write goes through", not t.is_alive() and "reply" in out, out)
+    check("under the lock only the appended line is read", 0 < len(read) <= 2, len(read))
+    stored = (update._load(gid).get("metadata") or {}).get("said") or []
+    if isinstance(stored, str): stored = json.loads(stored)
+    check("and the cited message, appended after the first read, is found and stored checked", [(e.get("msg"), e.get("checked")) for e in stored] == [(uid(11), True)], stored)
+
+    with said.kept_scans():
+        check("a kept scan: an entry not there yet is not found", said.find_entry(path, uid(12)) is None)
+        with real_open(path, "a", encoding="utf-8") as f: f.write(user(12, "one more")[:40])
+        check("a kept scan: a half-written last line is not an entry", said.find_entry(path, uid(12)) is None)
+        with real_open(path, "a", encoding="utf-8") as f: f.write(user(12, "one more")[40:])
+        check("a kept scan: once the line is whole it is found", (said.find_entry(path, uid(12)) or {}).get("uuid") == uid(12))
+        check("a kept scan: the words are found", said.find_by_quote(path, "refund of 12 dollars") == uid(11))
+        other = path.with_suffix(".new"); other.write_text(user(13, WORDS) + "x" * path.stat().st_size + "\n", encoding="utf-8"); os.replace(other, path)
+        check("a kept scan: a file replaced by another is read from its start", said.find_by_quote(path, "refund of 12 dollars") == uid(13))
+        path.write_text(user(14, WORDS), encoding="utf-8")
+        check("a kept scan: a file cut shorter is read from its start", said.find_by_quote(path, "refund of 12 dollars") == uid(14))
+
+    print(("ok" if not fails else "FAILED") + f": said_lock_reads scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
+
+
+_parts.main(__file__, "said_lines", [("acted", part_acted, []), ("lock_reads", part_lock_reads, []), ("board_answer", part_board_answer, []), ("unverified_log", part_unverified_log, []), ("vouch", part_vouch, []), ("wait", part_wait, [])])

@@ -9,6 +9,8 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Install](install.md): The three install commands in one place, with a pointer to the full walk-through.
 - [The Windows client](windows.md): How a Windows machine runs Claude Code as a client: the token, the puller and the hooks.
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
+- [The weekly report tools](report-tools.md): What the test-size and release-speed reports measure, their settings and exit statuses.
+- [The merge queue replay tool](merge-queue-replay.md): How the replay cases are made from past pull requests and run on practice branches.
 - [Releases](release.md): How `release.sh` releases a pull request: its commands and steps, the queues, pauses, checks and the session pick.
 - [Branches, reviews and records](branch-model.md): The branch model, builder routing, the second review and where work is recorded.
 - [Commit, PR and page text](commit-text.md): What commit messages, branch names, PR text and page strings may carry.

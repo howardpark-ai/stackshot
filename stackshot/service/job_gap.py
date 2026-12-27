@@ -31,6 +31,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- a gap in a scheduled job (client.py post job-gap)
@@ -86,7 +87,7 @@ def _jobgap_open_items(mark: str) -> list[str]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        if it.get("status") == "open" and str((it.get("metadata") or {}).get("job_gap") or "") == mark:
+        if is_open(it) and str((meta_of(it)).get("job_gap") or "") == mark:
             out.append(gid)
     return out
 
@@ -179,7 +180,7 @@ def _jobgap_clear(found: list[str], timer: str, code: str, sender: str, machine:
 
 def _jobgap_again(gid: str, repo: str, timer: str, code: str, by: str) -> None:
     """The gap is back on an item a `clear` left open: the fix step comes back and the mover is told, as at the first `open`."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     key = str(meta.get("project") or "")
     builder = _admission.pick_for(key)
     mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, str(meta.get("owner") or ""))
@@ -193,9 +194,9 @@ def _jobgap_again(gid: str, repo: str, timer: str, code: str, by: str) -> None:
 
 def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, code: str, detail: str, sender: str, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
     if found:
-        if (_svcstore._load(found[0]).get("metadata") or {}).get("job_gap_held"):
+        if (meta_of(_svcstore._load(found[0]))).get("job_gap_held"):
             _jobgap_again(found[0], repo, timer, code, by)
-        meta = _svcstore._load(found[0]).get("metadata") or {}
+        meta = meta_of(_svcstore._load(found[0]))
         return 200, {"item": _gh.shown(found[0]), "timer": timer, "code": code, "project": str(meta.get("project") or ""), "mover": _sr._session_label(str(meta.get("mover") or "")),
                      "owner": _sr._session_label(str(meta.get("owner") or "")), "repeat": True, "fallback": bool(meta.get("job_gap_fallback"))}
     key = rec["key"]
@@ -223,6 +224,6 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     if not builder:
         extra["job_gap_fallback"] = True
     gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ else "", priority="p2", mover=mover, by=by, extra=extra)
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     return 200, {"item": _gh.shown(gid), "timer": timer, "code": code, "project": str(meta.get("project") or key), "mover": _sr._session_label(mover), "owner": _sr._session_label(owner),
                  "repeat": False, "fallback": not builder}

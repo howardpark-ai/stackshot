@@ -15,7 +15,7 @@ from stackshot.core import config as _cfg, instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip, model as _model, progress as _progress, steps as _steps
-from stackshot.service import item_read as _item_read, item_times as _item_times, telling as _telling
+from stackshot.service import item_read as _item_read, item_times as _item_times, member_scope as _scope, telling as _telling
 from stackshot.service.items import item_rows, open_items
 from stackshot.service.store import _legacy_hold
 from stackshot.waits import watchers as _watch
@@ -152,7 +152,12 @@ def _stackshot_brief_body() -> str:
     md = _cfg.path("paths", "markdown")
     head = ""
     if md.exists():
-        text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who), _admin.is_machine_admin_caller(who))      # the web's board.md for the same person
+        machines = _admin.is_machine_admin_caller(who)
+        if not machines:
+            _admin.log_refusal(who, "brief")
+        text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who), machines)      # the web's board.md for the same person
+        if _scope.held_member(who):
+            text = _admin.without_session_links(text)
         j = text.find("\n## Your move")          # the head: counts, Machines, Anchor hub, the Task board index; the items follow in full
         head = text[:j].rstrip() if j > 0 else text[:8000]
         # board.md links an item to its card on the same page ([board#N](#task-g-7)), an anchor that spells the store id and
