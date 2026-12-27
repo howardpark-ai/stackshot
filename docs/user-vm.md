@@ -22,6 +22,8 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - The disks and the keys are readable by root alone on the host (mode 600; libvirt hands a running VM's disks to its own account).
 - `rebuild` asks a running guest to shut down and waits (180 seconds, `--shutdown-wait`). A guest that does not stop is left
   running and nothing is rebuilt; `virsh destroy` cuts it off, losing what it has not written yet, and is yours to run.
+- `rebuild` also refuses unless the unit with the VM's rules is active. It asks before it touches the guest and again before it starts
+  it. The unit stays active after a flush of the ruleset (below), so this check does not see one.
 - One command that changes a host runs at a time (`/etc/stackshot-vm/lock`); a second one is refused.
 - A command that fails, is missing or does not answer says nothing about the VM ("What a failure means" below).
 - The data disk is formatted once, by `create` on the host, before the guest first starts. Nothing formats it after that: the guest
@@ -98,6 +100,8 @@ No rules, no network: when the unit with the VM's rules stops, it takes the VM's
 loaded the rules.
 
 - `systemctl restart nftables.service` restarts the unit with it. The guest is off the network for that moment.
+- `systemctl reload nftables.service` flushes the whole ruleset (`/etc/nftables.conf` begins with a flush) before the unit reloads its
+  rules. In between, the bridge is up **without rules**.
 - `systemctl stop nftables.service` stops the unit too, and libvirt, which requires it. A running guest keeps running, cut off, until
   `systemctl start stackshot-vm-NAME-firewall.service`.
 - Any other command that flushes the whole ruleset leaves the bridge up **without rules** until `systemctl restart
@@ -115,6 +119,10 @@ is never taken for "it is gone".
 | `create`, `adopt` | refused, nothing is made | what it made is removed again, `adopt` keeping the folder. If the host stops answering during that, the rest stays together, the rules with the guest and the record with both, and the command prints what is still to do; after a `create`, `remove` does it |
 | `rebuild` | refused; the guest and both disks stay as they are | before the guest is off: the same. After it: the data disk is as it was, and the same `rebuild` starts over |
 | `remove` | refused, nothing is stopped, disabled or deleted | it stops there. The rules go only after libvirt lists neither the VM nor its network, the disks and the record last, so running `remove` again finishes |
+
+A command that is ended by SIGTERM or SIGHUP (a dropped SSH session) or by Ctrl-C counts as failed: a `create` or an `adopt` removes
+what it made, as in the table. Further SIGTERM and SIGHUP are ignored while it does. SIGKILL or a power cut leaves no chance to:
+after a `create`, `remove` clears what is there; after an `adopt`, `remove` would delete the disks too, so clear it by hand.
 
 ## The firewall rules
 
@@ -232,7 +240,7 @@ vm/test/testvm.sh vm/test/host-job.sh
 | Setting | |
 |---|---|
 | `TESTVM_CPUS`, `TESTVM_MEM` | the guest's size (4 and `4G`) |
-| `TESTVM_MAX` | how many runs may be up on the machine at once (1) |
+| `TESTVM_MAX` | how many runs may be up at once (1), counted in `TESTVM_ROOT`. Another account's runs are not counted: a run's folder is its owner's alone (mode 700) |
 | `TESTVM_ROOT` | the folder the runs' own folders are made and counted in (`/var/tmp`); runs in another folder are not counted |
 | `TESTVM_RESERVE_GIB` | free space to keep on top of the runs' 24 GiB (40) |
 | `TESTVM_KEY` | an operator's private key file, its `.pub` beside it, instead of a key made for the run |

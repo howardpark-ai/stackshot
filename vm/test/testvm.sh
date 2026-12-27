@@ -22,7 +22,7 @@
 #
 # Environment:
 #   TESTVM_CPUS, TESTVM_MEM     the guest's size (4 and 4G)
-#   TESTVM_MAX                  how many runs may be up on this machine at once (1)
+#   TESTVM_MAX                  how many runs may be up at once (1); another account's run folders are mode 700 and not counted
 #   TESTVM_ROOT                 the folder the runs' own folders are made and counted in (/var/tmp)
 #   TESTVM_RESERVE_GIB          free space to keep on top of the runs' 24 GiB (40)
 #   TESTVM_KEY                  an operator's private key file, its .pub beside it, instead of a key made for this run
