@@ -506,7 +506,7 @@ store, no network, no model call, no message really sent. The timelines run the 
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []                                                          # every notice the server was asked to send: (items, recipient's id, text, tag)
     def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
     panes = {}; dead = {}                                              # a name -> its pane's status; a name -> why it has no pane
@@ -525,7 +525,7 @@ store, no network, no model call, no message really sent. The timelines run the 
 
     sent_at = []                                                       # when (the fake clock) each notice was sent, in step with `sent`
     def fake_tell2(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); sent_at.append(CLK.t); return None
-    telling.tell_woken = fake_tell2
+    _env.notices(fake_tell2)
     HRS = 4
     def put(i, mover="team-back", status="open", act=0, project="projects/alpha", log=None, **meta):
         """An open doing item on `mover`; its last real activity was `act` minutes before now0. `log` = [(minutes after the activity, kind)] of audit lines already on it, kind pane | idle | unknown | other | pr."""
