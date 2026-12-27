@@ -45,11 +45,10 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import proofs as proofs_svc
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 TOLD = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None      # no push leaves this suite: what would be told is recorded
+_env.notices(lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None)      # no push leaves this suite: what would be told is recorded
 
 # ---------------------------------------------------------------- 1-3. pure: successor.py on a fake registry
 def page(front=(), back=(), **kw):

@@ -23,6 +23,7 @@ from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import asset, item_words as _words, render as _r
+from stackshot.model.item import meta_of
 
 esc = _r.esc
 _QUIET = ("empty", "emptynote", "toolong", "nomover")      # the answer path's codes that record nothing and leave the question standing: the frame stays open with the notice
@@ -45,7 +46,7 @@ def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float |
     `was` is the reference (model/ask_ref.py) of the question this frame first drew ("" when it has drawn none) and `since` when it first drew that question, or, before it has drawn one, when
     a frame first drawn closed was drawn (epoch seconds): a refresh reads the state against them. `since` is None on a first load or a reload, and on the refresh of a frame first drawn
     answered that has drawn no question. `member` is the signed-in member of a board of several members: a question asked of another is not open to them."""
-    meta = r.get("metadata") or {}
+    meta = meta_of(r)
     mod = board.mod_of(r)
     lst = _home.list_of(mod, member, meta) if mod.state == _model.WAITING else _home.list_of(mod)      # a waiting item is on a member's move only by the consent step, which asks one member (model/consent_step.py)
     mine = lst == _home.YOUR_MOVE and (not member or _mgates.may_answer(meta, member) or _consent_step.asks(meta, member))      # on his move, by the same rule as the home page's list (a closed item is in none)
@@ -75,7 +76,7 @@ def _answered_html(board: Any, r: dict[str, Any], a: dict[str, Any]) -> str:
     said = lambda s: unkeep(_words.tr(s))      # the item's words in the frame's language (ui/item_words.py), else as stored
     out = []
     # the item no longer holds the ask he answered: it is drawn as the item that asked it, so that the question's stored Korean is found
-    with _words.drawing({**r, "metadata": {**(r.get("metadata") or {}), "ask": word("ask")}}):
+    with _words.drawing({**r, "metadata": {**meta_of(r), "ask": word("ask")}}):
         if word("ask"):
             out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}</span></div>')
         ts = _when_ts(a)

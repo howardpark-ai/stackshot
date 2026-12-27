@@ -114,7 +114,7 @@ ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 D = lambda t: f"- Goal: {t}\n- It lives here\n- Finished when it works"
 DW = lambda t: DESC + f"\n- {t}"      # the author's own sentence as a new bullet of its own, the only new line of the description
 upd = lambda i, **kw: _wt_update.stackshot_update(i, **{"sender": "home-agent", **kw})

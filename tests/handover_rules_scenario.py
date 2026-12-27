@@ -217,7 +217,7 @@ same path as the project they belong to; the refusals of a front-only project na
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag)))
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     STEP = "run the one line in a terminal"
