@@ -68,8 +68,8 @@ def step_text(v: Any) -> str:
             out.append(s)
             if s.strip() and set(s.strip()) == {fence[0]} and len(s.strip()) >= len(fence):
                 fence = ""
-        elif _forms.FENCE_RX.match(s):
-            fence = _forms.FENCE_RX.match(s).group(1)
+        elif opened := _forms.FENCE_RX.match(s):
+            fence = opened.group(1)
             out.append(s)
         elif s.strip():
             lead = s[:len(s) - len(s.lstrip())]
@@ -92,8 +92,8 @@ def step_problem(v: Any) -> str:
         if fence:
             if ln.strip() and set(ln.strip()) == {fence[0]} and len(ln.strip()) >= len(fence):
                 fence = ""
-        elif _forms.FENCE_RX.match(ln):
-            fence = _forms.FENCE_RX.match(ln).group(1)
+        elif opened := _forms.FENCE_RX.match(ln):
+            fence = opened.group(1)
         elif len(ln) > STEP_LINE_MAX:
             return f"step at most {STEP_LINE_MAX} characters on a line outside a fenced block (a line of {len(ln)}; put a long command in a ``` block)"
     return ""

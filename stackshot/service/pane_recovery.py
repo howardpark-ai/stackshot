@@ -46,7 +46,6 @@ def _session_id(value: str) -> str:
     return _passes_hooks.hooks().session_id(value)
 
 
-_IDLE_PARK_DAYS = 3         # [idle] park_days when unset: only for a raise stored with a "Park until" button (no new raise offers one)
 
 
 _STUCK_TAIL = 512 * 1024    # bytes read from the end of a transcript to find its last turn
@@ -57,11 +56,7 @@ _STUCK_CACHE: dict[str, tuple[tuple[str, int, int], str]] = {}   # transcript uu
 
 def _idle_park_days() -> int:
     """[idle] park_days: how many days out the raise's recommended park wakes (3 when unset; at least 1)."""
-    try:
-        v = _cfg.get("idle", "park_days")
-        return max(1, int(_IDLE_PARK_DAYS if v is None or v == "" else v))
-    except (TypeError, ValueError):
-        return _IDLE_PARK_DAYS
+    return _cfg.IDLE_PARK_DAYS.value()
 
 
 def _transcript_error(path: Path) -> str:

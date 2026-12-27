@@ -633,7 +633,7 @@ def raw_mover(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] 
         who = mod.mover if mod.state == ALIVE else (mod.wait.mover if mod.wait else "")
     except Exception:  # noqa: BLE001
         who = ""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     return who or clean(meta.get("mover")) or _wt.mover_of(meta)["who"]
 
 

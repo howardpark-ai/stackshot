@@ -747,6 +747,9 @@ function page() {
 })();
 """
     _kinds = {**render.Board._SENT_KEYS, **render.Board._SENT_SHARED}
+    from stackshot.model.answer_code import AnswerCode
+    _unshown = set(AnswerCode) - {AnswerCode.CHANGED, AnswerCode.BESIDE} - set(_kinds)      # the two of a sent mail's tick reach no page
+    check("every answer code a page can be sent back with has a notice", not _unshown, sorted(_unshown))
     _recording = sorted(k for k, v in _kinds.items() if v[0] == "ok")
     _lr = subprocess.run(["node", "-e", _late_js, json.dumps(_recording)], input=_aj, capture_output=True, text=True, timeout=30)
     _lo = json.loads(_lr.stdout) if _lr.returncode == 0 and _lr.stdout.strip() else []

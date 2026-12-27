@@ -303,7 +303,7 @@ def next_lines(text: Any) -> list[tuple[int, str, str]]:
     return out
 
 
-def _owner_lead() -> "re.Match[str] | None":
+def _owner_lead() -> "re.Pattern[str] | None":
     """The pattern of a nameless line that opens with the owner's name or an alias and no colon ("<owner> reviews the draft"); None when no name is known."""
     names = _cfg.owner_names()
     if not names:
@@ -357,7 +357,7 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
             continue
         ok, _how = _wt.entry_pairs(item, a.get("ts"), now, None)
         if not ok:        # no git history here: the hold's own stamp is the move that set the wake; his words at most a day before it (or just after: the stamp is the session's, a moment later)
-            hs = m.get("hold_set") if isinstance(m.get("hold_set"), dict) else {}
+            hs = h if isinstance(h := m.get("hold_set"), dict) else {}
             try:
                 lead = float(hs.get("at")) - float(a.get("ts"))
             except (TypeError, ValueError):
