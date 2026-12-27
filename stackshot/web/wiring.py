@@ -32,8 +32,6 @@ from stackshot.service import event_waits as _evwaits
 from stackshot.service import wake_hooks as _wake_hooks
 from stackshot.service import handoff as _handoff
 from stackshot.service import handoff_hooks as _handoff_hooks
-from stackshot.service import stall as _stallsvc
-from stackshot.service import ladder as _laddersvc
 from stackshot.service import stall_hooks as _stall_hooks
 from stackshot.service import checks as _checks
 from stackshot.service import released_live as _rlive
@@ -70,7 +68,6 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
-from stackshot.service import pane_recovery as _pane_recovery
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service.owner_words import _BASIS_WORDS, _RELAUNCH, OUTCOMES
@@ -93,7 +90,6 @@ from stackshot.anchors import event_log as _elog
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
-from stackshot.service import projects as _projects_svc
 from stackshot.service import foryou_hooks as _foryou_hooks
 from stackshot.service import event_activity as _event_activity
 from stackshot.service import sent_match as _sent_match
@@ -241,8 +237,7 @@ def build() -> Any:
 def install_late() -> None:
     """The third step: the hand-off clock's name and the hook tables of the service areas, in the order they were installed."""
     # ----------------------------------------------------------------------------- the hand-off machinery (service/handoff.py, service/handoff_cold.py)
-    # The hand-off record, its delivery, the minute pass, the cold call and the display are service/handoff.py's and service/handoff_cold.py's. What stays here is the item model's switch
-    # and the reader of one item the hooks of those modules and of the wake passes share.
+    # The hand-off record, its delivery, the minute pass, the cold call and the display are service/handoff.py's and service/handoff_cold.py's. What stays here is the hand-off clock's name.
     _ho.SERVER = NAME
 
     # What the item readers still reach (service/item_read.py): the board renderer's two rules, which a service module cannot import. A hook leaves this table when the renderer's rule moves under model/.
@@ -315,36 +310,10 @@ def install_late() -> None:
         zone=lambda: _wttext.ZONE,
     ))
 
-    # What the hand-off passes still reach on this module (service/handoff.py and service/handoff_cold.py): the write gates and limits, the item model's reader and its switch, the stall pass and the one ladder,
-    # the recovery request, the page store, the publish and the session ids. A hook leaves this table when the area that holds it moves under service/.
+    # What the hand-off passes reach above the service layer (service/handoff.py and service/handoff_cold.py call what sits lower themselves): the publish and the session ids.
     _handoff_hooks.install(_handoff_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        front_handover_ok=_late_in(_holders, "_front_handover_ok"),
-        item_refs=_late_in(_agent_names, "_item_refs"),
-        ladder_enter=lambda *a, **k: _laddersvc.ladder_enter(*a, **k),
-        ladder_first=lambda *a, **k: _laddersvc.ladder_first(*a, **k),
-        ladder_on=lambda *a, **k: _laddersvc.ladder_on(*a, **k),
-        laddered=lambda *a, **k: _laddersvc.laddered(*a, **k),
-        load_or_none=_late_in(_item_read, "_load_or_none"),
-        model_of=_late_in(_item_read, "_model_of"),
-        old_wait_off=_late_in(_item_read, "_old_wait_off"),
-        owner_quote_on=_late_in(_owner_words, "_owner_quote_on"),
-        page_io=_late_in(_projects_svc, "_page_io"),
         publish=_late_in(_pubmod, "_publish"),
-        recovery_role=lambda: _pane_recovery._RECOVERY_ROLE,
-        recovery_target=_late_in(_pane_recovery, "_recovery_target"),
-        recovery_tell=_late_in(_pane_recovery, "_recovery_tell"),
-        role_name=_late_in(_sr, "_role_name"),
-        role_of=_late_in(_holders, "_role_of"),
-        scoped_anchors=_late_in(_item_read, "_scoped_anchors"),
         session_id=_late_in(_pdebts, "_session_id"),
-        stall_confirm=lambda *a, **k: _stallsvc.stall_confirm(*a, **k),
-        stall_load=lambda *a, **k: _stallsvc.stall_load(*a, **k),
-        stall_lock=lambda: _stallsvc.STALL_LOCK,
-        stall_save=lambda *a, **k: _stallsvc.stall_save(*a, **k),
-        stall_ver=lambda *a, **k: _stallsvc.stall_ver(*a, **k),
-        switchover_on=_late_in(_item_read, "_switchover_on"),
-        update=_late_in(_update_svc, "_update"),
     ))
 
     # What the stall pass and the one ladder reach above the service layer (service/stall.py, service/ladder.py and service/stall_tick.py call what sits lower themselves): the publish, the session ids, the time zone

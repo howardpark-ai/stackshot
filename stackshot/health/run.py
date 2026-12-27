@@ -301,7 +301,7 @@ def _raise(gid: str, ep: dict[str, Any], st: dict[str, Any], now: float, minutes
     from stackshot.core import members as _members
     from stackshot.service import store as _svcstore
     from stackshot.service import writes as _writes
-    from stackshot.service.handoff_hooks import hooks as _hooks
+    from stackshot.service import update as _update_svc
     prog = _num(ep.get("progress_at"))
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
@@ -324,9 +324,9 @@ def _raise(gid: str, ep: dict[str, Any], st: dict[str, Any], now: float, minutes
                    {"label": "Drop it", "line": "Close the item as dropped", "recommended": False}]
         try:
             with _writes.cold_write():
-                _hooks().update(gid, needs=["decision"], ask=_raise_ask(_seams.shown(gid), title, mover, minutes), options=options,
-                                next=f"{_members.first_name()}: answer the ask on the item", clear_next=True, sender=_cfg.HEALTH_SENDER,
-                                **({"clear_mover": True} if meta.get("mover") else {}))
+                _update_svc._update(gid, needs=["decision"], ask=_raise_ask(_seams.shown(gid), title, mover, minutes), options=options,
+                                    next=f"{_members.first_name()}: answer the ask on the item", clear_next=True, sender=_cfg.HEALTH_SENDER,
+                                    **({"clear_mover": True} if meta.get("mover") else {}))
         except Exception as e:  # noqa: BLE001
             ep["raised_at"] = 0.0
             _save(st)
