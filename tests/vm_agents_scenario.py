@@ -94,13 +94,18 @@ for var in ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_UNIX_SO
     refused(f"{var} is set", var, extra={var: "made-up"})
 
 SET = json.dumps({"env": {"ANTHROPIC_BASE_URL": "made-up"}})
-for rel in (".claude/settings.json", "cos/front/.claude/settings.json", "cos/front/.claude/settings.local.json", "cos/back/.claude/settings.json",
+for rel in (".claude.json", ".claude/.config.json", ".claude/remote-settings.json", ".claude/settings.json", "cos/front/.claude/settings.json", "cos/front/.claude/settings.local.json", "cos/back/.claude/settings.json",
             "cos/back/.claude/settings.local.json", "managed/managed-settings.json", "managed/managed-settings.d/10-x.json"):
     refused(f"{rel} sets a variable", "sets ANTHROPIC_BASE_URL", files={rel: SET})
 for var in ("ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
             "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_CUSTOM_OAUTH_URL", "CLAUDE_CODE_HOST_CREDS_FILE"):
     refused(f"the settings env block sets {var}", f"sets {var}", files={".claude/settings.json": json.dumps({"env": {var: "made-up"}})})
 refused("a settings file names a key helper", "sets apiKeyHelper", files={"cos/back/.claude/settings.json": json.dumps({"apiKeyHelper": "made-up"})})
+for rel in (".claude.json", ".claude/.config.json"):
+    refused(f"{rel} holds a stored API key", "stored API key (primaryApiKey)", files={rel: json.dumps({"primaryApiKey": "made-up"})})
+rc, out, home = run(files={".claude.json": json.dumps({"hasCompletedOnboarding": True, "oauthAccount": {"emailAddress": "made-up"}, "projects": {}})})
+check("the global config a claude.ai sign-in leaves passes", rc == 0, (rc, out))
+refused("a global config that is no JSON", "cannot check", files={".claude.json": "{made-up"})
 refused("a settings file that is no JSON", "cannot check", files={".claude/settings.json": "{made-up"})
 rc, out, home = run(files={".claude/settings.json": json.dumps({"env": {"EDITOR": "vi", "ANTHROPIC_API_KEY": ""}, "model": "x"})})
 check("settings that change nothing Claude Code runs on pass", rc == 0, (rc, out))

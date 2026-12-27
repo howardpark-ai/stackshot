@@ -26,6 +26,8 @@ OVERRIDES = re.compile(r"ANTHROPIC_.*|CLAUDE_CODE_USE_.*|.*_FILE_DESCRIPTOR|CLAU
                        r"|CLAUDE_SECURESTORAGE_CONFIG_DIR|CLAUDE_CODE_CUSTOM_OAUTH_URL|CLAUDE_CODE_HOST_CREDS_FILE")
 LOGIN = "claude auth login --claudeai"
 MANAGED = "/etc/claude-code"
+# an API key kept in the global config. Claude Code fetches managed settings with it even on a claude.ai login, and `claude auth login --claudeai` removes it
+STORED_KEY = "primaryApiKey"
 
 
 def overriding(values) -> list[str]:
@@ -33,17 +35,18 @@ def overriding(values) -> list[str]:
 
 
 def settings_files(home: Path, managed: Path) -> list[Path]:
-    """The account's own, the two agent folders' and the machine's"""
+    """The account's own (its global config and its copy of the console's managed settings among them), the two agent folders' and the machine's"""
+    own = [home / name for name in (".claude.json", ".claude/.config.json", ".claude/settings.json", ".claude/remote-settings.json")]
     agents = [home / "cos" / side / ".claude" / name for side in ("front", "back") for name in ("settings.json", "settings.local.json")]
-    return [home / ".claude/settings.json", *agents, managed / "managed-settings.json", *sorted((managed / "managed-settings.d").glob("*.json"))]
+    return [*own, *agents, managed / "managed-settings.json", *sorted((managed / "managed-settings.d").glob("*.json"))]
 
 
 def set_by(path: Path) -> list[str]:
-    """What one settings file sets that changes what Claude Code runs on: names only, never a value"""
+    """What one settings or config file sets that changes what Claude Code runs on or sends: names only, never a value"""
     try:
         text = path.read_text()
         said = json.loads(text) if text.strip() else {}
-        return overriding(said.get("env") or {}) + (["apiKeyHelper"] if said.get("apiKeyHelper") else [])
+        return overriding(said.get("env") or {}) + [n for n in ("apiKeyHelper", STORED_KEY) if said.get(n)]
     except FileNotFoundError:
         return []
     except (OSError, ValueError, AttributeError):
@@ -56,7 +59,11 @@ def signed_in(env, files: list[Path]) -> str | None:
     if held:
         raise Refused(f"{', '.join(held)} is set here, so the agents would not run on your own Claude sign-in: unset it, then run this again")
     for path in files:
-        if held := set_by(path):
+        held = set_by(path)
+        if STORED_KEY in held:
+            raise Refused(f"{path} holds a stored API key ({STORED_KEY}), which Claude Code would send beside your sign-in: run `{LOGIN}` again, which removes it, "
+                          "or take that entry out of the file, then run this again")
+        if held:
             raise Refused(f"{path} sets {', '.join(held)}, so the agents would not run on your own Claude sign-in: take it out of that file, then run this again")
     try:
         said = json.loads(subprocess.run(["claude", "auth", "status", "--json"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=dict(env)).stdout)
