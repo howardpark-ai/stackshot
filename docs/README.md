@@ -84,6 +84,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [anchor-hub, the router and the page-debt call](router.md): The receivers that watch external things, the router that rules every notice, the page-debt call, and how a notice is held or answered.
 - [The GitHub mirror](github-mirror.md): Mirroring items to GitHub issues, the write and read budgets, temporary ids, the inbound comment reader and anchor-hub conditional reads.
 - [Projects: the record first](projects.md): How a project is defined by its record, the project verbs and the table of commands, archived projects, and an item's contact.
+- [Project modules](project-modules.md): The module notes of the project record, its verbs and the page move.
 - [Second brains](second-brains.md): Projects whose pages live in a second notes brain: routing of new pages, reads and writes, failing open, secrets and thin clients.
 
 ## Installing the board alone
