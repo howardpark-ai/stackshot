@@ -85,9 +85,7 @@ from stackshot.service import wakes as wakes_svc
 from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake"):
@@ -99,7 +97,6 @@ def drain():
     while THREADS: THREADS.pop(0).join(30)
     while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 def recovery_pushes(gid): return [p for p in pushes_to("home-fleet", gid) if "fleet recovery:" in p[1]]
 def look_notices(who, i): return [p for p in pushes_to(who, f"a{i}") if "nothing written for" in p[1]]

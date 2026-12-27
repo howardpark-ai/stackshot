@@ -24,21 +24,15 @@ Made-up board names, no network, no live store; the store is a scratch folder.
     tests/run-suite id_named_roundtrip        → exit 0 / 1"""
 import ast, contextlib, io, json, os, pathlib, re, sys, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _env
 BW = "bo" + "ard"  # the id word, built so no source line holds the literal id shape
 TMP_ID = "-".join((BW, "tmp", "box1")) + "#3"  # a temporary id, built from parts for the same reason
 tmp = _scratch.mkdtemp(prefix="idroundtrip-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, person=True, rulebook=False, timezone=None, home=True)   # never the host's sala store
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/g", "brain/projects", "fleet/a", "state", "touch", "secrets"): (T / d).mkdir(parents=True)
 (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
 (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -231,7 +225,7 @@ ALLOWED = {
     ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/projects/pages.py", "_debt_item"): "the reminder's text: the board word is swapped for the board's own name where this machine knows it only from its address, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
-    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
+    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_read_board, ghsync.as_shown)",
 }
 
 def _fname(call):

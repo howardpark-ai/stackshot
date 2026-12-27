@@ -35,6 +35,7 @@ from stackshot import paths as _paths
 from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml: paths.brain, gbrain.mirror_url, paths.state)
 from stackshot.core import proc as _proc
 from stackshot.projects import brains as _brains  # noqa: E402  ([[brains]]: the brain that holds a slug, its copy and its gbrain home)
+from stackshot.model.item import is_completed  # noqa: E402
 HOME = os.path.expanduser("~"); G = _cfg.gbrain_bin()      # [gbrain] bin: "gbrain" on PATH by default
 BRAIN = str(_cfg.path("paths", "brain")); MIRROR = str(_cfg.get("gbrain", "mirror_url") or "").replace("{key}", "{slug}")
 STATE = str(_cfg.state("rename"))
@@ -291,7 +292,7 @@ def main():
         from stackshot.anchors import anchors as _anc
         olds = {old for old, _ in pairs}
         left = [f"anchor {e.get('url')} under {k}" for k, es in _anc.load().items() if k in olds for e in es]
-        left += [f"item {t['gid']} ({t.get('status')}) has project {_anc.project_of(t)}" for t in _anc.items() if t.get("status") != "completed" and _anc.project_of(t) in olds]
+        left += [f"item {t['gid']} ({t.get('status')}) has project {_anc.project_of(t)}" for t in _anc.items() if not is_completed(t) and _anc.project_of(t) in olds]
         if left:
             print("FAIL stub: still pointing at the old key, move these first (items: update(project=<new key>), or move the project's page in the record (project_verbs move-page) and the items that store its id follow; anchors: add under the new key, remove under the old):")
             for x in left: print("  " + x)

@@ -49,6 +49,7 @@ from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 CHASE_KINDS = ("relay", "anchor")          # the waits a chase goes with
 CHASES_MAX = 2                             # this many chases, no arrival: the next end of the wait asks the owner whether to stop waiting
@@ -162,7 +163,7 @@ def can_end(meta: dict[str, Any]) -> bool:
 def watches(item: dict[str, Any]) -> bool:
     """Does this module own the item's wait: the item is open, it stores a wait_kind and a watcher can end that wait. The wake pass and the `after` release
     skip such an item; one whose wait no watcher can end (a time wait with no date, an anchor wait with no anchor) keeps today's mechanisms."""
-    return item.get("status") == "open" and can_end(item.get("metadata") or {})
+    return is_open(item) and can_end(meta_of(item))
 
 
 # ---------------------------------------------------------------------------------------------------------------- when a wait is over
@@ -238,7 +239,7 @@ def due(item: dict[str, Any], now: float, after_open: list[str] | None = None) -
     """Why this item's wait is over by the clock, "" when it is not: time (the wake passed), item (every `after` item is closed: the catch-up of the close event), backstop (an
     item or anchor wait ran out its date), relay (the ask-by day came). An anchor's arrival is an event (the anchor module), not a date, so it is not here. An item whose last turn failed
     is not due for BACKOFF seconds. `after_open` = the `after` items still open (the server reads them)."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     k = stored_kind(meta)
     fa = failed_at(meta)
     if fa and now < fa + BACKOFF:

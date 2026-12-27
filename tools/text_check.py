@@ -4,7 +4,7 @@
 tools/tool_text.py `touched` is mechanical: it sees that a tool function or an output helper changed, and whether the snapshot changed with it. It cannot read
 whether the words still say what the code now does. That reading is done before the merge by the maintainer's reviewer subagent (CONTRIBUTING.md, "The tool-text
 gates", item 4). This script gathers what it reads, for a pull request that touches a tool function or an output helper: the tools the change reaches, the
-functions with a changed body, whether the PR changed tests/tool_text.snapshot.json, the current text of the reached tools (description, parameters, the labels
+functions with a changed body, whether the PR changed tests/tool_text.snapshot/, the current text of the reached tools (description, parameters, the labels
 of the lines they return, all from the snapshot at the PR's head) and the diff of the watched files, the hunks of the changed functions first.
 
     text_check.py pack --base SHA --head SHA     print the reading pack, or one `nothing to read: <why>` line
@@ -210,14 +210,11 @@ def build_pack(root: Path, base: str, head: str, exact: bool, max_diff: int, max
     tools = affected_tools(changed, head_server, base_server, {k: v | module_tools(root, mb).get(k, set()) for k, v in module_tools(root, head).items()})
     if not tools:
         raise NothingToRead("the changed functions reach no tool's text: " + ", ".join(changed))
-    try:
-        snap = json.loads(tt.git(root, "show", f"{head}:{tt.SNAPSHOT_REL}") or "{}")
-    except ValueError:
-        snap = {}
-    snap_changed = tt.git(root, "show", f"{mb}:{tt.SNAPSHOT_REL}") != tt.git(root, "show", f"{head}:{tt.SNAPSHOT_REL}")
+    snap = tt.snapshot_at(root, head) or {}
+    snap_changed = tt.snapshot_at(root, mb) != tt.snapshot_at(root, head)
     return (f"Tools the change reaches: {', '.join(tools)}\n"
             f"Functions with a changed body: {', '.join(changed)}\n"
-            f"The pull request {'also changed' if snap_changed else 'did not change'} tests/tool_text.snapshot.json.\n\n"
+            f"The pull request {'also changed' if snap_changed else 'did not change'} tests/tool_text.snapshot/.\n\n"
             f"=== tool text (the snapshot at the head) ===\n{fit_text(snap if isinstance(snap, dict) else {}, tools, max_text)}\n\n"
             f"=== diff of the watched files ===\n{fit_diff(root, mb, head, changed, max_diff)}")
 

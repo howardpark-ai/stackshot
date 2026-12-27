@@ -63,6 +63,7 @@ from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
 from stackshot.service.items import open_items as _open_items
 from stackshot.service import member_scope as _scope
+from stackshot.service import outside_reads as _outside
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
 from stackshot.service.store import _legacy_needs, _path
@@ -117,6 +118,12 @@ def _archived_without_page(key: str) -> dict | None:
         return None
     return {"id": v["id"], "key": v["page"], "title": v["title"], "name": v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"], "agents": {}, "status": "archived", "retired": True,
             "listed": False, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), **(_live_on(v["page"]) if v["page"] else {"live_on": []})}
+
+
+def _no_such_read() -> str:
+    """The 404 of GET /client/{what} for a `what` that is no read: it names every read with what each takes, those the route answers itself and `outside_reads.READS` among them."""
+    forms = ("registry", "rules", "brief", "requests[?done_hours=<n>][&locale=<en|ko>]", "project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread)", "projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + ">[&q=<text>]", "agent-name?key=<project>&names=<a,b,c>", "page-ts?key=<page key or project id>", "items?key=<session>[&locale=<en|ko>]", "involved?key=<session>[&locale=<en|ko>]", "item-facts?key=<session>&ids=<id,…>", "asks-named?key=<session>&since=<epoch>", "item-record?key=<item id>", "search?q=<words>[&limit=<n>][&locale=<en|ko>]", "open-records?key=<session>", "anchors-record", "projects-record", "project-fields?key=<project>|all=1", "agent-listed?key=<name>", "roster", "answer?key=<item id>[&locale=<en|ko>]", "notice?key=<notice id>", "holds[?locale=<en|ko>]", "inbox-holds[?key=<key>]", "inbox-waiting?key=<name[,id]>", "for-you[?locale=<en|ko>]", "your-move[?locale=<en|ko>]", "test-items", "jobs[?machine=<host>]", "whoami", "owners", "config", "roles", "state-files", "consents[?member=<name>]", "decision-time", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", *_outside.READS)
+    return NO_SUCH_READ + ": " + " | ".join(forms)
 
 
 def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
@@ -242,7 +249,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | project-fields?key=<project>|all=1 | agent-listed?key=<name> | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | jobs[?machine=<host>] | whoami | owners | config | roles | state-files"
+    return 404, "text/plain", _no_such_read()
 
 
 def _json_file(path: Any) -> Any:

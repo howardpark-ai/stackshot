@@ -20,10 +20,6 @@ ADA, CEM, DOT = "ada@example.invalid", "cem@example.invalid", "dot@example.inval
 MEMBERS = T / "members.json"
 MEMBERS.write_text(json.dumps({"ada": {"boards": ["bd", "barn"], "emails": [ADA]}, "cem": {"boards": ["barn"], "emails": [CEM]}}))
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml = re.sub(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml)
 toml = _instance.set_person(toml, "ada")
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}/bd"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
@@ -52,11 +48,9 @@ name = "barn"
 url = "http://127.0.0.1:1/mcp"
 token_file = "{tmp}/secrets/t"
 '''
-(T / "stackshot.toml").write_text(toml)
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20)
+_env.write(tmp, toml)
 (T / "home").mkdir()
 os.environ["HOME"] = f"{tmp}/home"      # the render cookie is written under HOME
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"):
     (T / d).mkdir(parents=True)
 now = time.time()

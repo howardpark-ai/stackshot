@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sys
 
-# `message` is listed so that the relay answers it with its own refusal (service/messaging.py).
+# `message` is listed so that the relay answers it with its own refusal (service/messaging.py), a VM's cos pair aside (member_scope.vm_pair).
 TOOLS = frozenset({
     "anchors", "autonomy", "brief", "bump_versions", "canvas", "complete", "confirm", "create", "get", "get_file", "invite", "message", "route", "rules", "sessions", "start", "update",
 })
