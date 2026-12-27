@@ -4,7 +4,7 @@ Fixture data, throwaway configs, a throwaway git repo; no live store, no network
 Part `text` - the gates and the files, in one process (both read the registry of one throwaway config made by tools/tool_text.py and keep no module state of their own); the two
 groups of checks run one after the other, each with its own scratch folder that must be empty again at its end:
 
-  The tool-text gates (tools/tool_text.py, whatschanged.py). Covers: the committed snapshot (tests/tool_text.snapshot.json) is exactly what the server registers now (a tool's name, parameters, description as served, the
+  The tool-text gates (tools/tool_text.py, whatschanged.py). Covers: the committed snapshot (tests/tool_text.snapshot/) is exactly what the server registers now (a tool's name, parameters, description as served, the
   labels of the lines it returns, the connector's instructions and resources) — and when it is not, the failure prints a readable diff and the one command that
   refreshes it; the snapshot is stable (sorted keys, normalised whitespace, the same twice); the label scan on small sources (what counts as a label and what
   does not); every output helper the list names exists; the touched-tool check on a throwaway repository (a changed body with the snapshot unchanged fails unless
@@ -59,6 +59,7 @@ def part_gates():
     SCRATCH = pathlib.Path(_scratch.mkdtemp(prefix="tooltexttest-base-")); tempfile.tempdir = str(SCRATCH); os.environ["TMPDIR"] = str(SCRATCH)   # every scratch file of this run, and of the commands it starts, goes under BASE; the last check asserts BASE is empty again
 
     import tool_text as tt
+    from stackshot.web import snapshot_dir as sd
     live = tt.live_snapshot()              # imports server.py on a throwaway config (state under its temp dir)
     import ast; from stackshot.web import server; from stackshot.web.tools import brief as _wt_brief; from stackshot.web import whatschanged as wc
     from stackshot.core import config as _cfg
@@ -67,8 +68,8 @@ def part_gates():
     # ================================================================= 1. the snapshot is the live text
     rep = tt.check_report(live, kept)
     check("the committed snapshot is what the server registers now (otherwise: the diff and `python3 tools/tool_text.py update`)", not rep, "\n".join(rep[:30]))
-    raw = (pathlib.Path(STACK) / tt.SNAPSHOT_REL).read_text(encoding="utf-8")
-    check("the file is the rendering of its own data: sorted keys, two-space indent, one trailing newline", raw == tt.render(json.loads(raw)), raw[-200:])
+    raw = sd.files(pathlib.Path(STACK) / tt.SNAPSHOT_REL)     # {file name: text}
+    check("the file is the rendering of its own data: sorted keys, two-space indent, one trailing newline", raw == sd.parts(sd.join(raw)), sorted(n for n in raw if raw[n] != sd.parts(sd.join(raw)).get(n)))
     check("a second live reading is the same text (the snapshot does not depend on the run)", tt.render(tt.live_snapshot()) == tt.render(live))
     names = {t.name for t in __import__("asyncio").run(server.mcp.list_tools())}
     check("every registered tool is in the snapshot, and nothing else", set(live["tools"]) == names and {"get", "brief", "create", "update", "message", "complete"} <= names, (sorted(live["tools"]), sorted(names)))
@@ -114,11 +115,14 @@ def part_gates():
     run = lambda *a, **kw: subprocess.run([sys.executable, str(pathlib.Path(STACK, "tools", "tool_text.py")), *a], capture_output=True, text=True, cwd=kw.get("cwd", T), env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     r = run("check")
     check("`tool_text.py check` exits 0 on the committed snapshot", r.returncode == 0 and r.stdout.startswith("ok:"), (r.returncode, r.stdout[-300:], r.stderr[-300:]))
-    bad = T / "bad.json"; d = json.loads(raw); d["tools"]["brief"]["description"] += " Changed."; d["tools"]["get"]["labels"].append("zzz:"); bad.write_text(tt.render(d))
+    bad = T / "bad"; d = sd.join(raw); d["tools"]["brief"]["description"] += " Changed."; d["tools"]["get"]["labels"].append("zzz:"); sd.write(bad, d)
     r = run("check", "--snapshot", str(bad))
     check("…and exits 1 on a changed copy, printing the diff and the refresh command", r.returncode == 1 and "tool brief:" in r.stdout and "labels gone: zzz:" in r.stdout and "python3 tools/tool_text.py update" in r.stdout, (r.returncode, r.stdout[-600:]))
     r = run("update", "--snapshot", str(bad)); r2 = run("check", "--snapshot", str(bad))
-    check("…and `update` rewrites it so that check passes, byte for byte the committed file", r.returncode == 0 and r2.returncode == 0 and bad.read_text() == raw, (r.stdout, r2.stdout[-200:]))
+    check("…and `update` rewrites it so that check passes, byte for byte the committed file", r.returncode == 0 and r2.returncode == 0 and sd.files(bad) == raw, (r.stdout, r2.stdout[-200:]))
+    (T / "bad.json").write_text(tt.render(live), encoding="utf-8")
+    r = run("check", "--snapshot", str(bad))
+    check("…and exits 1 when the old one file is left beside the folder, naming the command that removes it", r.returncode == 1 and f"git rm -f {tt.OLD_SNAPSHOT_REL}" in r.stdout, (r.returncode, r.stdout[-600:]))
 
     # ================================================================= 3. the label scan on small sources
     def lab_of(src, fn="f"):
@@ -170,13 +174,13 @@ def _fmt(a):
 def _other(a):
     return a
 '''
-    (R / "tests").mkdir(); W("stackshot/web/tools/get.py", SERVER); W("stackshot/model/states.py", "def words(i):\n    return 'state: ' + i\n"); (R / "tests" / "tool_text.snapshot.json").write_text("{}\n")
+    (R / "tests").mkdir(); W("stackshot/web/tools/get.py", SERVER); W("stackshot/model/states.py", "def words(i):\n    return 'state: ' + i\n"); W("tests/tool_text.snapshot/_connector.json", "{}\n")
     g("add", "-A"); g("commit", "-qm", "base")
     BASE = g("rev-parse", "HEAD")
     def variant(name, server=None, snap=None, states=None):
         g("checkout", "-q", "-b", name, BASE)
         if server is not None: W("stackshot/web/tools/get.py", server)
-        if snap is not None: (R / "tests" / "tool_text.snapshot.json").write_text(snap)
+        if snap is not None: W("tests/tool_text.snapshot/_connector.json", snap)
         if states is not None: W("stackshot/model/states.py", states)
         g("commit", "-qam", name, "--allow-empty")
         return g("rev-parse", "HEAD")
@@ -222,7 +226,7 @@ def _other(a):
     def text_variant(name, files, base=BASE, snap=None):
         g("checkout", "-q", "-b", name, base)
         for rel, text in files.items(): W(rel, text)
-        if snap is not None: (R / "tests" / "tool_text.snapshot.json").write_text(snap)
+        if snap is not None: W("tests/tool_text.snapshot/_connector.json", snap)
         g("add", "-A"); g("commit", "-qm", name, "--allow-empty")
         return g("rev-parse", "HEAD")
     TX = f"{tt.TEXT_DIR}/get.md"
@@ -360,7 +364,7 @@ def _other(a):
     import _start_order
     recorded = []
     _start_order.start_order(server, record=lambda path: recorded.append(path) or "")
-    check("the server's start calls whatschanged.record with the committed snapshot (the mark of a release), and deploy.sh is not part of it", [pathlib.Path(p) for p in recorded] == [pathlib.Path(STACK) / "tests" / "tool_text.snapshot.json"] and "tool_text" not in (pathlib.Path(STACK) / "deploy.sh").read_text(encoding="utf-8"), recorded)
+    check("the server's start calls whatschanged.record with the committed snapshot (the mark of a release), and deploy.sh is not part of it", [pathlib.Path(p) for p in recorded] == [pathlib.Path(STACK) / "tests" / "tool_text.snapshot"] and "tool_text" not in (pathlib.Path(STACK) / "deploy.sh").read_text(encoding="utf-8"), recorded)
 
     import shutil; shutil.rmtree(T, ignore_errors=True)
     tt.cleanup()
@@ -605,7 +609,8 @@ def part_examples():
     R.run_call = _no_claude
     SW._run = lambda message: {"status": "ok", "text": json.dumps({"can_do_now": False, "reason": "the nightly run is still going"})}   # the self-wait check: the step cannot be done now
 
-    SNAP = json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    SNAP = snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))["tools"]
     CLI_CUT = 2048                       # a CLI session keeps this many characters of a tool description
     TODAY = dt.datetime.now(dt.timezone(dt.timedelta(hours=4))).date()      # the instance zone is Asia/Dubai: UTC+4
     D = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()

@@ -49,7 +49,7 @@ def row(name, sid, machine):
 for letter, sessions in FLEET.items():
     (T / f"fleet/{letter}/sessions.json").write_text(json.dumps({sid: {"name": n, "machine": letter, "url": "", "seen": SEEN} for n, sid in sessions.items()}))
     master = PRIVATE if letter == "a" else ALONE
-    (T / f"fleet/{letter}/machine.json").write_text(json.dumps({"letter": letter, "fleet": {"a": "hostbox", "b": "ferrybox"}[letter], "claude": "1.0", "master": master, "master_session": master, "online": True}))
+    (T / f"fleet/{letter}/machine.json").write_text(json.dumps({"letter": letter, "fleet": {"a": "hostbox", "b": "ferrybox"}[letter], "claude": "1.0", "master": master, "master_session": master, "online": True, "setup": "s1", "updates": {}, "stackshot": "abc"}))
 (T / "state/site/versions.json").write_text(json.dumps({"packages": [{"name": "tool", "machines": {"ferrybox": "1.0"}}]}))
 
 
@@ -128,6 +128,8 @@ with TestClient(app) as web:
     state = json.loads(get("sambox", "state-files")[1])
     check("member: state-files keeps this board's sessions", sorted(r["name"] for r in state["fleet"]["a"]["sessions"].values()) == sorted([OWN, SHARED]), state["fleet"])
     check("member: state-files gives no machine that runs none of them", sorted(state["fleet"]) == ["a"], sorted(state["fleet"]))
+    check("member: state-files gives of a machine its name and whether it is up, no version or setup record", not {"claude", "setup", "updates", "stackshot"} & set(state["fleet"]["a"]["machine"])
+          and state["fleet"]["a"]["machine"]["online"] is True, state["fleet"]["a"]["machine"])
     check("member: state-files keeps this board's projects", "projects/alpha" in (state["projects"] or {}).get("by_key", {}), state["projects"])
     roles = json.loads(get("sambox", "roles")[1])
     check("member: roles keeps this board's agents", {OWN, SHARED} <= set(roles["sessions"]), roles)

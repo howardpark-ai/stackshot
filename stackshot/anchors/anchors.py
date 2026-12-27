@@ -50,6 +50,7 @@ from stackshot.model import item_project as _iproj  # noqa: E402  (an item's pro
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402  (the lock that keeps a second process's read-change-save of the store apart from this one's)
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  (the permanent session ids; every lookup is None while there is no registry)
+from stackshot.model.schema import NEEDS_KINDS
 
 STORE = _cfg.path("paths", "store")
 FILE = STORE / "anchors.json"
@@ -534,7 +535,7 @@ def mover_of(t: dict[str, Any]) -> str:
     parts = needs if isinstance(needs, (list, tuple)) else re.split(r"[,\n]", str(needs or ""))
     for x in parts:
         x = str(x or "").strip()
-        if x and x.lower() not in ("decision", "external"):
+        if x and x.lower() not in NEEDS_KINDS:
             return x
     for w in (m.get("mover"), m.get("then")):
         if named(w):
@@ -682,7 +683,7 @@ def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: di
 
 
 def off_map(session: str, project: str, nm: dict[str, str] | None = None, live: set[str] | None = None, roster: Any = None) -> str:
-    """The session's name when it works on `project` and no board's roster lists it, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (tools/page_agent_report.py).
+    """The session's name when it works on `project` and no board's roster lists it, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (audit/page_agents.py).
     An agent belongs to one board, so `roster` (core/roster.py: this board's agents and every other board's; None builds it) is asked under the session's name and old names, and a session it lists on any
     project of any board is left alone. Never off the map: the owner, a server or audit label (`stackshot…`), a cloud session, and a label that is no session the fleet knows (a script). `live` = the names
     sala lists now (None: a session the fleet tool's registry or the fleet view holds counts as one)."""

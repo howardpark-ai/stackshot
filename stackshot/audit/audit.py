@@ -42,7 +42,7 @@ whose `started` is two hours old or more is a crashed run, not a running one: it
     audit.py board-check [--line|--json]  the open items that are held for no concrete reason or carry the wrong state (tools/board_report.py):
                               read only, the audit agent lists each as a finding of the category `board checks`, naming the item's mover. No model, no tokens.
     audit.py page-agents [--line|--json]  the lines of a project page's `agents:` map, `agent:` and `display-name:` that name a session sala no longer knows
-                              (tools/page_agent_report.py): read only, nothing is sent. The daily run (audit_run.py, script mode) sends each page's -main agent one message
+                              (audit/page_agents.py): read only, nothing is sent. The daily run (audit_run.py, script mode) sends each page's -main agent one message
                               listing its page's leftovers. Nothing is flagged when sala's session list cannot be read or is empty. No model, no tokens.
     audit.py registry [--line|--json]  what is wrong with the project record and the pages it points at, each problem with the command that fixes it (tools/registry_report.py): a page with no project, a
                               project whose page is gone, page lines that differ from the record, an agent on no live session, items whose project id or key no project has, two live projects on one page.
@@ -363,8 +363,8 @@ def main(argv: list[str]) -> int:
         from stackshot.tools import board_report  # noqa: PLC0415 — only the board-check verb needs it
         return board_report.main(argv[1:])
     if argv[:1] == ["page-agents"]:
-        from stackshot.tools import page_agent_report  # noqa: PLC0415 — only the page-agents verb needs it
-        return page_agent_report.main(argv[1:])
+        from stackshot.audit import page_agents  # noqa: PLC0415 — only the page-agents verb needs it
+        return page_agents.main(argv[1:])
     if argv[:1] == ["registry"]:
         from stackshot.tools import registry_report  # noqa: PLC0415 — only the registry verb needs it
         return registry_report.main(argv[1:])

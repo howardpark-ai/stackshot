@@ -188,9 +188,8 @@ passes("…and that text passes the gate as it is", lambda: _fg._gate_descriptio
 d2, _ = question_svc._question_text("x" * 300, "box", "q-script")
 check("a line over the limit is clipped to it, with an ellipsis", d2.splitlines()[0].endswith(" …") and len(d2.splitlines()[0]) <= 120, d2)
 passes("…and the clipped text passes the gate", lambda: _fg._gate_description(d2))
-writes.QUESTION.on = True
-refused("the gate has no question-route exemption any more: prose is refused while the flag is set", lambda: _fg._gate_description("Plain prose."), "not a `- ` bullet")
-writes.QUESTION.on = False
+with writes.question_write():
+    refused("the gate has no question-route exemption any more: prose is refused while the flag is set", lambda: _fg._gate_description("Plain prose."), "not a `- ` bullet")
 
 # ---- 6b. the bullet marker, and the forms of a link
 passes("a dash followed by two spaces is a bullet", lambda: create("-  two spaces"))

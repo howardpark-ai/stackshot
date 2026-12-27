@@ -194,10 +194,9 @@ for label, val in (("false", False), ("the string true", "true"), ("1", 1), ("ye
     check(f"1 {label} leaves it off (only a TOML true leaves it on)", HI.enabled() is False and tick() == [] and mover_of(1) == "home-peer")
 on()
 check("1 a TOML true switches it on", HI.enabled() is True)
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 check("1 a read-only standby copy hands nothing on", tick() == [] and mover_of(1) == "home-peer" and sent == [])
-_ro.is_read_only = ro
+_ro._reload_for_test(False)
 off()
 def probe_off():
     wipe(); put(1, act=90); panes["home-peer"] = "idle"; off()

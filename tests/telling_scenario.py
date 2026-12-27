@@ -102,13 +102,9 @@ def srv(**kv):                    # what the hooks look up on the server (or on 
     with contextlib.ExitStack() as st:
         for k, v in kv.items(): st.enter_context(patched(_SRV_MOVED[k], **{k: v}))
         yield
-FLAGMOD = server if MAIN else writes           # where the per-write flags live: the server on main (`_TERMINAL_ROW`), service/writes.py here (`TERMINAL_ROW`)
-def flagname(n): return ("_" + n) if MAIN else n
-@contextlib.contextmanager
 def terminal_row(on=True):
-    o = getattr(FLAGMOD, flagname("TERMINAL_ROW")); old = getattr(o, "on", False); o.on = on
-    try: yield
-    finally: o.on = old
+    """The mark of a terminal-prompt row (service/writes.py), on for a case."""
+    return writes.row_write() if on else contextlib.nullcontext()
 
 NOW = time.time()
 EPOCH = re.compile(r"\b\d{10}(?:\.\d+)?\b")
@@ -380,7 +376,7 @@ with terminal_row(False):
 check("4 …and is read when the notice is told: with the row off the same notice is sent", loud[0] == "ok" and loud[2] != [], loud)
 check("4 the telling's own thread-locals are on service/telling.py (the close in flight, the kind the sender gives the gate, what a close mentioned, a write's hand-offs)",
       all(isinstance(getattr(telling, n), __import__("threading").local) for n in ("CLOSE_WAS", "FRONT_HINT", "MENTIONED", "HO_STATE")))
-check("4 the flags the services and gates read are on service/writes.py", all(isinstance(getattr(writes, n), __import__("threading").local) for n in ("SESSION_NEXT", "TERMINAL_ROW", "QUESTION", "REFORMAT")))
+check("4 the marks the services and gates read are on service/writes.py", isinstance(writes.MARKS, __import__("threading").local) and writes.marks() == writes.Marks())
 
 # ---------------------------------------------------------------- 5. hooks
 saved = telling._hooks_

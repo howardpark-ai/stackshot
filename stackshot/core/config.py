@@ -11,6 +11,7 @@ reload unit cover the base too, so an edit of the base alone reloads. Secrets st
 
 The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings of the server, not of one board: they are written once, in the instance config
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
+The tables of BOARD_FILE_ONLY hand out access, so they count in the board's own file alone: one in an included base is dropped, and notes() says so.
 The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
@@ -99,6 +100,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
 )
+BOARD_FILE_ONLY = ("vm_github",)                          # read from the board's own file alone, never from an included base (service/vm_github.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -110,9 +112,11 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
-    its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read."""
+    its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read.
+    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read."""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
+    base_ignored: tuple[str, ...] = ()
 
 
 def _members_file(cfg: dict[str, Any]) -> str | None:
@@ -172,7 +176,10 @@ def _read_file(p: Path) -> dict[str, Any]:
         raise IncludeError(f"{p}: include {bp} is not valid TOML ({e})") from None
     if "include" in base:
         raise IncludeError(f"{p}: include {bp} itself has an include line; only one level is read, so move its keys into the base or the board file")
-    return _merge(base, own)
+    dropped = [t for t in BOARD_FILE_ONLY if base.pop(t, None)]
+    out = Loaded(_merge(base, own))
+    out.base_ignored = tuple(dropped)
+    return out
 
 
 def read(p: Path = PATH) -> Loaded:
@@ -181,7 +188,9 @@ def read(p: Path = PATH) -> Loaded:
     (a ValueError) for a base that is missing, unreadable or no TOML, a value that is no non-empty string, or an `include` inside the base; the key itself is not in the result.
     When `p` is a board of the instance other than the main one, the INSTANCE_TABLES and INSTANCE_KEYS of the result are the instance config's (see Loaded); a board behind a front door
     whose instance config cannot be read raises IncludeError."""
-    out = Loaded(_read_file(p))
+    raw = _read_file(p)
+    out = Loaded(raw)
+    out.base_ignored = getattr(raw, "base_ignored", ())
     door, ip = _members_file(out), _other_instance_file(p)
     if door is None or ip is None:
         return out
@@ -993,6 +1002,44 @@ def _weekday(v: Any, default: int) -> int:
     return n if -1 <= n <= 6 else default
 
 
+def _whole_from_one(v: Any, default: int) -> int:     # unlike _count: a float is cut to a whole number; unlike _want_count: 0 and true are no number
+    if isinstance(v, bool):
+        return default
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 1 else default
+
+
+def _whole_floored(v: Any, default: int) -> int:     # a negative number reads as 0, not as the default
+    if isinstance(v, bool):
+        return default
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _from_zero(v: Any, default: float) -> float:     # a negative number reads as 0; "" is unset
+    try:
+        return max(0.0, default if v is None or v == "" else float(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _texts(v: Any, default: tuple[str, ...]) -> tuple[str, ...]:     # one text or a list of them
+    if v is None:
+        return default
+    if isinstance(v, str):
+        v = [v]
+    return tuple(str(x) for x in v if str(x or "")) if isinstance(v, list) else default
+
+
+def _as_table(v: Any, default: dict[str, Any]) -> dict[str, Any]:
+    return v if isinstance(v, dict) else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1038,12 +1085,39 @@ WAITING_CAP_DAYS = Setting("waiting", "cap_days", 7.0, _days)
 WAITING_CAP_NEEDS_OWNER = Setting("waiting", "cap_needs_owner", True, _cap_switch)
 WAITING_BASIS_WEEKDAY = Setting("waiting", "basis_weekday", 0, _weekday)
 WAITING_DATED_MIN_HOURS = Setting("waiting", "dated_wait_min_hours", 1.0, _days)
+AUTOSPAWN_ENABLED = Setting("autospawn", "enabled", False, _true)
+AUTOSPAWN_IDLE_MINUTES = Setting("autospawn", "idle_minutes", 60.0, _days)       # no real progress for this long
+AUTOSPAWN_BUSY_OVER = Setting("autospawn", "busy_over", 6, _whole_floored)       # the lead holds more than this many STARTED items
+AUTOSPAWN_PER_PROJECT = Setting("autospawn", "per_project", 3, _whole_from_one)  # scoped engineers at once on one project's items (beyond the lead)
+AUTOSPAWN_TOTAL = Setting("autospawn", "total", 9, _whole_from_one)              # scoped engineers at once; three projects can each reach per_project
+AUTOSPAWN_PER_PASS = Setting("autospawn", "per_pass", 2, _whole_from_one)        # requests to sala one pass (one minute) may raise; the rest wait for the next pass
+AUTOSPAWN_SALA = Setting("autospawn", "sala", "", _text)
+AUTOSPAWN_ESCALATE_PROJECT = Setting("autospawn", "escalate_project", "", _text)
+AUTOSPAWN_SALA_TIMEOUT = Setting("autospawn", "sala_timeout", 30.0, _days)       # seconds one `sala op spawn` may take (a longer call is a stuck one)
+JOB_ALERT_PROJECTS: Setting[dict[str, Any]] = Setting("job_alert", "projects", {}, _as_table)
+JOB_ALERT_INTERVALS: Setting[dict[str, Any]] = Setting("job_alert", "intervals", {}, _as_table)
+JOB_ALERT_FALLBACK_PROJECT = Setting("job_alert", "fallback_project", "", _text)
+JOB_ALERT_GRACE_MINUTES = Setting("job_alert", "grace_minutes", 10.0, _from_zero)
+SAID_TRANSCRIPTS = Setting("said", "transcripts", ("~/.claude/projects",), _texts)   # where Claude Code keeps the transcripts on the box
+SAID_INJECTED_MARKER = Setting("said", "injected_marker", "", lambda v, _: str(v or ""))
+SAID_INJECTED_PREFIXES: Setting[tuple[str, ...]] = Setting("said", "injected_prefixes", (), _texts)
+SAID_INJECTED_PHRASES: Setting[tuple[str, ...]] = Setting("said", "injected_phrases", (), _texts)
+TERMINAL_FALLBACK_PROJECT = Setting("terminal", "fallback_project", "", _text)
+CANVAS_IMPORT = Setting("canvas", "import", False, _true)
+CANVAS_WRITE = Setting("canvas", "write", False, _true)
+FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
+STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
+CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
                                       LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS,
                                       ASK_LEAVES, ASK_REFUSE_AFTER, ASK_REFUSE_LINK_PREFIXES, BACKGROUND_AGENT_ENABLED, BACKGROUND_AGENT_MAX_OPEN, BACKGROUND_AGENT_COOLDOWN_MINUTES,
-                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS)
+                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS,
+                                      AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
+                                      AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
+                                      SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
+                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("ladder", "main_hours"), ("ladder", "silence"),
                 ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared
