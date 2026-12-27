@@ -600,7 +600,7 @@ def judge(items: dict[str, dict[str, Any]], picked: list[dict[str, Any]], now: f
         meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
 
         def after_open(x: dict[str, Any]) -> list[str]:
-            return [g for g in _wt.after_of(x.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+            return _wt.open_after(x, items)
         mover = _br.mover_of(it, after_open)
         n_calls += 1
         status, ans, note, _raw = _cc.run_with(prompt(it, sus, mover, now), rubric, lambda t: _cc.parse_object(t, "finding", ("yes", "no")), runner)
@@ -654,7 +654,7 @@ def carried(prev_judged: dict[str, Any], items: dict[str, dict[str, Any]], picke
             meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
 
             def after_open(x: dict[str, Any]) -> list[str]:
-                return [g for g in _wt.after_of(x.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+                return _wt.open_after(x, items)
             mover = _br.mover_of(it, after_open)
             again.append({"id": sid, "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": e["check"], "detail": str(e.get("reason") or ""), "fix": str(e.get("fix") or ""), "source": "model"})
     return keep, again

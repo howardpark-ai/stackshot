@@ -180,7 +180,7 @@ def scan(items: dict[str, dict[str, Any]]) -> dict[str, Any]:
     findings: list[dict[str, str]] = []
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     rules = {r: 0 for r in RULES}
     n_open = n_closed = n_items = 0
     for gid in sorted(items, key=num):

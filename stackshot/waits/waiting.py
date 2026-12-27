@@ -82,6 +82,11 @@ def after_of(m: dict[str, Any]) -> list[str]:
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else []
 
 
+def open_after(item: dict[str, Any], items: dict[str, Any]) -> list[str]:
+    """The ids `item` waits behind (metadata.after) that are open items in `items`."""
+    return [g for g in after_of(item.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+
+
 def wake_epoch(value: Any) -> float | None:
     """A stored wake (YYYY-MM-DD: the start of that day; YYYY-MM-DDTHH:MM: that minute) as an epoch in the instance zone, None when unreadable."""
     m = _WAKE_RE.match(str(value or "").strip())
