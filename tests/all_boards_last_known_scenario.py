@@ -291,6 +291,20 @@ check("sign-out deletes that account's saved rows and leaves the other's", of("b
 restart()
 check("... so none comes back after a restart", kept_word(drawn(read("down", BO))) == [])
 
+# another person's sign-in over a session ends it, so its saved rows go too
+from starlette.responses import Response
+
+
+class Held:
+    headers: dict = {}
+    cookies = {_si._UI_COOKIE: _si._ui_sign(json.dumps({"email": BO}))}
+
+
+members(); restart(); read("ok"); read("ok", BO)
+had = of("bo")
+_si._ui_set_session(Response(), WHO, request=Held())
+check("another person signing in over a session deletes the first one's saved rows", had and of("bo") == [] and of("ada") != [], [f.name for f in kept_files()])
+
 # removal, with no read by the person removed
 for label, left in (("from one board", ("main",)), ("from every board", ())):
     members(); restart(); read("ok"); read("ok", BO)

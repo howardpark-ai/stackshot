@@ -12,6 +12,8 @@ the decision cards, the note box with its Confirm button and Send arrow, the Don
   3. a board that did not answer and has no earlier read is a grey section after the states, with its name and a short reason, no count and no rows.
 A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows, and each of its sub-sections says when they are from (`_last_known`); neither is drawn while that read is only seconds old (`all_boards.Read.quiet`). While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
 
+The page's two stylesheets and its script are the files ui/static/all-boards-header.css, all-boards.css and all-boards.js.
+
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
 
@@ -25,33 +27,17 @@ from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import all_boards as _ab
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
+from stackshot.web.ui import asset
 from stackshot.web.ui import explain as _xp
 from stackshot.web.ui import kit as _kit
 
 
-HEADER_CSS = """
-nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
-nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
-header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
-header.top .hbar:has(.acct-n){padding-right:calc(16px + var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
-header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}nav.bchips .btail{display:flex;align-items:center;gap:8px;max-width:100%}
-"""
-
-_BODY_CSS = """
-section.bsec{margin:0 0 8px}
-section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
-section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
-section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
-section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
-#boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
-"""
+HEADER_CSS = "\n" + asset("all-boards-header.css")
+_BODY_CSS = "\n" + asset("all-boards.css")
 CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render_panel.py page_header)
 
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
-JS = ("<script>(function(){function go(id,e){var s=document.getElementById(id),d=s&&s.querySelector(':scope>details.fold');if(!d)return false;d.open=true;"
-      "if(e)e.preventDefault();s.scrollIntoView({block:'start'});if(history.replaceState)history.replaceState(null,'','#'+id);return true}"
-      "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('nav.hcards a[href^=\"#\"]');if(a)go(a.getAttribute('href').slice(1),e)});"
-      "if(location.hash)go(location.hash.slice(1),null)})();</script>")
+JS = "<script>" + asset("all-boards.js").removesuffix("\n") + "</script>"
 
 _ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
 _KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
