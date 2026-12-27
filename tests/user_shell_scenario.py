@@ -604,7 +604,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     got = logged(lambda: refused(shell=mine))
     check("a terminal socket opened: one line with the account and the board", got == [("shell_socket", "ok", "", BEA, BEA, BOARD_NAME)], got)
     for label, kw, line in (("no session", {}, ("no_session", BEA, "")), ("another person's session", {"shell": theirs}, ("not_theirs", BEA, CAL)), ("another origin", {"shell": mine, "origin": CAL_AT}, ("cross_origin", BEA, ""))):
-        got = logged(lambda: refused(**kw))
+        got = logged(lambda kw=kw: refused(**kw))
         check(f"a socket refused for {label}: one line that says so", got == [("shell_socket", "refused", *line, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records()
     _, _, ticket = handover(BEA)
