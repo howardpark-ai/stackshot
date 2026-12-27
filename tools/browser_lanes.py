@@ -36,6 +36,7 @@ CHECKS = (
     ("font_slices_check", "font_slices", 15, None),                                     # the code font's slices (fonts/README.md)
     ("release_stage_check", "release_stage", 15, ("RELEASE_STAGE_SHOTS", "release-stage")),   # the stage on a Queued for release row
     ("runners_hold_check", "account_pages", 15, None),                                  # the runners page while GitHub reads are held
+    ("runners_graph_check", "account_pages", 15, ("RUNNERS_GRAPH_SHOTS", "runners-graph")),   # one read for the route line and table; the decision cards' graphs
     ("invite_expiry_check", "invite_expiry", 15, ("INVITE_EXPIRY_SHOTS", "invite-expiry")),   # the sign-in refusal of an expired invitation
     ("memo_box_attach_check", "memo_box_attach", 15, None),                             # the files of a note in a note box
     ("member_pages_check", "member_pages", 15, ("MEMBER_PAGES_SHOTS", "member-pages")),       # home, Closed, a refusal and the left menu as a member of another board

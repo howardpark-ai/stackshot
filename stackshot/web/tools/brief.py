@@ -152,7 +152,7 @@ def _stackshot_brief_body() -> str:
     md = _cfg.path("paths", "markdown")
     head = ""
     if md.exists():
-        text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who))      # the web's board.md for the same person
+        text = _admin.board_md_for(md.read_text(encoding="utf-8"), _admin.is_admin_caller(who), _admin.is_machine_admin_caller(who))      # the web's board.md for the same person
         j = text.find("\n## Your move")          # the head: counts, Machines, Anchor hub, the Task board index; the items follow in full
         head = text[:j].rstrip() if j > 0 else text[:8000]
         # board.md links an item to its card on the same page ([board#N](#task-g-7)), an anchor that spells the store id and

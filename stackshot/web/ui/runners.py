@@ -15,7 +15,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.service import decision_figure as _figure
-from stackshot.service.decision_time import PAGE_HOURS
+from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
@@ -187,7 +187,7 @@ def _when(t: float, now: float) -> str:
 
 
 def route_html(snap: dict[str, Any], now: float) -> str:
-    """One line per repo that [runners] route_var is read for: where its heavy jobs run now (local or GitHub-hosted, with the variable's labels) and when the variable last changed. The first
+    """One line per repo that [runners] route_var is read for: where its heavy jobs run now (local or GitHub-hosted, with the variable's labels), when the variable last changed and when it was read. The first
     line carries the "?" that says what the variable is. A variable that could not be read is the error line above, not a line here."""
     out = []
     for repo, r in (snap.get("route") or {}).items():
@@ -195,6 +195,8 @@ def route_html(snap: dict[str, Any], now: float) -> str:
             continue
         where = _i18n.t("runners.route.local" if r["local"] else "runners.route.hosted")
         at = " · " + _i18n.t("runners.route.changed", at=_when(r["changed"], now)) if r.get("changed") else ""
+        if r.get("read"):
+            at += " · " + _i18n.t("runners.vars.read_at", at=_when(r["read"], now))
         tip = _xp.explain("runners-route", _i18n.t("runners.route.about", var=r["var"]), _i18n.t("runners.route.what")) if not out else ""
         out.append(f'<p class="rroute {"loc" if r["local"] else "host"}"><span>{_e(_i18n.t("runners.route.line", repo=repo, where=where))} <span class="rlab">({_e(", ".join(r["value"]))})</span>{_e(at)}</span>{tip}</p>')
     return "".join(out)
@@ -210,7 +212,7 @@ def _kst(t: float) -> str:
     return f"{d.strftime('%a %b')} {day}{suf} {d.strftime('%H:%M')} KST"
 
 
-def vars_html(snap: dict[str, Any]) -> str:
+def vars_html(snap: dict[str, Any], now: float) -> str:
     """The router's four variables per repo, read live (runners.py vars_live): the value and when it was set, "not set" for one that does not exist, the error class for a read that failed.
     A phone stacks each repo's cells under its name (_CSS), where `data-var` names each one in place of the column head."""
     live = snap.get("vars") or {}
@@ -230,7 +232,9 @@ def vars_html(snap: dict[str, Any]) -> str:
             else:
                 when = _i18n.t("runners.vars.set_at", at=_kst(a["changed"])) if a.get("changed") else ""
                 cells.append(f'<td {var}><span class="rlab">{_e(a.get("value") or "")}</span><br><span class="sub">{_e(when)}</span></td>')
-        body.append(f'<tr><th scope="row">{_e(repo)}</th>{"".join(cells)}</tr>')
+        reads = [a["read"] for n in names if (a := row.get(n) or {}).get("read")]
+        read = f'<br><span class="sub">{_e(_i18n.t("runners.vars.read_at", at=_when(min(reads), now)))}</span>' if reads else ""      # the oldest of the row: a kept answer is older than its neighbours
+        body.append(f'<tr><th scope="row">{_e(repo)}{read}</th>{"".join(cells)}</tr>')
     cols = "".join(f'<th scope="col">{_e(n)}</th>' for n in names)
     return (f'<h2>{_e(_i18n.t("runners.vars.heading"))}</h2>'
             f'<table class="rrec rvars"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.vars.col.repo"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>')
@@ -283,6 +287,46 @@ def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
             + f'<table class="rrec"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.recent.col.where"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>' + note)
 
 
+GRAPH_FEW = 3          # a day with fewer items than this is a hollow dot: its median says little
+GRAPH_CLIP = 3         # the graph's top is at most this many times the middle day's median; a day above it is drawn at the top edge
+
+
+def graph_top(series: dict[str, Any]) -> float:
+    """The top of the y axis, one for every card so their heights compare: the highest daily median, or GRAPH_CLIP times the middle one when that is lower (one bad day then does not flatten the rest)."""
+    xs = [d["median"] for s in series.values() for d in s["days"] if d["n"]]
+    return max(1.0, min(max(xs), GRAPH_CLIP * quantile(xs, 0.5))) if xs else 1.0
+
+
+def _graph(days: list[dict[str, Any]], top: float) -> str:
+    """The daily median, one column per day: a line between neighbouring days that have items (a day without any is a gap), a dot per day, and the day's exact figures on hover or tap (`title`)."""
+    path, pen, cols = [], False, []
+    for i, d in enumerate(days):
+        date = f'{int(d["date"][5:7])}/{int(d["date"][8:])}'
+        if not d["n"]:
+            pen = False
+            tip = _i18n.t("runners.decision.day_none", date=date)
+            dot = ""
+        else:
+            y = min(d["median"] / top, 1.0) * 100
+            path.append(f'{"L" if pen else "M"}{i * 10 + 5} {100 - y:.1f}')
+            pen = True
+            tip = _i18n.t("runners.decision.day_one" if d["n"] == 1 else "runners.decision.day_many", date=date, median=duration(d["median"]), n=d["n"])
+            cls = " ".join(c for c, on in (("few", d["n"] < GRAPH_FEW), ("clip", d["median"] > top)) if on)
+            dot = f'<i class="{cls}" style="bottom:{y:.1f}%"></i>'
+        cols.append(f'<div role="img" aria-label="{_e(tip)}" title="{_e(tip)}">{dot}</div>')
+    ends = [f'{int(d["date"][5:7])}/{int(d["date"][8:])}' for d in (days[0], days[-1])]
+    return (f'<div class="dg"><div class="dgx"><i>{_e(ends[0])}</i><i>{_e(_i18n.t("runners.decision.graph_top", top=duration(top)))}</i><i>{_e(ends[1])}</i></div>'
+            f'<div class="dgp"><svg viewBox="0 0 {len(days) * 10} 100" preserveAspectRatio="none" aria-hidden="true"><path d="{"".join(path)}"/></svg><div class="dgc">{"".join(cols)}</div></div></div>')
+
+
+def _versus(median: float | None, week: float | None) -> str:
+    """Whether the card's figure is higher or lower than the median of the last 7 days, as the two read on the page; "" with either missing."""
+    if median is None or week is None:
+        return ""
+    way = "same" if duration(median) == duration(week) else "higher" if median > week else "lower"
+    return f'<em class="dvs {way}">{_e(_i18n.t("runners.decision." + way, median=duration(week)))}</em>'
+
+
 def figure_html(viewer: str, now: float) -> str:
     """The decision-to-live cards at the top of the page, one per repository, from the record the server last counted (service/decision_figure.py), over the boards `viewer` (their sign-in
     address) is a member of; nothing is counted here. "" when the server counts none, or the viewer is on none of the counted boards."""
@@ -295,7 +339,7 @@ def figure_html(viewer: str, now: float) -> str:
         if d is None:
             return ""
     title = _i18n.t("runners.decision.heading_hours", hours=PAGE_HOURS)
-    tip = _xp.explain("runners-decision", _i18n.t("runners.decision.about_hours", hours=PAGE_HOURS), title)
+    tip = _xp.explain("runners-decision", _i18n.t("runners.decision.about_hours", hours=PAGE_HOURS) + " " + _i18n.t("runners.decision.about_graph"), title)
     head = _xp.head(f'<h2>{_e(title)}</h2>', tip)
     if d is None:
         return head + f'<p class="sub" role="status">{_e(_i18n.t("runners.decision.counting"))}</p>'
@@ -303,10 +347,12 @@ def figure_html(viewer: str, now: float) -> str:
         when = dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")
         head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=when))}</p>'
     cards = []
+    top = graph_top(d["series"])
     for r in d["repos"]:
         second = _i18n.t("runners.decision.p90_one", p90=r["p90_text"], n=r["n"]) if r["n"] == 1 else _i18n.t("runners.decision.p90_many", p90=r["p90_text"], n=r["n"])
-        figures = f'<b>{_e(r["median_text"])}</b><span>{_e(second)}</span>' if r["n"] else f'<span>{_e(_i18n.t("runners.decision.card_none", hours=PAGE_HOURS))}</span>'
-        cards.append(f'<div class="rcard"><span>{_e(_i18n.t("runners.decision.card_hours", repo=r["name"], hours=PAGE_HOURS))}</span>{figures}</div>')
+        series = d["series"][r["repo"]]
+        figures = f'<div class="dnum"><b>{_e(r["median_text"])}</b>{_versus(r["median"], series["week"])}</div><span>{_e(second)}</span>' if r["n"] else f'<span>{_e(_i18n.t("runners.decision.card_none", hours=PAGE_HOURS))}</span>'
+        cards.append(f'<div class="rcard"><span>{_e(_i18n.t("runners.decision.card_hours", repo=r["name"], hours=PAGE_HOURS))}</span>{figures}{_graph(series["days"], top)}</div>')
     empty = "runners.decision.unreadable" if d["left_out"] or d["unread"] else "runners.decision.none_hours"
     out = [head, f'<div class="dcards">{"".join(cards)}</div>' if cards else f'<p class="sub">{_e(_i18n.t(empty, hours=PAGE_HOURS))}</p>']
     if d["unrecorded"]:
@@ -350,7 +396,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
         out.append(f'<p class="rerr" role="alert">{said if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=said)}</p>')
     out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
-    out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap, now))
+    out.append(route_html(snap, now) + vars_html(snap, now) + recent_html(snap, now))
     failed = snap.get("failed") or []
     body = []
     for b in boxes:
@@ -407,6 +453,14 @@ _CSS = """
 .rcard b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.rcard span{font-size:12px;color:var(--mut);margin-top:2px}
 .rcard.zero b{color:var(--mut)}.rcard.run b{color:var(--run)}.rcard.idle b{color:var(--ok)}.rcard.off b{color:var(--warn)}.rcard.bad{border-color:var(--p1)}.rcard.bad b,.rcard.bad span{color:var(--p1)}
 .dcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 8px}.dcards .rcard b{font-size:32px;margin-top:4px}.dcards span{overflow-wrap:anywhere}
+.dnum{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}.dvs{font-size:12px;font-style:normal;color:var(--mut)}.dvs.higher{color:var(--warn);font-weight:600}.dvs.lower{color:var(--ok);font-weight:600}
+.dg{margin-top:8px}.dgx{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}.dgx i{font-style:normal}
+.dgp{position:relative;height:56px;margin:5px 0 4px;border-bottom:1px solid var(--line);border-top:1px dashed var(--line)}
+.dgp svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.dgp path{fill:none;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.dgc{position:absolute;inset:0;display:flex}.dgc>div{position:relative;flex:1;min-width:0}
+.dgc i{position:absolute;left:50%;width:7px;height:7px;box-sizing:border-box;border:1.5px solid var(--acc);border-radius:50%;background:var(--acc);transform:translate(-50%,50%)}
+.dgc i.few{background:var(--card)}.dgc i.clip{width:9px;height:9px;border-radius:0;background:var(--acc);clip-path:polygon(50% 0,100% 100%,0 100%)}
+@media(max-width:600px){.dcards{grid-template-columns:minmax(0,1fr)}}
 .dref{display:flex;align-items:flex-start;gap:4px;margin:0 0 8px;overflow-wrap:anywhere}.dref p{margin:0}p.dref{display:block}
 .rtab{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 12px;font-size:14px}.rtab th,.rtab td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
 .rtab thead th{background:var(--card);font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-weight:600}.rtab col.m{width:168px}
