@@ -18,6 +18,7 @@ from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?"
 ASK_MAX = 240
 ASK_RE = re.compile(r"Decide: (?P<decide>\S.*?) · Recommend: (?P<recommend>\S.*?) · Stakes: (?P<stakes>\S.*?) · By: (?P<by>\S.*)")
 ASK_FORM = "Decide: … · Recommend: … · Stakes: … · By: …"
+_ASK_NONE = ("none", "clear", "-")      # the words that clear an ask
 def parse_ask(text):
     """An ask line → {"decide", "recommend", "stakes", "by"}; None when it is misshaped (a part missing or out of order, a
     separator other than " · "), longer than ASK_MAX characters, or holds a line break. Surrounding spaces are not counted."""

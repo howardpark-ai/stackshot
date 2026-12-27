@@ -11,7 +11,7 @@ import _parts
 def part_create():
     """Scenario test for creating an item (stackshot/service/create.py, `create_item` with its `Hooks`, and the request map) — a scratch store, fake hooks, no server, no port, no network.
 
-The create runs the write gates (service/gates.py: this suite replaces each there with a recorder) and the checks and notices that are still server.py's through `Hooks`, takes the item's id, saves it through the write path and tells the sessions it names, in an order that is part of what
+The create runs the write gates (service/gates.py) and the checks and notices of service/ and below (this suite replaces each on its module with a recorder) and what sits in web/ through `Hooks`, takes the item's id, saves it through the write path and tells the sessions it names, in an order that is part of what
 a create means. This suite installs hooks that record each call and return what a gate that lets the write through returns, wraps the save in a recorder (which calls the real one) and holds:
 
   1  order          the whole sequence of a session's create, from the subject gate to the reply's last note; a create from a script (`by`) leaves out the checks of a session's own write
@@ -97,6 +97,13 @@ a create means. This suite installs hooks that record each call and return what 
              "gate_open_question": (_dg, "_gate_open_question"), "gate_recommend_stance": (_dg, "_gate_recommend_stance"), "gate_mockup": (_dg, "_gate_mockup"),
              "gate_own_action": (_dg, "_gate_own_action"), "options_note": (_dg, "_options_note"), "actor_note": (_dg, "_actor_note"),
              "similar_note": (create, "similar_note")}
+    # nor are the helpers that sit in service/ or waits/: the create calls each on its owner, so the same recorder goes there
+    from stackshot.service import asks, contacts, item_read, mover_steps, owner_words, wait_fixes, wait_gates
+    from stackshot.waits import wakes
+    for _m, _ns in ((item_read, ("after_open", "model_guards_on")), (wait_gates, ("anchor_wait_gate", "evwait_gate", "gate_options", "machine_note")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")),
+                    (contacts, ("contact_default",)), (wait_fixes, ("fallback_wait_date", "record_fixes", "wait_alias_gate")), (mover_steps, ("owner_then_default", "then_stands")), (owner_words, ("said_note",))):
+        MOVED.update({n: (_m, "_" + n) for n in _ns})
+    MOVED.update({n: (wakes, n) for n in ("parse_wake", "wake_at")})
     REAL_MOVED = {n: getattr(m, a) for n, (m, a) in MOVED.items()}
     for _n, (_m, _a) in MOVED.items(): setattr(_m, _a, hook(_n))
     # the telling is service/telling.py's, not a hook either: the create calls each notice on that module, so this suite replaces the five it calls there with the same recorder
@@ -106,7 +113,6 @@ a create means. This suite installs hooks that record each call and return what 
         kw = {}
         for f in dataclasses.fields(create.Hooks):
             if f.name in FLAGS: kw[f.name] = flag(f.name)
-            elif f.name == "ask_none": kw[f.name] = ("none", "clear", "-")
             else: kw[f.name] = hook(f.name)
         kw.update(over)
         return create.Hooks(**kw)
@@ -239,7 +245,9 @@ a create means. This suite installs hooks that record each call and return what 
         d = dt.datetime.fromisoformat(v if "T" in v else v + "T09:00")
         return d.replace(tzinfo=_pages.zone_now().tzinfo)
     RET["parse_wake"] = None
-    create.install(make_hooks(parse_wake=lambda v: (LOG.append(("parse_wake", (v,), {})), parse_wake(v))[1], wake_at=lambda v: (LOG.append(("wake_at", (v,), {})), wake_at(v))[1]))
+    real_wakes = wakes.parse_wake, wakes.wake_at
+    wakes.parse_wake = lambda v: (LOG.append(("parse_wake", (v,), {})), parse_wake(v))[1]
+    wakes.wake_at = lambda v: (LOG.append(("wake_at", (v,), {})), wake_at(v))[1]
     past = "2000-01-01"
     try: mk(until=past); up = None
     except ToolError as e: up = str(e)
@@ -250,7 +258,7 @@ a create means. This suite installs hooks that record each call and return what 
     far = (dt.date.today() + dt.timedelta(days=3)).isoformat()
     gid_u, _ = mk(until=far, wait_kind="")
     check("3 an until in the future is passed to the model's arguments as given and judged against the cap", called("gate_cap") and called("gate_model_args")[0][0][0]["until"] == far, (called("gate_cap"), called("gate_model_args")))
-    create.install(make_hooks())
+    wakes.parse_wake, wakes.wake_at = real_wakes
     # the writer is `by or owner`, and the writer charge is made without `loose` (the page debt of a create is the strict one)
     RET["pilot_charge"] = ("stew-session", "name"); RET["writer_owes"] = True; RET["writer_charge"] = "\n(charged)"
     RET["gate_model_args"] = ({"mover": "wr3-back"}, {})
@@ -386,7 +394,7 @@ a create means. This suite installs hooks that record each call and return what 
     try: create.Hooks(**{f.name: None for f in dataclasses.fields(create.Hooks)[:-1]}); short = None
     except TypeError as e: short = str(e)
     check("7 a hook table with a hook missing cannot be built", short is not None, short)
-    check("7 the table holds the one constant, and neither a flag (service/writes.py's) nor a notice (service/telling.py's)", {"ask_none"} <= {f.name for f in dataclasses.fields(create.Hooks)} and not ({"session_next", "question", "terminal_row"} | set(REAL_TELLING)) & {f.name for f in dataclasses.fields(create.Hooks)}, None)
+    check("7 the table holds neither a flag (service/writes.py's) nor a notice (service/telling.py's)", not (({"session_next", "question", "terminal_row"} | set(REAL_TELLING)) & {f.name for f in dataclasses.fields(create.Hooks)}), sorted(f.name for f in dataclasses.fields(create.Hooks)))
 
     # ---------------------------------------------------------------- 8. the table the server builds
     # The server's own table, not this suite's: a hook is looked up when it is called, so a suite that replaces the owner's function after the install still reaches the create.
@@ -409,7 +417,7 @@ a create means. This suite installs hooks that record each call and return what 
     except ToolError as e: via_gate = str(e)
     finally: _fg.subject_faults = real_gate
     n_mv = len(MOVED)
-    check("8 the field and decision rules are model/'s, called on their modules at each call (a suite's patch of the owner reaches the create), and none is a hook", via_gate == "<patched gate>" and not ({f.name for f in dataclasses.fields(create.Hooks)} & set(MOVED)) and n_mv >= 15, sorted(MOVED))
+    check("8 the field and decision rules and the helpers below web/ are called on their modules at each call (a suite's patch of the owner reaches the create), and none is a hook", via_gate == "<patched gate>" and not ({f.name for f in dataclasses.fields(create.Hooks)} & set(MOVED)) and n_mv >= 15, sorted(MOVED))
 
     writes.save = real_save
     print(f"create scenario: {len(ran) - len(fails)}/{len(ran)} checks")

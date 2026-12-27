@@ -21,6 +21,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.waits import waiting as _wt
 from stackshot.model import queued as _queued
 from stackshot.model import holders as _holders
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.waits import handoff as _ho
 from stackshot.waits import wait_end as _wait_end
 from stackshot.service import runner as _runner
@@ -53,7 +54,7 @@ from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _ASK_NONE, _CLOSE_REFUSAL, _MODEL_PAGE
+from stackshot.web.tools.text import _CLOSE_REFUSAL, _MODEL_PAGE
 from stackshot.web.tools import rules as _rules_tool
 from stackshot.core.instance import NAME
 from stackshot.service import writes as _writes
@@ -435,7 +436,6 @@ def install_late() -> None:
         answers_of=lambda *a, **k: _rmod.answers_of(*a, **k),
         ask_form=lambda: _rmod.ASK_FORM,
         ask_max=lambda: _rmod.ASK_MAX,
-        ask_none=lambda: _wttext._ASK_NONE,
         audit_mod=lambda name: importlib.import_module(f"stackshot.audit.{name}"),
         gmail_terms=lambda: _wttext._GMAIL_TERMS,
         msg_max=lambda: _wttext.MSG_MAX,
@@ -457,38 +457,17 @@ def install_late() -> None:
         zone=lambda: _wttext.ZONE,
     ))
 
-    # What a create still reaches on this module (service/create.py runs the create in its order): the gates and notices the update tool, the close and the telling share, the three thread-local flags
-    # and two constants. A hook leaves this table when the area that holds it moves under service/.
+    # What a create reaches above the service layer (service/create.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the session id of a name and the publish.
     _create_svc.install(_create_svc.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        anchor_wait_gate=_late_in(_wait_gates, "_anchor_wait_gate"),
-        ask_owed=_late_in(_asks, "_ask_owed"),
-        contact_default=_late_in(_contacts, "_contact_default"),
-        evwait_gate=_late_in(_wait_gates, "_evwait_gate"),
-        fallback_wait_date=_late_in(_wait_fixes, "_fallback_wait_date"),
         fmt=_late_in(_tool_get, "_fmt"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
-        gate_ask=_late_in(_asks, "_gate_ask"),
-        gate_options=_late_in(_wait_gates, "_gate_options"),
-        lift_ask=_late_in(_asks, "_lift_ask"),
-        machine_note=_late_in(_wait_gates, "_machine_note"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
-        model_guards_on=_late_in(_item_read, "_model_guards_on"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
-        next_put=_late_in(_asks, "_next_put"),
         owed_mark=_late_in(_pdebts, "_owed_mark"),
-        owner_then_default=_late_in(_mover_steps, "_owner_then_default"),
-        then_stands=_late_in(_mover_steps, "_then_stands"),
-        parse_wake=lambda *a, **k: _wakes.parse_wake(*a, **k),
         publish=_late_in(_pubmod, "_publish"),
-        record_fixes=_late_in(_wait_fixes, "_record_fixes"),
         owing_note=_late_in(_pdebts, "_owing_note"),
-        said_note=_late_in(_owner_words, "_said_note"),
         session_id=_late_in(_pdebts, "_session_id"),
-        wait_alias_gate=_late_in(_wait_fixes, "_wait_alias_gate"),
-        wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
         writer_owes=_late_in(_pdebts, "_writer_owes"),
-        ask_none=_ASK_NONE,
     ))
 
     # What the write gates still reach on this module (service/gates.py holds them): the helpers of the areas still here (the hand-off machinery, the roster and the contact lookups, the effective state, the wake parser,

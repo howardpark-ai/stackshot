@@ -4,8 +4,8 @@ An event wait (wait_kind=event: a pull request merged or released, a machine onl
 already happened is refused (`_evwait_gate`, with the facts it reads before the item lock in `_evwait_preread` and the machine of a box_online wait in `_evw_box_spec`). An anchor wait is refused unless its anchor is on
 the project's list (`_anchor_wait_gate`); `_watch_anchor_seen` says what the anchors receiver already recorded on it, and `_machine_note` says which offline machine an open step names that nothing watches. `_watch_on_write` is what an
 update owes the watchers on the metadata it leaves, `_watch_answer` applies the owner's pick on a watcher's ask, and `_watch_close` is the server's own close of a wait he drops. The options of a decision are gated by
-`_gate_options` (the shape of options=[...]; the other decision gates are model/decision_gates.py's). The front-step rule's two writes (`_front_step_mark`, the clock; `_front_step_move`, the reword) and the delivery
-the ten-minute filing and dates passes send their messages through (`_filing_deliver`) are written here as the server's own bookkeeping; the passes that call them are still the surface's.
+`_gate_options` (the shape of options=[...]; the other decision gates are model/decision_gates.py's). The front-step rule's two writes (`_front_step_mark`, the clock; `_front_step_move`, the reword) are written here
+as the server's own bookkeeping; the passes that call them are in service/audit_ticks.py.
 
 A service module: it reads the store and the registry and writes an item only through `writes.save`, under the item lock. The page's words for a time and its time zone, the ask words, the link-free form of an id and the
 anchor texts are the surface's, reached through service/save_hooks.py, which also hands out the audit modules when a hook runs (audit/ sits outside the layers). A suite that replaces one of these sets it on this module
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import re
 import sys
 import time
@@ -44,6 +43,7 @@ from stackshot.model import steps as _steps
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_kinds
 from stackshot.core import members as _members
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.decision_gates import _MOCKUP_ASK, _OPT_FORM
 from stackshot.model.decision_gates import long_link_hit as _dg_long_link_hit, long_link_refusal as _dg_long_link_refusal
@@ -52,7 +52,6 @@ from stackshot.router import routing as _routing
 from stackshot.service import checks as _checks
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import member_scope as _scope
-from stackshot.service import messaging as _messaging
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
@@ -110,7 +109,7 @@ def _gate_options(options: Any, links: bool = True) -> list[dict[str, Any]] | No
         return None
     if isinstance(options, str):
         t = options.strip()
-        if t.lower() in _hooks().ask_none() or not t:
+        if t.lower() in _ASK_NONE or not t:
             return []
         try:
             options = json.loads(t)
@@ -567,12 +566,3 @@ def _front_step_move(gid: str, h: str, opener: str, mover: str, hours: float, no
                     f"\"{_clip_line(_steps.strip_opener(_steps.first_line(first)), 70)}\"")
         _writes.save(gid, item, note="front step moved to the mover")
         return {"moved": True, "why": "", "line": _steps.first_line(new_text)}
-
-
-def _filing_deliver(to: str, text: str, fyi: bool = False) -> "tuple[bool, str]":
-    """The ten-minute passes' message (filing and dates), sent from inside the server as a script's message to a session (the same function the `message` route calls); a refusal is a failed delivery, as the route's 400 is."""
-    _ar = _hooks().audit_mod("audit_run")
-    try:
-        return True, _messaging._message(to, text, _ar.SENDER, "server", os.uname().nodename, fyi)
-    except ToolError as e:
-        return False, str(e)

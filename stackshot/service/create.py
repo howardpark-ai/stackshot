@@ -8,10 +8,10 @@ sessions the item names, publishes, and builds the reply. The order of those ste
 The request map (`requests.json`: a request id and the item it filed) is this module's: a retry with the same request id returns the item the first call made (`_requests`, `_remember_request`).
 
 The write gates a create runs are service/gates.py's (`_gates.gate_*`, in the order they ran in server.py), the field and decision rules model/'s (`field_gates.py`, `decision_gates.py`, the similar-items rule `similar.py`), each called on its
-module. The notices a create runs and the helpers of the areas that still sit in server.py are reached through `Hooks`, which web/wiring.py fills once with `install` (web/server.py calls it at its import) (this module cannot import server.py: the surface sits above it), and each of them leaves
-`Hooks` when its area moves under service/. A hook is looked up on its owner module (by web/wiring.py) when a create runs, so a suite that replaces one there still reaches the create; a suite that replaces a gate or a rule patches it on its owner. Three thread-local flags of server.py are read by a create and also by the gates, the update tool and the telling, so they
-stay thread-locals there until those areas move and a create reads them through `Hooks`: `session_next` (the create or update tool's own call, set by `session_write`), `question` (a script's
-question: set by the question, terminal-prompt and watcher routes around their create) and `terminal_row` (the terminal prompt's and the job-gap routes' row).
+module. The notices and helpers of the areas in service/ are called on their modules too. Only what sits in web/ (the item's text and the reply's notes, the page debt, the session id of a name, the publish) is reached through `Hooks`, which web/wiring.py fills once with `install`
+(web/server.py calls it at its import) (this module cannot import web/: the surface sits above it). A hook is looked up on its owner module (by web/wiring.py) when a create runs, so a suite that replaces one there still reaches the create; a suite that replaces a gate, a rule or a helper patches it on its owner.
+Three per-write marks of service/writes.py are read by a create: `session_next` (the create or update tool's own call, set by `session_write`), `question` (a script's question: set by the question,
+terminal-prompt and watcher routes around their create) and `terminal_row` (the terminal prompt's and the job-gap routes' row).
 
 Imports point down only: this module imports the domain and core and the store's readers beside it (service/store.py), never web/."""
 from __future__ import annotations
@@ -35,6 +35,7 @@ from stackshot.core import members as _members
 from stackshot.core.store import _item_files, _next_id
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
 from stackshot.model import item_project as _iproj
@@ -67,6 +68,13 @@ from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
+from stackshot.service import asks as _asks
+from stackshot.service import contacts as _contacts
+from stackshot.service import mover_steps as _mover_steps
+from stackshot.service import owner_words as _owner_words
+from stackshot.service import wait_fixes as _wait_fixes
+from stackshot.service import wait_gates as _wait_gates
+from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.store import _load, _path, _shown_ids
 from stackshot.waits import stall as _stall
@@ -134,44 +142,24 @@ def similar_note(gid: str, subject: str, project: str, description: str = "") ->
 
 @dataclass(frozen=True)
 class Hooks:
-    """What a create still reaches in server.py (the notices and helpers it shares with the update tool, the close and the telling, the thread-local flags, a constant), in the names
-    they have there without the leading underscore; web/wiring.py builds one and gives it to `install`. A gate raises `ToolError` itself; a flag is a function that reads the thread-local."""
-    after_open: Callable[..., Any]
-    anchor_wait_gate: Callable[..., Any]
-    ask_owed: Callable[..., Any]
-    contact_default: Callable[..., Any]
-    evwait_gate: Callable[..., Any]
-    fallback_wait_date: Callable[..., Any]
+    """What a create reaches in web/, which this module cannot import: the reply's text of the item and its notes, the page debt, the session id of a name and the publish, in the names they have there without
+    the leading underscore; web/wiring.py builds one and gives it to `install`. What sits in service/ or below is imported and called."""
     fmt: Callable[..., Any]
     form_notes: Callable[..., Any]
-    gate_ask: Callable[..., Any]
-    gate_options: Callable[..., Any]
-    lift_ask: Callable[..., Any]
-    machine_note: Callable[..., Any]
     pr_anchor_note: Callable[..., Any]
-    model_guards_on: Callable[..., Any]
     nag: Callable[..., Any]
-    next_put: Callable[..., Any]
     owed_mark: Callable[..., Any]
-    owner_then_default: Callable[..., Any]
-    then_stands: Callable[..., Any]
-    parse_wake: Callable[..., Any]
     publish: Callable[..., Any]
-    record_fixes: Callable[..., Any]
     owing_note: Callable[..., Any]
-    said_note: Callable[..., Any]
     session_id: Callable[..., Any]
-    wait_alias_gate: Callable[..., Any]
-    wake_at: Callable[..., Any]
     writer_owes: Callable[..., Any]
-    ask_none: tuple[str, ...]             # the words that mean no ask, no observers, no check (server._ASK_NONE)
 
 
 _hooks_: Hooks | None = None
 
 
 def install(hooks: Hooks) -> None:
-    """Give the create the gates and notices that are still server.py's (once, at its import)."""
+    """Give the create what it reaches in web/ (once, at the server's import)."""
     global _hooks_
     _hooks_ = hooks
 
@@ -249,13 +237,13 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
             fc.add(f_, text=True)
     if next.strip() and _writes.session_next():
         next = _fg.fix_long_owner_lines(next, set())       # a line of his that runs long with several actions: one line per action (the reply says so)
-    for f_ in _fg.next_faults(next, has_ask=bool(ask.strip()) and ask.strip().lower() not in h.ask_none, session=_writes.session_next()):
+    for f_ in _fg.next_faults(next, has_ask=bool(ask.strip()) and ask.strip().lower() not in _ASK_NONE, session=_writes.session_next()):
         fc.add(f_, text=True)
-    ask = "" if ask.strip().lower() in h.ask_none else ask
+    ask = "" if ask.strip().lower() in _ASK_NONE else ask
     ask_bad = False
     if ask:
         ask_sent, n_ask = ask, fc.count
-        ask = fc.call_text(h.gate_ask, ask, links=not _writes.question(), default="")      # a script's question links what it links: a script cannot make a decision page
+        ask = fc.call_text(_asks._gate_ask, ask, links=not _writes.question(), default="")      # a script's question links what it links: a script cannot make a decision page
         ask_bad = fc.count > n_ask
         if ask_bad:
             ask = ask_sent.strip()      # an ask that is not in the form is words, not state: the checks of the decision below read it as sent (they read a misshaped ask up to its first " · ") and its fault is listed with theirs
@@ -264,30 +252,30 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     for f_ in _fg.bare_board_id_faults({"subject": subject, "description": description, "next": next, "ask": ask, "goal": call.goal, "brief": call.brief, "wait_event": call.wait_event, "happened": call.happened, "wait_reason": call.wait_reason}, session=_writes.session_next()):
         fc.add(f_, text=True)      # the old single-board id form does not say which board: a session writes `<board name>#N`
     n_opts = fc.count
-    opts = fc.call_text(h.gate_options, call.options, links=not _writes.question())
+    opts = fc.call_text(_wait_gates._gate_options, call.options, links=not _writes.question())
     opts_bad = fc.count > n_opts      # the options are refused and not stored here: the checks that read them (alternatives, an open question, the Recommend part) are named as not made, never kept as the same mistake again
     _row_text.check({"description": description, "ask": ask, "options": opts, "next": next})      # the words the card draws: kept as written; where the card repairs them the reply says so
-    needs_l = fc.call(_gates.gate_needs, call.needs, call.project, owner, default=[]) if (call.needs if isinstance(call.needs, list) else call.needs.strip()) and str(call.needs).strip().lower() not in h.ask_none else []
-    if call.agent.strip() and call.agent.strip().lower() not in h.ask_none:    # the older form writes the session into needs
+    needs_l = fc.call(_gates.gate_needs, call.needs, call.project, owner, default=[]) if (call.needs if isinstance(call.needs, list) else call.needs.strip()) and str(call.needs).strip().lower() not in _ASK_NONE else []
+    if call.agent.strip() and call.agent.strip().lower() not in _ASK_NONE:    # the older form writes the session into needs
         if (got_agent := fc.call(_gates.gate_needs_session, call.agent, call.project, owner, "", owner, _gates.lazy_said(call.said, owner), "create")) is not None:      # `by` the creator: a live front agent of the project handing the item to a sibling on his words in `said` (as update does)
             needs_l = _canon_needs([*_needs_kinds({"needs": needs_l}), got_agent], _anc.names())
-    obs = fc.call(_gates.gate_observers, call.observers, default=[]) if (call.observers if isinstance(call.observers, list) else call.observers.strip()) and str(call.observers).strip().lower() not in h.ask_none else []
-    aft = fc.call(_gates.gate_after, call.after, default=[]) if (call.after if isinstance(call.after, list) else call.after.strip()) and str(call.after).strip().lower() not in h.ask_none else []
-    own_step = _own_step(mover, needs_l, next, call.agent, ask, h.ask_none) if _writes.session_next() and not call.by else ""
+    obs = fc.call(_gates.gate_observers, call.observers, default=[]) if (call.observers if isinstance(call.observers, list) else call.observers.strip()) and str(call.observers).strip().lower() not in _ASK_NONE else []
+    aft = fc.call(_gates.gate_after, call.after, default=[]) if (call.after if isinstance(call.after, list) else call.after.strip()) and str(call.after).strip().lower() not in _ASK_NONE else []
+    own_step = _own_step(mover, needs_l, next, call.agent, ask, _ASK_NONE) if _writes.session_next() and not call.by else ""
     mover = own_step or mover
     owner = h.session_id(owner)                                 # a pane name becomes its transcript id when the heartbeat knows it
     n_said = fc.count
     said_l = fc.call(_gates.gate_said, call.said, owner, owner, default=[])                    # the trailers: his words checked against the transcript; a failed check refuses the create
     said_bad = fc.count > n_said                                # his words are not known: the cap on a wait, which they lift, is not judged beside it
-    chk = fc.call(_checks.parse_check, call.check, default="") if call.check.strip() and call.check.strip().lower() not in h.ask_none else ""   # the done check: gated on its form; a create is never refused for a hand-off
+    chk = fc.call(_checks.parse_check, call.check, default="") if call.check.strip() and call.check.strip().lower() not in _ASK_NONE else ""   # the done check: gated on its form; a create is never refused for a hand-off
     meta: dict[str, Any] = {"owner": owner, "project": call.project, **(call.extra or {})}     # extra = a script route's own marks (the terminal prompt's), written with the item
     if call.test is True:
         meta["test"] = True            # settable only here: an update keeps what the file holds (the key is not an update parameter)
     until_v = _model.clean(call.until)
-    if until_v.lower() in h.ask_none:
+    if until_v.lower() in _ASK_NONE:
         until_v = ""                   # a "none" on a create is nothing to clear
-    alias_used = ["ask_by"] if _model.clean(call.ask_by) and _model.clean(call.ask_by).lower() not in h.ask_none else []
-    alias_ends = h.wait_alias_gate(alias_used)
+    alias_used = ["ask_by"] if _model.clean(call.ask_by) and _model.clean(call.ask_by).lower() not in _ASK_NONE else []
+    alias_ends = _wait_fixes._wait_alias_gate(alias_used)
     by_day = _uw.slot_of(_model.clean(call.wait_kind).lower()) == "ask_by"      # a relay or event wait: its date is a day
     n_until = fc.count
     if until_v:
@@ -295,7 +283,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
             until_v = fc.call(_gates.ask_by_day, until_v, "until", default="")       # a relay or event wait's date is a day, judged as one: a time of day is dropped (the reply says so), a day that is not ahead is refused naming tomorrow
         if until_v:
             try:
-                until_at = h.wake_at(h.parse_wake(until_v))
+                until_at = _wakes.wake_at(_wakes.parse_wake(until_v))
             except ToolError:
                 fc.add(f"Refused: until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({_cfg.tz_abbr()}), a real date (got {until_v!r})")
                 until_v = ""                # the date is not read: what reads it as stored is not judged
@@ -305,7 +293,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
                     until_v = ""
                 elif not by_day:      # the cap judges a wait on a date as an update's wake is judged (a relay's or event's ask-by day is no wake)
                     fc.call_depending("the cap on how far out a wait may be", "it reads his words in said, which is refused above", said_bad,
-                                      _gates.gate_cap, {}, said_l, "until", h.parse_wake(until_v), until_at.timestamp())
+                                      _gates.gate_cap, {}, said_l, "until", _wakes.parse_wake(until_v), until_at.timestamp())
     elif alias_used:
         until_v = _model.clean(call.ask_by)          # ask_by is the old name of the date (an until beside it wins)
         if by_day:
@@ -318,15 +306,15 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     args_bad = fc.count > n_args      # the model's arguments are refused (an until that is no date, a wait_kind that is none): the date is not read again for the waits list
     if args_bad and until_v:
         fc.mark(_faults.UNTIL)          # the date is kept but not trusted beside refused arguments: the list is not judged on its absence either
-    list_plan = fc.call(_gates.gate_waits, call.waits, call.wait_mode, gid="", project=call.project, creating=True, stored={}, backstop=str(h.parse_wake(until_v)) if until_v and not args_bad else "",
+    list_plan = fc.call(_gates.gate_waits, call.waits, call.wait_mode, gid="", project=call.project, creating=True, stored={}, backstop=str(_wakes.parse_wake(until_v)) if until_v and not args_bad else "",
                         others={"wait_kind": _model.clean(call.wait_kind), "wait_anchor": _model.clean(call.wait_anchor), "wait_event": _model.clean(call.wait_event), "ask_by": _model.clean(call.ask_by),
-                                "after": call.after if isinstance(call.after, list) and call.after or isinstance(call.after, str) and call.after.strip().lower() not in ("", *h.ask_none) else ""},
-                        anchor_gate=lambda tmp: h.anchor_wait_gate({}, tmp, "", creating=True), event_gate=lambda tmp: h.evwait_gate({}, tmp, creating=True))
+                                "after": call.after if isinstance(call.after, list) and call.after or isinstance(call.after, str) and call.after.strip().lower() not in ("", *_ASK_NONE) else ""},
+                        anchor_gate=lambda tmp: _wait_gates._anchor_wait_gate({}, tmp, "", creating=True), event_gate=lambda tmp: _wait_gates._evwait_gate({}, tmp, creating=True))
     if list_plan is not None:           # a list is 2 to 8 lines (a clear of a list that is not there is None; one line on a create is refused by the gate)
         model_set["wait_kind"], model_set["wait_mode"] = "list", list_plan.mode
     if call.owner_name:
         meta["owner_name"] = call.owner_name
-    contact_v = fc.call(_gates.gate_contact, call.contact, call.project, (owner,), default="") if call.contact.strip() else h.contact_default(owner, call.project)     # a named contact is checked against the project's front agents; else the creator when it is one, else the project's -main
+    contact_v = fc.call(_gates.gate_contact, call.contact, call.project, (owner,), default="") if call.contact.strip() else _contacts._contact_default(owner, call.project)     # a named contact is checked against the project's front agents; else the creator when it is one, else the project's -main
     if contact_v:
         meta["contact"] = contact_v
     brief_txt, _ = fc.call(_gates.gate_brief_args, call.brief, False, default=("", False))             # the item's brief (brief_text.py): a decision's mover writes it, a create stores it as written
@@ -352,7 +340,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         next = f"{own_step}: {' '.join(_tl.bare(subject).split())}"      # one line: a second would be a step the checks never read
     n_next = fc.count
     if next:
-        fc.call(h.next_put, meta, next, h.session_id(call.line_writer) if call.line_writer else owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session), unless the caller names `line_writer`
+        fc.call(_asks._next_put, meta, next, h.session_id(call.line_writer) if call.line_writer else owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session), unless the caller names `line_writer`
     next_bad = fc.count > n_next          # the lines were not stored: the check that an open step is left is not judged on their absence
     # With no agent to hold it, an item that opens with a member's step is in their step, as update(step=) would leave it (a create takes no step parameter).
     if not next_bad and _cfg.get("board", "agents") is False and _writes.session_next() and not call.by and not needs_l and not ask and _members.is_member(_steps.opener(next)):
@@ -367,14 +355,14 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     if list_plan is not None:
         wait_note += list_plan.note + "\n(wait list: " + _wl.summary(meta, _gh.shown) + ")"
     if _uw.needs_date(meta):                                     # a kind with no date is never refused: the item's own words, else a suggestion, else tomorrow
-        fb_d, _fb_how, fb_note = h.fallback_wait_date(meta, next, description, call.due)
+        fb_d, _fb_how, fb_note = _wait_fixes._fallback_wait_date(meta, next, description, call.due)
         meta["until"] = fb_d
         wait_note += fb_note
     if _wt.stored_until(meta) and not _uw.kind_of(meta) and _wt.after_of(meta):
         meta["wait_kind"] = "item"         # a date beside an after link is that wait's backstop (as ask_by was): the wait stays on the item
-    evw_note = fc.call(h.evwait_gate, {}, meta, creating=True, default="")            # an event wait: its phrase in the canonical form, and refused when the event already happened
-    then_note = h.then_stands({"status": "open", "metadata": meta}, meta)      # `then` stands only while the user moves the item: one stored beside an agent is dropped with a note
-    then_note += h.owner_then_default(None, meta, "open", _session_label(owner) or owner, "then" in model_set, mover.strip())      # D9: an item created for his call has the agent doing the work as its then (a builder that files its own decision item is its own then), not the front agent that relayed it
+    evw_note = fc.call(_wait_gates._evwait_gate, {}, meta, creating=True, default="")            # an event wait: its phrase in the canonical form, and refused when the event already happened
+    then_note = _mover_steps._then_stands({"status": "open", "metadata": meta}, meta)      # `then` stands only while the user moves the item: one stored beside an agent is dropped with a note
+    then_note += _mover_steps._owner_then_default(None, meta, "open", _session_label(owner) or owner, "then" in model_set, mover.strip())      # D9: an item created for his call has the agent doing the work as its then (a builder that files its own decision item is its own then), not the front agent that relayed it
     if draft_txt:
         meta["draft"] = draft_txt
     if links_txt:
@@ -387,10 +375,10 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         meta["brief"] = brief_txt
     _timeline.add(meta, _shown_ids(happened_txt), _session_label(call.by or owner) or call.by or owner, time.time())
     fc.call(_gates.gate_metadata, meta, creating=True, sender=call.by or owner)
-    lifted = "" if ask else h.lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
+    lifted = "" if ask else _asks._lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
     if lifted and not _writes.question():                  # the ask taken from the first line of next is judged as an ask given as a parameter is (a script's question is not)
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
-    asked = lifted + ("" if ask_bad else h.ask_owed(meta))       # needs=decision without an ask: a nag line, or refused from [ask] refuse_after (an ask that was sent but is not in the form is that fault already)
+    asked = lifted + ("" if ask_bad else _asks._ask_owed(meta))       # needs=decision without an ask: a nag line, or refused from [ask] refuse_after (an ask that was sent but is not in the form is that fault already)
     if ask_bad:           # the checks that read the ask's parts (one decision, an open question, the Recommend part, his own action) cannot be judged on an ask that is not in the form: the alternatives, the design link and the mockup read its words and still run
         fc.skip("the checks of the ask's parts (one decision, an open question, the Recommend part, his own action)", "they read the parts of the ask, which is not in the form (above)")
     else:
@@ -411,13 +399,13 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     fc.call(_mgates.gate_members, meta)                                           # several members: a decision or a `you:` line names which member (no check with one)
     asked += _dg._options_note(meta) + _dg._actor_note(meta)
     desc_note = fc.call(_gates.gate_model, {"status": "open", "subject": subject, "description": description, "metadata": meta}, None, creating=True, date_given=bool(until_v), end_default=not until_v, said_in=said_l, default="")    # the write guards of the item model, every field judged on a create
-    fc.call(h.anchor_wait_gate, {}, meta, creating=True)                  # an anchor wait: its anchor must be on the project's list already (after the model guards, whose refusals are more specific)
+    fc.call(_wait_gates._anchor_wait_gate, {}, meta, creating=True)                  # an anchor wait: its anchor must be on the project's list already (after the model guards, whose refusals are more specific)
     if _writes.session_next() and not call.by and not next_bad and not fc.marked(_faults.NEXT) and (not _nl.split(meta.get("next")) or str(meta.get("next")).strip().lower() in _nl.NONE_WORDS) \
-            and not _model.stood_his({"status": "open", "metadata": meta}, lambda i_: h.after_open(i_.get("metadata") or {})):      # N6: a session's create leaves the item with an open step (his server-made step, from needs=decision with an ask or a your-step, counts)
+            and not _model.stood_his({"status": "open", "metadata": meta}, lambda i_: _item_read._after_open(i_.get("metadata") or {})):      # N6: a session's create leaves the item with an open step (his server-made step, from needs=decision with an ask or a your-step, counts)
         fc.add(f"Refused: the new item has no open step in next: {_nr.NO_STEP_FIX_HELD if meta.get('hold') else _nr.NO_STEP_FIX}")
     if not _writes.terminal_row():      # the terminal prompt's row files "<owner>: open … and answer" and sets its state your-step in the next call (service/terminal_prompt.py `_terminal_state`; a create sets no step): its own script, not a session hiding a step
         fc.call(_gates.gate_owner_step, {"status": "open", "subject": subject, "description": description, "metadata": meta}, create=True)     # The owner's step under an agent's state is refused, as on an update
-    if _writes.session_next() and not call.by and h.model_guards_on():
+    if _writes.session_next() and not call.by and _item_read._model_guards_on():
         fc.call_depending(*_faults.MOVER_FRONT_STEP, fc.marked(_faults.MOVER), _gates.gate_front_step, "", {"status": "open", "subject": subject, "metadata": meta}, [], _steps.view(meta, keeper=owner), owner)     # a step that opens with a front agent on an item another session moves: nothing could wake it for the step
     if not meta.get("mover") and not meta.get("then") and not _needs_sessions(meta) and meta.get("project"):      # admission: an item nothing names a mover for goes to the project's least-loaded builder, stored (service/admission.py)
         try:
@@ -435,8 +423,8 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
             fc.add(line_)
     fc.raise_now()                         # every gate has run: what was found is refused together, nothing is stored
     if call.wait_reason.strip():
-        _model.keep_wait_reason({"status": "open", "metadata": meta}, call.wait_reason, h.after_open)
-    h.record_fixes(meta, call.fixes)             # what the server fixed in this create (server_fixes.py): the mark and a History line
+        _model.keep_wait_reason({"status": "open", "metadata": meta}, call.wait_reason, _item_read._after_open)
+    _wait_fixes._record_fixes(meta, call.fixes)             # what the server fixed in this create (server_fixes.py): the mark and a History line
     if list_note:
         _stall.note(meta, time.time(), list_note)
     if split_note:
@@ -495,7 +483,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     h.publish()
     item["gid"] = gid
     pr_note = h.pr_anchor_note(gid, item, owner)      # a pull URL an open step or work line names that no anchor lists is added scoped to this item, and said: a note, never a refusal
-    machine_note = h.machine_note(gid, item, owner)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
+    machine_note = _wait_gates._machine_note(gid, item, owner)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
     offer_note = _anchor_offers.item_line(gid, item)      # a relay wait or a source link in the description that no anchor watches: one line with the ready anchors call, never a refusal
     title_note = ""
     if goal_judged:      # a title that does not read as work: a note, never a refusal; the writes the goal gate judges
@@ -512,5 +500,5 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         why_ = f"GitHub is taking no new write right now ({local[:120]})" if local_held else f"GitHub did not answer ({local[:120]})"
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
-    return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
+    return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + _owner_words._said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
                  + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + dup_step_note + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if call.by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
