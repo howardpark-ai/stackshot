@@ -209,6 +209,8 @@ allow = [
     "`dropped`, `rank`)",
     # service/tool_access.py ARGS lists every argument of the update tool by its name; `rank` is still accepted there, to be refused with the line above.
     "project rank reason recycle",
+    # docs/item-model.md's table of an item's fields (tools/item_fields.py, from model/schema.py) names the stored key, marked retired.
+    "| `rank` | Any | retired",
 ]
 
 # ---- the subject: the work that closes the item, as a task; the finished outcome is the Goal sentence's. A title that stated the outcome ("X is live") left unclear whether it named a symptom or the end
