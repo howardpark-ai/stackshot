@@ -312,9 +312,7 @@ st, out = post("not in the form " + LONG, "q4")
 check("3b …and its ask is judged by its shape still: the shape refusal, not the link's", st == 400 and "Refused: ask must read" in str(out) and "long page" not in str(out), (st, out))
 def with_question(f):
     """f run with the question flag on (the script routes set it around their own write); the flag is put back, and the run's error is read, never raised."""
-    _writes.QUESTION.on = True
-    try: return attempt(f)
-    finally: _writes.QUESTION.on = False
+    with _writes.question_write(): return attempt(f)
 out, err = with_question(lambda: mk(ask="", next=ask_with(LONG) + "\nOliver: answer the ask"))
 check("3b the question flag: an ask the first line of next carries is taken as it is", bool(re.match(r"created \w\d+", str(out))) and "taken as the ask" in str(out), err or str(out)[:300])
 item(9, needs=["decision"], ask=ASK, mover="Oliver", then="team-back")

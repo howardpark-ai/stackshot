@@ -57,7 +57,6 @@ import json
 import os
 import re
 import socket
-import subprocess
 import sys
 import time
 
@@ -68,6 +67,7 @@ from stackshot.fleet import inbox as _inbox  # noqa: E402  — label(): the `fro
 from stackshot.fleet import stale_notice as _stale  # noqa: E402  — the screen a queued notice passes before delivery
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  — a permanent session id → the session's name now
 from stackshot.core import atomic as _atomic  # noqa: E402
+from stackshot.core import proc as _proc  # noqa: E402
 from pathlib import Path as _Path
 
 SRC = "msg" if os.environ.get("ANCHOR_PUSH_SOURCE") == "msg" else "hub"
@@ -231,7 +231,7 @@ def cloud_send(cse: str, text: str) -> tuple[bool, str]:
     if _ab.withheld():      # the CLI here is signed in as the owner
         return False, NO_CLOUD
     try:
-        r = subprocess.run([CLAUDE, "--cloud", cse, "-p", text, "--output-format", "text"], capture_output=True, text=True, timeout=90)
+        r = _proc.run([CLAUDE, "--cloud", cse, "-p", text, "--output-format", "text"], text=True, timeout=90)
         out = (r.stdout or "") + (r.stderr or "")
         return ("Sent to cloud session" in out), out
     except Exception as e:

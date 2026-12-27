@@ -4,7 +4,7 @@ Starlette's test client, no live store, no network.
 
 It prints, in milliseconds: the median and p95 of GET /items/<key>/brief for 50 random decisions (the panel's own page: one board read, one item drawn), the median of the board read alone
 (Board(store)), the median of the drawing alone (brief.article on a board already read), the median of the home page's build (GET /, five times), and the store files opened by one drawing.
-It fails (exit 1) only on its own mistakes (a panel that does not draw, or a fixture that did not load). The limits the numbers are judged by are the plan's: the median panel render at most
+It fails (exit 1) on a page or panel request not answered 200, a panel that does not draw, or no drawn panel holding a brief block. The limits the numbers are judged by are the plan's: the median panel render at most
 20 ms plus 10 percent over the same store on the branch the panel was stacked on, the home build at most 5 percent over, and no more store files opened by one drawing. Run it on that branch's tree
 too: the same fixture, a brief the code there ignores, is the baseline.
 
@@ -24,12 +24,11 @@ toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'sessio
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
+toml = _instance.set_emails(_instance.set_person(toml), [EMAIL])
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
-                 (r'(?m)^allowed_emails = \[[^\]]*\]', f'allowed_emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
+                 (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-toml += f'\n[[members]]\nname = "Oliver"\nemails = ["{EMAIL}"]\n'
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -104,15 +103,20 @@ def opened(f):
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def get(path):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, cookie)
-        return c.get(path, follow_redirects=False)
+        r = c.get(path, follow_redirects=False)
+        if r.status_code != 200: fails.append(f"GET {path}: {r.status_code}")      # every request, the timed ones too: a refusal's time is not the page's
+        return r
     restore_mode = _env.sign_in("oauth")
     home = ms(lambda: get("/"), N_HOME)      # first, so the first run is the page built from the store as the server finds it
     shown = rng.sample(decisions, N_PANEL)
     if ui_brief is None:
-        print(f"home build (GET /, {N_HOME} runs): first (cold) {home[0]:.1f} ms, then median {statistics.median(home[1:]):.1f} ms (no panel in this tree)"); sys.stdout.flush(); os._exit(0)
+        print(f"home build (GET /, {N_HOME} runs): first (cold) {home[0]:.1f} ms, then median {statistics.median(home[1:]):.1f} ms (no panel in this tree)")
+        for f in fails: print("FAIL " + f)
+        sys.stdout.flush(); os._exit(1 if fails else 0)
     r = get(f"/items/{decisions[0]}/brief")
     if r.status_code != 200 or "<article" not in r.text: fails.append(f"the panel did not draw: {r.status_code}")
     with_brief = sum(1 for g in shown if 'class="bbrief"' in get(f"/items/{g}/brief").text)
+    if not with_brief: fails.append(f"none of {N_PANEL} panels drew a brief block")
     panel = sorted(ms(lambda g=g: get(f"/items/{g}/brief"))[0] for g in shown)
     board = ms(lambda: ui_render.Board(str(STORE)), 5)
     b = ui_render.Board(str(STORE))

@@ -272,6 +272,72 @@ check("member's agent key: another session's transcript is not looked in", right
 ok, text, _sent = tool("agent:helper", "sessions")
 check("an agent key listed as nobody's: sessions lists what it listed", ok and PRIVATE in text, text)
 
+# ---------------------------------------------------------------- machine information is for who runs the instance
+_keys = {"kit-worker": {"agent": "kit-worker", "sha256": "0" * 64, "member": "Sam Example"}}      # a key that records its member and is listed by no `[[members]]`
+(T / "state/agent-keys.json").write_text(json.dumps({"schema": 1, "keys": _keys}))
+from stackshot.fleet import clients as _fleet_state
+_fleet_state.register("testbox", {"uuid": uid(950), "name": "testbox-pane"})      # the machine has checked in
+(T / "board.md").write_text("# board\n\nhead\n\n## Machines\n\n- testbox: Claude Code 1.0.0\n\n## Needs you\n\n- nothing\n")
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    ok, text, _sent = tool(who, "brief")
+    check(f"{who}: the brief has no Machines section", ok and "## Machines" not in text and "testbox" not in text, text)
+    ok, text, _sent = tool(who, "sessions")
+    check(f"{who}: sessions names no machine", ok and "Machines:" not in text and "testbox" not in text and "1.0.0" not in text, text)
+    item(1, mover=BUILDER)
+ok, text, _sent = tool(OWNER, "anchors", project="projects/alpha", add=["machine:testbox"])
+check("admin: a machine anchor is stored and listed with its state", ok and ("online now" in text or "offline now" in text), text)
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    ok, text, _sent = tool(who, "anchors", project="projects/alpha")
+    check(f"{who}: the anchor list names no machine and no state", ok and "testbox" not in text and "online now" not in text and "offline now" not in text, text)
+    said = [tool(who, "anchors", project="projects/alpha", add=[f"machine:{m}"])[:2] for m in ("testbox", "nobox")]
+    check(f"{who}: a machine anchor is refused alike for a known and an unknown name", not said[0][0] and said[0] == said[1] and "testbox" not in said[0][1], said)
+
+# a wait on a machine coming online: one answer whatever the machine and its state, on an update and on a create
+import contextlib
+from stackshot.service import member_scope as _scope, wait_gates as _wait_gates
+later = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    sender = SAM if who == MEMBER else who.split(":")[1]
+    updates, creates, log = [], [], io.StringIO()
+    for seen in (time.time(), time.time() - 86400):      # online, then offline
+        _fleet_state.checkin("testbox", [], now=seen)
+        for m in ("testbox", "nobox"):
+            with contextlib.redirect_stderr(log):
+                updates.append(tool(who, "update", item_id="a1", sender=sender, wait_kind="event", wait_event=f"box_online {m}", ask_by=later)[:2])
+                creates.append(tool(who, "create", subject="[home] a fixture wait", description="- Goal: x\n- It lives here\n- Done when done", project="projects/alpha", sender=sender,
+                                    wait_kind="event", wait_event=f"box_online {m}", ask_by=later)[:2])
+            item(1, mover=BUILDER)
+    for label, got in (("update", updates), ("create", creates)):
+        check(f"{who}: {label}: a box_online wait is answered alike whatever the machine and its state", len(set(got)) == 1 and not got[0][0] and "runs the instance" in got[0][1] and "checked in" not in got[0][1] and "online now" not in got[0][1], got)
+    check(f"{who}: the refused wait leaves a log line", "box_online refused" in log.getvalue(), log.getvalue()[-600:])
+
+# the reply note on a step that names an offline machine
+_fleet_state.checkin("testbox", [], now=time.time() - 86400)
+noted = {"status": "open", "metadata": {"project": "projects/beta", "next": "home-commons-main: run it on testbox"}}
+for who, told in ((OWNER, True), (MEMBER, False), (AGENT, False), ("agent:kit-worker", False)):
+    token = _scope.CALLER.set(who)
+    try:
+        note = _wait_gates._machine_note("a1", noted)
+    finally:
+        _scope.CALLER.reset(token)
+    check(f"{who}: the offline-machine note is {'given' if told else 'withheld'}", ("testbox" in note) == told, note)
+
+for who in (OWNER, "agent:helper"):
+    ok, text, _sent = tool(who, "brief")
+    check(f"{who}: the brief keeps the Machines section", ok and "## Machines" in text, text)
+    ok, text, _sent = tool(who, "sessions")
+    check(f"{who}: sessions keeps the machines", ok and "Machines:" in text and "testbox" in text, text)
+
+# a page's stored machine anchors: who is asking is the call's caller, not the label a route passes for the write's author
+from stackshot.web.tools import anchors as _anchors_tool
+for caller_, told in (("machine:plainbox", True), ("machine:sambox", False)):
+    held_as = _scope.CALLER.set(caller_)
+    try:
+        listed = _anchors_tool._anchors("projects/alpha", None, None, None, "pane-a (a script on testbox)")
+    finally:
+        _scope.CALLER.reset(held_as)
+    check(f"{caller_}: a route's labelled call {'lists' if told else 'lists no'} machine anchors", ("machine anchors" in listed and ("online now" in listed or "offline now" in listed)) == told, listed)
+
 # ---------------------------------------------------------------- whatever name a member's call sends under
 AGENT_SENDERS = (SAM, "sam-helper", "Pat Example", NOTES, PRIVATE, FOREIGN[PRIVATE], "stackshot", "the owner")
 for label, who in (("member", MEMBER), ("member's machine", "machine:sambox"), ("member's agent key", AGENT)):
@@ -1949,6 +2015,47 @@ stored_item = json.loads((T / "store/a/1722.json").read_text())
 ok, text, _sent = tool(MEMBER, "route", notice=again, ruling="merged", sender=SAM)
 settle()
 check("... nor does the member's own ruling release an item of another parked since", ok and held(1722) and held(1721), (text, meta(1721), meta(1722)))
+
+# ---------------------------------------------------------------- the front's written name stays reserved while the board reads its session's new name
+import types
+from stackshot.core import board_fields as _fields, boards as _other_boards
+from stackshot.projects import project_verbs as _front_verbs
+
+OLD, NEW, FRONT_ID = "desk-front-old", "desk-front-new", uid(990)
+REG = T / "sala/a/session-registry.json"
+reg = json.loads(REG.read_text()); reg["sessions"][FRONT_ID] = row(NEW, FRONT_ID); REG.write_text(json.dumps(reg)); sr.reset()
+REC = T / "store/project-record.json"
+rec = json.loads(REC.read_text()); rec["board"] = {"front": OLD}; rec["board_ids"] = {"front": {"id": FRONT_ID, "name": OLD}}; REC.write_text(json.dumps(rec))
+
+
+def refused_old(label):
+    sid = uid(991)
+    check(f"{label}: the front reads its session's new name", _fields.get("front") == NEW, _fields.fields())
+    check(f"{label}: a member's token may not list the written name", _scope.anothers_agent("machine:sambox", OLD.upper()), OLD)
+    check(f"{label}: nor report a session under it", not _scope.may_report("machine:sambox", sid, OLD), OLD)
+    _reports.register("sambox", {"uuid": sid, "name": OLD})
+    check(f"{label}: nor send under it", not _scope.may_send_as("machine:sambox", OLD), OLD)
+
+
+refused_old("a rename the server never wrote")
+check("... while a name nothing holds is still the member's to report", _scope.may_report("machine:sambox", uid(992), "sam-free-name"))
+_held_elsewhere = _other_boards.other_board_of
+_other_boards.other_board_of = lambda name, skip_stores=(): ("far", "projects/far") if name == NEW else _held_elsewhere(name, skip_stores)
+try:
+    _front_verbs.board_agent_rename(OLD, NEW, by="session-rename")
+except _front_verbs.VerbError:
+    pass
+_other_boards.other_board_of = _held_elsewhere
+check("a rename refused because another board holds the new name writes nothing", json.loads(REC.read_text())["board"] == {"front": OLD})
+refused_old("a refused write")
+
+# another board's record writes a front its roster no longer lists
+far = T / "far-store"; far.mkdir()
+(far / "project-record.json").write_text(json.dumps({"projects": {}, "board": {"front": "dock-front-old"}}))
+_listing = _other_boards.listing
+_other_boards.listing = lambda: ([types.SimpleNamespace(main=False, store=far, state=None, config="", name="far")], [])
+check("another board's written front is no member's to report", not _scope.may_report("machine:sambox", uid(993), "Dock-Front-Old"))
+_other_boards.listing = _listing
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

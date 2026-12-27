@@ -18,6 +18,7 @@ update means. This suite installs hooks that record each call and return what a 
 
     tests/run-suite update_write        -> exit 0 / 1"""
 import ast, dataclasses, datetime, json, os, pathlib, re, sys, threading, time
+from unittest.mock import patch
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
@@ -45,9 +46,9 @@ cstore.STORE = T / "store"
 
 LOG = []                                                     # every hook and the save, in the order they were called: (name, args, kwargs)
 class _Flags(dict):
-    """The per-write flags the update reads, which are service/writes.py's thread-locals now: `FLAGS.update(session_next=True)` turns one on there."""
+    """The per-write marks the update reads (service/writes.py's `Marks`): `FLAGS.update(session_next=True)` turns one on there."""
     def update(self, **kw):
-        for k, v in kw.items(): getattr(writes, k.upper()).on = bool(v)
+        writes.MARKS.now = dataclasses.replace(writes.marks(), **kw)
         super().update(**kw)
 FLAGS = _Flags(session_next=False, reformat=False, terminal_row=False, question=False)
 RET = {}                                                     # a hook's return value by name, where the default below is not what a case needs
@@ -199,7 +200,7 @@ check("2 the same write that is no session's runs neither the front-step gate no
 check("2 …but the owner-step gate follows the write of next, a session's or not", "gate_owner_step" in off, [n for n in off if n.startswith("gate")])
 desc_on, _g = judged(True, 33, description="- Goal: Done when it is done\n- Changed by a session", sender=OWNER)
 check("2 a session's write that leaves next alone reaches no front-step gate (no checklist is written) and no owner-step gate (nothing it reads changed)", "gate_front_step" not in desc_on and "gate_owner_step" not in desc_on, [n for n in desc_on if n.startswith("gate")])
-check("2 …and the flag (service/writes.py's) is off again after the write", writes.SESSION_NEXT.on is False, writes.SESSION_NEXT.on)
+check("2 …and the flag (service/writes.py's) is off again after the write", writes.session_next() is False, writes.marks())
 scr_on, _g = judged(True, 34, next=STEP, sender="a script on a box")
 check("2 a script's write is no write of a session even with the flag on: no front-step gate", "gate_front_step" not in scr_on, [n for n in scr_on if n.startswith("gate")])
 RET["model_guards_on"] = False
@@ -257,6 +258,30 @@ for manager, want in (("script_write", ["question", "terminal_row"]), ("question
             raise ToolError("Refused: x")
     except ToolError: pass
     check(f"2 {manager} turns on its flags alone, keeps them through a nested block and puts them back on a refusal", seen == [want, want] and marked() == [], (seen, marked()))
+
+def all_marked():
+    """Every mark a route can set, as the readers see it: the six readers and the key guard, which lets only the key enrollment's write through."""
+    on = [n for n in ("session_next", "terminal_row", "question", "cold_ask", "close_tool", "reformat") if getattr(writes, n)()]
+    with patch.object(writes._key_card, "asks_about", lambda item: True):
+        try: writes.key_item_guard("a1", {})
+        except ToolError: return on
+    return on + ["key_item"]
+MANAGERS = {"session_write": ["session_next"], "script_write": ["terminal_row", "question"], "question_write": ["question"], "row_write": ["terminal_row"],
+            "cold_write": ["cold_ask"], "close_write": ["close_tool"], "reformat_write": ["reformat"], "key_write": ["key_item"]}
+wrong = []
+for outer, a in MANAGERS.items():
+    for inner, b in MANAGERS.items():
+        with getattr(writes, outer)():
+            try:
+                with getattr(writes, inner)():
+                    both = all_marked()
+                    other = []
+                    t = threading.Thread(target=lambda out=other: out.append(all_marked())); t.start(); t.join()
+                    raise ToolError("Refused: x")
+            except ToolError: pass
+            after = all_marked()
+        if sorted(both) != sorted({*a, *b}) or other != [[]] or sorted(after) != sorted(a) or all_marked() != []: wrong.append((outer, inner, both, other, after, all_marked()))
+check("2 every manager inside every other adds its marks, keeps the outer ones after a refusal, leaves nothing on and shows another thread nothing", not wrong, wrong[:3])
 
 # ---------------------------------------------------------------- 2b. the notes about a saved write
 # Which notes a saved write's reply carries and in what order. Each name is patched where either layout reads it (update's own name and the module that defines it).
