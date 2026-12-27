@@ -58,6 +58,10 @@ it is and still runs. `create` and `adopt` refuse if a file is there already und
 looks for hooks only when it starts or reloads; the reload touches no running guest, and starts a network that is set to autostart and was
 stopped by hand.
 
+`remove` deletes a folder only once it is empty and only if this command made it: the state folder, `qemu.d`, and the drop-in folders of
+`libvirtd.service` and `virtqemud.service`. It marks each one it makes with the extended attribute `user.stackshot-vm.made`. A folder without
+the mark stays, empty or not.
+
 If the hook fails, the VM still counts as off: the journal line then says which disk is not root's, at priority `err`.
 
 ## What the guest may reach

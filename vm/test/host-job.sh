@@ -63,11 +63,11 @@ standins() {
 }
 
 wait_guest() {
-    local ip=$1 n
+    local ip=$1 n got=0
     for n in $(seq 90); do G "$ip" true 2>/dev/null && break; sleep 4; done
-    G "$ip" 'sudo cloud-init status --wait >/dev/null; sudo cloud-init status --long' >"$WORK/cloud-init.txt" 2>&1
-    expect ok "$ip answers SSH and cloud-init ends without an error" grep -q '^status: done' "$WORK/cloud-init.txt"
-    grep -q '^errors: \[\]' "$WORK/cloud-init.txt" || cat "$WORK/cloud-init.txt"
+    # the status is the check: cloud-init exits 2 for a boot it calls done but degraded
+    G "$ip" 'sudo cloud-init status --wait >/dev/null; sudo cloud-init status --long' >"$WORK/cloud-init.txt" 2>&1 || got=$?
+    expect ok "$ip answers SSH and cloud-init status exits 0 (it gave $got)" test "$got" = 0 || cat "$WORK/cloud-init.txt"
 }
 
 # in guest 2 a listener, so "the second guest refused" is not an empty port

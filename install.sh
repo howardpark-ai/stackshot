@@ -104,12 +104,25 @@ minute_remove() {   # stop, disable and remove the installed minute unit, then c
     systemctl --user reset-failed stackshot-minute.service 2>/dev/null || true      # exits 1 for a unit that is not failed: nothing to clear
 }
 SERVERU=" stackshot.service stackshot-reload.service stackshot-reload.path stackshot-portal-sync.service stackshot.service.d-portal-sync.conf "   # the server's units: their header names the user manager
-render() {   # render <name> → stdout: the template with its placeholders filled in
-    local t="$HERE/units/$1.in"; [ -f "$t" ] || { echo "no template $t" >&2; return 1; }
-    local kind=unit; case "$SERVERU" in *" $1 "*) kind=server ;; esac
-    local py=python3; case "$1" in stackshot-splitter.*) py=server_python ;; esac      # only the splitter's templates read the registry (its board routes); the rest need no driver
-    "$py" - "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$kind" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" "$SOCKET_FLAG" <<'PY'
+kind_of() { case "$SERVERU" in *" $1 "*) echo server ;; *) echo unit ;; esac; }
+render_py() {   # render_py <python> <args of the program below>
+    local py="$1"; shift
+    "$py" - "$@" <<'PY'
 import os, re, sys
+if sys.argv[1] == "--each":      # prerender: --each <dir> <the ten settings> <template kind>...; a forked child for each pair runs the rest of this program with that template's arguments, its stdout in <dir>/<name>
+    out, settings, pairs = sys.argv[2], sys.argv[3:13], sys.argv[13:]
+    for t, kind in zip(pairs[::2], pairs[1::2]):
+        dest = os.path.join(out, os.path.basename(t)[:-len(".in")])
+        pid = os.fork()
+        if pid == 0:
+            os.dup2(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 1)
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 2)      # a template that fails says why when render() runs it alone
+            sys.argv = [sys.argv[0], t, *settings[:6], kind, *settings[6:]]
+            break
+        if os.waitpid(pid, 0)[1] != 0:
+            os.remove(dest)
+    else:
+        sys.exit(0)
 t, checkout, config, home, uv, port, tz, kind, audit_at, audit_project, caddyfile, socket_flag = sys.argv[1:13]
 name = t.rsplit("/", 1)[1]
 s = open(t, encoding="utf-8").read()
@@ -155,6 +168,23 @@ head = ("# Rendered by install.sh from units/%s for the user manager ([units] sc
         if kind == "server" else "# Rendered by install.sh from units/%s — edit the template, not this file.\n" % name)
 sys.stdout.write(head + s)
 PY
+}
+PRE=""      # the directory prerender() filled
+render() {   # render <name> → stdout: the template with its placeholders filled in
+    if [ -n "$PRE" ] && [ -z "${BOARD_NAME:-}" ] && [ -f "$PRE/$1" ]; then cat "$PRE/$1"; return; fi      # one board's own unit has settings of its own
+    local t="$HERE/units/$1.in"; [ -f "$t" ] || { echo "no template $t" >&2; return 1; }
+    local py=python3; case "$1" in stackshot-splitter.*) py=server_python ;; esac      # only the splitter's templates read the registry (its board routes); the rest need no driver
+    render_py "$py" "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$(kind_of "$1")" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" "$SOCKET_FLAG"
+}
+prerender() {   # prerender <name>...: all of them from one python start (a start for each was most of a `units` run); render() then hands out the file. The splitter's need another python and stay with render()
+    local n each=()
+    for n in "$@"; do
+        case "$n" in stackshot-splitter.*) continue ;; esac
+        if [ -f "$HERE/units/$n.in" ]; then each+=("$HERE/units/$n.in" "$(kind_of "$n")"); fi
+    done
+    [ ${#each[@]} -gt 0 ] || return 0
+    PRE="$(mktemp -d)"; trap 'rm -rf "${PRE:?}"' EXIT
+    render_py python3 --each "$PRE" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" "$SOCKET_FLAG" "${each[@]}"
 }
 SERVER=(stackshot.service stackshot-reload.service stackshot-reload.path); [ $PORTAL = 1 ] && SERVER+=(stackshot-portal-sync.service)
 USERU=(); [ $HUB = 1 ] && USERU+=(anchor-hub.service); USERU+=(stackshot-puller.service)
@@ -263,6 +293,8 @@ case "$VERB" in
     render)   # byte-identical to what `units` installs: no separator after a single unit, a comment line between several
         echo "# $UNITS_SAYS" >&2
         first=1
+        names="${ARGS[*]:-${SERVER[*]} ${USERU[*]} ${FRONTU[*]:-}}"
+        prerender $names
         for n in "${ARGS[@]:-${SERVER[@]} ${USERU[@]} ${FRONTU[*]:-}}"; do for m in $n; do [ $first = 1 ] || echo "# ---------------- $m"; first=0; render "$m"; done; done ;;
     units|puller)
         if [ "$VERB" = units ] && [ "$FORCE_HOST" = 0 ]; then      # the server's units go on the server host only: checked once, first, before lingering or any unit is touched; one line and exit 1 on another box
@@ -282,6 +314,8 @@ case "$VERB" in
                 echo "refused: $sysunit is enabled or running — a stackshot installed in the system scope, which was removed; move it to user units first (https://github.com/howardpark-ai/stackshot/blob/main/INSTALL.md#an-instance-installed-in-the-system-scope), or the two servers race for port $PORT" >&2
                 exit 1
             fi
+            dropin=(); [ $PORTAL != 1 ] || dropin=(stackshot.service.d-portal-sync.conf)
+            prerender "${SERVER[@]}" "${USERU[@]}" ${dropin[@]+"${dropin[@]}"} ${FRONTU[@]+"${FRONTU[@]}"}
             for n in "${SERVER[@]}"; do put "$n" "$UNIT_DIR"; done
             if [ $PORTAL = 1 ]; then
                 tmp="$(mktemp)"; render stackshot.service.d-portal-sync.conf > "$tmp"      # the drop-in that starts the portal re-sync after the server
