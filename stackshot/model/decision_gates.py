@@ -601,8 +601,9 @@ def _options_note(meta: dict[str, Any]) -> str:
     return f"\n(note: the ask's Recommend part does not name the recommended option, \u201c{rec}\u201d; name it there so the two agree.)"
 
 
-# Option labels, option lines and the ask line name who acts (the owner, a session's name, a role), never a bare "you" or "I" (an option
-# such as "A: flag, you approve" can be read as the session approving). An option's label and line also say neither "we" nor "us".
+# The ask line and an option never say a bare "you" or "I" (an option such as "A: flag, you approve" can be read as the session approving). An option's label and
+# line also say neither "we" nor "us". An option says what happens: a session or another person who acts is named, the member asked (who reads the card) is not named
+# as the one who acts, and an account is named by its service and sign-in, never by a person's name.
 # A note in the reply, never a refusal. English, plus the Korean first-person words (see _KO_PRONOUN_RX); text inside double quotes or backticks is skipped (a person's quoted words).
 _QUOTED_RX = re.compile(r"`[^`]*`|\"[^\"]*\"|\u201c[^\u201d]*\u201d")
 _PRONOUN_TAIL = r"(?:['\u2019](?:ll|re|ve|d|m))?(?![\w/'\u2019-])(?!\.\w)"
@@ -628,8 +629,13 @@ _ROMAN_END_RX = re.compile(r"\s*(?:$|[,;:.!?)\]/&\u2013\u2014-]|(?:and|or|to|vs\
 _ROMAN_SEP = r"\s*(?:[,/&-]|and|or|to)\s*"
 _ROMAN_AFTER_RX = re.compile(r"\s*(?:[,/&-]|and\b|or\b|to\b)\s*(?:II|III|IV|V)\b")
 _ROMAN_BEFORE_RX = re.compile(r"\b(?:II|III|IV)" + _ROMAN_SEP + r"$")
-_ACTOR_EXAMPLE = "\u201c{who} unpublishes\u201d instead of \u201cI unpublish\u201d"
-_ACTOR_EXAMPLE_KO = "\u201c{who} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "{who} makes it" instead of "I make it"
+_ACTOR_EXAMPLE = "\u201cweb-builder unpublishes\u201d instead of \u201cI unpublish\u201d"
+_ACTOR_EXAMPLE_KO = "\u201cweb-builder\uac00 \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "web-builder makes it" instead of "I make it"
+# A name is the subject where it opens a clause and a verb or a colon follows (Korean: a subject particle follows). "Ask <name> first", "<name>'s calendar" and "<name> and Pat" are not.
+_CLAUSE_HEAD = r"(?:^|[.;:!?,(\u2013\u2014]|\b(?:then|and|but|so|or|if|until|when|while|once|after|before|unless)\b)\s*"
+_SUBJECT_TAIL = r"(?:\s*:|\s+(?!(?:and|or)\b)(?-i:[a-z])|\s*(?:\ub2d8)?(?:\uc774|\uac00|\uc740|\ub294|\uaed8\uc11c)(?![\uac00-\ud7a3]))"
+# "<name>'s account", "the <name> account" and the Korean forms; a text that gives an address has named the sign-in.
+_ACCOUNT_TAIL = r"(?:['\u2019]s\s+(?:[\w-]+\s+)?|\s+)(?:account|sign-in|login|mailbox|inbox|profile)\b|(?:\s*\ub2d8)?(?:\uc758)?\s*\uacc4\uc815"
 
 
 def _roman_one(text: str, start: int, end: int) -> bool:
@@ -649,31 +655,51 @@ def _bare_pronoun(text: str, rx: re.Pattern[str] = _BARE_PRONOUN_RX) -> str:
     return m.group(0) if m else ""
 
 
-def _example(word: str, who: str, eg: str) -> str:
-    """The note's example: the Korean one for a Hangul hit, else the English `eg`."""
-    return _ACTOR_EXAMPLE_KO.format(who=who) if re.search(r"[\uac00-\ud7a3]", word) else eg
+def _example(word: str) -> str:
+    """The note's example: the Korean one for a Hangul hit, else the English one."""
+    return _ACTOR_EXAMPLE_KO if re.search(r"[\uac00-\ud7a3]", word) else _ACTOR_EXAMPLE
+
+
+def _names_rx(names: Any, head: str, tail: str) -> re.Pattern[str] | None:
+    """`head`, one of `names` in any case as a whole word, then `tail`; None with no name (a board that names nobody)."""
+    either = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(head + r"(?<![A-Za-z0-9_-])(?:" + either + r")(?:" + tail + ")", re.I) if either else None
+
+
+def _option_note(label: str, line: str, name: str, who: str, subject: re.Pattern[str] | None, account: re.Pattern[str] | None) -> str:
+    """The one note about an option, its label read before its line: a bare pronoun, else the member asked named as the one who acts, else an account named by a person's name; "" for none."""
+    texts = [(label, "option"), (line, "the line of option")]
+    for text, part in texts:
+        if w := _bare_pronoun(text, _OPT_PRONOUN_RX):
+            return f"{part} {name} says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w)}."
+    for text, part in texts:
+        if subject and subject.search(_QUOTED_RX.sub(" ", text)):
+            return f"{part} {name} names {who} as the one who acts: {who} reads this card, so say what happens, e.g. \u201cConnect the account\u201d instead of \u201c{who} connects the account\u201d."
+    for text, part in texts:
+        if account and "@" not in label + line and account.search(_QUOTED_RX.sub(" ", text)):
+            return f"{part} {name} names an account by a person's name: name the service and the sign-in, e.g. \u201cthe ChatGPT account dana@example.com\u201d."
+    return ""
 
 
 def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) -> str:
-    """Reply notes when an option's label or line, or the ask line, says you/I/me/my (an option also we/our/us) without naming who acts, else "";
-    one note per option (its label first, else its line), at most three of them, and the ask line's note always besides."""
+    """Reply notes when an option's label or line says a bare pronoun, names the member asked as the one who acts or names an account by a person's name, or the ask line
+    says you/I/me/my, else ""; one note per option, at most three of them, and the ask line's note always besides."""
     out: list[str] = []
     ask_out: list[str] = []
     who = _mgates.asked_word(meta)
-    eg = _ACTOR_EXAMPLE.format(who=who)
     if options:
+        member = _members.person_of(who)
+        subject = _names_rx(member.names if member else (), _CLAUSE_HEAD, _SUBJECT_TAIL)
+        account = _names_rx(_members.names(), "", _ACCOUNT_TAIL)
         for n, o in enumerate(meta.get("options") or [], 1):
             if not isinstance(o, dict):
                 continue
             label, line = str(o.get("label") or ""), str(o.get("line") or "")
-            w, part = _bare_pronoun(label, _OPT_PRONOUN_RX), "option"
-            if not w:
-                w, part = _bare_pronoun(line, _OPT_PRONOUN_RX), "the line of option"
-            if w:
-                name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
-                out.append(f'\n(note: {part} {name} says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
+            name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
+            if note := _option_note(label, line, name, who, subject, account):
+                out.append(f"\n(note: {note})")
     if ask:
         w = _bare_pronoun(str(meta.get("ask") or ""))
         if w:
-            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
+            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, or leave the subject out when it is {who}, e.g. {_example(w)}.)')
     return "".join(out[:3] + ask_out)

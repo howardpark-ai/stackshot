@@ -42,8 +42,8 @@ def closed_at(gid: str) -> float:
 def _standby() -> bool:
     """Whether this process's board is a read-only standby (its environment says so, or its store carries the copy job's marker)."""
     from stackshot.core import config as _cfg
-    from stackshot.core import readonly as _ro
-    return os.environ.get("STACKSHOT_READ_ONLY") == "1" or os.path.exists(os.path.join(str(_cfg.path("paths", "store")), _ro.MARKER))
+    from stackshot.core import readonly_standby as _standby
+    return os.environ.get("STACKSHOT_READ_ONLY") == "1" or os.path.exists(os.path.join(str(_cfg.path("paths", "store")), _standby.MARKER))
 
 
 def _this_board(dry: bool) -> int:

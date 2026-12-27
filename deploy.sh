@@ -52,7 +52,7 @@
 #                            A runner that does not show is one WARNING line (the unit, its state, what was seen of the heartbeat, and the systemctl and journalctl commands to run) and the deploy still exits 0, like a failed
 #                            republish: the server runs the new code and the deploy is done by then, and a nonzero exit would read to release.sh as "merged, not live" and pause its queue for a runner that is only slow to start.
 #                            The server's runner watchdog and `stackshot doctor` flag a runner that stays down. At "inline" (no unit restarted) there is no check and no wait.
-#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py (all under stackshot/), or its unit
+#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py (all under stackshot/), or its unit
 #   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, or its unit
 #   stackshot-frontdoor.service, stackshot-signin.service (docs/front-door.md): whatever restarts stackshot.service, or the unit's own template; and only a unit its
 #                            owner has turned on (installed, and enabled or running: installing one turns nothing on, and a failed unit that is not enabled is off, since `disable --now`
@@ -183,6 +183,10 @@ front_running() {   # an installed front door unit that runs now
     case "$(systemctl --user is-active "$1" 2>/dev/null || true)" in active|activating|reloading) return 0 ;; esac
     return 1
 }
+signin_accepted() {   # the boards that take the sign-in service's signature now, asked before anything is restarted: the front door check fails a refusal only for these (any other is a WARNING, as a board down before is);
+    front_on stackshot-signin.service || return 0      # one that cannot be asked, or a tree without this question, names none
+    timeout 180 "$UV" run --project "$HERE" --locked --extra server python -m stackshot.frontdoor.signin --accepted-boards 2>/dev/null || true
+}
 board_units() {   # the per-board server units systemd lists as active now, one per line; none (or no user manager) prints nothing and returns 0
     { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-board-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-board-.+\.service$/ {print $1}'
 }
@@ -250,6 +254,7 @@ if [ -n "$ROLLBACK" ] && [ -z "$FROM" ]; then   # step one: the checkout goes ba
     $G reset --hard --quiet "$NEW"
     exec env DEPLOY_ROLLED_BACK_FROM="$OLD" "$HERE/deploy.sh"
 fi
+export DEPLOY_SIGNIN_ACCEPTED_BEFORE="$(signin_accepted)"      # before the merge and every restart
 server_ctl stop stackshot-reload.path
 trap 'server_ctl start stackshot-reload.path' EXIT
 [ -n "$ROLLBACK" ] || $G merge --ff-only --quiet "$NEW"   # a rollback (second step) is at NEW already

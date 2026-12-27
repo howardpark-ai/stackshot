@@ -5,8 +5,8 @@ The step (metadata.step, states.py) is one line, or, when it has a numbered line
 parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it that reads as one (_is_span_command: a flag, a NAME=value, a path separator, a cmdlet or a known command name first; a label such as `Open Settings` or `read only`, and a lone word, stay inline) or a fenced ``` block; a value he is told to paste (a URL, an address, a path or a pasted token, span_kind) is drawn the same way and a name to click (`sala gate` after "click the client named") stays inline; each box is drawn in a code block with a Copy button.
 
 The step is a ONE-LINE SUMMARY of what he does, and what he runs
-goes in the "<owner>:" lines of next, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
-a `! ` line, a fenced block) is refused, and the refusal says to put the command in a "<owner>:" line of next. The check on those next lines (where a command runs, the ssh form) is another build's
+goes inside the "<owner>:" line of next of the step that runs it, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
+a `! ` line, a fenced block) is refused, and the refusal says to put the command inside the "<owner>:" line of next of the step that runs it. The check on those next lines (where a command runs, the ssh form) is another build's
 (the builder's, model_guards): command_problem below, the check the step used to get, is the one it reuses (`where="next line"`). It also still judges a step stored with a command before this rule,
 on a write that leaves the step alone (`problem`); a write that sets the step is judged by step_carries_command instead.
 
@@ -614,6 +614,55 @@ def only_command(body: str) -> bool:
     return not re.search(r"[^\W\d_]", rest)
 
 
+_BELOW_RX = re.compile(r"(?<![A-Za-z])(?:commands?\s+below|below\s+commands?|following\s+commands?)(?![A-Za-z])", re.I)
+
+
+_RUN_WORD_RX = re.compile(r"(?<![\w-])(?:run|type|paste|enter|execute|then)(?![\w-])", re.I)
+
+
+def says_below(text: str) -> bool:
+    """Does the text say its command is below it ("run the command below")?"""
+    return bool(_BELOW_RX.search(blank_code(text)))
+
+
+def command_hosts(bodies: list[str]) -> dict[int, int]:
+    """{index of a step that is a command alone: index of the step that runs it}, for steps drawn together, so a command is drawn inside a step and never as a step of its own. Only a line whose every backticked
+    span and fence gets a box moves (only_command also counts `approve` or `make`, which get none and would vanish). The step that runs it is one before it with no command of its own that says "the command
+    below" (in order) or else asks to run something (the nearest); failing that the step the last command went to, when that one says "below"; else the worded step before it; with none before, the first one
+    after it that asks to run, else the first worded one. A line with a run word of its own ("Run `x`", "then: `x`") is the step that runs it, unless another step says the command is below. A command typed at
+    a machine's own console (`Type at <host>:`) stays where it is: its box reads that place from its own line."""
+    below = any(says_below(b) for b in bodies)
+    alone = [i for i, b in enumerate(bodies) if only_command(b) and _all_boxed(b) and not console_hosts(b) and (below or not _RUN_WORD_RX.search(blank_code(b)))]
+    words = [i for i in range(len(bodies)) if i not in alone]
+    if not alone or not words:
+        return {}
+    free = [i for i in words if not commands_of(bodies[i]) and (says_below(bodies[i]) or run_cue(bodies[i]) is not None)]
+    out: dict[int, int] = {}
+    last = None
+    for a in alone:
+        before = [i for i in free if i < a]
+        if before:
+            host = last = next((i for i in before if says_below(bodies[i])), before[-1])
+            free.remove(host)
+        elif last is not None and says_below(bodies[last]):
+            host = last
+        else:
+            earlier = [i for i in words if i < a]
+            host = earlier[-1] if earlier else (free or words)[0]
+        out[a] = host
+    return out
+
+
+def _all_boxed(body: str) -> bool:
+    """Is there something to draw a box for (commands_of), and does every backticked span of the text get one?"""
+    return bool(commands_of(body)) and all(is_boxed(m.group(1), body[:m.start()]) for m in SPAN_RX.finditer(body))
+
+
+def fence_lines(body: str) -> list[str]:
+    """The commands of a step as the lines of fenced blocks, one block each."""
+    return [ln for c in commands_of(body) for ln in ("```", *c.split("\n"), "```")]
+
+
 def _trim_command(toks: list[str]) -> tuple[list[str], int]:
     """(the tokens of the command, the index of its first argument-shaped token or -1): from its first word to the last flag, path or quoted argument (and a flag's value), cut at a sentence stop."""
     last, first, q = 0, -1, ""
@@ -737,7 +786,7 @@ def sala_shell() -> bool:
 
 def shell_name() -> str:
     """The instance's name for its sala Shell session ([steps] shell_name); "" = none named (the text then says "sala's Shell" alone)."""
-    return str(_cfg.get("steps", "shell_name", default="") or "").strip()
+    return _cfg.STEPS_SHELL_NAME.value()
 
 
 def shell_place() -> str:
@@ -748,7 +797,7 @@ def shell_place() -> str:
 
 def bash_host() -> str:
     """The Linux host a bash command of a step is run on ([steps] bash_host): over ssh from the owner's PowerShell, or where sala's Shell runs; "" when none is named."""
-    return str(_cfg.get("steps", "bash_host", default="") or "").strip()
+    return _cfg.STEPS_BASH_HOST.value()
 
 
 def bash_fix() -> str:
@@ -1237,16 +1286,16 @@ def step_commands(step: Any, bodies: bool = True) -> list[str]:
 
 
 def step_carries_command(step: Any, who: str = "") -> str:
-    """Why a step is refused for holding a command ("" = it holds none). The step is a one-line summary of what he does; every command he runs goes in a line of next that opens with his
-    name, which his Your step block shows in full with a Copy button. One line that names the field, the command and the fix. A backticked label (a button, a menu) is not a command: bold or quotes."""
+    """Why a step is refused for holding a command ("" = it holds none). The step is a one-line summary of what he does; every command he runs goes inside the line of next, opening with his
+    name, of the step that runs it, which his Your step block shows in full with a Copy button. One line that names the field, the command and the fix. A backticked label (a button, a menu) is not a command: bold or quotes."""
     pane = pane_problem(step, "step", who)
     if pane:
         return pane
     cmds = step_commands(step) or ([bare_command(step)] if bare_command(step) else [])      # a command in backticks or a fence, or one written bare after a run cue or a place phrase
     if not cmds:
         return ""
-    return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_who(who)} does and holds no command: put the command, with the place it runs, in a "
-            f"\"{_opener(who)}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
+    return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_who(who)} does and holds no command: put the command, with the place it runs, inside the "
+            f"\"{_opener(who)}:\" line of next of the step that runs it (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
             "a button or menu label is not a command: use bold or quotes, not backticks")
 
 
@@ -1357,13 +1406,13 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
     if owner:
         cmds = description_commands(item.get("description")) if prior_description is None else added_commands(item.get("description"), prior_description)
     if cmds:
-        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes in a \"{_opener(who)}:\" line of next, in backticks or a fenced block "
+        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes inside the \"{_opener(who)}:\" line of next of the step that runs it, in backticks or a fenced block "
                 "(his Your step block draws it there with a Copy button), never in the description; if it is not a command he runs, drop the backticks or the fence")
     if numbered:
         return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_who(who)} does goes in \"{_opener(who)}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "
                 "if these are not steps for him, write them as `- ` bullets without numbers")
     if bangs:
-        return (f"description: it holds a `! ` line (\"{_clip(bangs[0], 40)}\"), a command typed into a session's pane, and the board takes none; a command for {_who(who)} goes in a \"{_opener(who)}:\" line of next" + (f", written \"In PowerShell:\" `{bash_fix()}`" if shell_rule() else f", written as typed in {shell_place()} (`{other_host_form()}` for another machine)" if sala_shell() else "") + ", "
+        return (f"description: it holds a `! ` line (\"{_clip(bangs[0], 40)}\"), a command typed into a session's pane, and the board takes none; a command for {_who(who)} goes inside the \"{_opener(who)}:\" line of next of the step that runs it" + (f", written \"In PowerShell:\" `{bash_fix()}`" if shell_rule() else f", written as typed in {shell_place()} (`{other_host_form()}` for another machine)" if sala_shell() else "") + ", "
                 "never in the description")
     if not owner:
         return ""
@@ -1371,5 +1420,5 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
     hit = points_elsewhere(step)
     if hit:
         return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_who(who)} does and may name his Next line, but never the description or \"below\": "
-                f"say what he does in the step, and put what he runs in a \"{_opener(who)}:\" line of next")
+                f"say what he does in the step, and put what he runs inside the \"{_opener(who)}:\" line of next of the step that runs it")
     return step_carries_command(step, who) if step_set else command_problem(step, who=who)

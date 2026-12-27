@@ -25,7 +25,7 @@ on = wf.get("on", wf.get(True))      # YAML 1.1 reads a bare `on` as True
 # ================================================================= 1. the paths of each old workflow, as they were before they were joined
 COMMON = {"stackshot.example.toml", "tests/_*.py", "tests/run-suite", "pyproject.toml", "uv.lock"}
 OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `account_pages`, `font_slices`, `release_stage` and `invite_expiry`, added later with the same shape)
-    "account_pages": {"stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py"} | COMMON,
+    "account_pages": {"stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py", "tests/runners_graph_check.py"} | COMMON,
     "all_boards": {"stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py", "tests/item_address_check.py", "tests/header_search_check.py"} | COMMON,
     "fragment": {"stackshot/web/**", "tests/fragment_check.py"} | COMMON,
     "answer_frame": {"stackshot/**", "tests/answer_frame_check.py"} | COMMON,
@@ -33,7 +33,7 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "canvas": {"stackshot/**", "tests/embedded_links_check.py", "tests/canvas_check.py", "tests/decision_block_check.py"} | COMMON,
     "explain": {"stackshot/web/**", "shared/**", "tests/explain_check.py"} | COMMON,
     "font_slices": {"stackshot/web/**", "fonts/**", "tests/font_slices_check.py"} | COMMON,
-    "home_look": {"stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py", "tests/home_step_command_check.py"} | COMMON,
+    "home_look": {"stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py", "tests/home_step_command_check.py", "tests/home_step_send_check.py"} | COMMON,
     "link_chips": {"stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py"} | COMMON,
     "main_user": {"stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py"} | COMMON,
     "pending_buttons": {"stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py"} | COMMON,
@@ -61,7 +61,7 @@ cases = {   # a changed path -> the checks that run
     "stackshot/service/x.py": {"answer_frame", "brief", "canvas", "main_user", "pending_buttons", "item_flows"}, "stackshot/other/x.py": {"answer_frame", "brief", "canvas", "item_flows"},
     "shared/x.js": {"all_boards", "explain", "home_look", "link_chips", "main_user", "memo_box_attach", "pending_buttons", "release_stage", "item_flows"},
     "tests/canvas_check.py": {"canvas"}, "tests/embedded_links_check.py": {"canvas"}, "tests/decision_block_check.py": {"canvas"}, "tests/home_look_check.py": {"home_look"},
-    "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/runners_hold_check.py": {"account_pages"}, "tests/fragment_check.py": {"fragment"}, "tests/font_slices_check.py": {"font_slices"}, "fonts/slices.json": {"font_slices"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"},
+    "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/runners_hold_check.py": {"account_pages"}, "tests/runners_graph_check.py": {"account_pages"}, "tests/fragment_check.py": {"fragment"}, "tests/font_slices_check.py": {"font_slices"}, "fonts/slices.json": {"font_slices"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"},
     "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/item_address_check.py": {"all_boards"}, "tests/header_search_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"}, "tests/link_chips_check.py": {"link_chips"},
     "tests/memo_box_attach_check.py": {"memo_box_attach"},
     "tests/panel_order_check.py": {"item_flows"}, "tests/rendered_line_check.py": {"item_flows"}, "tests/panel_history_check.py": {"item_flows"}, "tests/home_sent_notice_link_check.py": {"item_flows"},
@@ -92,12 +92,12 @@ check("brief-queue runs on merge_group only, and runs brief_check and nothing el
 for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
           "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
-home_want = ["home_look_check", "dark_default_check", "hcard_height_check", "home_step_command_check"]
+home_want = ["home_look_check", "dark_default_check", "hcard_height_check", "home_step_command_check", "home_step_send_check"]
 check("home-look runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"]))) == sorted(home_want), re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"])))
 LIGHT = {   # each check of light-checks -> the plan output that asks for it
     "all_boards_check": "all_boards", "down_board_check": "all_boards", "item_address_check": "all_boards", "header_search_check": "all_boards", "answer_frame_check": "answer_frame", "brief_check": "brief",
     "canvas_check": "canvas", "embedded_links_check": "canvas", "decision_block_check": "canvas", "explain_check": "explain", "link_chips_check": "link_chips", "main_user_check": "main_user",
-    "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach", "member_pages_check": "member_pages",
+    "pending_buttons_check": "pending_buttons", "account_pages_check": "account_pages", "runners_hold_check": "account_pages", "runners_graph_check": "account_pages", "fragment_check": "fragment", "font_slices_check": "font_slices", "release_stage_check": "release_stage", "invite_expiry_check": "invite_expiry", "memo_box_attach_check": "memo_box_attach", "member_pages_check": "member_pages",
     "panel_order_check": "item_flows", "rendered_line_check": "item_flows", "panel_history_check": "item_flows", "home_sent_notice_link_check": "item_flows"}
 check("light-checks' lanes hold its checks, each once, each asked for by its plan output", sorted(c[0] for c in bl.CHECKS) == sorted(LIGHT) and {c[0]: c[1] for c in bl.CHECKS} == LIGHT, [c[:2] for c in bl.CHECKS])
 check("every check named exists", all(os.path.isfile(os.path.join(SCR, c[0] + ".py")) for c in bl.CHECKS), [c[0] for c in bl.CHECKS])
@@ -105,7 +105,7 @@ home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(
 lane_steps = [s for s in jobs["light-checks"]["steps"] if "tools/browser_lanes.py" in str(s.get("run", ""))]
 check("light-checks runs the lanes in one step, after a setup that succeeded, with the plan's outputs",
       len(lane_steps) == 1 and lane_steps[0]["run"] == "python3 tools/browser_lanes.py" and "!cancelled()" in lane_steps[0]["if"] and lane_steps[0]["env"] == {"PLAN": "${{ toJSON(needs.plan.outputs) }}"}, lane_steps)
-check("a check step of home-look runs after an earlier one failed (not cancelled), so one failure hides no other", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 4, [s.get("if") for s in home_steps])
+check("a check step of home-look runs after an earlier one failed (not cancelled), so one failure hides no other", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == len(home_want), [s.get("if") for s in home_steps])
 check("each check keeps its old time budget: 15 minutes a check, 20 for main_user",
       all(s["timeout-minutes"] == 15 for s in home_steps) and all(c[2] == (20 if c[0] == "main_user_check" else 15) for c in bl.CHECKS), ([s.get("timeout-minutes") for s in home_steps], [(c[0], c[2]) for c in bl.CHECKS]))
 check("each job's own timeout holds its checks' budgets", jobs["home-look"]["timeout-minutes"] >= 45 and jobs["light-checks"]["timeout-minutes"] >= 110 and jobs["brief-queue"]["timeout-minutes"] >= 15, {j: jobs[j].get("timeout-minutes") for j in jobs})
@@ -114,7 +114,7 @@ check("each job that draws screenshots uploads them even after a failure, and a 
 every = {c[1]: "true" for c in bl.CHECKS}
 shots = {k: v for _, _, extra in bl.planned(every, "/r") for k, v in extra.items()}
 check("each check that draws screenshots gets a folder of its own under the one light-checks uploads",
-      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS", "MEMBER_PAGES_SHOTS"}
+      set(shots) == {"ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS", "RELEASE_STAGE_SHOTS", "INVITE_EXPIRY_SHOTS", "FRAGMENT_SHOTS", "MEMBER_PAGES_SHOTS", "RUNNERS_GRAPH_SHOTS"}
       and len(set(shots.values())) == len(shots) and all(v.startswith("/r/browser-shots/") for v in shots.values()) and uploads["light-checks"][0]["with"]["path"].endswith("/browser-shots"), shots)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 

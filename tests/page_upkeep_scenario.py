@@ -17,7 +17,7 @@ create and update (against the canvas that shows the item). None when the letter
 for the item, or when the page cannot be read.
 
     tests/run-suite page_upkeep        -> exit 0 / 1"""
-    import inspect, json, os, pathlib, re, sys, time
+    import json, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
@@ -164,7 +164,13 @@ for the item, or when the page cannot be read.
     check("update with options: the reply carries the notice", "options are A, B but canvas" in r and "shows B, A" in r, r[-400:])
     r = _wt_update.stackshot_update("g23", sender="home-agent", description="- Goal: A thing\n- It lives here\n- Finished when it works")
     check("update without options: no notice", "options are" not in r, r)
-    check("create's reply is built with the notice", "_page_marks_note.for_item(gid, item)" in inspect.getsource(_create), "")
+    real_note = _create._page_marks_note.for_item
+    _create._page_marks_note.for_item = lambda gid, item: "\n(marks notice stand-in)"
+    try:
+        _gid, r = _create.create_item(subject="[home] add a thing", description="- Goal: A thing\n- It lives here\n- Finished when it works", project="projects/alpha", owner=OWNER, needs="decision", ask=ASK, options=opts(2))
+    finally:
+        _create._page_marks_note.for_item = real_note
+    check("create's reply carries the notice", bool(_gid) and "(marks notice stand-in)" in r, r[-500:])
 
     # trouble gives no line
     rec = _canvas.for_item("g20")[0]

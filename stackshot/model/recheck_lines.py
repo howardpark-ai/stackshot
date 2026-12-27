@@ -8,6 +8,7 @@ from typing import Any, Callable, Iterable
 
 from stackshot.model import merge_tie as _mtie
 from stackshot.model import steps as _steps
+from stackshot.core.text import one_line
 
 LINE_CHARS = 600        # a line longer than this is cut before it is sent to the model or quoted
 VERDICTS = ("wrong", "right", "unsure")
@@ -26,7 +27,7 @@ _SECTION = re.compile(r"^##[ \t]+Current state[^\n]*\n(.*?)(?=^#{1,2}[ \t]|\Z)",
 
 
 def cut(text: Any, cap: int = LINE_CHARS) -> str:
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= cap else t[:cap].rstrip() + " ..."
 
 
