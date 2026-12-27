@@ -39,6 +39,7 @@ from stackshot.projects import brains as _brains
 from stackshot.core import atomic as _atomic
 from stackshot.core import statefile as _statefile
 from stackshot.model.item import meta_of
+from stackshot.model.answer_code import AnswerKind
 
 CUT = 300               # characters of his words on the line
 RETRY_S = 300.0         # seconds between two tries of a line that did not go
@@ -91,7 +92,7 @@ def _save(st: dict[str, dict[str, Any]]) -> None:
 
 def counts(rec: dict[str, Any]) -> bool:
     """Is this stored answer one that gets a line: the owner's own decision from the board (a record with a `by` is another member's: no line, it would be written as the owner's) that is no question and no tick of a step (a step's answer is `step` on the record)."""
-    return (rec.get("kind") == "decision" and rec.get("via", "board") == "board" and not rec.get("by") and not rec.get("question") and not rec.get("step")
+    return (rec.get("kind") == AnswerKind.DECISION and rec.get("via", "board") == "board" and not rec.get("by") and not rec.get("question") and not rec.get("step")
             and bool(rec.get("choice") or rec.get("text")))
 
 

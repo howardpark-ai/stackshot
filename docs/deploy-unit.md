@@ -64,6 +64,8 @@ With `deploy_request` on (`<id>` is the request's commit id, `<n>` a number of s
 
 The last one carries the running-release notice on its standard input. A key restricted to these three is enough for the releases of this repository.
 
+A release feeder on that box (a job that runs `release.sh queue` by itself) may also tell the server which pull requests it will queue, with `release_running.py waiting` (docs/stall-and-ladder.md); that runs `cd ~/stackshot && exec timeout -k 2 <n> python3 stackshot/core/release_running.py put-waiting <owner/repo>`, which a restricted key has to allow too.
+
 With `deploy_request_unit` set, the first command is `systemctl --no-ask-password start <that unit>` instead. With `deploy_checkout_unit` set there is one more, `systemctl --no-ask-password start <that unit>`, and a restricted key has to allow it too. A value that is not a plain `*.service` name stops `release.sh` before any step.
 
 With it off, `release.sh` runs `deploy.sh` with its settings in the command line, a `sh -c` script that copies the last-good record, and `python3 -I -` with `tools/board_health.py` on its standard input. These cannot be narrowed to fixed commands.

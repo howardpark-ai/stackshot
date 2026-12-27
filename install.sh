@@ -171,8 +171,9 @@ PY
 }
 PRE=""      # the directory prerender() filled
 render() {   # render <name> → stdout: the template with its placeholders filled in
+    local t="$HERE/units/$1.in"      # the name first: $1 can be the caller's (`render <name>`), and "$PRE/$1" below must be no other file
+    case "$1" in */*) false ;; *) [ -f "$t" ] ;; esac || { echo "no template $t" >&2; return 1; }
     if [ -n "$PRE" ] && [ -z "${BOARD_NAME:-}" ] && [ -f "$PRE/$1" ]; then cat "$PRE/$1"; return; fi      # one board's own unit has settings of its own
-    local t="$HERE/units/$1.in"; [ -f "$t" ] || { echo "no template $t" >&2; return 1; }
     local py=python3; case "$1" in stackshot-splitter.*) py=server_python ;; esac      # only the splitter's templates read the registry (its board routes); the rest need no driver
     render_py "$py" "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$(kind_of "$1")" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" "$SOCKET_FLAG"
 }

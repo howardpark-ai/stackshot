@@ -10,6 +10,7 @@ from typing import Any
 
 from stackshot.model import actor_names as _actors, owner_steps as _os, steps as _steps, timeline as _timeline
 from stackshot.web import wait_words as _ww
+from stackshot.model.answer_code import AnswerKind
 
 LAST = 3      # a closed item shows its first row and this many at the end
 
@@ -26,7 +27,7 @@ def rows(checklist: list[dict[str, Any]], meta: dict[str, Any] | None = None, an
     """(the words, when) of each thing that happened, oldest first. `checklist` is steps.drawn_order's, `meta` the item's metadata (its sentences), `answers` the owner's recorded answers: his Done on
     a step of his is the step it finished, which carries the answer's time."""
     said = _timeline.entries(meta)
-    decisions = [a for a in answers or [] if a.get("kind") == "decision" and isinstance(a.get("ts"), (int, float))]
+    decisions = [a for a in answers or [] if a.get("kind") == AnswerKind.DECISION and isinstance(a.get("ts"), (int, float))]
     ticked = [float(a["ts"]) for a in decisions if any(x["status"] == _steps.DONE and _shows(x, a) for x in checklist)]
     answered = ticked + [float(a["ts"]) for a in decisions if a.get("step")]
     first = min((e["at"] for e in said), default=None)
