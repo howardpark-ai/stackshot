@@ -62,18 +62,18 @@ other item's cache as it was, leaves a canvas cache alone, and reads back; a sec
     rc, out = run()
     check("1: dry run exits 0", rc == 0, (rc, out))
     check("1: dry run leaves every file's bytes as they were", {p.name: p.read_bytes() for p in DIR.iterdir()} == snap)
-    check("1: dry run lists each plain string once and the totals", out.count("a1  ") == 4 and "plain strings: 4   dropped: 0" in out and "dry run" in out and "--apply" in out, out)
+    check("1: dry run lists each plain string once and the totals", out.count("a1  ") == 4 and "plain strings: 4   marked: 0" in out and "dry run" in out and "--apply" in out, out)
     check("1: it lists no polite string, no other item and no canvas", not re.search(r"(?m)^(a2|canvas-3)  ", out), out)
 
-    # ---- 2. apply drops only the plain strings
+    # ---- 2. apply marks only the plain strings to be made again, and removes no Korean
     rc, out = run("--apply")
     a1 = load("a1")
-    check("2: apply exits 0 and reads back", rc == 0 and "dropped: 4" in out and "read-back: no plain string is cached" in out, (rc, out))
-    check("2: the polite strings and noun fragments stay", a1["strings"] == {k(f"q{i}"): s for i, s in enumerate(POLITE)}, a1)
-    check("2: a dropped string's tries and parked mark go with it, another string's tries stay", a1["tries"] == {k("q0"): 1} and "parked" not in a1, a1)
+    check("2: apply exits 0 and reads back", rc == 0 and "marked: 4" in out and "read-back: every plain string is marked" in out, (rc, out))
+    check("2: every stored string stays, and only the plain ones are marked", a1["strings"] == mixed and sorted(a1["redo"]) == sorted(k(f"p{i}") for i in range(4)), a1)
+    check("2: a marked string's tries and parked mark go with it, another string's tries stay", a1["tries"] == {k("q0"): 1} and "parked" not in a1, a1)
     check("2: another item's cache is as it was", (DIR / "a2.json").read_bytes() == snap["a2.json"])
     check("2: a canvas's cache is as it was", (DIR / "canvas-3.json").read_bytes() == snap["canvas-3.json"])
-    check("2: the translator now sees the dropped strings as missing", all(k(f"p{i}") not in tr.cached("a1") for i in range(4)) and k("q0") in tr.cached("a1"))
+    check("2: the marked strings are still shown", all(k(f"p{i}") in tr.cached("a1") for i in range(4)) and k("q0") in tr.cached("a1"))
 
     # ---- 3. a second run changes nothing
     after = {p.name: p.read_bytes() for p in DIR.iterdir() if p.name != "changed"}
