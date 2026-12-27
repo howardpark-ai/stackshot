@@ -1241,6 +1241,18 @@ qf = _gt29._cfg.state("releases", "queue"); qf.parent.mkdir(parents=True, exist_
 tick(now0 + 130 * MIN)
 check("29 …a pull request that stands in release.sh's queue file, whose file time a neighbour's entry keeps fresh, and whose own marker is stale: still no verification", lines(6)[-1]["kind"] == "audit_idle" and lines(7)[-1]["kind"] == "audit_idle", (lines(6)[-1], lines(7)[-1]))
 qf.unlink()
+# …and one the release feeder says it will queue by itself reads as that, not as idle
+fl = _gt29._cfg.state("releases", "feeder") / "acme__widgets"; fl.parent.mkdir(parents=True, exist_ok=True)
+fl.write_text(json.dumps({"stamp": 1, "waiting": {"45": "a" * 40}})); os.utime(fl, (now0 + 200 * MIN,) * 2)
+tick(now0 + 200 * MIN)
+check("29 …a pull request the release feeder lists: the line is verified, in the feeder's words", lines(7)[-1]["kind"] == "audit" and "its pull request acme/widgets#45 waits for the release feeder to queue it" in lines(7)[-1]["text"], lines(7)[-1])
+fl.unlink()
+rq29 = _gt29._cfg.state("releases", "running") / "pr-1"; rq29.parent.mkdir(parents=True, exist_ok=True)
+rq29.write_text(json.dumps({"stamp": 1, "ended": False, "age": None, "tail": "", "queued": [45]}))
+_gt29._ORIGIN[str(_gt29._cfg.path("paths", "repo"))] = "acme/widgets"
+tick(now0 + 260 * MIN)
+check("29 …a pull request the release box's queue holds: the line is verified, in those words", lines(7)[-1]["kind"] == "audit" and "its pull request acme/widgets#45 is in the release queue" in lines(7)[-1]["text"], lines(7)[-1])
+rq29.unlink(); _gt29._ORIGIN.clear()
 mk.unlink(); mk.parent.rmdir()
 
 # ================================================================ 28. the audit lines the board really stored for the idle items of 2026-12-14 (items 1163 and an owner-board item 2750), word for word, from the state each line itself states

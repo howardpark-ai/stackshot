@@ -5,9 +5,9 @@ a separate name. Three places can mark it:
 
     the project record      an agent entry of a project's `agents` may carry `"keeper": true` (at most one per project: a second flag is ignored and reported)
     the page                one optional flat frontmatter line `keeper: <agent name>`, beside `display-name:` (a top-level line). It counts only when the record lists
-                            the name for that page's project or the top-level project above it, or it is the board's front agent; otherwise it is ignored and reported
+                            the name for that page's project or the top-level project above it, or it is the board's front or back agent; otherwise it is ignored and reported
     a sub-page's own mark   the entry of the project the sub-page sits under may hold `"page_keepers": {<sub-page key>: <agent name>}` (project_registry.apply lays it). The agent need not be on
-                            that project's map: any agent a project lists will do (a mark naming nobody listed is ignored and reported). An empty name hands the page back to the keeper above it
+                            that project's map: any agent a project lists will do, and so will the board's front and back agents (a mark naming nobody else listed is ignored and reported). An empty name hands the page back to the keeper above it
 
 With no mark, the keeper is derived by the rule the router already uses for a project's notices (router_live.stand_in): the project's builder (a background agent whose
 mandate says it builds), else its -main agent (anchors.fallback_main). A page that lists no agent of its own, or of its hub, has no derived keeper, and so has none at all. The page's `display-name:` line
