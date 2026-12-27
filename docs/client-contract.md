@@ -66,6 +66,10 @@ the latest attempt listed for a `what` has `"ok": false`, the machine's column s
 `ok` counts as neither. The exception is the box's own checkout (`what` = `stackshot checkout`): when the machine's view holds its
 reported commit (`stackshot`) and it is the server's commit, the failed attempt is not drawn (the box is where it should be).
 
+**Test slots.** `facts` may also carry `test_slots`, from a machine whose config names the test runner's slot record (`[runners] test_slots_dir`):
+`{"at": <epoch>, "ok", "bad", "hosts": {"<host>": {"total", "running": [{"session", "label", "since"}], "waiting": [...]}}}`. The server cuts the words down
+again, keeps each machine's last reading in memory for the CI runners page, and takes none from a token held to its member's own.
+
 ## Permanent session ids
 
 The fleet tool gives every session an id that never changes (the permanent id, a UUID) and publishes `<letter>/session-registry.json` in the directory

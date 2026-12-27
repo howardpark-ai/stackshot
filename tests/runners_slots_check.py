@@ -22,6 +22,7 @@ for d in ("store/a", "fleet/a", "brain/projects", "slots"): (T / d).mkdir(parent
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 
+from stackshot.fleet import testslots as F
 from stackshot.web import slots as S
 from stackshot.web.ui import render, runners as R2
 
@@ -30,7 +31,7 @@ now = time.time()
 for i, (state, label) in enumerate((("running", "tests/run-suite board_demo"), ("running", "uv run pytest tests/test_a_rather_long_made_up_name_for_the_narrow_width.py"), ("waiting", "make test"))):
     (T / f"slots/r{i}.json").write_text(json.dumps({"session": f"made-up-builder-with-a-long-name-{i}", "label": label, "host": "test-host-a", "state": state,
                                                     "queued_at": now - 300, "started_at": now - 200, "pid": os.getpid()}))
-S.tick()
+S.receive("writer-box", F.reading(str(T / "slots"), time.time()))
 page = R2.page_html(render.Board(str(T / "store")), {"ts": now, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []})
 
 fails = []

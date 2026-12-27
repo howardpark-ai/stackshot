@@ -1,5 +1,5 @@
-"""ui/slots.py — the test slots on the CI runners page (web/slots.py reads them): a table of its own under the runners', one row a test host, in the runners'
-table and list styles. It draws the last reading and reads nothing."""
+"""ui/slots.py — the test slots on the CI runners page (web/slots.py holds them): a table of its own under the runners', one row a test host, in the runners'
+table and list styles. It draws the readings that arrived and reads nothing."""
 from __future__ import annotations
 
 import html as _html
@@ -44,10 +44,8 @@ def panel_html() -> str:
         return ""
     now = _slots.clock()
     head = _xp.head(f'<h2>{_t("heading")}</h2>', _xp.explain("runners-slots", _i18n.t("runners.slots.about"), _i18n.t("runners.slots.heading"), click_only=True))
-    if not v["at"]:
-        return head + f'<p class="sub" role="status">{_t("pending")}</p>'
     old = ""
-    if now - v["at"] > _slots.STALE_S:
+    if v["at"] and now - v["at"] > _slots.STALE_S:
         old = f'<p class="rstale" role="status">{with_since("runners.slots.stale", v["at"], now)}</p>'
     if not v["ok"] or not v["hosts"]:
         last = " " + with_since("runners.slots.last_good", v["good"], now) if not v["ok"] and v["good"] else ""

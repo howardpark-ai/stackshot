@@ -1,16 +1,29 @@
-"""The test hosts' slots under the CI runners (web/slots.py, web/ui/slots.py), from a made-up record in a temp folder: only allowed words reach the cache and the
-page, a run whose process is gone is not counted, and a record that cannot be read is told as such, never as no slot in use.
+"""The test hosts' slots under the CI runners, from a made-up record in a temp folder: the machine that wrote it reads it (fleet/testslots.py) and sends it with its poll
+(fleet/puller.py), the server keeps the last reading of each machine (web/slots.py) and draws it (web/ui/slots.py). Only allowed words leave the machine and reach the page, a run whose
+process is gone is not counted, and a reading that is old or missing is told as such, never as no slot in use. A token held to its member's own is not listened to.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
-import json, logging, os, pathlib, shutil, subprocess, sys, time
+import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="runnersslots-"); T = pathlib.Path(tmp)
-(T / "stackshot.toml").write_text(_instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")), encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
-sys.path.insert(0, STACK); logging.disable(logging.INFO)
+OWNER, MEMBER = "owner@example.test", "second@example.test"
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = (_instance.drop_members(toml) + f'\n[[members]]\nname = "Pat Example"\nadmin = true\nemails = ["{OWNER}"]\n'
+        f'\n[[members]]\nname = "Sam Example"\nemails = ["{MEMBER}"]\n')
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n", encoding="utf-8")
+os.environ.update(HOME=f"{tmp}/home", STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets", "touch", "home"): (T / d).mkdir(parents=True)
+(T / "store/projects.json").write_text('{"pages": {}}'); (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+sys.path.insert(0, STACK); logging.disable(logging.WARNING)
 
 from stackshot.core import config as C
+from stackshot.fleet import puller as P, testslots as F
 from stackshot.web import runners as R, slots as S
 from stackshot.web.ui import runners as R2, slots as U
 
@@ -21,22 +34,33 @@ def check(name, cond, got=None):
 
 T0 = float(int(time.time())); CLOCK = [T0]
 S.clock = lambda: CLOCK[0]
+P.time = type("Clock", (), {"time": staticmethod(lambda: CLOCK[0]), "sleep": staticmethod(time.sleep)})
 D = T / "state" / "slots"
 conf = C.CFG.setdefault("runners", {})
 
 def put(name, **d):
     (D / name).write_text(json.dumps(d) if d else "", encoding="utf-8")
 
-def reread(after=S.EVERY_S):
-    CLOCK[0] += after; S.tick()
+def send(machine="writer-box", after=15.0):
+    """The writing machine's poll: what the puller would send, through the server's intake."""
+    CLOCK[0] += after
+    facts = json.loads(json.dumps(P.slot_facts()))
+    if "test_slots" in facts:
+        S.receive(machine, facts["test_slots"])
+    return facts.get("test_slots")
+
+def reread(after=15.0):
+    send(after=after)
     return U.panel_html()
+
+def view_hosts():
+    return S.view()["hosts"]
 
 def fresh():
     shutil.rmtree(D, ignore_errors=True); D.mkdir(parents=True); S.reset()
 
 # ---- off by default -------------------------------------------------------------------------------------------------
-S.tick()
-check("no test_slots_dir: no panel and no reading", S.view() is None and U.panel_html() == "")
+check("no test_slots_dir: no panel, and the poll carries nothing", S.view() is None and U.panel_html() == "" and P.slot_facts() == {})
 
 # ---- what a command is cut down to ----------------------------------------------------------------------------------
 for said, kept in (
@@ -54,12 +78,14 @@ for said, kept in (
         ("made-up-repo: command", "made-up-repo: command"),
         ("made-up-repo: hunter2", ""),
         ("Qz81kLm0PdX: pytest", "pytest"),
+        ("Qz81kLm0PdX: command", ""),
         (None, ""), (["pytest"], "")):
-    check(f"label {said!r} -> {kept!r}", S.safe_label(said) == kept, S.safe_label(said))
+    check(f"label {said!r} -> {kept!r}", F.safe_label(said) == kept, F.safe_label(said))
+    check(f"label {said!r}: cut again by the server, it stays", F.safe_label(kept) == kept, F.safe_label(kept))
 
 # ---- a record with running and waiting runs -------------------------------------------------------------------------
 conf["test_slots_dir"] = str(D); fresh()
-check("before the first read the panel says so", "not read yet" in U.panel_html(), U.panel_html())
+check("before any reading arrives the slots are not readable, with no figure", "Test slots are not readable." in U.panel_html() and "slots in use" not in U.panel_html(), U.panel_html())
 dead = subprocess.Popen(["true"]); dead.wait()
 SECRET = "Zx9Qm4Tk7Lp2Vb8Nc5Rd1Wf6Hj3Gs0"
 put("test-host-a.total", **{"total": 7, "host": "test-host-a"})
@@ -69,10 +95,12 @@ put("r3.json", session="gone-builder", label="make test", host="test-host-a", st
 put("r4.json", session="done-builder", host="test-host-a", state="done", started_at=T0 - 10, pid=os.getpid())
 put("r5.json", host="test-host-a")                       # fields missing: no state, no start: it waits
 put(".r6.json.tmp", session="half-written")
-html = reread()
-cache = repr(S._CACHE)
-check("no argument value reaches the cache or the page", SECRET not in cache and SECRET not in html and SECRET.lower() not in cache and SECRET.lower() not in html, cache)
-h = S.view()["hosts"].get("test-host-a", {})
+wire = json.dumps(send())
+html = U.panel_html()
+cache = wire + repr(S._READINGS)
+check("the reading carries its time and only the fields the panel shows", set(json.loads(wire)) == {"at", "ok", "bad", "hosts"} and {k for h in json.loads(wire)["hosts"].values() for r in h["running"] + h["waiting"] for k in r} == {"session", "label", "since"}, wire)
+check("no argument value leaves the machine or reaches the cache or the page", SECRET not in cache and SECRET not in html and SECRET.lower() not in cache and SECRET.lower() not in html, cache)
+h = view_hosts().get("test-host-a", {})
 check("one run holds a slot, two wait; the dead and the finished are left out", len(h.get("running", [])) == 1 and len(h.get("waiting", [])) == 2, h)
 check("slots in use out of the total read from the record", "1 of 7 slots in use" in html and "2 waiting" in html, html)
 check("the session, the cut-down command and its length are shown", "made-up-builder" in html and "run-suite board_demo" in html and f'data-since="{int(T0 - 125)}">2m' in html, html)
@@ -109,35 +137,89 @@ fresh(); html = reread()
 check("an empty folder: not readable, no figure", "Test slots are not readable." in html and "slots in use" not in html, html)
 put("test-host-a.total", total=7, host="test-host-a"); reread()
 good = CLOCK[0]
-shutil.rmtree(D); html = reread(120)
-check("the folder gone: not readable, with the age of the last good read", "Test slots are not readable." in html and f'data-since="{int(good)}">2m' in html and "0 of" not in html, html)
+shutil.rmtree(D); CLOCK[0] += 120
+check("the folder gone: the poll carries nothing", send(after=0) is None, P.slot_facts())
+CLOCK[0] += S.STALE_S; html = U.panel_html()
+check("...and the last reading is told as old, with its age", "Old reading" in html and f'data-since="{int(good)}">5m' in html, html)
+D.mkdir(); os.chmod(D, 0)
+html = reread(after=0)
+os.chmod(D, 0o700)
+if os.geteuid():
+    check("a folder that cannot be listed: not readable, with the age of the last good read", "Test slots are not readable." in html and f'data-since="{int(good)}">5m' in html and "0 of" not in html, html)
 fresh(); put("test-host-a.total", total=7, host="test-host-a"); reread()
 read_at = CLOCK[0]; CLOCK[0] += S.STALE_S + 30; html = U.panel_html()
-check("a reading no one renewed is told as old, with its age", "Old reading" in html and f'data-since="{int(read_at)}">2m' in html, html)
+check("a reading no one renewed is told as old, with its age", "Old reading" in html and f'data-since="{int(read_at)}">3m' in html, html)
+CLOCK[0] += S.FORGET_S; html = U.panel_html()
+check("...and after a day it is dropped: not readable, no figure", "Test slots are not readable." in html and "0 of" not in html, html)
+
+# ---- more records than are read: the newest, the totals, and a word about the rest -----------------------------------
+fresh(); put("totals.json", **{"test-host-a": {"slots": 7}})
+keep_max = F.MAX_FILES, F.MAX_ROWS
+F.MAX_FILES = 3
+for i in range(5):
+    put(f"2026010{i}T000000Z-aaaa.json", session=f"made-up-builder-{i}", host="test-host-a", state="running", started_at=T0, pid=os.getpid())
+html = reread()
+check("past the cap the newest records and the total are still read, and the rest are counted", sorted(r["session"] for r in view_hosts()["test-host-a"]["running"]) == ["made-up-builder-2", "made-up-builder-3", "made-up-builder-4"] and S.view()["bad"] == 2 and "at least 3 of 7" in html and "could not be read: 2" in html, (S.view(), html))
+F.MAX_FILES, F.MAX_ROWS = keep_max[0], 2
+html = reread()
+check("past the rows of one list the figure says at least", len(view_hosts()["test-host-a"]["running"]) == 2 and "at least 2 of 7" in html, (S.view(), html))
+F.MAX_ROWS = keep_max[1]
+
+# ---- two machines ----------------------------------------------------------------------------------------------------
+fresh(); put("totals.json", **{"test-host-a": {"slots": 7}}); put("r1.json", session="made-up-builder", host="test-host-a", state="running", started_at=T0, pid=os.getpid())
+send("writer-box"); send("other-box")
+check("two machines' runs on one host are added, the total is not", "2 of 7 slots in use" in U.panel_html(), U.panel_html())
+
+# ---- what arrives is cut down again -----------------------------------------------------------------------------------
+S.reset()
+S.receive("writer-box", {"at": CLOCK[0], "ok": True, "bad": "x", "secret": SECRET, "hosts": {"test-host-a": {"total": 7, "argv": SECRET, "running": [{"session": "a b " + SECRET, "label": f"pytest --key {SECRET}", "since": CLOCK[0], "argv": SECRET}, SECRET], "waiting": SECRET}, "bad host!": {}}})
+check("the server keeps the panel's fields only, cut down", SECRET not in repr(S._READINGS) and view_hosts()["test-host-a"]["running"] == [{"session": "", "label": "pytest", "since": CLOCK[0]}] and S.view()["bad"] == 2, S._READINGS)
+S.reset()
+for junk in (None, "x", {}, {"at": "soon", "ok": True}, {"at": CLOCK[0] + 3600, "ok": True}, {"at": float("nan"), "ok": True}):
+    S.receive("writer-box", junk)
+check("a payload with no reading time that reads is dropped", not S._READINGS, S._READINGS)
 
 # ---- what a folder may hold -----------------------------------------------------------------------------------------
-fresh(); os.mkfifo(D / "pipe.json"); (D / "big.json").write_text("x" * (S.MAX_BYTES + 1)); (D / "link.json").symlink_to(T / "elsewhere"); (D / "deep.json").write_text("[" * 9000)
+fresh(); os.mkfifo(D / "pipe.json"); (D / "big.json").write_text("x" * (F.MAX_BYTES + 1)); (D / "link.json").symlink_to(T / "elsewhere"); (D / "deep.json").write_text("[" * 9000)
 (D / "nan.json").write_text('{"host": "test-host-a", "started_at": NaN, "state": "running", "pid": %d}' % os.getpid())
 html = reread()
 check("a pipe, an oversized file, a link and a too-deep one are counted bad, none holds the read", S.view()["bad"] == 4 and S.view()["ok"], S.view())
-put("old.json", host="test-host-a", state="running"); os.utime(D / "old.json", (T0 - S.NO_PID_MAX_S - 600,) * 2)
+put("old.json", host="test-host-a", state="running"); os.utime(D / "old.json", (T0 - F.NO_PID_MAX_S - 600,) * 2)
 reread()
-check("a record with no pid is dropped once old", len(S.view()["hosts"]["test-host-a"]["running"]) == 1, S.view()["hosts"])
+check("a record with no pid is dropped once old", len(view_hosts()["test-host-a"]["running"]) == 1, view_hosts())
 
-# ---- on the runners page, from the server's schedule only -----------------------------------------------------------
+# ---- on the runners page -------------------------------------------------------------------------------------------
 fresh(); put("test-host-a.total", total=7, host="test-host-a")
 conf.update(repos=["example"], owner="example-owner", panel=True)
-called = []
-keep = (R.refresh_if_due, R._vars_if_due, R.HOSTED)
-R.refresh_if_due = R._vars_if_due = lambda: None; R.HOSTED = None
-CLOCK[0] += S.EVERY_S; S.reset(); R.tick()
-R.refresh_if_due, R._vars_if_due, R.HOSTED = keep
-check("the runners' schedule reads the record", "test-host-a" in (S.view() or {}).get("hosts", {}), S.view())
+send()
 snap = {"ts": CLOCK[0], "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []}
 page = R2.table_html(snap, CLOCK[0])
 check("the panel stands under the runners' table", page.find("Test slots") > page.find('<table class="rtab">') >= 0, page[-1500:])
-v1 = R2.version(snap); CLOCK[0] += S.EVERY_S; S.tick(); v2 = R2.version(snap)
-put("r1.json", session="made-up-builder", host="test-host-a", state="running", started_at=CLOCK[0], pid=os.getpid()); CLOCK[0] += S.EVERY_S; S.tick()
+v1 = R2.version(snap); send(); v2 = R2.version(snap)
+put("r1.json", session="made-up-builder", host="test-host-a", state="running", started_at=CLOCK[0], pid=os.getpid()); send()
 check("an open page is redrawn when a slot changes, not when only the clock moved", v1 == v2 != R2.version(snap), (v1, v2, R2.version(snap)))
+conf.update(repos=[], panel=False)
+
+# ---- over the server's routes: the poll brings it, a held token's is not taken, and only who opens the page reads it -----
+from stackshot.web import server
+from stackshot.web.auth import signin as _signin
+from starlette.testclient import TestClient
+TOKENS = {"writer-box": "fixture-" + "w" * 40, "member-box": "fixture-" + "m" * 40}
+(T / "secrets/clients.json").write_text(json.dumps({m: {"sha256": hashlib.sha256(t.encode()).hexdigest(), **({"member": "Sam Example"} if m == "member-box" else {})} for m, t in TOKENS.items()}))
+S.reset(); CLOCK[0] = time.time()
+signed = [""]
+_signin._ui_email = lambda request: signed[0]
+with TestClient(server.mcp.http_app()) as web:
+    def poll(machine):
+        return web.post("/client/poll", headers={"Authorization": "Bearer " + TOKENS[machine]}, json={"sessions": [], "facts": {"platform": "linux", **P.slot_facts()}, "wait": 0})
+    got = poll("member-box")
+    check("a token held to its member's own: its slots are not taken", not S._READINGS, (got.status_code, S._READINGS))
+    got = poll("writer-box")
+    check("a machine's poll brings its reading", got.status_code == 200 and list(S._READINGS) == ["writer-box"] and "test-host-a" in view_hosts(), (got.status_code, got.text, S._READINGS))
+    for path in ("/runners", "/runners.json"):
+        signed[0] = MEMBER; refused = web.get(path)
+        check(f"{path}: a member who does not run the instance is refused", refused.status_code == 403 and "made-up-builder" not in refused.text, (refused.status_code, refused.text[:200]))
+    signed[0] = OWNER; got = web.get("/runners.json")
+    check("/runners.json: the admin reads it", got.status_code == 200, (got.status_code, got.text[:300]))
 
 sys.exit(1 if fails else 0)

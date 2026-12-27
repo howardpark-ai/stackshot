@@ -591,7 +591,6 @@
   "runners.slots.no_label": "command not shown",
   "runners.slots.no_session": "session not recorded",
   "runners.slots.none": "no runs",
-  "runners.slots.pending": "Test slots not read yet.",
   "runners.slots.running": "running",
   "runners.slots.stale": "Old reading: the test slots were last checked {dur} ago.",
   "runners.slots.unreadable": "Test slots are not readable.",

@@ -74,7 +74,6 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.web import ghfeed as _feed
 from stackshot.web import i18n as _i18n
-from stackshot.web import slots as _slots
 from stackshot.fleet import fleet as _fleet
 from stackshot.github import ghsync as _gh
 from stackshot.core import readonly as _ro
@@ -112,7 +111,7 @@ DEFAULTS: dict[str, Any] = {
     "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
-    "test_slots_dir": "",    # the folder of the test runner's own record of its slots on this machine (web/slots.py); "" = no test slots on the page
+    "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -1595,7 +1594,6 @@ def tick() -> None:
         return
     refresh_if_due()
     _vars_if_due()
-    _slots.tick()
     if HOSTED is not None and HOSTED.LIVE and HOSTED.enabled():
         HOSTED.tick()
 
