@@ -97,9 +97,8 @@ a create means. This suite installs hooks that record each call and return what 
              "gate_open_question": (_dg, "_gate_open_question"), "gate_recommend_stance": (_dg, "_gate_recommend_stance"), "gate_mockup": (_dg, "_gate_mockup"),
              "gate_own_action": (_dg, "_gate_own_action"), "options_note": (_dg, "_options_note"), "actor_note": (_dg, "_actor_note"),
              "similar_note": (create, "similar_note")}
-    # nor are the helpers that sit in service/ or waits/: the create calls each on its owner, so the same recorder goes there
-    from stackshot.service import asks, contacts, item_read, mover_steps, owner_words, wait_fixes, wait_gates
-    from stackshot.waits import wakes
+    # nor are the helpers that sit in service/: the create calls each on its owner, so the same recorder goes there
+    from stackshot.service import asks, contacts, item_read, mover_steps, owner_words, wait_fixes, wait_gates, wakes
     for _m, _ns in ((item_read, ("after_open", "model_guards_on")), (wait_gates, ("anchor_wait_gate", "evwait_gate", "gate_options", "machine_note")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")),
                     (contacts, ("contact_default",)), (wait_fixes, ("fallback_wait_date", "record_fixes", "wait_alias_gate")), (mover_steps, ("owner_then_default", "then_stands")), (owner_words, ("said_note",))):
         MOVED.update({n: (_m, "_" + n) for n in _ns})
