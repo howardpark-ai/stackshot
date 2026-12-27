@@ -16,7 +16,8 @@ LIST_PAGES = 30   # pages one list read may take; more is a change too large to 
 LATE_MERGE_S = _events.FLOOR_H * 3600   # s; an anchor first read on a pull request that merged this recently still writes the merge line (the event log's own window: older is no news)
 LATE_TRIES = 3   # a late merge line that cannot be written is tried again on the next pass this many times in all; then the anchor is seeded without it (each try is a counted read of the issue)
 LATE_SKEW = 120   # s; how far ahead of the hub's clock a merge time may be and still be read as now (GitHub's clock against this one); further ahead is a torn time and writes nothing
-PR_FIELDS = ("head_ref", "author", "sha", "own_branch", "key", "looked")   # what the CI state of an anchor says about the pull request itself: dropped when GitHub shows no pull request under that number, so nothing stale is carried into a notice
+PULL_MAX_AGE = 3600   # s; an open pull request whose issue shows no change is still read this often: its payload alone says what moves no `updated_at` of the pull request (its repository archived)
+PR_FIELDS = ("head_ref", "author", "sha", "own_branch", "key", "looked", "at", "read")   # what the CI state of an anchor says about the pull request itself: dropped when GitHub shows no pull request under that number, so nothing stale is carried into a notice
 RECHECK_FAST = 600   # s; a pull request number GitHub answered 404 for is asked again this often during its first RECHECK_FAST_FOR seconds (it may be a number that did not exist yet), then once in RECHECK_SLOW
 RECHECK_FAST_FOR = 3600   # s
 RECHECK_SLOW = 3600   # s; hourly until the number has been missing for RECHECK_SLOW_FOR seconds, then once in RECHECK_DAILY
@@ -496,13 +497,15 @@ def run(hub: Hub):
         if not _events.verdict_author(c, me): return
         who = (c.get("user") or {}).get("login") or ""
         hub.event(a_id, {"title": title, "who": who, "text": "verification verdict", "url": c.get("html_url") or "", "ts": c.get("created_at"), "etype": f"pr_{kind}", "repo_id": rid(repo), "vouched": kind, "record_only": True}, kind="github-state")
-    def ci(a_id, repo, n, key=None, title=None):
+    def ci(a_id, repo, n, key=None, title=None, updated=None):
         """CI on a watched pull request (a failed run can otherwise go unnoticed). One notice per head
         commit once all its check runs have finished, naming the failed ones (canceled ones counted, not a trigger); a later
         commit that passes after a failure gets one "passing again", and one that passes after a passing commit gets one "passing on"
         (a green result is activity on the item whatever the head before it was): that one is record_only, written to the event log and
         delivered to no one, so a green on every push wakes nothing. First sight seeds silently when CI has already finished; when it was
-        still running, the first finished result is reported (c["pending"])."""
+        still running, the first finished result is reported (c["pending"]).
+        `updated`: the issue's `updated_at` as just read. While it is the one the pull request was last read at, the pull request is not asked for again (PULL_MAX_AGE): its payload carries the
+        whole base repository, so its ETag changes on every push to the repository and every open pull request would be a counted read each time."""
         ck = key or a_id
         c = ci_st.setdefault(ck, {"pr": None, "sha": None, "key": None})
         now = time.time()
@@ -511,7 +514,9 @@ def run(hub: Hub):
             age = now - c.get("missing", now)
             if now - c.get("tried", 0) < (RECHECK_FAST if age < RECHECK_FAST_FOR else RECHECK_SLOW if age < RECHECK_SLOW_FOR else RECHECK_DAILY): return
             etags.pop(f"/repos/{repo}/pulls/{n}", None)       # asked in full: an ETag from before the miss (an entry saved by an earlier version) must not turn the answer into a 304 the entry cannot read
-        try: p = gh(f"/repos/{repo}/pulls/{n}", conditional=True)
+        same = updated is not None and c["pr"] is True and bool(c.get("sha")) and c.get("at") == updated and now - c.get("read", 0) < PULL_MAX_AGE
+        if not same: c.pop("at", None)      # set again by a read that answers: a failed one is asked again on the next look
+        try: p = None if same else gh(f"/repos/{repo}/pulls/{n}", conditional=True)
         except Exception as e:
             if not gone_404(e): failed[0] = True      # not an answer (GitHub's error, a refusal, the cap): the look at the anchor is not a read, as for the issue
             else:
@@ -520,6 +525,7 @@ def run(hub: Hub):
             return
         if c["pr"] is False and p is not None: ci_st[ck] = c = {"pr": None, "sha": None, "key": None}      # the pull request exists now: a first sight, with nothing from before it
         last, c["looked"] = c.get("looked"), time.time()      # when this pull request was last looked at (kept with the CI state, so it survives a restart): a head that changed after a gap was missed, not seen live
+        if not same and updated is not None: c["at"], c["read"] = updated, now
         if p is not None:
             c["pr"] = True
             learn(repo, (p.get("base") or {}).get("repo"))
@@ -673,8 +679,9 @@ def run(hub: Hub):
     def watch(a_id, with_ci=True):
         """One look at an issue or pull request anchor: its CI (unless `with_ci` is off), then the issue itself (state, comments)."""
         repo, n = split(a_id)
-        if with_ci:
-            try: ci(a_id, repo, n)
+        def look_ci(updated):
+            if not with_ci: return
+            try: ci(a_id, repo, n, updated=updated)
             except Exception as e: log.warning("github ci %s: %s", a_id, str(e)[:120])
         try:
             try: i = gh(f"/repos/{repo}/issues/{n}", conditional=True)
@@ -684,8 +691,11 @@ def run(hub: Hub):
                     nothing[0] = True
                     issue_gone.add(a_id)      # nothing under this number (yet): the pull request read leaves it alone until the issue read finds something
                     if a_id in state: suspect.setdefault(a_id, time.time())      # …and one that was read before may be gone for good: when it first showed is kept, and the server's anchor sweep is told only once another read of the repository has answered since (repos_record)
+                look_ci(None)
                 raise
             repo_ok[repo.lower()] = time.time(); issue_gone.discard(a_id); gone.pop(a_id, None); suspect.pop(a_id, None)
+            now_is = i and {"state": i["state"], "updated": i["updated_at"]} or state.get(a_id) or {}
+            look_ci(now_is.get("updated") if now_is.get("state") == "open" else None)      # after the issue read, so a push found by it is read in this same look; a closed one is looked at only when something happened to it, so in full
             if i is None: return                         # 304: nothing changed
             learn(repo, i.get("repository"))
             st = state.get(a_id)
