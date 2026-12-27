@@ -23,7 +23,6 @@ from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import asset, item_words as _words, render as _r
-from stackshot.model.ask_shape import parse_ask
 from stackshot.model.item import meta_of
 
 esc = _r.esc
@@ -43,11 +42,9 @@ def last_answer(r: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def one_press(r: dict[str, Any], member: str = "") -> bool:
-    """True when a press on an option sends it (the items a chat page's one-tap buttons answer: stored options, or an ask with a Recommend part). Else a pick and then Confirm: an item with a draft to read
-    first, a consent step, and a Yes / No question whose ask recommends neither."""
-    if _draft.of(r) or _consent_step.asks(meta_of(r), member):
-        return False
-    return bool(_r.open_options(r, member)) or parse_ask(_r.open_ask(r, member)) is not None
+    """True when a press on an option sends it: every answer but one that sends a draft under the member's name (an item with a draft to read first), which keeps a pick and then Confirm. The consent step's
+    answer sends no draft, so it is one press also on an item that holds one."""
+    return _consent_step.asks(meta_of(r), member) or not _draft.of(r)
 
 
 def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float | None, member: str = "") -> tuple[str, Any]:

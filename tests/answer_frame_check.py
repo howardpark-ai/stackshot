@@ -9,7 +9,8 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - the parent's refresh and theme are taken from the parent window at a listed origin and from nobody else;
   - a parent that is not listed cannot frame it, nor a listed parent that is itself framed by an unlisted page;
   - an option of an item with no draft is a button: one press records one answer under the member who pressed (not the first member), with a note in the box; a double press records one; a press on a
-    rewritten question records nothing; each is 44 px tall or more. An item with a draft keeps a pick and then Confirm;
+    rewritten question records nothing; each is 44 px tall or more. Yes and No with nothing recommended and a consent step are buttons too, held off like any other. An answer that sends a draft keeps a pick and
+    then Confirm, its draft read in the block first;
   - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
     buttons off, so none can be pressed before the script runs; one begun on a ready button and let go after the frame changed under it sends nothing;
   - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again), buttons uncovered, and a frame hidden and shown again;
@@ -593,6 +594,18 @@ def run(br):
         pg.evaluate(f"() => {{ {hidden}.style.display = '' }}"); pg.wait_for_timeout(30)
         pg.mouse.click(*mid); pg.wait_for_timeout(1500)
         check(f"{what} hidden and shown again: a press at once sends nothing", answers(31) == [] and msgs(pg)[-1]["state"] == "open", answers(31))
+        done(pg)
+
+    # every answer that sends no draft is one press, also one nobody recommends and the consent step's; the same hold keeps a press just after the draw from sending
+    item(33, ask="Decide: Pat to ship zebraword or not · Stakes: none either way · By: no date", opts=None)
+    item(34, ask="", opts=None, needs=[], wait_kind="anchor", wait_anchor="gmail:0123456789abcdef", wait_event="a reply", mover="home-other", watch={"set_at": now - 3600},
+         consent={"source": "the mail thread", "condition": "a reply", "item": "a34", "member": "Pat", "state": "asked", "may_cross": "none"})
+    for i, what, label in ((33, "Yes and No with nothing recommended", "No"), (34, "a consent step", "Decline")):
+        pg = parent(pat, ("f", f"/items/a{i}/answer-frame?surface=early")); wait_state(pg, "open"); pg.wait_for_timeout(1500)
+        check(f"{what}: buttons, no Confirm, and a press just after the draw sends nothing", inner(pg).evaluate("() => window.early === true") and answers(i) == []
+              and inner(pg).query_selector("form.hanswer input[name=choice], form.hanswer button.done") is None, answers(i))
+        inner(pg).tap(f"form.hanswer button[name=choice]:has-text('{label}')"); wait_state(pg, "answered")
+        check(f"...one press records it", [(x.get("choice"), x.get("by")) for x in answers(i)] == [(label, "Pat")], answers(i))
         done(pg)
 
     item(32, ask=PATS, draft="Dear zebraword,\nthe text this answer sends.")

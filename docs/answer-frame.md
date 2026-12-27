@@ -78,7 +78,7 @@ Frames of the same item on one page share the pick, the note, a send under way a
 
 ## Sending an answer
 
-**One press.** Where the item has stored options, or its ask has a Recommend part, each option is a button: a press sends it, with whatever the note box holds. Those are the items a chat page's one-tap buttons answer, except these, which keep a pick and then Confirm: an item with a draft to read first, a consent step, and a Yes / No question whose ask recommends neither. Nothing in the address, the parent's messages or the config turns one press on or off.
+**One press.** Each option is a button: a press sends it, with whatever the note box holds. That holds for stored options, Yes and No (also where the ask recommends neither) and a consent step. The one exception is an answer that sends a draft under the member's name: an item with a draft to read first keeps a pick and then Confirm (a consent step sends no draft, so it stays one press). Nothing in the address, the parent's messages or the config turns one press on or off.
 
 A button takes no press it should not:
 
