@@ -720,7 +720,7 @@ release runs is under Queued for release whether it read on an agent or waiting 
      the state kind of its row is the release's; an item on another member's move is not taken out of Waiting
 
     tests/run-suite said_lines        → exit 0 / 1"""
-    import datetime, json, os, re, sys, pathlib, logging
+    import datetime, json, os, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     sys.path.insert(0, STACK)

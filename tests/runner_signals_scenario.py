@@ -16,7 +16,7 @@ OS processes for the other side (this file, run with `child <what>`), real threa
   7  standby   with STACKSHOT_READ_ONLY=1 none of the four files is written (and the in-memory hold and wake still work)
 
     tests/run-suite runner_signals        -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, re, shutil, signal, subprocess, sys, threading, time
+import contextlib, io, json, os, pathlib, shutil, signal, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 sys.path.insert(0, STACK)

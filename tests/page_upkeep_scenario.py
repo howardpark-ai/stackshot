@@ -425,7 +425,7 @@ further apart, and a lock file left on the ref is removed once it is old; a page
 settles nothing; the fetched edit is read once a page, however many owe it.
 
     tests/run-suite page_upkeep        -> exit 0 / 1"""
-    import contextlib, io, json, os, re, subprocess, sys, threading, time, pathlib, logging
+    import contextlib, io, json, os, subprocess, sys, threading, time, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="pageupstreamtest-"); T = pathlib.Path(tmp)

@@ -164,7 +164,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     tests/run-suite every_board_scans       → exit 0 / 1"""
     import contextlib, io, json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles, _env
+    import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="prjboards-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch (on a pass, a failing check or an exception)
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()                  # nothing of the host's boards folder
     base = _instance.apply(_instance.base_toml(), owner=True)
@@ -379,7 +379,7 @@ def part_roster_pages():
   7  reader     boards.other_records_by_board reads page, status and the lead and builder roles of each other board's project-record.json; a broken or missing file adds nothing
 
     tests/run-suite every_board_scans   -> exit 0 / 1"""
-    import json, os, pathlib, re, sys, logging
+    import json, os, pathlib, sys, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles, _env
     tmp = _scratch.mkdtemp(prefix="rosterpages-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
