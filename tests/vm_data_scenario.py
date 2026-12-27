@@ -10,7 +10,7 @@ whatever ends a backup; a failed backup or restore leaves the data disk and no c
 that was deleted before; a restore sets the present disk aside; a removal keeps the data disk, and a new VM takes it, here or on another host.
 
     tests/run-suite vm_data   → exit 0 / 1"""
-import hashlib, json, os, pathlib, shutil, subprocess, sys
+import hashlib, json, os, pathlib, shutil, signal, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -146,7 +146,8 @@ def e2(tool, *args):
 SECRET = "SECRET-MUST-NOT-BE-COPIED"
 CREDS = (".claude/.credentials.json", ".claude.json", ".claude-second/.credentials.json", ".claude/backups/.claude.json.backup.1", ".config/stackshot/client.token",
          ".config/stackshot/agent-keys/worker.key", ".config/stackshot/voyage.env", ".config/gh/hosts.yml", ".config/gws/token_cache/a.json", ".ssh/id_ed25519",
-         ".netrc", "work/client.token")
+         ".netrc", "work/client.token", ".config/stackshot/portal-token", ".config/stackshot/notifications-token",
+         ".config/stackshot/client-tokens/laptop.token", ".config/stackshot/render-cookie", ".config/stackshot/render-cookie.dev", ".cache/stackshot/gh-token")
 MINE = (".config/stackshot/stackshot.toml", ".config/gh/config.yml", ".ssh/known_hosts", "work/notes.txt", "work/slides.key", "work/.env", "work/a b\nc", ".claude/history.jsonl")
 
 
@@ -225,13 +226,20 @@ for what, kwargs, said in (("with another label", {"label": "other"}, "no filesy
                            ("with a credential file that is a link", {"links": [(".claude/.credentials.json", "../work/notes.txt")]}, "is a link"),
                            ("with a credential folder that is a link", {"links": [(".config/gws", "../work")]}, "is a link"),
                            ("whose .config is a link", {"links": [(".config", "work")], "files": {"work/notes.txt": "x"}}, "is a link"),
-                           ("with agent-keys as a link", {"links": [("x/agent-keys", "../work")]}, "is a link")):
+                           ("with agent-keys as a link", {"links": [("x/agent-keys", "../work")]}, "is a link"),
+                           ("with client-tokens as a link", {"links": [(".config/stackshot/client-tokens", "../../work")]}, "is a link")):
     kwargs.setdefault("files", {"work/notes.txt": "x"})
     filesystem(data, **kwargs)
     no_backup(what, said)
 data.write_bytes(b"not a filesystem" * 4096)
 no_backup("of a disk that holds no filesystem", "failed")
 data.write_bytes(made)
+
+# a copy goes only where it will be taken back from: below folders that no one but root can write, or sticky ones like /tmp
+(tmp / "open").mkdir(); (tmp / "open").chmod(0o777); (tmp / "open/deeper").mkdir(mode=0o700)
+for to in (tmp / "open/copy", tmp / "open/deeper/copy"):
+    rc, out = disk(h, "backup", "alice", "--to", str(to), "--apply")
+    check(f"no backup below a folder that others can write ({to.parent.name})", rc == 1 and "no one else can write" in out and not to.exists() and "Traceback" not in out, out)
 
 # 4. the backup
 first = copies / "first"
@@ -317,6 +325,15 @@ no_restore("of a copy that refers to another file", first, "stands alone", FAKE_
 for what, extra, said in (("when the new disk cannot be written", {"FAKE_FAIL": "qemu-img convert"}, "failed"), ("when the new disk is not the copy", {"FAKE_FAIL": "qemu-img compare"}, "failed"),
                           ("when SIGTERM ends it", {"FAKE_TERM": "qemu-img convert"}, "killed by SIGTERM")):
     no_restore(what, first, said, **extra)
+# root reads a copy twice, to check it and to write the disk: whoever can change it in between is refused
+writable = changed_copy("writable", lambda f: f.chmod(0o770))
+no_restore("of a copy that others can write", writable, "no one else can write")
+no_restore("of a copy with a disk that others can write", changed_copy("open-disk", lambda f: (f / "data.qcow2").chmod(0o666)), "no one else can write")
+(tmp / "shared").mkdir(); shutil.copytree(first, tmp / "shared/copy"); (tmp / "shared").chmod(0o777)
+no_restore("of a copy that others can swap for another", tmp / "shared/copy", "no one else can write")
+(tmp / "shared").chmod(0o1777)
+rc, out = disk(h, "restore", "alice", "--from", str(tmp / "shared/copy"))
+check("... below a sticky folder no one else can swap it", rc == 0, out)
 (vm(h) / "data.id").rename(tmp / "id.aside")
 no_restore("into a VM none of whose disks was backed up", first, "create alice ... --restore-from")
 (tmp / "id.aside").rename(vm(h) / "data.id")
@@ -343,6 +360,10 @@ for what, name, more, said in (("another VM's", "bob", [], "a copy of the VM 'al
     before = sorted(b.rglob("*"))
     rc, out = create(b, name, "--restore-from", str(first), "--apply", *more)
     check(f"no VM is made with {what} copy", rc == 1 and said in out and "virt-install" not in calls(b) and sorted(p for p in b.rglob("*") if p.name != "lock") == [p for p in before if p.name != "lock"], out)
+for what, source, said, extra in (("others can write", writable, "no one else can write", {}),
+                                  ("refers to another file", first, "stands alone", {"FAKE_DISK": '{"format": "qcow2", "backing-filename": "/etc/shadow"}'})):
+    rc, out = create(b, "alice", "--restore-from", str(source), "--apply", **extra)
+    check(f"no VM is made with a copy that {what}", rc == 1 and said in out and not vm(b).exists() and "virt-install" not in calls(b), out)
 rc, out = create(b, "alice", "--restore-from", str(tmp / "flipped"), "--apply")
 check("no VM is made with a copy that was changed", rc == 1 and "changed, cut short" in out and not vm(b).exists(), out)
 for what, extra in (("virt-install fails", {"FAKE_FAIL": "virt-install"}), ("the disk is not the copy", {"FAKE_FAIL": "qemu-img compare"})):
@@ -382,6 +403,46 @@ check("a removal that cannot keep the data disk deletes nothing", rc == 1 and da
 (h / "var/lib/stackshot-vm/.kept").unlink()
 rc, out = command(CREATE, h, "remove", "alice", "--apply")
 check("... and finishes once it can", rc == 0 and not vm(h).exists() and (h / "var/lib/stackshot-vm/.kept/alice/data.qcow2").is_file(), out)
+
+# a removal that was cut off is finished by running it again: every data disk in one folder, with its manifest
+CUT = tmp / "cut.py"      # create.py, ended at one point by a signal that this process sends to itself alone
+CUT.write_text("""import os, sys
+sys.path.insert(0, sys.argv.pop(1))
+at, number = sys.argv.pop(1), int(sys.argv.pop(1))
+import create
+def cut(*_): os.kill(os.getpid(), number)
+if at == "checksum":
+    create.checksum = cut
+else:
+    real = os.rename
+    def rename(a, b):
+        real(a, b)
+        if str(b).endswith(".qcow2"): cut()
+    os.rename = rename
+sys.exit(create.main())
+""")
+for what, at, number in (("SIGHUP during the checksums", "checksum", signal.SIGHUP), ("Ctrl-C between two disks", "rename", signal.SIGINT),
+                         ("SIGTERM between two disks", "rename", signal.SIGTERM), ("SIGKILL during the checksums", "checksum", signal.SIGKILL)):
+    d = host(f"cut-{number.name}")
+    create(d, "alice", "--apply")
+    (vm(d) / "data-before-restore-1.qcow2").write_text("set aside")
+    disks = {p.name: digest(p) for p in vm(d).glob("data*.qcow2")}
+    rc, out = command(str(CUT), d, os.path.join(STACK, "vm"), at, str(int(number)), "remove", "alice", "--apply")
+    where = d / "var/lib/stackshot-vm/.kept"
+    check(f"{what} cuts remove off before it is done", rc != 0 and vm(d).exists() and not (where / "alice/manifest.json").exists(), (rc, out))
+    rc, out = command(CREATE, d, "remove", "alice", "--apply")
+    check(f"... after {what}, remove again finishes: one folder, every disk, a manifest that checks", rc == 0 and not vm(d).exists() and [p.name for p in where.iterdir()] == ["alice"]
+          and {p.name: digest(p) for p in (where / "alice").glob("data*.qcow2")} == disks and checked(where / "alice")[0] == 0, (rc, out, sorted(where.rglob("*"))))
+# a disk of the same name as one already moved is never written over it
+d = host("cut-twice")
+create(d, "alice", "--apply")
+(vm(d) / "data-before-restore-1.qcow2").write_text("moved first")
+command(str(CUT), d, os.path.join(STACK, "vm"), "rename", str(int(signal.SIGHUP)), "remove", "alice", "--apply")
+(vm(d) / "data-before-restore-1.qcow2").write_text("came later")
+rc, out = command(CREATE, d, "remove", "alice", "--apply")
+where = d / "var/lib/stackshot-vm/.kept"
+check("a second disk of one name is kept beside the first, both folders with manifests", rc == 0 and (where / "alice/data-before-restore-1.qcow2").read_text() == "moved first"
+      and (where / "alice.2/data-before-restore-1.qcow2").read_text() == "came later" and checked(where / "alice")[0] == 0 and checked(where / "alice.2")[0] == 0, (rc, out, sorted(where.rglob("*"))))
 
 # 9. a VM moved whole keeps its set-aside disks root's alone
 c = host("c")

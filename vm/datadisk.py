@@ -18,7 +18,8 @@ import create as vm
 # transcript), so a copy is carried as a secret all the same
 CREDENTIALS = (
     ".credentials.json*", ".claude.json*",      # Claude Code: the sign-in, connectors' tokens and their settings, in any config folder
-    "client.token", "agent-keys/*",             # the board's machine token and agents' keys
+    "client.token", "client-tokens/*.token", "agent-keys/*",                    # machine tokens, as used and as the server box mints them, and agents' keys
+    ".config/stackshot/portal-token", ".config/stackshot/notifications-token", ".config/stackshot/render-cookie*", ".cache/stackshot/gh-token",
     ".config/stackshot/*.token", ".config/stackshot/*.key", ".config/stackshot/*.password", ".config/stackshot/*.env", ".config/stackshot/*secret*",
     ".config/gh/hosts.yml", ".config/gws/*", ".config/gcloud/*", ".config/rclone/rclone.conf", ".codex/auth.json",
     ".aws/credentials", ".git-credentials", ".netrc", ".ssh/id_*",
@@ -39,7 +40,7 @@ def credential(path):
 def leads_to_credentials(path):
     """a link at `path` (the account's folder first) stands where a folder of credentials would, so they are elsewhere, under other names"""
     under = path[1:]
-    return path[-1] == "agent-keys" or any(0 < len(under) < len(want) and matches(under, want[:len(under)]) for want in PATTERNS)
+    return path[-1] in ("agent-keys", "client-tokens") or any(0 < len(under) < len(want) and matches(under, want[:len(under)]) for want in PATTERNS)
 
 
 def tool(*argv, ok=(0,)):
@@ -162,6 +163,7 @@ def destination(host, to):
         raise vm.Refused(f"there is no folder {to.parent}")
     if host.state in to.parents or to == host.state:
         raise vm.Refused(f"{to} is inside {host.state}, the VMs' own folders")
+    vm.roots_above(host, to)                    # or `restore` would not take the copy back
     if os.path.lexists(work):
         raise vm.Refused(f"{work} is left from a backup that was cut off, and may hold credential files: delete it, then run this again")
     return to, work
@@ -215,6 +217,7 @@ def restore(host, spec, source, apply):
     data, new = folder / "data.qcow2", folder / ".data.qcow2.restoring"
     must_be_off(spec.name)
     source = Path(source).resolve()
+    vm.roots_copy(host, source)
     copy = vm.checked_copy(source, spec.name, spec.account)
     if "data.qcow2" not in copy["files"]:
         raise vm.Refused(f"{source} holds no data.qcow2")
