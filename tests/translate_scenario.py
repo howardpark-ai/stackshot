@@ -1345,6 +1345,8 @@ check("register: a source already in the plain register may stay so", rejected(P
 two = f"Move the reader into its own module today\n{PLAIN_KO}"
 check("register: ... on its own line only, an English line is still held to the polite register",
       rejected(two, lambda r: joined([(1, HE_DA), (2, HE_DA)])) == "plain register" and rejected(two, lambda r: joined([(1, KO), (2, HE_DA)])) == "")
+said = f"Dana wrote {HE_DA}. The team agreed to look at the speed of the build again next week"
+check("register: ... and so is an English line that only holds a plain Korean sentence", rejected(said, lambda r: joined([(1, HE_DA)])) == "plain register")
 for noun in ("\uC720\uC9C0", "\uAC10\uC9C0", "\uBC30\uC9C0"):          # keeping, detection, badge
     check(f"register: a label ending in the noun {noun} is taken", not tr._plain(f"{KO} {noun}"))
 

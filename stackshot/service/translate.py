@@ -188,6 +188,12 @@ def _unquoted(out: str, source: str) -> str:
     return _QUOTED.sub(lambda m: " " if m.group(0)[1:-1].rstrip(" .!?") in source else m.group(0), out)
 
 
+def _plain_source(text: str) -> bool:
+    """Is a sent line Korean that its writer already wrote in the plain register? Quotations are set aside, and a line that is mostly English (by the measure of `wants`) is none, whatever Korean it holds."""
+    own = _QUOTED.sub(" ", text)
+    return _plain(own) and len(_HANGUL.findall(own)) * 6 >= len(_LATIN.findall(own))
+
+
 class Reply(NamedTuple):
     text: str
     input_tokens: int
@@ -589,7 +595,7 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(_unquoted(out, text)) and not _plain(text):      # a line its writer already wrote in the plain register (Korean with an English word in it) may stay so
+            if self.polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
                 raise Rejected("plain register")
             if self.role in _STATED and out.rstrip(" .!").endswith("\uB2C8\uB2E4"):
                 raise Rejected("a statement where a title or a choice is meant")
