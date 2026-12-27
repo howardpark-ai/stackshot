@@ -107,10 +107,10 @@ for where, ssh in (("here", {}), ("over ssh", {"deploy_ssh": "deploy-host"})):
           s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and len(asked(s)) == 2 and asked(s)[0] != "none" and asked(s)[1] == "none" and left(s) == [], (s["rc"], s["deploys"], asked(s), left(s), s["log"][-1500:]))
 
 # a group release rolls a failed deploy back only when a board's health check failed: the fact, from the file or from the text
-M1, M2 = "a1a1a1a" + "0" * 33, "b2b2b2b" + "0" * 33
+M1, M2, M3 = "a1a1a1a" + "0" * 33, "b2b2b2b" + "0" * 33, "c3c3c3c" + "0" * 33   # M3: where the failed deploy left the checkout
 GROUP = dict(merge="ok", raw=["--run-group", "23", "25"], pr="23", mqhost='mode = "on"\ndeploy_lock = "@DIR@/releases/deploy.lock"\n', mq="off", units="", history=",".join([GOOD, BASE, M1, M2]), live=M2,
              live_after=M2, tip=M2, fullshas=f"{M1},{M2}", files={"releases/queue": "23\n25\n", "releases/queue.started": "23\n"}, runs=json.dumps([{"databaseId": 7, "headSha": M2}]),
-             mq_prs=f"23=merged@{M1[:7]},25=merged@{M2[:7]}", heads=f"{BASE},{M2}", deploy_fail="1", move_on_fail="1", moved_head=M2)
+             mq_prs=f"23=merged@{M1[:7]},25=merged@{M2[:7]}", heads=f"{BASE},{M2}", deploy_fail="1", move_on_fail="1", moved_head=M3)
 HEALTH = "a board's health check failed after the deploy (the lines above say which board)"
 for name, kw, rolled in (("file", {"extra": {"RT_RESULT": "failed board_health\\ncomplete\\n"}}, True),
                          ("text", {"deploy_fail_text": HEALTH}, True),
