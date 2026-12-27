@@ -52,6 +52,7 @@ import copy, datetime, errno, fcntl, json, os, re, secrets, shutil, sys, tempfil
 from pathlib import Path
 
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import front_pick as _fp      # which front agent is THE front agent
 from stackshot.core import filecache as _fc      # what is worked out from files is dropped when this module writes one
 from stackshot.registry import agents as _ra
@@ -881,8 +882,7 @@ def agents_yaml(agents: dict, has_map: bool = False, has_back: bool = False) -> 
 
 
 def _pretty_date(d: datetime.datetime) -> str:
-    n = d.day; suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{d.strftime('%a %b')} {n}{suf}"
+    return f"{d.strftime('%a %b')} {d.day}{_datewords.ordinal(d.day)}"
 
 
 def page_front(key: str, title: str, scope: str, now: float | None = None) -> dict:
