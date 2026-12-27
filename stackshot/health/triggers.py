@@ -27,6 +27,7 @@ from stackshot.model import steps as _steps
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
 from stackshot.core.nums import number_or_zero as _num
+from stackshot.model.item import is_open
 
 MIN = 60.0
 SEEN, PASS = "_seen", "_pass"
@@ -55,7 +56,7 @@ def seen_update(items: dict[str, dict[str, Any]], now: float, state: dict[str, A
     seen = state.setdefault(SEEN, {})
     live: set[str] = set()
     for gid in items:
-        if items[gid].get("status") != "open":
+        if not is_open(items[gid]):
             continue
         try:
             mover = _ac._item_view(items, gid)[3]
@@ -80,7 +81,7 @@ def episode_over(ep: dict[str, Any] | None, mover: str, progress: float, same: C
 
 def _viewed(items: dict[str, dict[str, Any]], gid: str, now: float, queue: dict[str, str], skip_test: bool) -> tuple[dict[str, Any], dict[str, Any], str] | None:
     """(item, meta, mover) of an open, untested item the board shows on an agent; None for any other (or one that cannot be read)."""
-    if items[gid].get("status") != "open":
+    if not is_open(items[gid]):
         return None
     try:
         it, meta, after_open, mover = _ac._item_view(items, gid)

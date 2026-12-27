@@ -21,6 +21,7 @@ from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _wat
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, meta_of
 
 CLIP = 160                         # the longest an action or an entry is quoted inside a sentence
 _WATCHERS = {"time": "the scheduler", "relay": "the scheduler", "item": "the server", "anchor": "the anchor module", "event": "the server"}   # who ends each kind of wait (design section 4)
@@ -72,7 +73,7 @@ def age_text(seconds: float, age_words: Callable[[float], str]) -> str:
 def since_of(item: dict[str, Any], mod: "_model.Model") -> float:
     """When the item's present state began (epoch seconds; 0 when nothing says). An alive item: the latest of its state clock, its last hand-off and the time it woke (a wait that
     ended); a closed one: its state clock (the close), else its last update. The server's own saves leave `state_updated` alone, so a wake or an idle mark never moves it."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
 
     def num(v: Any) -> float:
         try:
@@ -218,9 +219,9 @@ def step_block(item: dict[str, Any]) -> "StepBlock | None":
     """The step of an open item whose stored state is your-step (the single thing only the owner does: states.py), None for any other item or one with no step line. The one reading
     the home row (render.Board.home_row) and the item page (Board.item_html) share, so they cannot drift: a numbered list or a fenced block is drawn part by part (step_commands.parse); a `! ...` line stays verbatim in one block; a backticked command (a span with
     a space in it) leaves the line for a block of its own; else the step is text, a link in it staying inline."""
-    if item.get("status") == "completed" or _states.stored(item) != "your-step":
+    if is_completed(item) or _states.stored(item) != "your-step":
         return None
-    raw = str((item.get("metadata") or {}).get("step") or "").strip()
+    raw = str(meta_of(item).get("step") or "").strip()
     if not clean(raw):
         return None
     if _forms.structured(raw):
