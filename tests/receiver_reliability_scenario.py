@@ -500,5 +500,32 @@ try: caught[0]()
 finally: Web.conversations_history = real_history
 check("slack: no catch-up at the start; one HEALTH s after it, and one HEALTH s after each catch-up", history == [sl.HEALTH, 2 * sl.HEALTH], history)
 
+# ---- 7. what a start leaves on the hub: the thread targets, the registrations, and the saved state handed back as it was loaded
+def left(run, name, saved):
+    """Start receiver `run` on a new hub holding `saved` as its saved state. → (the names of its thread targets, what it registered, what its saver returns before any pass)."""
+    h = core.Hub(); h.status["receivers"] = {}; h.bindings = {}; h.saved = {name: saved}; caught.clear()
+    run(h)
+    regs = {k: sorted(getattr(h, k)) for k in ("resolvers", "catchups", "savers", "hooks")}
+    return [t.__name__ for t in caught], regs, h.savers[name]()
+
+got = left(sl.run, "slack", {"hw": {"C1": 5.0}})
+check("slack: a start runs the watch thread, registers its resolver, catch-up and saver, and keeps the saved high-water marks",
+      got == (["watch"], {"resolvers": ["slack"], "catchups": ["slack"], "savers": ["slack"], "hooks": []}, {"hw": {"C1": 5.0}}), got)
+urllib.request.urlopen = _urlopen
+try:
+    got = left(nr.run, "notion", {"pages": {PAGE: {"edited": "e1", "comments": ["c1"]}}, "dbs": {PAGE: {"base": 1.0, "sources": ["s1"], "rows": {"r1": {"edited": "e2", "comments": ["c2"]}}}}})
+finally: urllib.request.urlopen = real_urlopen
+check("notion: a start runs the poll thread, registers its resolver, catch-up, saver and webhook, and keeps the saved pages and databases",
+      got == (["loop"], {"resolvers": ["notion"], "catchups": ["notion"], "savers": ["notion"], "hooks": ["/hook/notion"]},
+              {"pages": {PAGE: {"edited": "e1", "comments": {"c1"}}}, "dbs": {PAGE: {"base": 1.0, "sources": {"s1"}, "rows": {"r1": {"edited": "e2", "comments": {"c2"}}}}}}), got)
+got = left(gw.run, "google", {EMAIL: {"page": "p9", "hist": "77", "sent": ["m1"]}})
+check("google: a start runs the poll and renewal threads, registers its resolvers, saver and webhooks, and keeps the saved cursors",
+      got[:2] == (["loop", "renewals"], {"resolvers": ["drive", "gmail"], "catchups": [], "savers": ["google"], "hooks": ["/hook/drive", "/hook/gmail"]})
+      and {k: got[2][EMAIL][k] for k in ("page", "hist", "sent", "retry", "split")} == {"page": "p9", "hist": "77", "sent": ["m1"], "retry": [], "split": []}, got)
+got = left(ghr.run, "github", {"me": "oliver", "state": {"github:o/r@releases": {"tag": "v1"}}, "etags": {"github:o/r@releases": {"/x": "t"}}, "repo_ids": {"o/r": 7}})
+check("github: a start runs the poll thread, registers its resolver and savers, and keeps the saved state, ETags and repository ids",
+      got[:2] == (["loop"], {"resolvers": ["github"], "catchups": [], "savers": ["github", "github_repos"], "hooks": []})
+      and (got[2]["me"], got[2]["state"], got[2]["repo_ids"]) == ("oliver", {"github:o/r@releases": {"tag": "v1"}}, {"o/r": 7}), got)
+
 print(f"{checks - fails}/{checks} checks passed")
 sys.exit(1 if fails else 0)
