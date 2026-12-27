@@ -216,7 +216,7 @@ a ticked step goes to the item's mover; the session named on the next step is to
   open_before(steps, i)                        is a step open before position i of the checklist: only then can a hand-over carry the item to the step at i
   decide(meta, keeper, mover, kind_of, down_of, same)   {"action": move | fallback | none, "to", "step", "hash", "why"}
   mark(meta, h, kind, to, at, why)             the record, `metadata.handover` = {"step": <hash>, "kind": moved | fallback, "to", "at"[, "why"]}; one record, the last step handled
-  skip_reason(meta, mover, same, label, owner)   why the hand-over leaves an item alone: on hold, a decision wait, needs naming another session (the server and the audit share it)
+  skip_reason(meta, mover, same, label, owner)   why the hand-over leaves an item alone: parked, a decision wait, needs naming another session (the server and the audit share it)
   fresh(before, after)                         the record after a write when it is new or changed: the History's `step hand-over: …` line
   handled(meta, h, kind)                       was the step with hash `h` handed over (kind "moved") or fallen back on (kind "fallback") already?
 ```
@@ -245,7 +245,7 @@ next is dated for that day or later ("Mon Mar 2nd after the 09:00 run", "after 2
 The rule, deterministic and conservative (a doubt keeps the item doing):
 
 ```text
-  * the item is open, its state is doing (stored, or read from its fields when none is stored: a wake and a mover with no stored state read as doing), it is not on hold and its mover is a session;
+  * the item is open, its state is doing (stored, or read from its fields when none is stored: a wake and a mover with no stored state read as doing), it is not parked and its mover is a session;
   * it has a readable wake, more than [waiting] dated_wait_min_hours (1) ahead of now;
   * it has at least one open step, and every open step names a date (states.named_dates: "Mon Mar 2nd", "Mar 2", "2099-03-02") that is a later calendar day than today and not before the day of
     that time and at most MAX_AHEAD_DAYS (60) after the day of that time (a yearless date that rolled a year forward is no wait). A date counts as a wait only when the step
@@ -255,11 +255,11 @@ The rule, deterministic and conservative (a doubt keeps the item doing):
     the step above it, as the checklist draws it. A time of day in a step is not read: the day decides.
 ```
 
-A doing item whose wake stands on a stated real-world reason (metadata.wait_basis, read for that very wake: `waiting.basis_of`) and is still ahead is a wait whether or not it is on hold (`basis_wait`): the basis
+A doing item whose wake stands on a stated real-world reason (metadata.wait_basis, read for that very wake: `waiting.basis_of`) and is still ahead is a wait whether or not it is parked (`basis_wait`): the basis
 names what the item waits for, so the board lists it as waiting until the wake with that text as the reason, and nothing is read from its steps. A wake with no wait_basis and no until is a backstop and the item stays active. Once the wake has passed
 the item reads as it is stored again.
 
-A doing item that is ON HOLD with a wake more than that hour ahead is the other case (`held_wait`): the hold is the park, the wake the day it ends, and nothing is read from its steps. A hold with no wake, or a
+A doing item that is PARKED with a wake more than that hour ahead is the other case (`held_wait`): the hold is the park, the wake the day it ends, and nothing is read from its steps. A hold with no wake, or a
 wake already past or within the hour, is no wait here.
 
 Pure functions of an item and a time, no server import; model.view and audit_run share this one copy.
