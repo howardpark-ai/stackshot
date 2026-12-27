@@ -1028,7 +1028,7 @@ for n, (line, span) in enumerate((*ASKED16, TYPEDKO16)):
     if n < len(ASKED16):
         check(f"16 next: {line.format('…')!r} boxes {span!r}", span in shown, shown)
     else:
-        check(f"16 next: a name beside a run word stays inline", span not in shown, shown)
+        check("16 next: a name beside a run word stays inline", span not in shown, shown)
 KW16.clear(); KW16.update(WAS16)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
