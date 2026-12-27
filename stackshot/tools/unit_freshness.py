@@ -34,7 +34,6 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
-from stackshot.core import atomic as _atomic
 
 WINDOW_S = 600                    # a unit younger than this is inside a deploy's restart window
 RESEND_S = 86400                  # a notice about the same unit and reason is sent again after a day
@@ -279,7 +278,8 @@ def _load(p: Path) -> dict:
 def _save(p: Path, d: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    _atomic.write_text(p, json.dumps(d, indent=1), tmp=tmp)
+    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
 
 
 def run(*, live: str, units: list[Unit], fetch: Callable[[Unit], str], ancestor: Callable[[str, str], bool | None], state: Path,
