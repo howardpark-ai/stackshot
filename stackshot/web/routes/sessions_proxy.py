@@ -58,6 +58,7 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response, S
 from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
+from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import behind_door_members as _door_members
 from stackshot.core import frontdoor_files as _files
@@ -510,6 +511,8 @@ async def root_view(request: Request) -> Response:
 
 
 async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> Response:
+    if _ab.withheld():      # the sessions manager runs on the owner's machine
+        return _text(404, "not found")
     key = KEY.get(s.key_file)
     if not key or not who.isprintable():
         return _text(403, "forbidden")
@@ -579,7 +582,7 @@ async def sessions_socket(ws: WebSocket) -> None:
     async def refuse() -> None:
         await ws.close(code=WS_CLOSE_POLICY)
     s = _conf.settings()
-    if not s.enabled or _ro.is_read_only() or _ws_origin_refused(ws):
+    if not s.enabled or _ab.withheld() or _ro.is_read_only() or _ws_origin_refused(ws):
         return await refuse()
     who, early = await proven_address(ws, script=True)
     if early is None and not is_owner(who):
