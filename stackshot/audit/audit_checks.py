@@ -28,7 +28,6 @@ import json
 import re
 import sys
 import time
-from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 from stackshot.model import ask_leaves as _askl  # noqa: E402
