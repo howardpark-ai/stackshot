@@ -91,10 +91,17 @@ python3 vm/agents.py --board NAME
 ```
 
 `vm/agents.py` makes `~/cos/front` and `~/cos/back` and puts the two keys in `<XDG state>/salamander/agent-keys/`, mode 600, where
-salamander reads placed keys. It refuses, with nothing written, until `claude auth status` reports a claude.ai login, while a
-variable is set that would run Claude Code on anything else (`ANTHROPIC_API_KEY` and the like), and when the sign-ins hold other
-keys than these two. Run it again after a `rebuild` with new sign-ins. It then prints salamander's member install to run
-(`contrib/member/install.sh`), which needs the member's address.
+salamander reads placed keys. It refuses, with nothing written, until `claude auth status` reports a claude.ai login, and when the
+sign-ins hold other keys than these two. Run it again after a `rebuild` with new sign-ins. It prints the signed-in account's address
+when `claude` gives one (check that it is yours), then salamander's member install to run (`contrib/member/install.sh`), which needs
+the member's address.
+
+It also refuses while one of these variables is set, in its own environment or in the `env` block of a settings file it checks:
+any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_CONFIG_DIR`, or
+any `*_FILE_DESCRIPTOR`. It refuses a checked file that names an `apiKeyHelper` or cannot be read as JSON. The files checked are
+`~/.claude/settings.json`, `.claude/settings.json` and `.claude/settings.local.json` in `~/cos/front` and `~/cos/back`, and
+`managed-settings.json` and `managed-settings.d/*.json` in `/etc/claude-code`. It checks only at the time it runs: not a variable
+that a later shell or a service file sets, a later change to those files, or settings managed from the claude.ai console.
 
 It starts no agent. salamander's `spawn` takes a name that a project's agents map lists, and these two are on none, so starting
 them waits on a change there.

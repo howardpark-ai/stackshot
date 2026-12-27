@@ -2,7 +2,7 @@
 No VM is booted and nothing is signed in: the `claude` on PATH is a script here that says what each case sets.
 
     tests/run-suite vm_agents        -> exit 0 / 1"""
-import json, os, pathlib, shutil, stat, subprocess, sys
+import json, os, pathlib, shutil, stat, subprocess, sys  # shell words are read back by `sh` itself
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -35,13 +35,17 @@ def signins(names=None, mode=0o600):
     return d
 
 
-def run(board="pat", says=MINE, extra=None, folder=None, fresh=True):
+def run(board="pat", says=MINE, extra=None, folder=None, fresh=True, files=None):
     home = ROOT / "home"
     if fresh:
         shutil.rmtree(home, ignore_errors=True)
     home.mkdir(exist_ok=True)
+    managed = ROOT / "managed"; shutil.rmtree(managed, ignore_errors=True)
+    for rel, text in (files or {}).items():  # "managed/..." is the machine's folder, anything else is under the home
+        path = (ROOT if rel.startswith("managed/") else home) / rel
+        path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
     env = {"HOME": str(home), "PATH": f"{bin_}:/usr/bin:/bin", "SAYS": says if isinstance(says, str) else json.dumps(says), **(extra or {})}
-    r = subprocess.run([sys.executable, os.path.join(STACK, "vm/agents.py"), "--board", board, "--signins", str(folder or ROOT / "signins")], capture_output=True, text=True, env=env, timeout=60)
+    r = subprocess.run([sys.executable, os.path.join(STACK, "vm/agents.py"), "--board", board, "--signins", str(folder or ROOT / "signins"), "--managed-settings", str(managed)],capture_output=True, text=True, env=env, timeout=60)
     return r.returncode, r.stdout + r.stderr, home
 
 
@@ -73,7 +77,9 @@ check("XDG_STATE_HOME moves the key folder, as in the agent software's install",
 
 def refused(name, want, **how):
     rc, out, home = run(**how)
-    check(f"refused, with nothing written: {name}", rc == 1 and want in out and not left(home) and not any(k in out for k in KEYS.values()), (rc, out, left(home)))
+    put = {str(q) for rel in how.get("files") or {} if not rel.startswith("managed/") for q in (pathlib.Path(rel), *pathlib.Path(rel).parents)} - {"."}
+    wrote = sorted(set(left(home)) - put)
+    check(f"refused, with nothing written: {name}", rc == 1 and want in out and not wrote and "made-up" not in out and not any(k in out for k in KEYS.values()), (rc, out, wrote))
 
 
 refused("not signed in", "claude auth login", says={"loggedIn": False, "authMethod": "none"})
@@ -82,7 +88,36 @@ refused("an answer that is no JSON", "cannot tell", says="Not logged in")
 refused("an answer that is no object", "claude auth login", says="[]")
 for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR"):
     refused(f"{var} is set", var, extra={var: "made-up"})
-refused("no claude on PATH", "not installed", extra={"PATH": str(ROOT / "nothing")})
+for var in ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_MODEL", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+            "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR"):
+    refused(f"{var} is set", var, extra={var: "made-up"})
+
+SET = json.dumps({"env": {"ANTHROPIC_BASE_URL": "made-up"}})
+for rel in (".claude/settings.json", "cos/front/.claude/settings.json", "cos/front/.claude/settings.local.json", "cos/back/.claude/settings.json",
+            "cos/back/.claude/settings.local.json", "managed/managed-settings.json", "managed/managed-settings.d/10-x.json"):
+    refused(f"{rel} sets a variable", "sets ANTHROPIC_BASE_URL", files={rel: SET})
+for var in ("ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"):
+    refused(f"the settings env block sets {var}", f"sets {var}", files={".claude/settings.json": json.dumps({"env": {var: "made-up"}})})
+refused("a settings file names a key helper", "sets apiKeyHelper", files={"cos/back/.claude/settings.json": json.dumps({"apiKeyHelper": "made-up"})})
+refused("a settings file that is no JSON", "cannot check", files={".claude/settings.json": "{made-up"})
+rc, out, home = run(files={".claude/settings.json": json.dumps({"env": {"EDITOR": "vi", "ANTHROPIC_API_KEY": ""}, "model": "x"})})
+check("settings that change nothing Claude Code runs on pass", rc == 0, (rc, out))
+
+rc, out, home = run(says={**MINE, "email": "pat@example.test", "token": "made-up"})
+check("the signed-in address is printed to be checked, and nothing else of the answer", rc == 0 and "pat@example.test" in out and "made-up" not in out, (rc, out))
+rc, out, home = run()
+check("with no address in the answer it says nothing of one", rc == 0 and "signed in to Claude as" not in out, (rc, out))
+
+URL = "https://board.example.test/pa;t&u$(false)'q"
+signins()
+rc, out, home = run()
+command = out[out.find("  contrib/member/install.sh"):].replace("contrib/member/install.sh", "printf '%s\\n'", 1)
+words = subprocess.run(["sh", "-c", command], capture_output=True, text=True, cwd=ROOT, timeout=30).stdout.splitlines()
+check("a shell reads the printed command's address as one word, as it is", f"{URL}/mcp" in words and "--tls-key" in words, (command, words))
+URL = "https://board.example.test/pat"
+signins()
+
+refused("no claude on PATH","not installed", extra={"PATH": str(ROOT / "nothing")})
 refused("the keys are another board's", "pat-cos", board="sam")
 signins(names={"pat-cos": KEYS["pat-cos"]})
 refused("one key is missing", "does not hold the keys")
