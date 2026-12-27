@@ -88,7 +88,7 @@ import uvicorn
 from stackshot.core import config as _cfg
 from stackshot.web import server
 from stackshot.core import readonly as _ro
-from stackshot.service import vm_github as _svc
+from stackshot.service import member_scope as _scope, vm_github as _svc
 from stackshot.fleet import client
 
 check("the shipped example leaves the route off", _cfg.get("vm_github", "machine") == "" and _cfg.get("vm_github", "write") == [])
@@ -230,6 +230,16 @@ try:
 finally:
     _ro._reload_for_test(False)
 check("standby: 503, GitHub not asked", st == 503 and text == _ro.REFUSAL and len(ASKED) == before, (st, text, ASKED[before:]))
+lines()
+
+# ---- a token that names a member who is no admin is refused, though [vm_github] names it
+before, held = len(ASKED), _scope.restricted
+_scope.restricted = lambda who: who == _scope.MACHINE + "builder-vm"
+try:
+    st, text, _h = call(VM)
+finally:
+    _scope.restricted = held
+check("a held member's token: 403, GitHub not asked", st == 403 and "ghs_" not in text and len(ASKED) == before, (st, text, ASKED[before:]))
 lines()
 
 # ---- a table in an included base does not count

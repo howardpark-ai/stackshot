@@ -799,7 +799,7 @@ def write_toml(sync: bool, issue_ids: bool, backfill: bool = False):
     toml, n = re.subn(r'(?m)^merge_seconds = [0-9.]+', f'merge_seconds = {MERGE_S}', toml); assert n == 1     # 0 = each update goes at once, as every section but the merge window's expects
     toml, n = re.subn(r'(?m)^hourly_budget = [0-9]+', f'hourly_budget = {HOURLY}', toml); assert n == 1        # the example's 250 is checked in its own section; the scenario's own writes are many
     toml, n = re.subn(r'(?m)^read_budget = [0-9]+', f'read_budget = {READS}', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^machine = "[^"]*"', 'machine = "boxa"', toml); assert n == 1     # [instance] machine: temporary ids read board-tmp-boxa#<n>
+    toml, n = re.subn(r'(?m)^machine = "[^"]*"', 'machine = "boxa"', toml, count=1); assert n == 1     # [instance] machine: temporary ids read board-tmp-boxa#<n>
     toml, n = re.subn(r'(?m)^injected_marker = ""', 'injected_marker = "<!-- sala -->"', toml); assert n == 1   # [said] the fleet tool's marker, as an instance sets it (6f)
     toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1      # [model] guards off: this suite is about the mirror, its ~120 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
     toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the issue mirror, its writes replace next wholesale; the checklist has its own suite: checklist
