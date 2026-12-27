@@ -9,7 +9,7 @@ becomes live. Nobody commits to `main` directly; nobody works in the production 
 - A PR title is `type(scope): subject`.
 - Commit messages, branch names, PR titles and PR bodies carry none of the instance owner's data, no attribution lines and no
   session links. Turn the hooks on once per clone with `git config core.hooksPath .githooks`.
-- Run the suites that cover what you changed (`tests/run-suite <name>`), then, before the push:
+- Run the suites that cover what you changed (`tests/run-suite <name>`; several at once: `python3 tests/suitemap.py run -j 4 <name> <name> ...`), then, before the push:
 
   ```
   tools/prepush --title "<PR title>" --body-file <file holding the PR body>
