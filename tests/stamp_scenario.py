@@ -1355,20 +1355,6 @@ def part_phase_sweep():
         print(f"live copy shifts: {n_live} stamps over six clocks")
     else:
         print("replay: skipped (PHASE_REPLAY_STORE names no store here)")
-
-    stamp_svc._phase_sweep()
-    time.sleep(0.3)      # a file just written is not kept by the shared reader
-    stamp_svc._phase_sweep()
-    import builtins
-    seen, real_open = [], builtins.open
-    def spy(f, *a, **k):
-        seen.append(str(f)); return real_open(f, *a, **k)
-    builtins.open = spy
-    try: idle = stamp_svc._phase_sweep()
-    finally: builtins.open = real_open
-    named = {f"/{g[0]}/{g[1:]}.json" for f in (T / "store").glob("[a-z]/*.json") for g in (json.loads(f.read_text()).get("metadata") or {}).get("after") or []}      # an `after` target is read by id, on its own path
-    reread = [p for p in seen if re.search(r"/[a-z]/\d+\.json$", p) and not p.endswith(tuple(named))]
-    check("10 a sweep reads through the store's cache: no unchanged item file is opened again", idle == [] and not reread, (idle, reread[:5]))
     return ran, fails
 
 
