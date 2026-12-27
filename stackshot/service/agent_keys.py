@@ -108,6 +108,11 @@ def member_of(agent: str) -> str:
     return _store.member_of(agent)
 
 
+def live_entry(agent: str) -> dict[str, Any] | None:
+    """The store's entry of the working key `agent` holds for this board, or None, for service/member_scope.py. Raises StoreError."""
+    return _store.live_entry(agent)
+
+
 def mode() -> str:
     """`[agent_keys] mode`: "off" for a missing key, a value that is no word of MODES, or a table that is no table."""
     v = _cfg.get("agent_keys", "mode", default=OFF)
