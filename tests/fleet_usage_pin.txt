@@ -22,10 +22,10 @@ runs on every box.
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
                                 *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
                                 label and the board item raised for it. approve: a pending key becomes trusted, under its sender label and every label that starts with it and a `-`. --member records that a member's machine holds the key (a name no board of the instance knows is refused; on an approved
-                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key with no member can then read every
-                                item and canvas page, see the saved colors, add, rename, move or remove agents, and mark For you rows as seen. A `sala` or `sala-...` key can also answer
-                                your questions as you (Approve included) and record words as typed by you. `sala` and `sala-web` can also change the saved colors, and `sala-web`
-                                can ask who may sign in. `list` and `approve` name what that key can do.
+                                key too): unless that member is an admin, its passes are then held to what a machine token of theirs may do. A key approved under the sender `sala-web` can only
+                                ask whether an address may sign in and get that member's name. Any other key with no member can then read every item and canvas page, see the saved colors,
+                                add, rename, move or remove agents, and mark For you rows as seen. A `sala` or other `sala-...` key can also answer your questions as you (Approve
+                                included) and record words as typed by you, and `sala` can also change the saved colors. `list` and `approve` name what that key can do.
                                 revoke: delete the key, pending or approved (the passes it traded stop at once); a member it recorded is recorded again when the key enrolls again, unless the output says the member could not be kept. A fingerprint is typed with at
                                 least its first 8 characters, as many as name one key.
   client.py holds [--board <name> | all]   the open parked items that nothing holds now (no open after item, pane recycle, needs=external or
