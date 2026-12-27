@@ -53,7 +53,7 @@ _TERMINAL_REASON = "the pane stopped waiting"
 
 def _terminal_fallback() -> str:
     """[terminal] fallback_project ("" = none): the project a terminal-prompt item is filed under when the session's own project has no front agent listed (in the board's roster) and no one front is configured. Read where used, so a reload applies."""
-    return str(_cfg.get("terminal", "fallback_project") or "").strip()
+    return _cfg.TERMINAL_FALLBACK_PROJECT.value()
 
 
 def _terminal_same(a: str, b: str) -> bool:

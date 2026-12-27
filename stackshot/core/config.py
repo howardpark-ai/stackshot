@@ -993,6 +993,44 @@ def _weekday(v: Any, default: int) -> int:
     return n if -1 <= n <= 6 else default
 
 
+def _whole_from_one(v: Any, default: int) -> int:     # unlike _count: a float is cut to a whole number; unlike _want_count: 0 and true are no number
+    if isinstance(v, bool):
+        return default
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 1 else default
+
+
+def _whole_floored(v: Any, default: int) -> int:     # a negative number reads as 0, not as the default
+    if isinstance(v, bool):
+        return default
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _from_zero(v: Any, default: float) -> float:     # a negative number reads as 0; "" is unset
+    try:
+        return max(0.0, default if v is None or v == "" else float(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _texts(v: Any, default: tuple[str, ...]) -> tuple[str, ...]:     # one text or a list of them
+    if v is None:
+        return default
+    if isinstance(v, str):
+        v = [v]
+    return tuple(str(x) for x in v if str(x or "")) if isinstance(v, list) else default
+
+
+def _as_table(v: Any, default: dict[str, Any]) -> dict[str, Any]:
+    return v if isinstance(v, dict) else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1038,12 +1076,39 @@ WAITING_CAP_DAYS = Setting("waiting", "cap_days", 7.0, _days)
 WAITING_CAP_NEEDS_OWNER = Setting("waiting", "cap_needs_owner", True, _cap_switch)
 WAITING_BASIS_WEEKDAY = Setting("waiting", "basis_weekday", 0, _weekday)
 WAITING_DATED_MIN_HOURS = Setting("waiting", "dated_wait_min_hours", 1.0, _days)
+AUTOSPAWN_ENABLED = Setting("autospawn", "enabled", False, _true)
+AUTOSPAWN_IDLE_MINUTES = Setting("autospawn", "idle_minutes", 60.0, _days)       # no real progress for this long
+AUTOSPAWN_BUSY_OVER = Setting("autospawn", "busy_over", 6, _whole_floored)       # the lead holds more than this many STARTED items
+AUTOSPAWN_PER_PROJECT = Setting("autospawn", "per_project", 3, _whole_from_one)  # scoped engineers at once on one project's items (beyond the lead)
+AUTOSPAWN_TOTAL = Setting("autospawn", "total", 9, _whole_from_one)              # scoped engineers at once; three projects can each reach per_project
+AUTOSPAWN_PER_PASS = Setting("autospawn", "per_pass", 2, _whole_from_one)        # requests to sala one pass (one minute) may raise; the rest wait for the next pass
+AUTOSPAWN_SALA = Setting("autospawn", "sala", "", _text)
+AUTOSPAWN_ESCALATE_PROJECT = Setting("autospawn", "escalate_project", "", _text)
+AUTOSPAWN_SALA_TIMEOUT = Setting("autospawn", "sala_timeout", 30.0, _days)       # seconds one `sala op spawn` may take (a longer call is a stuck one)
+JOB_ALERT_PROJECTS: Setting[dict[str, Any]] = Setting("job_alert", "projects", {}, _as_table)
+JOB_ALERT_INTERVALS: Setting[dict[str, Any]] = Setting("job_alert", "intervals", {}, _as_table)
+JOB_ALERT_FALLBACK_PROJECT = Setting("job_alert", "fallback_project", "", _text)
+JOB_ALERT_GRACE_MINUTES = Setting("job_alert", "grace_minutes", 10.0, _from_zero)
+SAID_TRANSCRIPTS = Setting("said", "transcripts", ("~/.claude/projects",), _texts)   # where Claude Code keeps the transcripts on the box
+SAID_INJECTED_MARKER = Setting("said", "injected_marker", "", lambda v, _: str(v or ""))
+SAID_INJECTED_PREFIXES: Setting[tuple[str, ...]] = Setting("said", "injected_prefixes", (), _texts)
+SAID_INJECTED_PHRASES: Setting[tuple[str, ...]] = Setting("said", "injected_phrases", (), _texts)
+TERMINAL_FALLBACK_PROJECT = Setting("terminal", "fallback_project", "", _text)
+CANVAS_IMPORT = Setting("canvas", "import", False, _true)
+CANVAS_WRITE = Setting("canvas", "write", False, _true)
+FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
+STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
+CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
                                       LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS,
                                       ASK_LEAVES, ASK_REFUSE_AFTER, ASK_REFUSE_LINK_PREFIXES, BACKGROUND_AGENT_ENABLED, BACKGROUND_AGENT_MAX_OPEN, BACKGROUND_AGENT_COOLDOWN_MINUTES,
-                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS)
+                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS,
+                                      AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
+                                      AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
+                                      SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
+                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("ladder", "main_hours"), ("ladder", "silence"),
                 ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared

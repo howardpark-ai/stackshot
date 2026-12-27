@@ -62,7 +62,7 @@ def log_path() -> Path:
 
 def enabled() -> bool:
     """[autospawn] enabled (default false): only a true switches the feature on."""
-    return _cfg.get("autospawn", "enabled", default=False) is True
+    return _cfg.AUTOSPAWN_ENABLED.value()
 
 
 def load() -> dict[str, dict[str, Any]]:
@@ -150,9 +150,9 @@ def counts(now: float | None = None) -> list[dict[str, Any]]:
     a started item or has an engineer asked for. Off: nothing. In builder order."""
     if not enabled():
         return []
-    over = _busy_over()
-    per_project = _as.count(_cfg.get("autospawn", "per_project", default=_as.PER_PROJECT), _as.PER_PROJECT)
-    total = _as.count(_cfg.get("autospawn", "total", default=_as.TOTAL), _as.TOTAL)
+    over = _cfg.AUTOSPAWN_BUSY_OVER.value()
+    per_project = _cfg.AUTOSPAWN_PER_PROJECT.value()
+    total = _cfg.AUTOSPAWN_TOTAL.value()
     held = started_counts(now)
     recs = [r for r in load()["items"].values() if _as.live(r)]
     names = sorted({*(k for k, n in held.items() if n), *(str(r.get("lead") or "") for r in recs)} - {""}, key=str.casefold)
@@ -175,7 +175,7 @@ def status(now: float | None = None) -> dict[str, Any]:
 
 
 def sala_exe() -> str:
-    return str(_cfg.get("autospawn", "sala", default="") or "").strip() or os.environ.get("STACKSHOT_SALA") or shutil.which("sala") or os.path.expanduser("~/.local/bin/sala")
+    return _cfg.AUTOSPAWN_SALA.value() or os.environ.get("STACKSHOT_SALA") or shutil.which("sala") or os.path.expanduser("~/.local/bin/sala")
 
 
 QUEUED = re.compile(r"^queued op \S+: salamander spawn (\S+)", re.M)      # sala's line for a queued spawn: the only place it names the engineer
@@ -204,7 +204,7 @@ def ask_sala(gid: str, project: str, lead: str, board: str) -> tuple[int | None,
     (no words, name, mandate, lane, kind, reason or role: sala fills them) → (exit code, the JSON object sala printed, {} when none). `board` is the board's name as shown on it (`ghsync.id_prefix`), `gid` the
     item's store id, whose number is the N. The code is None for a call that did not end in [autospawn] sala_timeout seconds (a stuck spawn: `waits.autospawn.STUCK`) and 127 for a sala that cannot be started;
     2 (a defect of this request, sala's own code for a wrong shape) is returned without any call for an option-like word or an id that has no number."""
-    limit = _as.minutes(_cfg.get("autospawn", "sala_timeout", default=_as.SALA_TIMEOUT), _as.SALA_TIMEOUT)
+    limit = _cfg.AUTOSPAWN_SALA_TIMEOUT.value()
     number = str(gid or "")[1:]
     if _as.refusable(gid, project, lead, board) or not board or not number.isdigit() or _gh.is_local(gid):
         return 2, {}        # an option-like word, or an item with no board number, never reaches the command line: read as sala's own wrong-shape code, never asked again
@@ -246,7 +246,7 @@ def escalate(gid: str, project: str, text: str) -> str:
     """One message about `gid` to the lead (`report_to`) of [autospawn] escalate_project, else of the item's `project`, waiting for the push's result: nothing resends a notice recorded on an item as undelivered
     (metadata.undelivered), so one that was not pushed is unsent here → "" when it was delivered or queued, else why it was not; it never raises."""
     try:
-        proj = str(_cfg.get("autospawn", "escalate_project", default="") or "").strip() or project
+        proj = _cfg.AUTOSPAWN_ESCALATE_PROJECT.value() or project
         name = report_to(proj)
         if not name:
             print(f"autospawn: no lead to tell about {gid}", file=sys.stderr, flush=True)
@@ -285,11 +285,11 @@ def autospawn_tick(now: float | None = None) -> list[str]:
 def _pass(now: float) -> list[str]:
     if not enabled() or _ab.withheld() or _watch.holding() or _ro.is_read_only() or not _stallsvc.stall_on(now):
         return []
-    mins = _as.minutes(_cfg.get("autospawn", "idle_minutes", default=_as.MINUTES))
-    over = _busy_over()
-    per_project = _as.count(_cfg.get("autospawn", "per_project", default=_as.PER_PROJECT), _as.PER_PROJECT)
-    total = _as.count(_cfg.get("autospawn", "total", default=_as.TOTAL), _as.TOTAL)
-    per_pass = _as.count(_cfg.get("autospawn", "per_pass", default=_as.PER_PASS), _as.PER_PASS)
+    mins = _cfg.AUTOSPAWN_IDLE_MINUTES.value()
+    over = _cfg.AUTOSPAWN_BUSY_OVER.value()
+    per_project = _cfg.AUTOSPAWN_PER_PROJECT.value()
+    total = _cfg.AUTOSPAWN_TOTAL.value()
+    per_pass = _cfg.AUTOSPAWN_PER_PASS.value()
     st = load()
     seen, recs = st["seen"], st["items"]
     keep_seen: dict[str, dict[str, Any]] = {}
@@ -376,13 +376,3 @@ def _pass(now: float) -> list[str]:
             print(f"autospawn: {gid} not asked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     save(st)
     return out
-
-
-def _busy_over() -> int:
-    raw = _cfg.get("autospawn", "busy_over", default=_as.BUSY_OVER)
-    if isinstance(raw, bool):
-        return _as.BUSY_OVER
-    try:
-        return max(0, int(raw))
-    except (TypeError, ValueError):
-        return _as.BUSY_OVER

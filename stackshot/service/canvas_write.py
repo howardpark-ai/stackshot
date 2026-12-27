@@ -40,7 +40,7 @@ _EMPTY = {"schema": _c.SCHEMA, "title": "", "item": None, "current": None, "vers
 
 def write_on() -> bool:
     """[canvas] write (default false): only a true written as TOML's true turns it on."""
-    return _cfg.get("canvas", "write", default=False) is True
+    return _cfg.CANVAS_WRITE.value()
 
 
 def board() -> str:

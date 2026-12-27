@@ -2120,7 +2120,7 @@ def gate_close_steps(gid: str, steps: list[dict[str, Any]], others: list[int]) -
 def _said_roots() -> tuple[str, ...]:
     """[said] transcripts: where this box keeps Claude Code's transcripts (<root>/*/<session uuid>.jsonl), one path or a list;
     the default is ~/.claude/projects (a second Claude config dir keeps its own)."""
-    return _said.roots_of(_cfg.get("said", "transcripts"))
+    return _cfg.SAID_TRANSCRIPTS.value()
 
 
 def _box_refusal(who: str, sess: str, e: Exception) -> ToolError:
@@ -2270,8 +2270,8 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
         return []
     faults: list[str] = []
     root = _said_roots()
-    prefixes, phrases = _said.prefixes_of(_cfg.get("said", "injected_prefixes")), _said.phrases_of(_cfg.get("said", "injected_phrases"))   # stopgaps for messages before the marker
-    marker = str(_cfg.get("said", "injected_marker") or "")                   # what the fleet tool puts at the start of text it types; "" = none
+    prefixes, phrases = _cfg.SAID_INJECTED_PREFIXES.value(), _cfg.SAID_INJECTED_PHRASES.value()   # stopgaps for messages before the marker
+    marker = _cfg.SAID_INJECTED_MARKER.value()                   # what the fleet tool puts at the start of text it types; "" = none
     if quote := _said.plain_quote(said):      # text, not the structured form: his words as an Acked-by, his message found by them (the server takes the fix and says so)
         if _scope.caller_may_name(default_session) and (vouched := _said_vouched(quote, default_session, by, dry)):      # sala vouched for this front agent's relay of that quote: no transcript to read here
             return vouched

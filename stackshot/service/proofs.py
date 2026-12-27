@@ -654,10 +654,8 @@ def sweep_proofs(dry: bool = False, only: set[str] | None = None, tick: bool = F
 
 def proof_live() -> bool:
     """May the clock act? `[step_proof] live` says so outright (true or false); without it the pass acts once its first dry pass, which only logs what it would do, has been logged."""
-    sec = _cfg.get("step_proof")
-    if isinstance(sec, dict) and "live" in sec:
-        return bool(sec["live"])
-    return bool(proof_state().get("dry_logged"))
+    live = _cfg.STEP_PROOF_LIVE.value()
+    return live if live is not None else bool(proof_state().get("dry_logged"))
 
 
 def proof_tick(now: float | None = None) -> list[str]:
@@ -680,7 +678,6 @@ def proof_tick(now: float | None = None) -> list[str]:
         p.write_text(json.dumps({"at": now, "head": out.get("head"), "good": out.get("good"), "items": out["items"]}, indent=1, default=str) + "\n", encoding="utf-8")
     except Exception as e:  # noqa: BLE001
         print(f"step proof: dry pass not kept: {e}", file=sys.stderr, flush=True)
-    sec = _cfg.get("step_proof")
-    if not (isinstance(sec, dict) and "live" in sec):
+    if _cfg.STEP_PROOF_LIVE.value() is None:
         proof_state_save(dry_logged=now)      # no switch set: this was the first dry pass, the next one acts
     return []
