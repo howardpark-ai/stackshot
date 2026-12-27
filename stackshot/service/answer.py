@@ -24,6 +24,7 @@ from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
+from stackshot.model import line_forms as _forms
 from stackshot.model import ask_leaves as _askl
 from stackshot.model import ask_read as _ar
 from stackshot.model import brief_text as _bt
@@ -535,7 +536,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             if beside and parked:      # "Park until" on the ask parks the step beside it too: it comes back when the wait ends
                 _parked_step.keep(meta, meta.get("step"), meta.get("step_lines"), sender or _model.item_person(meta).name, True)
             if not asks:
-                _hs.tick(meta, str(meta.get("owner") or ""), who, now, _hs.answer_words(choice, text), make=(_hs.decide_of(meta.get("ask")) or _holders._OWNER_STEP_NONE) if beside else _holders._owner_want(meta), writer=NAME, apart=beside)      # N4: his answer ticks his step, shown on it (`→ the option`); an item that asked before the server made his steps gets the step now, done
+                _hs.tick(meta, str(meta.get("owner") or ""), who, now, _hs.answer_words(choice, text), make=(_forms.decide_of(meta.get("ask")) or _holders._OWNER_STEP_NONE) if beside else _holders._owner_want(meta), writer=NAME, apart=beside)      # N4: his answer ticks his step, shown on it (`→ the option`); an item that asked before the server made his steps gets the step now, done
             elif not beside:      # a question ticks nothing: the server's open step goes with the decision need, and putting the decision back makes it anew (beside a your-step, the step that stands is that one: left)
                 _hs.drop_open(meta, str(meta.get("owner") or ""), NAME, now, also=_holders._owner_want(meta))
             _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))

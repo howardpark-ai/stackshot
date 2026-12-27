@@ -11,6 +11,7 @@ from typing import Any, Callable, Iterable
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
+from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt
 from stackshot.model import item_project as _ip
 from stackshot.model import title_label as _tl
@@ -108,9 +109,8 @@ def _similar_note(gid: str, subject: str, project: str, items: Iterable[tuple[st
 def settled_by(ask: str, items: Iterable[tuple[str, dict[str, Any]]]) -> list[str]:
     """The ids of the closed (completed) items whose own question is the one `ask` puts: the words of the new ask's Decide part against those of each closed item's Decide part (a close clears the ask, so also the brief's Question) and of its subject, at the
     Goal bar (`_GOAL_SHARED` shared words and `_GOAL_MIN` overlap), closest first, at most `_SIMILAR_MAX`. A decision whose ask matches one was probably settled there; its Searched: line has to name it."""
-    from stackshot.model import owner_steps as _os
     from stackshot.model.brief_text import parts as _bt_parts
-    mine = _words(_os.decide_of(ask))
+    mine = _words(_forms.decide_of(ask))
     if len(mine) < _GOAL_SHARED:
         return []
     rows = []
@@ -118,7 +118,7 @@ def settled_by(ask: str, items: Iterable[tuple[str, dict[str, Any]]]) -> list[st
         if str(it.get("status") or "") != "completed":
             continue
         meta = it.get("metadata") or {}
-        asked = [_os.decide_of(meta.get("ask")), *(t for k, t in _bt_parts(str(meta.get("brief") or "")) if k == "question"), _tl.bare(str(it.get("subject") or ""))]      # a close clears the ask: the brief's Question and the subject remain
+        asked = [_forms.decide_of(meta.get("ask")), *(t for k, t in _bt_parts(str(meta.get("brief") or "")) if k == "question"), _tl.bare(str(it.get("subject") or ""))]      # a close clears the ask: the brief's Question and the subject remain
         score = max(_goal_score(mine, _words(a)) for a in asked)
         if score >= _GOAL_MIN - 1e-9:
             rows.append((score, int(g[1:]) if g[1:].isdigit() else 0, g))

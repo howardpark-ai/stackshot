@@ -14,6 +14,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.anchors import anchors as _anc
 from stackshot.fleet import sessions_registry as _sr
@@ -21,7 +22,6 @@ from stackshot.github import ghsync as _gh
 from stackshot.core import members as _members
 from stackshot.model import bullet_text as _bt
 from stackshot.model import member_gates as _mg
-from stackshot.model import owner_steps as _os
 from stackshot.model.field_gates import _bullets_on, _close_reason_max, _description_limits, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -121,7 +121,7 @@ def _question(machine: str, body: dict[str, Any], written: str = "") -> tuple[in
             _writes.QUESTION.on = True
             try:
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
-                member = (_mg.named_in(_os.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
+                member = (_forms.named_in(_forms.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
                 gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=then, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
                                            by=f"{written} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
             finally:

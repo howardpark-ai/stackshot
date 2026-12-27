@@ -117,6 +117,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     from stackshot.core import config as _cfg
     from stackshot.model import ask_leaves as _askl
     from stackshot.model import member_gates as _mgates
+    from stackshot.model import line_forms as _forms
     from stackshot.model import steps as _steps
     from stackshot.service import answer as answer_svc
     from stackshot.service import answer_handover as handover_svc
@@ -582,7 +583,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
             check(f"{what}, no stored options: the member asked has it in Your move with the answer form", where == "your-move" and 'name="choice"' in mark and 'name="text"' in mark and "hanswer" in mark, (where, line, mark))
             where, line, mark = home_row(i, ADA)
             check(f"{what}, no stored options: the mover has no answer form for it", 'name="choice"' not in mark and "hanswer" not in mark, (where, line, mark))
-        check("one rule names the member a Decide part asks", [getattr(_mgates.named_in(d), "name", None) for d in ("member-b to own it?", "MB: pick", "you: pick", "whether member-b owns it", "Member-B: pick")] == ["member-b", "member-b", None, None, "member-b"])
+        check("one rule names the member a Decide part asks", [getattr(_forms.named_in(d), "name", None) for d in ("member-b to own it?", "MB: pick", "you: pick", "whether member-b owns it", "Member-B: pick")] == ["member-b", "member-b", None, None, "member-b"])
         table("two members", 100, BEA, "member-b")
 
         # ---- 7e3. an answer already waiting at deploy time, stored with no `by`, is no sender's: another member's Done on a shared step leaves its words
