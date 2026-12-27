@@ -809,7 +809,7 @@ def part_second_open_step():
     r = say(51, f"{BUILD}: ship the build")
     check("3 a second open step of a session: no note", NOTE not in r, r)
 
-    # 6  a line of his that is only a command is refused with the form to use and leaves a log line; a stored one sent back and a line with words beside it are written
+    # 6  a line of his that is only a command is refused with the form to use and leaves a log line; a stored one sent back and a command inside a worded line are written
     put(52, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
     CMD = "ssh build01 'systemctl --user restart sync'"
     def refused(fn):
@@ -837,13 +837,15 @@ def part_second_open_step():
     two = f"{OWNER}: `{CMD}`\n{OWNER}: `{CMD} --now`"
     WORDED = f"{OWNER}: restart the sync and see it print active"
     put(54, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
-    r = say(54, f"{WORDED}\n{two}")
-    check("6 a worded line plus command lines of his are written", "only a command" not in r and f"{CMD} --now" in rd(54)["metadata"].get("next", ""), r)
+    out, _log = refused(lambda: say(54, f"{WORDED}\n{two}"))
+    check("6 a command line beside a worded line is refused too: it would show as a step of its own", "only a command" in out and "and 1 more" in out, out)
+    r = say(54, f"{OWNER}: restart the sync with `{CMD} --now` and see it print active")
+    check("6 a command inside the worded line is written", "only a command" not in r and f"{CMD} --now" in rd(54)["metadata"].get("next", ""), r)
     out, _log = refused(lambda: say(54, f"{OWNER}: `{CMD} --later`"))
-    check("6 a command line beside a worded step already open is written", "only a command" not in out and f"{CMD} --later" in rd(54)["metadata"].get("next", ""), out)
+    check("6 a command line beside a worded step already open is refused", "only a command" in out and f"{CMD} --later" not in rd(54)["metadata"].get("next", ""), out)
     put(55, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
-    r = _wt_create.stackshot_create(subject="[home] The sync is restarted", sender=BUILD, project="delta", description=DESC, mover=BUILD, needs=[BUILD], next=f"{WORDED}\n{two}")
-    check("6 create: a worded line plus command lines are written", "only a command" not in r, r)
+    out, _log = refused(lambda: _wt_create.stackshot_create(subject="[home] The sync is restarted", sender=BUILD, project="delta", description=DESC, mover=BUILD, needs=[BUILD], next=f"{WORDED}\n{two}"))
+    check("6 create: a worded line plus command lines are refused", "only a command" in out, out)
     out, _log = refused(lambda: say(55, two))
     check("6 command lines alone, however many, are refused", "only a command" in out and "and 1 more" in out, out)
 

@@ -379,7 +379,7 @@ except pv.VerbError as e: print(json.dumps(e.status))
     put_dev({})
 
     # ---- 8. the audit: an agent of this board that another board lists too is one finding, for the builder
-    import types, inspect
+    import types
     from stackshot.tools import page_agent_report as PAR
     from stackshot.audit import audit_run as AR
     def dup_findings(): return [f for f in PAR.two_boards()]
@@ -444,7 +444,7 @@ except pv.VerbError as e: print(json.dumps(e.status))
     check("10: …the line names the agent, the project, the board and the expected prefix", f.get("line") == "agent name off its board's convention" and "projects/y" in f.get("fix", "") and "stackshot-dev-" in f.get("fix", ""), f)
     routed = PAR.route({"checked": True, "findings": [dict(f)] if f else []}, {}, ({"home-mine-main"}, set()))["findings"]
     check("10: …and it is addressed to nobody's page: the audit's builder gets it", len(routed) == 1 and routed[0]["to"] == "" and AR.par_target(routed[0], types.SimpleNamespace(role_map=lambda: {}), False) == (AR._cfg.audit_builder(), False), routed)
-    check("10: …and the audit counts it with the lines that need the builder", "agent name off its board's convention" in inspect.getsource(AR.page_agent_groups), PAR.LINE_NAME)
+    check("10: …and the audit counts it with the lines that need the builder", [g["gaps"] for g in AR.page_agent_groups({"findings": routed}, types.SimpleNamespace(role_map=lambda: {}), False).values()] == [1], routed)
     put_main(["ops-front-main", "ops-keep-name", "Stackshot-Dev-Mixed-Case"])
     check("10: with no `name_exempt` key the two off-name agents are findings (and a name that differs only in case is none)", sorted(off()) == ["ops-front-main", "ops-keep-name"], off())
     from stackshot.core import config as _c9
@@ -552,7 +552,7 @@ surface reading exactly as before; the `post project-agent` call end to end (the
 saying `slack agent`.
 
     tests/run-suite agent_views        → exit 0 / 1"""
-    import json, logging, os, pathlib, re, sys
+    import asyncio, json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles, _form_pass
     tmp = _scratch.mkdtemp(prefix="agentsurf-"); T = pathlib.Path(tmp)
@@ -817,7 +817,7 @@ saying `slack agent`.
     listing = sessions_tool._sessions_listing()
     check("sessions tool: a slack agent's role reads `slack agent`, a sala front agent's `front agent`", "demo-chat — https://link.test/n/a12 · box-a · slack agent of projects/demo" in listing and "demo-docs —" in listing and "· front agent of projects/demo" in listing, listing)
 
-    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in open(f"{STACK}/stackshot/web/tools/text/sessions.md", encoding="utf-8").read())
+    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in next(t.description for t in asyncio.run(server.mcp.list_tools()) if t.name == "sessions"))
 
     # ---- 8. the CLI shows the surface
     import subprocess

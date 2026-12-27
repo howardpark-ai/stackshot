@@ -587,7 +587,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     upd(g7, GEN, next=A1)
     got = _wt_get.stackshot_get(g7)
     check("get shows the lines as one list, as before", f"next:\n{K1}\n{A1}" in got, got[-400:])
-    check("…with no writer shown: the text after `next:` is the lines and nothing else", "next_by" not in got and got.split("next:\n", 1)[1].strip() == f"{K1}\n{A1}" and U[GEN] not in got, got[-400:])
+    check("…with no writer shown: the `next:` block is the lines and nothing else", "next_by" not in got and got.split("next:\n", 1)[1].split("\nchecklist:")[0].strip() == f"{K1}\n{A1}" and U[GEN] not in got, got[-400:])
     g8 = create("  - home-x: indented bullet\n\n  - home-y: another\n")
     check("a text with one writer is stored exactly as written (blank lines, indents, trailing newline)", nx(g8) == "  - home-x: indented bullet\n\n  - home-y: another\n", repr(nx(g8)))
     upd(g8, MAIN, next="  - home-z: replaced\n")

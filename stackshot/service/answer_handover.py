@@ -2,10 +2,10 @@
 
 The helpers the answer path and the wait passes share: `_hand_to_mover` is the one place an answer or a Done gives an item to its then-mover (mover = the session, `then` cleared, the session named first in needs);
 `_then_live` is the test every hand-over to a stored `then` makes (a background agent of the item's project, or a session live or in the cloud); `_decision_hand_over` takes the item out of his hands once his decision is in (the stored `then`, a time wait for a parked item, the default mover); `_check_his_step` ticks the lines of his own that his Done
-finishes; `_share_step` is a step answered by one member while more than one has a part in it (a board of several members); `_keep_note` keeps an answer note that has no decision to go with it as his comment and tells the mover; `_answer_line` and `_client_answer` are the line `client.py get answer` prints.
+finishes; `_share_step` is a step answered by one member while more than one has a part in it (a board of several members); `_answer_line` and `_client_answer` are the line `client.py get answer` prints.
 
-A service module: it reads the store and writes an item only through `writes.save`, under the locks the caller holds. The delivery of the answer, the form's note words and the renderer's reader of the answers are the
-surface's (the answer form, web/answers.py and web/server.py `_answer_deliver`), reached through service/save_hooks.py. A suite that replaces one of these sets it on this module (and `time` here, since this module reads its own).
+A service module: it reads the store and changes an item's metadata under the locks the caller holds, and the caller saves it. The renderer's reader of the answers, the session id of a name and the board's time zone are the
+surface's, reached through service/save_hooks.py. A suite that replaces one of these sets it on this module (and `time` here, since this module reads its own).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
@@ -31,10 +31,8 @@ from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
-from stackshot.service import memo_files as _memo_files
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
-from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
@@ -255,36 +253,3 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
         meta.pop(k, None)
     _watch.end_wait(meta)
     return other
-
-
-def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str = "", why: str = "", by: str = "", mark: dict[str, Any] | None = None, files: list[dict[str, Any]] | None = None) -> str:
-    """An answer note that has no decision to go with it (the item is closed, or the question it answered has changed) is kept as his comment on the item and told to the mover, as any comment of his
-    is: the board never drops what he wrote. `pick` is the option he sent with it and `why` the words that name it in front of the note ("the item is closed", "the item no longer asks this"). A second
-    send of the same thing by the same person is a no-op: the same text, or the same pick with the same note that a decision just recorded, among the item's latest answers within ten minutes (a double click). `by` is the person who wrote it (the first person when none is named): it is kept on the comment and is the save's author. `files` (service/memo_files.records) go with the comment and move from pending to the item once it is saved.
-    → `code`, the notice the page shows (it says the note was kept). `mark`: what the caller read of the words and keeps on the record (a question's mark). The caller holds the item and answer locks."""
-    now = time.time()
-    meta = dict(item.get("metadata") or {})
-    text = f"({why}: {pick}) {note}" if why and pick else note
-    def _ts(a: dict[str, Any]) -> float:
-        try:
-            return float(a.get("ts") or 0)
-        except (TypeError, ValueError):      # a hand-edited record
-            return 0.0
-    who = by or _members.first_name()
-    for a in (meta.get("answers") if isinstance(meta.get("answers"), list) else [])[-3:]:
-        if isinstance(a, dict) and _mgates.said_by(a, who) and now - _ts(a) < 600 and (a.get("text") == text or (pick and a.get("choice") == pick and a.get("text") == note)):
-            return code
-    rec: dict[str, Any] = _members.stamp({"ts": now, "kind": "comment", **(mark or {}), "text": text, "via": "board"}, who)      # `by` only when it is not the first person's (a record with none reads as the first person's)
-    if files:
-        rec["files"] = files
-    prior = meta.get("answers") if isinstance(meta.get("answers"), list) else []
-    meta["answers"] = [*prior, rec]
-    item["metadata"], item["updated"] = meta, now
-    _writes.save(gid, item, note=_hooks().answer_note(rec), author=(who, "board"))
-    if files:
-        _memo_files.commit(gid, files)
-    item["gid"] = gid
-    told = [t for t in _hooks().answer_deliver(gid, item, rec) if t]
-    print(f"answer: {gid} {code}: his note kept as a comment, told {', '.join(told) or 'nobody'}", file=sys.stderr, flush=True)
-    _hooks().publish()
-    return code
