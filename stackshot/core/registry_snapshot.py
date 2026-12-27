@@ -31,7 +31,7 @@ from stackshot.core import config as _cfg
 log = logging.getLogger("stackshot.registry")
 
 DIR = "registry-last-good"
-DEFAULT_MAX_AGE = 3 * 86400.0    # three days
+DEFAULT_MAX_AGE = _cfg.REGISTRY_SNAPSHOT_MAX_AGE.default    # three days
 RESTAMP_SECONDS = 60.0           # an unchanged good read re-stamps the snapshot at most this often
 _LABEL = {"members": "members", "addresses": "board addresses"}
 _now = time.time
@@ -88,10 +88,7 @@ def stand_in(kind: str, path: str, state: str, parse: Callable[[str], Any], quie
 
 
 def max_age() -> float:
-    v = _cfg.get("registry_snapshot", "max_age_seconds", default=DEFAULT_MAX_AGE)
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v < 0:
-        return DEFAULT_MAX_AGE
-    return float(v)
+    return _cfg.REGISTRY_SNAPSHOT_MAX_AGE.value()
 
 
 def _file(kind: str, path: str) -> str | None:

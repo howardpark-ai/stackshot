@@ -707,7 +707,17 @@ class OrderApp:
 try: MM.apply_writes(OrderApp(), plan.writes[:1], lambda res: [{"item": "board#36", "kind": "no_end", "fields": ["ask_by"]}], before_end=lambda pid, rows: order.append(("rows", pid, len(rows))))
 except RuntimeError: pass
 check("H3: the rows are written down before the end is called, even when the pass stops on an error", order == ["begin", "apply", ("rows", "20260101-000000-abcdef", 1), "end"], order)
-check("send-wake: it is a mode of its own (`--send-wake <dir>`), and a pass's end only keeps the texts", "--send-wake" in pathlib.Path(STACK, "stackshot/tools/migrate_model.py").read_text() and "none sent" in pathlib.Path(STACK, "stackshot/service/migrations.py").read_text(), None)
+_woken = []; _real_wake = MM.send_wake
+MM.send_wake = lambda folder, sender, note: _woken.append((folder, sender, note)) or 0
+try:
+    MM.main(["--send-wake", str(T / "wake-dir"), "--sender", SND, "--note", "a note"])
+    try:
+        with contextlib.redirect_stderr(io.StringIO()): MM.main(["--apply", "--send-wake", str(T / "wake-dir"), "--sender", SND]); _both = None
+    except SystemExit as e:
+        _both = e.code
+finally:
+    MM.send_wake = _real_wake
+check("send-wake: it is a mode of its own (`--send-wake <dir>`), not to be given with --apply", _woken == [(T / "wake-dir", SND, "a note")] and _both == 2, (_woken, _both))
 # H4: a row that asks for the post-wake mover is dropped once the item has one
 item(99, needs=[BACK], owner=UB, wait_kind="relay", wait_event="the notary", subject="[home] no post-wake mover yet")
 item(19, needs=[BACK], owner=UB, wait_kind="relay", wait_event="the notary", mover=BACK, subject="[home] a post-wake mover set")

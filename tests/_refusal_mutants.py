@@ -38,11 +38,12 @@ EQUIVALENT = {name: why for why, names in {
         "description_units: cur -> always true", "description_units: u -> always true",
         "next_openers: not raw.strip() or raw[:1] in (' ', '\\t') -> without not raw.strip()",
         "has_wait_words: bool(q.strip()) and (_wt.park_words(q) or bool(_words_rx().search(q))) -> without bool(q.strip())",
-        "check: text and runs(fname) -> without text", "check: text and runs(fname) -> without text (2)",
-        "check: item.get('description') and runs('description') -> without item.get('description')",
-        "check: wtext and runs('next') -> without wtext", "check: scoped -> always true", "check: nxt and runs('next') -> without nxt", "check: named_open is not None and dtxt -> without dtxt",
-        "check: work_text and mod is not None and (mod.state == _model.ALIVE) and runs('work') -> without work_text",
-        "check: quote and has_wait_words(quote) -> without quote"),
+        "_alarm_words: text and _sets(w, fname) -> without text", "_placeholders: text and _sets(w, fname) -> without text",
+        "_thick_description: w.item.get('description') and _sets(w, 'description') -> without w.item.get('description')",
+        "_set_lines: text and _sets(w, 'next') -> without text", "_his_command_lines: scoped -> always true", "_new_next: w.next_ and _sets(w, 'next') -> without w.next_", "_unwaited_line: w.named_open is None or not text -> without not text",
+        "_work_wait_line: w.work_text and w.model is not None and (w.model.state == _model.ALIVE) and _sets(w, 'work') -> without w.work_text",
+        "_unreasoned_time_wait: quote and has_wait_words(quote) -> without quote",
+        "_his_command_lines: not text -> always false", "_his_paste_lines: not text -> always false"),
     "the list marker is optional in MARK_RX, so the test after it finds the bracket too": (
         "wait_lines: not line or line.startswith('(') or _forms.MARK_RX.sub('', line).startswith('(') -> without line.startswith('(')",
         "deferral_refs: not line or line.startswith('(') or _forms.MARK_RX.sub('', line).startswith('(') -> without line.startswith('(')"),
@@ -62,15 +63,13 @@ EQUIVALENT = {name: why for why, names in {
         "line_hint: m and not_actor(m.group('name')) -> without not_actor(m.group('name'))"),
     "check asks it of an alive item only": ("owner_mover_gap: mod.state != _model.ALIVE or not _members.is_member(mod.mover) -> without mod.state != _model.ALIVE",),
     "model.derive notes this conflict, as the first, exactly when a stored mover is an agent and the state is his": (
-        *(f"check: clash and mod.mover_explicit and (not _members.is_member(mod.mover)) and _model.owner_state(m, mod.today) -> without {x}"
-          for x in ("clash", "mod.mover_explicit", "not _members.is_member(mod.mover)", "_model.owner_state(m, mod.today)")),
-        "check: c.startswith('mover=') -> always true"),
+        *(f"_agent_on_his_state: clash and mod.mover_explicit and (not _members.is_member(mod.mover)) and _model.owner_state(w.meta, mod.today) -> without {x}"
+          for x in ("clash", "mod.mover_explicit", "not _members.is_member(mod.mover)", "_model.owner_state(w.meta, mod.today)")),
+        "_agent_on_his_state: c.startswith('mover=') -> always true"),
     "an open item is alive or waiting, and a waiting one has its wait": tuple(
         f"check: mod.state == _model.WAITING and mod.wait is not None -> {x}" for x in ("always true", "without mod.state == _model.WAITING", "without mod.wait is not None")),
-    "of the kinds only decision is asked for": ("check: x.lower() in _states._KINDS -> always true",),
-    "one session is refused only beside decision": ("check: 'decision' in kinds and len(movers) == 1 -> without 'decision' in kinds",),
-    "model.derive reads a stored until with no kind as a wait on a time": ("check: until_wait or _wt.stored_until(m) -> without _wt.stored_until(m)",),
-    "model.derive gives a relay no backstop, and every other wait its until or wake as one": ("check: w.kind != 'relay' -> always true", "check: w.kind == 'relay' -> always true"),
+    "model.derive reads a stored until with no kind as a wait on a time": ("_input_gap: w.until_wait or _wt.stored_until(m) -> without _wt.stored_until(m)",),
+    "model.derive gives a relay no backstop, and every other wait its until or wake as one": ("_wait_without_end: wait.kind != 'relay' -> always true", "_wait_without_end: wait.kind == 'relay' -> always true"),
     "an alive item whose state is not his has the state doing": ("owner_mover_gap: mod.today or 'doing' -> without mod.today",),
     "a name holds no slash": ("NOT_ACTORS: without 'n/a'",),
     "no session has an empty name": ("Ctx.roster: n -> always true", "Ctx.background_of: n and n in roles and (roles[n].get('role') == 'back') -> without n"),

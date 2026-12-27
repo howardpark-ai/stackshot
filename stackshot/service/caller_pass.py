@@ -272,7 +272,7 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
     """The one board item that asks the owner about a pending key -> its id as shown, "" when none is filed (no project set, none with a front agent listed, or the board refused it: the key stays pending
     and `keys approve` still works). Filed as a script's decision item, as the question route files one (create_item, the create tool's own code). An open item of the key stands only while it has no
     answer and shows what the server filed for this enroll; any other is closed first, for the reason `why`."""
-    project = str(_cfg.get("caller_keys", "item_project") or "").strip()
+    project = _cfg.CALLER_KEYS_ITEM_PROJECT.value()
     if not project:
         return ""
     short = _keys.short(fp)

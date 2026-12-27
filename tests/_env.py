@@ -9,6 +9,7 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
 
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
     _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
+    _env.push_log(T)       the delivery script (service.telling.PUSH) becomes a fake that records each push in `T/push.log` and reports it delivered; returns the reader of the recorded pushes
     _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
 
     prefixes=True          prefixes = ["[work] ", "[home] "]
@@ -30,6 +31,16 @@ def _sub(toml, pattern, line):
     toml, n = re.subn(pattern, lambda _m: line, toml)
     assert n == 1, pattern
     return toml
+
+
+def push_log(tmp):
+    import json, sys
+    from stackshot.service import telling
+    T = pathlib.Path(tmp)
+    log, script = T / "push.log", T / "fakepush.py"
+    script.write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
+    telling.PUSH = [sys.executable, str(script)]
+    return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
 def no_publish():

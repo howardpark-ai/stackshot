@@ -218,7 +218,7 @@ def plan_b(n: int, basis_override: str, now: float) -> dict[str, Any]:
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Record the park words of the board's owner (A) and the real-world date of a long wait (B) on the items named by --a-item and --b-item. Dry run by default.")
     ap.add_argument("--apply", action="store_true", help="record what the dry run prints, through the server's client API")
     ap.add_argument("--sender", default="", help="with --apply: the name of the session that runs the job (required; the record keeps \"<sender> via a script on <machine>\")")
@@ -282,4 +282,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
