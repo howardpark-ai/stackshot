@@ -3,6 +3,7 @@
 #   uv run stackshot <program> ...      run the command line (stackshot/cli.py); `uv run --extra server stackshot server` the board server
 #   python3 -m stackshot ...            the same on a box with no uv: the base install needs only the standard library (Python 3.12+)
 #   tests/run-suite <name>              a scenario suite, in the `tests` dependency group below
+#   python3 tests/suitemap.py run -j 4 <name> <name> ...                              several suites, side by side
 #   uv run --locked --only-group tests pytest [tests/<name>_scenario.py | -k <name>]   the same suites under pytest (tests/conftest.py)
 #
 # The base install has no dependencies: client, puller, config and push must keep running on a machine with nothing but python3.
