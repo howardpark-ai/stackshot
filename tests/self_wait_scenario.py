@@ -13,6 +13,7 @@ Covers, through stackshot_update and stackshot_create (a session's write):
   out of scope  a wait on another item, on his decision, a stored wait_kind, a hold with its wait_basis, a hand-off, a wake the item already carries, a step it already carried,
                 a sender that is not the mover, and a create with no mover= of its own make no call
   a create      mover=<the sender> with a dated step is judged like an update
+  park line     a park writes its line once; a later write that leaves the wait as it was writes none and does not park the item again
   units         dated_wait, parse_answer and the call's message
 
     uv run tests/self_wait_scenario.py        → exit 0 / 1"""
@@ -531,6 +532,30 @@ passes("park line: a plain edit adds no line", lambda: upd(98, description=DESC 
 check("park line: …none", not tl(98), tl(98))
 passes("park line: a later write of a parked item adds no second park line", lambda: upd(91, work="soak still running"), 0)
 check("park line: …still two", len(tl(91)) == 2, tl(91))
+
+# a write to an item that already waits on a bare until: the wait did not change, so the History gets no park line
+def waiting_item(i, day=None, **meta):
+    day = day or D(5)
+    item(i, until=day, mover="home-agent", **{"wait_reason": {"text": REASON, "wake": day}, **meta})
+for i, (field, kw) in enumerate((("subject", {"subject": "[home] a clearer title"}), ("description", {"description": DESC + " (edited)"}), ("priority", {"priority": "p1"}),
+                                 ("due", {"due": D(30)}), ("work", {"work": "soak still running"}), ("next", {"next": "home-agent: read the log once the soak ends"}),
+                                 ("needs", {"needs": ["home-agent"]}), ("observers", {"observers": ["home-here"]}), ("until, the same date", {"until": D(5)}),
+                                 ("wait_kind, the same wait", {"wait_kind": "time"}), ("wait_reason", {"wait_reason": "the vendor moved the build back a little"})), 300):
+    waiting_item(i)
+    passes(f"park line: {field} alone on a parked item is accepted", lambda i=i, kw=kw: upd(i, **kw), 0)
+    check(f"park line: {field} alone on a parked item adds no park line", not tl(i) and mt(i).get("until") == D(5), (tl(i), mt(i).get("until")))
+waiting_item(320)
+_wt_update.stackshot_update("a320", sender="home-here", subject="[home] a clearer title")
+check("park line: a title edit by a session that is not the mover adds no park line", not tl(320), tl(320))
+soon = D(2) + "T08:00"
+timed = "home-agent: at 08:00 run the nightly check and report"
+for i, (case, nxt) in enumerate((("the same timed step", timed), ("another timed step", timed + " and file the result")), 330):
+    waiting_item(i, day=soon, next=timed)
+    out = upd(i, next=nxt)
+    check(f"park line: next with {case} on a parked item does not park it again", not tl(i) and "(parked: until" not in out and "wait_basis" not in mt(i) and mt(i).get("until") == soon, (tl(i), mt(i).get("wait_basis"), out[-300:]))
+waiting_item(340)
+upd(340, until=D(6), description=DESC + " (the vendor slipped a day)")
+check("park line: moving the date of a parked item still writes one line, with the new date", len(tl(340)) == 1 and D(6) in tl(340)[0], tl(340))
 
 from stackshot.waits import park_step as _PS
 _m = {"next": f"home-agent: check back on {D(12)} (soak)\nhome-agent: write the docs"}
