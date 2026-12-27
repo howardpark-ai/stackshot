@@ -65,10 +65,6 @@ def watched_by(kind: str) -> str:
     return _home.watcher_word(_WATCHERS.get(kind, "the server"))
 
 
-def age_text(seconds: float, age_words: Callable[[float], str]) -> str:
-    return age_words(max(0.0, float(seconds)))
-
-
 # ---------------------------------------------------------------------------------------------------------------- since when
 def since_of(item: dict[str, Any], mod: "_model.Model") -> float:
     """When the item's present state began (epoch seconds; 0 when nothing says). An alive item: the latest of its state clock, its last hand-off and the time it woke (a wait that
@@ -272,11 +268,6 @@ def plain(html_text: str) -> str:
     """An escaped History line without its tags, as one clean line of text."""
     import html as _html
     return clean(_html.unescape(_TAG.sub("", str(html_text or ""))))
-
-
-def is_comment(kind: str, line: str) -> bool:
-    """Does a History entry belong in Comments (a person's words) rather than History (what changed)? A comment written on GitHub, or the owner's comment from the board's box."""
-    return kind == "comment" or (kind == "answer" and clean(line).lower().startswith("comment:"))
 
 
 def chase_rows(meta: dict[str, Any]) -> list[dict[str, Any]]:
