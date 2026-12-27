@@ -178,6 +178,7 @@ two = [line("PR acme/other#9", 30)]
 ver(17, 0); ver(17, 30, timeline=two); done(17, 40, timeline=two, merged_seen=["acme/other#9"])
 ver(18, -2 * 1440)
 boards_toml = toml + f'\n[board_create]\nboards_dir = "{T / "boards"}"\n[released.repos]\n"acme/other" = {{ checkout = "{CO}" }}\n'
+boards_toml, found = re.subn(r'(?m)^repos = \[\]', 'repos = ["other", "nowhere"]', boards_toml); assert found == 1
 MAINCONF = T / "all.toml"; MAINCONF.write_text(boards_toml.replace(f'store = "{tmp}/store"', f'store = "{ONE}"'), encoding="utf-8")
 second = toml.replace(f'store = "{tmp}/store"', f'store = "{S2}"').replace(f'state = "{tmp}/state"', f'state = "{B2 / "state"}"')
 (B2 / "stackshot.toml").write_text(second + '\n[behind_frontdoor]\nboard_name = "second-board"\n', encoding="utf-8")
@@ -194,6 +195,7 @@ opened = {x["board"]: x for x in rec.get("open", [])}
 check("11 the merges of the last 24 hours, and each item's completion for the page's window", rec.get("merged", {}).get("acme/other") == sum(time.time() - 86400 <= (today - dt.timedelta(days=1)).timestamp() for _ in range(2))
       and all("completed" in x and b["recent_left_out"] == 0 for b in rec.get("boards", []) for x in b["items"]), (rec.get("merged"), rec.get("boards")))
 check("11 each board's open items and their age", opened.get("second-board", {}).get("n") == 1 and opened["second-board"]["oldest_text"] == "5d" and rec.get("unread") == [], rec.get("open"))
+check("11 the merges per day of the pages' repositories, today last and not yet merged in; one with no checkout is not counted as zero", rec.get("daily_merged") == {"other": [2] * 13 + [0], "nowhere": None}, rec.get("daily_merged"))
 r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.service.decision_time import duration; print([duration(x) for x in (0, 59.4, 143, 886, 2879, 2880, 31680)])",
                     STACK], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
 check("11 how a duration reads", r.stdout.strip() == "['0m', '59m', '2h 23m', '14h 46m', '47h 59m', '2d', '22d']", r.stdout + r.stderr)

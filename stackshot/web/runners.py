@@ -12,6 +12,8 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
                       recent_runs: the hosted-versus-local split and queue wait of the jobs of each repo's latest runs), both kept recent_cache_s apart from the runners; the recent read has its own time ([runners] recent_s, 10 s), a
                       run whose jobs GitHub does not give in time is left out, and a read that fails keeps the last good table under one quiet grey line ("Recent jobs as of HH:MM (GitHub did not answer in time)"; only a missing permission is a red line); a runner with no machine label
                       is placed by its name's prefix before -<n>; [runners] switch = false drops the CI switch reads. A read the token may not make is one line naming the permission.
+  A machine none of whose runners carries a role label (heavy, light, pool, [runners] role_labels), while other machines' do, was taken out of the router: no job reaches it. Its runners read "disabled" with
+                      "taken out of CI on purpose" and no button, never idle; its offline runners are left off.
   POST /runners/switch   (server.py) the button: box + action (off = Disable, on = Enable) + the page's token → switch_box() below runs pool-mode.sh for that machine.
 
 Where the facts come from (read only; nothing here changes the pool except the button):
@@ -468,6 +470,16 @@ def _gap_job(col: str, before: dict[str, Any] | None, before_ts: float | None, n
     if gap_phase and now - since > GAP_S:
         return {**lost, "gap": since}
     return {**{k: pj.get(k, lost[k]) for k in lost}, "started": 0.0, "phase": ph if gap_phase else "finishing", "gap": since}      # the old job's start is not carried: the gap is not time on a job
+
+
+def _labels_of(r: dict[str, Any]) -> set[str]:
+    return {str(x.get("name") or "").strip().lower() for x in (r.get("labels") or []) if isinstance(x, dict)}
+
+
+def retired(runners: list[dict[str, Any]], box: str) -> bool:
+    """Every runner of the machine was taken out of the router (_build), so no job can reach it."""
+    mine = [x for x in runners if x["box"] == box]
+    return bool(mine) and all(x.get("retired") for x in mine)
 
 
 def _box_of(r: dict[str, Any]) -> str:
@@ -1238,10 +1250,16 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         except Exception as e:  # noqa: BLE001
             errors["org:" + login] = _org_error(login, e)
             failed.append("org:" + login)
+    roles = _ROLE_LABELS | {str(x).lower() for x in (conf("role_labels") or [])}
+    routed = {_box_of(r) for _col, r in listed if _labels_of(r) & roles}      # the machines a job can be sent to by a role label
     for col, r in listed:
         on = r.get("status") == "online"
         x: dict[str, Any] = {"name": str(r.get("name") or ""), "repo": col, "box": _box_of(r), "state": ("running" if r.get("busy") else "idle") if on else "offline",
                              "job": None, "kind": "", "reason": "", "disabled": False, "stopping": False}
+        if routed and x["box"] not in routed and x["state"] != "running":      # taken out of the router: none of the machine's runners carries a role label, while other machines' do
+            if not on:
+                continue                                    # gone for good: not on the page
+            x["retired"] = True
         runners.append(x)
     # The running jobs. A repo's own runner is looked for in that repo's runs; an org runner (any repo's jobs) in the runs of every repo that read, in config order.
     jobs: dict[str, dict[str, Any]] = {}
@@ -1302,6 +1320,8 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             x["disabled"] = stops and x["state"] == "idle"          # an idle runner of a disabled machine is about to go offline; a running one finishes its job first
             x["stopping"] = stops and x["state"] == "running"
+        if x.get("retired"):
+            x["disabled"], x["kind"], x["reason"] = True, "retired", "taken out of CI on purpose"
     recent: dict[str, Any] = {}
     for repo in _repos():                               # how recent jobs fared: a table of its own, never columns, and never a reason for the runners to fail
         if int(conf("recent_runs")) > 0:
@@ -1759,6 +1779,8 @@ def counts(snap: dict[str, Any]) -> list[dict[str, Any]]:
             lines.append({"repo": r, "label": label(r), "active": sum(1 for x in on if x["state"] == "running"), "online": len(on), "state": "ok" if on else "offline"})
         sw = (snap.get("switch") or {}).get(b) or {}
         card: dict[str, Any] = {"box": b, "lines": lines}
+        if retired(runners, b):
+            card["disabled"] = True
         if sw.get("ok") and sw.get("mode") == "off" and not any(x["box"] == b and x["state"] == "running" for x in runners):
             card["disabled"] = True                           # the machine's CI switch is off and no job is left on it: the panel reads "disabled"
         out.append(card)
