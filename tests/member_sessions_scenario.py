@@ -1967,7 +1967,7 @@ check("... nor does the member's own ruling release an item of another parked si
 # ---------------------------------------------------------------- the front's written name stays reserved while the board reads its session's new name
 import types
 from stackshot.core import board_fields as _fields, boards as _other_boards
-from stackshot.projects import project_verbs as _verbs
+from stackshot.projects import project_verbs as _front_verbs
 
 OLD, NEW, FRONT_ID = "desk-front-old", "desk-front-new", uid(990)
 REG = T / "sala/a/session-registry.json"
@@ -1990,8 +1990,8 @@ check("... while a name nothing holds is still the member's to report", _scope.m
 _held_elsewhere = _other_boards.other_board_of
 _other_boards.other_board_of = lambda name, skip_stores=(): ("far", "projects/far") if name == NEW else _held_elsewhere(name, skip_stores)
 try:
-    _verbs.board_agent_rename(OLD, NEW, by="session-rename")
-except _verbs.VerbError:
+    _front_verbs.board_agent_rename(OLD, NEW, by="session-rename")
+except _front_verbs.VerbError:
     pass
 _other_boards.other_board_of = _held_elsewhere
 check("a rename refused because another board holds the new name writes nothing", json.loads(REC.read_text())["board"] == {"front": OLD})

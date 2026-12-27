@@ -344,15 +344,20 @@ def display_name(x: Any) -> str | None:
     return (_NAMES.get(s) or _NAMES.get(s.lower())) if s else None      # a permanent id the registry does not give now (a read that failed, an empty listing): the name it had when last read
 
 
+_LAST_WHY: dict[tuple[str, str, str], str] = {}      # what _not_followed last answered from a registry that read
+
+
 def _not_followed(sid: str, was: str, now: str) -> str:
     """Why a board field stored as `was` does not follow the session `sid` to `now` (core/board_fields.py WHY_NOT), "" when it does. Another live session holding `was` also covers an id a server from before the ids left behind."""
     if not load().rows:
-        return ""                                          # a read that failed: the name last read stands (display_name)
+        return _LAST_WHY.get((sid, was, now), "the session registry reads empty")      # a read that failed: the last answer stands, as the name does (display_name)
+    why = ""
     if resolve(now) != sid:
-        return "the new name is not that session's alone"
-    if any(i != sid and holds for n in spellings(was) for i, holds in carriers(n).items()):
-        return "another live session holds the stored name"
-    return ""
+        why = "the new name is not that session's alone"
+    elif any(i != sid and holds for n in spellings(was) for i, holds in carriers(n).items()):
+        why = "another live session holds the stored name"
+    _LAST_WHY[(sid, was, now)] = why
+    return why
 
 
 _bf.NAME_OF = display_name       # the board's front and back fields follow their session's name (core/board_fields.py)

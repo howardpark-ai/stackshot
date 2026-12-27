@@ -203,7 +203,17 @@ def _record_path() -> Path:
 
 
 def fields() -> dict[str, Any]:
-    """This board's stored fields, read again only when the record file changed."""
+    """This board's stored fields, each as a reader is given it (`current`)."""
+    return current(*_cached())
+
+
+def stored_front(record: Path | None = None) -> str:
+    """The front as the record file `record` (None: this board's) writes it, not brought up to a new name; "" with none. The name stays reserved (service/member_scope.py) while readers get the followed one."""
+    return str((_stored(record) if record else _cached())[0].get(FRONT) or "")
+
+
+def _cached() -> tuple[dict[str, Any], Any, Any]:
+    """`_stored` of this board's record, read again only when the file changed."""
     p = _record_path()
     try:
         st = os.stat(p)
@@ -212,7 +222,7 @@ def fields() -> dict[str, Any]:
         sig = (str(p), None)
     if _CACHE["sig"] != sig:
         _CACHE.update(sig=sig, stored=_stored(p))
-    return current(*_CACHE["stored"])
+    return _CACHE["stored"]
 
 
 def get(name: str) -> str:

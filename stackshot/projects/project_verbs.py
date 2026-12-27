@@ -1500,13 +1500,13 @@ def agent_move(project: str, name: str, to_project: str, *, to_config: str = "",
         if have is None:
             raise VerbError(404, f"{name} is not listed on {pr.page_key(e) or pid}: nothing to move")
         try:
-            fields = _bf.current(_bf.parse(ctx.d["extra"].get(_bf.SECTION)), ctx.d["extra"].get(_bf.IDS))
+            stored = _bf.parse(ctx.d["extra"].get(_bf.SECTION))
+            fields = _bf.current(stored, ctx.d["extra"].get(_bf.IDS), ctx.ents)
         except ValueError as ex:
             raise VerbError(409, f"the record's board section is damaged ({ex}): fix it by hand first") from None
         named = []
         for k in (*_bf.FIELDS, _bf.FRONT_AGENT):
-            v = fields.get(k)
-            if str((v.get("name") if isinstance(v, dict) else v) or "").casefold() == have.casefold():
+            if any(str((v.get("name") if isinstance(v, dict) else v) or "").casefold() == have.casefold() for v in (stored.get(k), fields.get(k))):
                 named.append(k)
         if named:          # front_agent first: the front cannot be taken off while it is stored
             offs = " then ".join(_hand(own_cfg, 'board-set', k, '', on_copy=on_copy) for k in sorted(named, key=lambda k: k != _bf.FRONT_AGENT))
