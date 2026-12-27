@@ -315,14 +315,18 @@ def _plot(points: list[tuple[float | None, str, str]], first: str, top: str, las
             f'<div class="dgp"><svg viewBox="0 0 {len(points) * 10} 100" preserveAspectRatio="none" aria-hidden="true"><path d="{"".join(path)}"/></svg><div class="dgc">{"".join(cols)}</div></div></div>')
 
 
-def _pace_card(label: str, dates: list[str], counts: list[int]) -> str:
-    """One count per day over `dates`, the last one the day of the count and not over: its dot is hollow and the figure says "so far"."""
-    top = max(1, *counts)
+def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) -> str:
+    """One count per day for the days ending `today`, which is not over: its dot is hollow and the figure says "so far". `dates` and `counts` are the last hourly count's and can end before `today` (just after
+    midnight): a day it did not reach is a gap, "—", never another day's figure."""
+    known = dict(zip(dates, counts))
+    dates = [(today - dt.timedelta(days=i)).isoformat() for i in range(len(dates) - 1, -1, -1)]
+    counts = [known.get(d, "—") for d in dates]
+    top = max([1, *(n for n in counts if n != "—")])
     points = []
     for i, (date, n) in enumerate(zip(dates, counts)):
-        today = i == len(dates) - 1
-        tip = _i18n.t("runners.pace.day_today" if today else "runners.pace.day", date=_day(date), n=n)
-        points.append((n / top, tip, "few" if today else ""))
+        last = i == len(dates) - 1
+        tip = _i18n.t("runners.pace.day_today" if last else "runners.pace.day", date=_day(date), n=n)
+        points.append((None if n == "—" else n / top, tip, "few" if last else ""))
     figures = (f'<div class="dnum"><b>{counts[-1]}</b><em class="dvs">{_e(_i18n.t("runners.pace.today"))}</em></div>'
                f'<span>{_e(_i18n.t("runners.pace.yesterday", n=counts[-2]))}</span>')
     graph = _plot(points, _day(dates[0]), _i18n.t("runners.decision.graph_top", top=top), _i18n.t("runners.pace.today_end", date=_day(dates[-1])))
@@ -353,7 +357,8 @@ def pace_html(viewer: str, now: float) -> str:
     head = _xp.head(f'<h2>{_e(title)}</h2>', _xp.explain("runners-pace", " ".join(said), title))
     if _figure.stale(d, now):
         head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")))}</p>'
-    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k]) for k in ("merged", "items") if p[k] is not None]
+    today = dt.datetime.fromtimestamp(now, _cfg.tz()).date()
+    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k], today) for k in ("merged", "items") if p[k] is not None]
     return head + f'<div class="dcards dpace">{"".join(cards)}</div>'
 
 
