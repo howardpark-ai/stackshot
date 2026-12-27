@@ -412,6 +412,40 @@ rc, out, events = logged(h, "rebuild", "alice", "--image", str(image), FAIL_SYNC
 left = sorted(p.name for p in vm.iterdir() if "meta-data" in p.name)
 check("a file that cannot be synced leaves the old one, and nothing beside it", rc == 1 and (vm / "meta-data").read_text() == "as it was" and left == ["meta-data"], (rc, left, out))
 
+# the account that runs everything: `member`, or --account, kept for a rebuild and a move; no name the system has
+def guest_users(folder):
+    data = json.loads((folder / "user-data").read_text().split("\n", 1)[1])
+    return [(u["name"], u["uid"]) for u in data["users"]], {f["owner"] for f in data["write_files"] if "owner" in f}
+
+
+h = host("account"); vm = h / "var/lib/stackshot-vm/alice"
+rc, out = run(h, *create("alice", "--account", "hp"))
+check("the plan of --account hp names hp, and no `member`", rc == 0 and '"name": "hp"' in out and '"owner": "root:hp"' in out and "member" not in out, out)
+rc, out = run(h, *create("alice", "--account", "hp"), "--apply")
+check("--account hp is the guest's account, with the fixed uid, and is recorded",
+      rc == 0 and guest_users(vm) == ([("hp", "2000"), ("maint", "2001")], {"root:hp"}) and json.loads((vm / "vm.json").read_text())["account"] == "hp", (rc, out))
+(vm / "user-data").unlink()
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("a rebuild keeps the account", rc == 0 and guest_users(vm) == ([("hp", "2000"), ("maint", "2001")], {"root:hp"}), (rc, out))
+moved_to = host("account-moved"); shutil.copytree(h / "var/lib/stackshot-vm", moved_to / "var/lib/stackshot-vm")
+there = moved_to / "var/lib/stackshot-vm/alice"
+rc, out = run(moved_to, "adopt", "alice", "--apply")
+(there / "user-data").unlink()
+rc2, out2 = run(moved_to, "rebuild", "alice", "--image", str(image), "--apply")
+check("an adopted VM keeps the account, at its rebuild too", rc == 0 and rc2 == 0 and guest_users(there)[0][0] == ("hp", "2000"), (out, out2))
+record = json.loads((vm / "vm.json").read_text())
+(vm / "vm.json").write_text(json.dumps({**record, "account": "root"}))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("a record that names a system account is refused", rc == 1 and "not a new user name" in out, out)
+h = host("account-default")
+rc, out = run(h, *create("alice"), "--apply")
+check("without --account it is `member`", rc == 0 and guest_users(h / "var/lib/stackshot-vm/alice") == ([("member", "2000"), ("maint", "2001")], {"root:member"}), (rc, out))
+h = host("account-refused")
+before = tree(h)
+for bad in ("root", "maint", "daemon", "nobody", "www-data", "sshd", "sudo", "admin", "systemd-network", "_apt", "Hp", "1hp", "h p", "ab:cd", "", "a" * 33):
+    rc, out = run(h, *create("alice", "--account", bad), "--apply")
+    check(f"--account {bad!r} is refused with nothing changed", rc == 1 and "not a new user name" in out and tree(h) == before and not known(h), out)
+
 # the lock is held for as long as the command changes the host: asked from inside every command it starts, an undo's included
 def never_unlocked(what, root, *args, **extra):
     fake = tmp / f"{root.name}-fake"

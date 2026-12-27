@@ -5,7 +5,7 @@
 write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
-sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--apply]
+sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--apply]
 sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--apply]
 sudo vm/create.py remove  NAME [--apply]
 sudo vm/create.py adopt   NAME [--apply]
@@ -31,8 +31,10 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - The data disk is formatted once, by `create` on the host, before the guest first starts. Nothing formats it after that: the guest
   only mounts it, by its label. A disk without that filesystem is left as it is, cloud-init ends with an error, and `/home` is not
   the data disk until someone repairs or replaces it.
-- Two accounts. `member` runs everything and has no sudo and no SSH key. `maint` takes the operator's SSH key and has sudo.
-- Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by `member`). The host keeps them in
+- Two accounts. The one that runs everything has no sudo and no SSH key. It is `member`, or the name `create --account` gave, which is
+  kept in `vm.json` for `rebuild` and `adopt`; `root`, `maint` and the names of the system's own accounts and groups are refused.
+  `maint` takes the operator's SSH key and has sudo.
+- Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
 

@@ -17,7 +17,8 @@ write  <root>/var/lib/stackshot-vm/alice/vm.json (600)
     |  "dns": [
     |   "1.1.1.1",
     |   "9.9.9.9"
-    |  ]
+    |  ],
+    |  "account": "member"
     | }
 keys   <root>/var/lib/stackshot-vm/alice: tls.crt, tls.key, relay.key (new, mode 600; kept if present)
 run    qemu-img convert -O qcow2 <tmp>/image.img <root>/var/lib/stackshot-vm/alice/os.qcow2

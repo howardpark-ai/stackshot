@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it, or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--apply]
     vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
     vm/create.py remove  NAME [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
@@ -11,8 +11,13 @@ import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, si
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-MEMBER, MAINT = "member", "maint"         # the guest's two accounts: the one that runs everything, and the operator's
-MEMBER_UID, MAINT_UID = 2000, 2001        # fixed, so the files on the data disk keep their owner across a rebuilt system disk
+ACCOUNT, MAINT = "member", "maint"        # the guest's two accounts: the one that runs everything (--account), and the operator's
+# accounts and groups a guest holds or a package makes, so that none of them is taken for the account that runs everything
+RESERVED = frozenset("""root maint daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc gnats nobody nogroup adm tty disk
+    kmem dialout fax voice cdrom floppy tape sudo audio dip operator src shadow utmp video sasl plugdev staff users input sgx kvm render
+    lxd netdev admin crontab rdma clock syslog messagebus uuidd tss sshd ssh pollinate tcpdump landscape fwupd-refresh polkitd usbmux
+    dhcpcd libuuid ssl-cert mlocate plocate lpadmin scanner colord avahi ntp chrony dnsmasq docker libvirt libvirt-qemu libvirt-dnsmasq""".split())
+ACCOUNT_UID, MAINT_UID = 2000, 2001        # fixed, so the files on the data disk keep their owner across a rebuilt system disk
 DATA_SERIAL, DATA_LABEL = "stackshot-data", "stackshot-home"
 GUEST_DIR = "/etc/stackshot-vm"
 LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one thing forwarded to it
@@ -78,6 +83,7 @@ class Spec:
     data_disk: int
     forward_port: int
     dns: list
+    account: str
 
     @property
     def subnet(self): return ipaddress.ip_network(f"10.231.{self.index}.0/24")
@@ -99,6 +105,13 @@ class Spec:
 
 def network_of(name): return f"ssvm-{name}"
 def unit_of(name): return f"stackshot-vm-{name}-firewall.service"
+
+
+def account_name(name):
+    """`name`, if a guest can make it as a new user of its own"""
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", name) or name in RESERVED or name.startswith("systemd-"):
+        raise Refused(f"the account {name!r} is not a new user name: up to 32 of a-z, 0-9, '_' and '-', starting with a letter, and not one the system has ({MAINT} included)")
+    return name
 
 
 class Host:
@@ -210,7 +223,7 @@ def linked_subnets(host_bridge=""):
 def user_data(spec, cert, key, relay_key):
     """cloud-init user-data; written as JSON, which is YAML too"""
     def secret(path, content, mode):
-        return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"root:{MEMBER}", "permissions": mode, "defer": True}
+        return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"root:{spec.account}", "permissions": mode, "defer": True}
 
     files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")]
     if spec.server_name:
@@ -219,7 +232,7 @@ def user_data(spec, cert, key, relay_key):
         "ssh_pwauth": False,
         "disable_root": True,
         "users": [
-            {"name": MEMBER, "uid": str(MEMBER_UID), "shell": "/bin/bash", "lock_passwd": True},
+            {"name": spec.account, "uid": str(ACCOUNT_UID), "shell": "/bin/bash", "lock_passwd": True},
             {"name": MAINT, "uid": str(MAINT_UID), "homedir": f"/var/lib/{MAINT}", "shell": "/bin/bash", "lock_passwd": True,
              "sudo": "ALL=(ALL) NOPASSWD:ALL", "ssh_authorized_keys": [spec.maint_key]},
         ],
@@ -615,6 +628,7 @@ def load(host, name):
         raise Refused(f"no VM named {name} was made by this command ({host.record(name)} does not exist)") from None
     if spec.name != name:                    # every path and every virsh call below is made from the record's name
         raise Refused(f"{host.record(name)} records the VM {spec.name}, not {name}")
+    account_name(spec.account)
     return spec
 
 
@@ -631,6 +645,7 @@ def lock_host(host):
 
 
 def new_spec(host, a):
+    account_name(a.account)
     here = f"{host.vm(a.name)} exists" if host.vm(a.name).exists() else here_already(a.name)
     if here:                                 # a unit that is on would not be started again, so it would not load the new rules
         raise Refused(f"the name {a.name} is in use: {here}")
@@ -660,7 +675,7 @@ def new_spec(host, a):
     forward = a.port or FORWARD_BASE + index
     if forward in {s.forward_port for s in others}:
         raise Refused(f"port {forward} is forwarded to another VM")
-    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns)
+    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account)
     linked = linked_subnets()
     if any(n.overlaps(spec.subnet) for n in linked):
         raise Refused(f"the host is already on a network that overlaps {spec.subnet}; choose another --index")
@@ -707,6 +722,7 @@ def parser():
     c.add_argument("--server", required=True, metavar="IP:PORT", help="the one address and port the guest may reach besides the internet")
     c.add_argument("--server-name", help="a host name the guest resolves to the server's address")
     c.add_argument("--maint-key", required=True, help="the operator's SSH public key, for the maintenance account")
+    c.add_argument("--account", default=ACCOUNT, help=f"the guest's user that runs everything ({ACCOUNT}); rebuild and adopt keep it")
     c.add_argument("--cpus", type=int, default=2)
     c.add_argument("--memory", type=int, default=4096, help="MiB")
     c.add_argument("--os-disk", type=int, default=20, help="GiB")

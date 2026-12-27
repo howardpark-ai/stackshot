@@ -17,6 +17,8 @@ KEY=$WORK/key
 CREATE=(python3 "$REPO/vm/create.py")
 SERVER=198.51.100.10
 SERVER_SIDE=198.51.100.1       # the host's address on the link to the server stand-in
+# the first guest's account is given with --account, the second takes the default
+ACC=hp
 # the two inner guests and their gateways: the first and second VM a host makes
 ONE=10.231.1.2 ONE_GW=10.231.1.1
 TWO=10.231.2.2 TWO_GW=10.231.2.1
@@ -67,7 +69,7 @@ wait_guest() {
 
 # in guest 2 a listener, so "the second guest refused" is not an empty port
 peer_listener() { G $TWO 'sudo systemctl is-active -q peer || sudo systemd-run --quiet --unit=peer python3 -m http.server 8000 --directory /var/empty'; sleep 2; }
-front_listener() { G $ONE 'sudo systemctl is-active -q front || sudo systemd-run --quiet --unit=front --uid=member python3 -m http.server 8443 --directory /var/empty'; sleep 2; }
+front_listener() { G $ONE 'sudo systemctl is-active -q front || sudo systemd-run --quiet --unit=front --uid=$ACC python3 -m http.server 8443 --directory /var/empty'; sleep 2; }
 
 # the host over IPv6 link-local. libvirt turns IPv6 off on a bridge whose network has no IPv6 address, so it is turned on for
 # this check, and the address has to answer with the rules gone before a refusal under them says anything
@@ -145,11 +147,11 @@ sees_one() {
     done
 }
 
-# the marker's content and owner, read with sudo: the member's home is closed to the maintenance account
+# the marker's content and owner, read with sudo: the account's home is closed to the maintenance account
 marker() {
     local got
-    got=$(G $ONE 'printf "%s %s" "$(sudo cat ~member/marker)" "$(sudo stat -c %U ~member/marker)"' 2>&1)
-    if [ "$got" = "kept member" ]; then pass "$1"; else fail "$1"; echo "host-job: marker and its owner, wanted 'kept member', got: $got"; fi
+    got=$(G $ONE "printf '%s %s' \"\$(sudo cat ~$ACC/marker)\" \"\$(sudo stat -c %U ~$ACC/marker)\"" 2>&1)
+    if [ "$got" = "kept $ACC" ]; then pass "$1"; else fail "$1"; echo "host-job: marker and its owner, wanted 'kept $ACC', got: $got"; fi
 }
 
 args=(--image "$IMAGE" --server "$SERVER:8443" --server-name server.test --maint-key "$KEY.pub" --cpus 1 --memory 1024 --os-disk 8 --data-disk 1)
@@ -203,12 +205,12 @@ if [ "$PHASE" = 1 ]; then
         expect ok "cloud-init schema: $f" cloud-init schema -t "$type" -c "/var/lib/stackshot-vm/one/$f"
     done
     expect ok "/home is the data disk" G $ONE 'findmnt -no LABEL /home | grep -qx stackshot-home'
-    expect ok "the member account has no sudo" G $ONE 'sudo -u member true && ! sudo -u member sudo -n true'
-    expect ok "the member account reads its certificate key and relay key" G $ONE 'sudo -u member cat /etc/stackshot-vm/tls.key /etc/stackshot-vm/relay.key'
+    expect ok "the account $ACC has no sudo" G $ONE "sudo -u $ACC true && ! sudo -u $ACC sudo -n true"
+    expect ok "the account $ACC reads its certificate key and relay key" G $ONE "sudo -u $ACC cat /etc/stackshot-vm/tls.key /etc/stackshot-vm/relay.key"
     expect ok "the guest holds the certificate the host recorded" test "$(G $ONE cat /etc/stackshot-vm/tls.crt | sha256sum)" = "$(sha256sum </var/lib/stackshot-vm/one/tls.crt)"
     expect 1 "the two guests have different certificates" cmp /var/lib/stackshot-vm/one/tls.crt /var/lib/stackshot-vm/two/tls.crt
-    expect ok "marker written in /home" G $ONE 'echo kept | sudo -u member tee ~member/marker && sudo touch /var/lib/maint/on-the-system-disk && sync'
-    marker "the marker reads back as the member's"
+    expect ok "marker written in /home" G $ONE "echo kept | sudo -u $ACC tee ~$ACC/marker && sudo touch /var/lib/maint/on-the-system-disk && sync"
+    marker "the marker reads back as the account's"
     peer_listener
     matrix "first boot"
     nft delete table inet ssvm_one
@@ -255,12 +257,12 @@ mv /var/lib/stackshot-vm/one/data.qcow2 "$WORK/data.aside"
 refusal "the data disk is missing" "rebuild without the data disk is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
 mv "$WORK/data.aside" /var/lib/stackshot-vm/one/data.qcow2
 # written and not synced just before the rebuild: it is there afterwards only if the guest was shut down, not cut off
-expect ok "before rebuild: an unsynced write in /home" G $ONE 'echo late | sudo -u member tee ~member/unsynced'
+expect ok "before rebuild: an unsynced write in /home" G $ONE "echo late | sudo -u $ACC tee ~$ACC/unsynced"
 "${CREATE[@]}" rebuild one --image "$IMAGE" --apply >"$WORK/rebuild.log" 2>&1 && pass "rebuild" || { fail "rebuild"; tail -20 "$WORK/rebuild.log"; }
 wait_guest $ONE
 expect ok "after rebuild: the system disk is new" G $ONE 'test ! -e /var/lib/maint/on-the-system-disk'
-marker "after rebuild: the marker in /home survived, still the member's"
-expect ok "after rebuild: the unsynced write survived" G $ONE 'sudo grep -qx late ~member/unsynced'
+marker "after rebuild: the marker in /home survived, still the account's"
+expect ok "after rebuild: the unsynced write survived" G $ONE "sudo grep -qx late ~$ACC/unsynced"
 matrix "after rebuild"
 
 remove_guests
