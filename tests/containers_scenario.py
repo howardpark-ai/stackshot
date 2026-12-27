@@ -76,6 +76,10 @@ def text(unit):
 board = text("stackshot-board-demo.service")
 check("a second board's unit runs the server under its own container name", "run.sh stackshot-board-demo server\n" in board and "kill --signal HUP stackshot-board-demo" in board, board)
 check("a stopped service is not a failed unit", "\nSuccessExitStatus=130 143\n" in board, board)
+check("a daemon restart does not leave a service stopped, and a boot waits for the daemon",
+      all("\nRestart=always\n" in text(u) for u in ("stackshot.service", "stackshot-board-demo.service", "stackshot-splitter.service"))
+      and "Restart=" not in text("stackshot-audit.service")
+      and all("\n[Unit]\nAfter=docker.service\nWants=docker.service\n[Service]\n" in text(u) for u in ("stackshot.service", "stackshot-audit.service")), board)
 check("the splitter waits for no ready notice", "\nType=exec\n" in text("stackshot-splitter.service"))
 check("a job keeps its second command", "ExecStartPost=-/usr/bin/timeout 1800 /bin/sh " in text("stackshot-audit.service"))
 r = cli("remove")

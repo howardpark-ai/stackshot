@@ -5,6 +5,7 @@ This page says how the server, the sign-in path, the alert receivers and the per
 ## Shape
 
 - Each service's systemd user unit stays and keeps its name, order, timers and restarts. A drop-in (`containers/dropins.py`) replaces its command with `containers/run.sh`, which runs one container. A release still moves the checkout and restarts the units, so it needs no change.
+- The drop-in orders its unit after `docker.service` and wants it, and a service gets `Restart=always`: a daemon restart ends `compose run` as a stop does, which `on-failure` leaves stopped. So a daemon stopped by hand comes back with the next restart of a service; stop the units first to keep it down.
 - One image for every Python service (`containers/Containerfile`): the Python environment of `uv.lock` plus git, ssh, gh and `systemctl`. No code, key or data is in it. `run.sh` names it by the hash of `Containerfile`, `pyproject.toml` and `uv.lock` and builds it when missing, so the first start after a dependency change takes as long as a build.
 - The splitter runs the official Caddy image with the Caddyfile that `install.sh units` renders.
 - Mounted from the host: the account's home folder at the same path (config, keys and logins by their own paths, data, and programs such as `claude` and `gbrain` under `~/.local`), the checkout read-only, and the Postgres socket folder. Set `STACKSHOT_PG_DIR` or `STACKSHOT_SOCKET_DIR` in a unit when those folders are elsewhere.
@@ -39,7 +40,7 @@ Do this only in an agreed window. It restarts the live services.
 
 ## Way back
 
-`python3 containers/dropins.py remove`, `systemctl --user daemon-reload`, restart the same units. No file or database moves in this step, so there is nothing to copy back.
+Stop the units first, while the drop-ins still stop their containers: `systemctl --user stop` on the same units. Then `python3 containers/dropins.py remove`, `systemctl --user daemon-reload`, start them, and check that `docker ps` lists none. A restart after `remove` left containers running, which held the ports and locks of the host services. No file or database moves in this step, so there is nothing to copy back.
 
 ## Rehearsal
 
@@ -56,6 +57,12 @@ A second run, in a throwaway virtual machine (Ubuntu 26.04, dummy data), on the 
 - Docker Engine 29.10.2 from Docker's package source, default settings: step 2 passes. With `DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false` it fails both ways.
 - From inside the server's container, the release view, `unit_active`, the front door check and doctor's systemd check answer as on the host, also after `systemctl --user daemon-reexec`. Without `pid: host` they all fail.
 - The server unit, moved into a container by `dropins.py write`, serves `/healthz`, reloads, and stops without a failed state and with no container left.
+
+A third run, in a throwaway virtual machine (Ubuntu 26.04, Docker Engine 29.10.2, installed units, fake data and tokens, a stub in place of `claude`):
+
+- Passed: the switch over the installed units. The host reaches the server, sign-in, front door, splitter and anchor hub, and a container reaches the host's loopback. An item write lands before and after, and the files stay the account's. The registry database is read over its socket. Unit state and a unit restart work from inside the server's container. Reload, stop and restart work. The anchor hub takes a Notion handshake and a signed event, and refuses a forged one. Audit, stale-waits, memo-files-clean, pages-mirror, standby-push, health and unit-freshness exit 0. After a reboot every service starts at the first try. After a daemon restart and a daemon stop the services come back.
+- Failed: the way back as `remove`, `daemon-reload`, restart. Three containers kept running and the host units for minute and sign-in could not run beside them. The stop-first order above is not tried.
+- Not tried: the Slack, Google and GitHub receivers with real sign-ins, a model job against a model, and personal-boards and portal-sync, which this setup did not install.
 
 The full run, on a machine with rootless Docker that serves nothing, with a throwaway account, a copy of the example config and ports no other service uses:
 

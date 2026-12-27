@@ -36,7 +36,9 @@ def dropin(unit: str, like: str, checkout: Path = CHECKOUT) -> str:
     """The drop-in of `unit`, which runs what `like` (the same unit, or the main board's) runs."""
     name = unit.removesuffix(".service")
     run = f"/bin/sh {checkout}/containers/run.sh {name}"
-    lines = ["# written by containers/dropins.py; `dropins.py remove` takes it away", "[Service]"]
+    # the daemon first: at a boot the units and the daemon start together
+    lines = ["# written by containers/dropins.py; `dropins.py remove` takes it away",
+             "[Unit]", "After=docker.service", "Wants=docker.service", "[Service]"]
     if like in JOBS:
         lines += ["ExecStart=", f"ExecStart={run} job {' '.join(JOBS[like])}"]
         if like in AFTER:
@@ -47,7 +49,9 @@ def dropin(unit: str, like: str, checkout: Path = CHECKOUT) -> str:
             lines += ["Type=exec"]      # Caddy's ready notice does not come out of the container
         lines += ["ExecStart=", f"ExecStart={run} {service}",
                   # a stop ends `compose run` with 143 (the container got SIGTERM) or 130 (compose got it first): no failure
-                  "SuccessExitStatus=130 143"]
+                  "SuccessExitStatus=130 143",
+                  # a daemon that restarts ends it the same way, and on-failure would leave the service stopped; `systemctl stop` still stops
+                  "Restart=always"]
         if reload:
             lines += ["ExecReload=", f"ExecReload=/usr/bin/env docker -H unix://%t/docker.sock kill --signal HUP {name}"]
     lines += [f"ExecStop=-/usr/bin/env docker -H unix://%t/docker.sock stop -t 30 {name}"]
