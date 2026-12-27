@@ -905,11 +905,11 @@ check("pick: a file loaded at the session's start picks a recycle, over nothing:
       and "sessions: recycle (from client/hooks/session-start.sh)" in s["msgs"][0] and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["log"], s["msgs"]))
 check("pick: the log lists each changed file with its need", all(t in s["log"] for t in ("recycle  client/hooks/session-start.sh", "nothing  docs/windows.md", "nothing  server.py")), s["log"])
 # a PR that needs a recycle and also a notice does both: a recycle does not deliver a notice's change (the tools' text, the write rules)
-s = scenario("pick-mixed", merge="ok", pickfiles="server.py,stackshot/model/next_rules.py,client/hooks/session-start.sh,tests/tool_text.snapshot.json", notice="notify --all")
+s = scenario("pick-mixed", merge="ok", pickfiles="server.py,stackshot/model/next_rules.py,client/hooks/session-start.sh,tests/tool_text.snapshot/create.json", notice="notify --all")
 check("pick: files that need a recycle and a notice do both: recycle-due on the PR, and [fleet] notice_cmd run with the notice files only, green",
       s["rc"] == 0 and recycled(s) and s["notice"][0] == "--all" and len(s["notice"]) == 2 and s["notice"][1].startswith("release: stackshot PR #23: a change \u2014 ")
-      and "stackshot/model/next_rules.py, tests/tool_text.snapshot.json" in s["notice"][1] and "session-start.sh" not in s["notice"][1] and "a recycle does not deliver it" in s["notice"][1]
-      and "session pick: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py, tests/tool_text.snapshot.json)" in s["log"]
+      and "stackshot/model/next_rules.py, tests/tool_text.snapshot/create.json" in s["notice"][1] and "session-start.sh" not in s["notice"][1] and "a recycle does not deliver it" in s["notice"][1]
+      and "session pick: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py, tests/tool_text.snapshot/create.json)" in s["log"]
       and "sessions: recycle + notice (from client/hooks/session-start.sh; notice from stackshot/model/next_rules.py" in s["msgs"][0]
       and "notice: sent" in s["msgs"][0] and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["notice"], s["log"], s["msgs"]))
 check("pick: the log lists the notice file and the recycle file with their needs", all(t in s["log"] for t in ("recycle  client/hooks/session-start.sh", "notice   stackshot/model/next_rules.py", "nothing  server.py")), s["log"])
@@ -950,8 +950,8 @@ check("pick: a rules-text file picks a notice: [fleet] notice_cmd runs with one 
       s["rc"] == 0 and not recycled(s) and s["notice"][0] == "--all" and len(s["notice"]) == 2 and s["notice"][1].startswith("release: stackshot PR #23: a change \u2014 stackshot PR #23 is live at ")
       and "stackshot/model/next_rules.py, audit_rubric.txt" in s["notice"][1] and "\n" not in s["notice"][1]
       and "session pick: notice (from stackshot/model/next_rules.py, audit_rubric.txt)" in s["log"] and "notice: sent" in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS), (s["notice"], s["log"], s["msgs"]))
-s = scenario("pick-tool-text", merge="ok", pickfiles="server.py,tests/tool_text.snapshot.json", notice="notify")
-check("pick: a change to the tools' text is a notice, never a recycle", s["rc"] == 0 and not recycled(s) and len(s["notice"]) == 1 and "session pick: notice (from tests/tool_text.snapshot.json)" in s["log"], (s["log"], s["notice"]))
+s = scenario("pick-tool-text", merge="ok", pickfiles="server.py,tests/tool_text.snapshot/create.json", notice="notify")
+check("pick: a change to the tools' text is a notice, never a recycle", s["rc"] == 0 and not recycled(s) and len(s["notice"]) == 1 and "session pick: notice (from tests/tool_text.snapshot/create.json)" in s["log"], (s["log"], s["notice"]))
 s = scenario("pick-notice-unset", merge="ok", pickfiles="audit_rubric.txt")
 check("pick: a notice with no [fleet] notice_cmd set logs that none is set and does not fail the release (still green)",
       s["rc"] == 0 and s["deployed"] and "notice: none sent, no [fleet] notice_cmd is set" in s["log"] and not s["notice"]
@@ -1323,6 +1323,21 @@ try:
           rc == 0 and f"WARNING: {BS}: /healthz did not answer on port 8101, the boards were not checked before this deploy" in out and f"{BT}: healthz ok" in out, (rc, log, out[-500:]))
 finally:
     genv.pop("DEPLOY_BOARDS_DOWN_BEFORE", None)
+# DEPLOY_RESULT_FILE: the same facts in a file, what release.sh reads instead of the lines
+RT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-result-")); dirs.append(RT)
+try:
+    for name, kw, extra, want_rc in (("a deploy that succeeds", {"boards": (B2, BT_)}, [], 0), ("a board that does not answer", {"boards": (B2, BT_), "curl_fail": "8101"}, ["failed board_health"], 1)):
+        f = RT / f"made/by-deploy-{want_rc}"; genv["DEPLOY_RESULT_FILE"] = str(f)
+        rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, **kw)
+        said = [l.strip() for l in out.splitlines() if l.startswith("  restarted ")]
+        got = f.read_text().splitlines() if f.exists() else []
+        check(f"deploy.sh writes its result file, {name}: the restarts it said, in order, and `complete` last, no half file beside it",
+              rc == want_rc and f"restarted {BS}" in said and got == said + extra + ["complete"] and not f.with_name(f.name + ".tmp").exists(), (rc, got, out[-500:]))
+    genv["DEPLOY_RESULT_FILE"] = "/dev/null/no/such"
+    rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE)
+    check("deploy.sh, a result file that cannot be written: the deploy still succeeds and says the same lines", rc == 0 and "  restarted stackshot.service" in out and "/dev/null" not in out, (rc, out[-500:]))
+finally:
+    genv.pop("DEPLOY_RESULT_FILE", None)
 # a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only
 MD = "stackshot-minute-second.service"
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2, BT_), minutes=("second",))

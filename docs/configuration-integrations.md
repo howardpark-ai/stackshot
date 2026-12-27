@@ -213,6 +213,45 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `agent_keys.no_key_log_from`, `.wrong_key_log_from` | none | The day a key rule starts to log; after that day and three full days it refuses (see **[Agent keys: the key rules](#agent-keys-the-key-rules)**). Live. | |
 | `server.host`, `.port`, `.path` | `"127.0.0.1"`, `8020`, `"/mcp"` | Where the server listens and where the connector is served. | |
 
+## The connector catalog
+
+`stackshot/fleet/connectors.py` gives one name to every call to the instance's own connectors, whichever way it came in.
+
+A Claude Code session reaches the owner's own servers two ways: the direct claude.ai connector, one tool per upstream
+tool (`mcp__claude_ai_Stackshot__update`), or the MCP portal's Code Mode, one tool for everything
+(`mcp__claude_ai_<portal>__portal_codemode_execute`) with the upstream calls inside its JavaScript
+(`codemode.stackshot_update({...})`). Every hook that cares which server and tool a call reaches asks this module and writes
+its rule as a `server.tool` pattern (`stackshot.update`, `gbrain.*`, `*.send_gmail_message`), never as a connector name.
+
+Nothing in the catalog is typed in. `connectors.py build` (`portal-sync.sh` runs it after every sync) reads the portal's
+entries from the Cloudflare API (`[portal] account_id`, `token_file`; the portals that carry this instance's `server_id`): their
+ids, upstream URLs and tool lists; and the CLI's own connector list (`claude mcp list`: a name and a URL per connector);
+and joins the two on the upstream host. The portal entry id is the server's one name (stackshot, gbrain, notes, …). The
+direct tool prefix is derived as the CLI derives it: `mcp__` + the connector name with every character outside
+[A-Za-z0-9_-] turned into `_` (for a `claude.ai ` name the runs collapse and the ends are trimmed) + `__`, the CLI's own
+function, read from claude 2.1.296.
+
+A server can carry more than one name on a box: the claude.ai connector, and the same URL configured again as a CLI server
+(an API-key session's own local entry for the portal). `claude mcp list` runs in a fresh empty directory, so only
+user-scope servers and claude.ai connectors appear and no folder's local server hides a claude.ai one; of a host's names the
+`claude.ai ` one is the primary (`connector`, `prefix`, as before), and every other name, from that list and from every
+server with a URL in `~/.claude.json` (user scope and each project's), is an alias (`"aliases": [{connector, prefix}]`). `resolve`
+matches a server or the portal by any of its names and any of its prefixes. The board's own server is also known by its
+bare id, `mcp__stackshot__<tool>`, whether or not the catalog lists that name.
+
+The catalog goes to `[portal] catalog_file` (default `<paths.state>/connectors.json`); with `[portal] catalog_commit = true` and
+the file inside a git checkout, build commits and pushes it, which is how an instance's config repo carries it to every box.
+It does so from a temporary worktree at the freshly fetched remote branch and leaves that checkout's HEAD, index and files
+alone: whatever updates the checkout brings the file in. A hook on a box without a catalog gets `None` and keeps its old behaviour.
+
+A portal script is read, never run: `codemode.<entry>_<tool>(<args>)`, the entry being the longest catalog id that prefixes
+the name. The args are read as a literal (object, array, string, number, true/false/null); any other value (a variable, a
+call, a template with ${…}) is `DYNAMIC`, a placeholder that is truthy and not a str. A script the reader cannot vouch for
+leaves `ok` false and says why: `codemode` used other than as `codemode.<name>(…)` (an alias, `codemode[…]`, a bare
+reference, a call inside a template), a spread or a computed key in the args, an argument that is not an object literal,
+`eval` / `Function`, or an entry the catalog does not know. The calls it did read are still returned, so a page hook can count
+them; a call to an unknown entry comes back with server `None`.
+
 ## Agent keys: `[agent_keys] mode`
 
 ```toml
@@ -236,7 +275,7 @@ Only writes are judged (`stackshot/service/tool_access.py` lists each tool as a 
 
 Stage two of the per-agent key plan keeps one key for each agent and nothing else: the store itself reads and judges nothing (the header of a call is read by the section below), and no setting is added. The launcher issues a key when it starts or restarts an agent's session (the new key replaces the old one) and revokes it when the agent is retired. A key never expires by time. It sits in the session's environment and is never shown to the model.
 
-The store is `agent-keys.json` in `[paths] state`, one file for each board, mode `0600`, written to a temporary file beside it and renamed over it. A key is `ssk_` and 43 random characters (256 bits), so a leaked one is found by searching for the prefix. The file keeps only the sha256 of each key, with the agent, the board, the creation time, the issuing machine and the permanent id of the session the key is for (the one the launcher sends with `issue`, else the live session of that name in the sessions registry, else none) and, for a key marked as a member's own agent, the member's name; one agent has one entry, whatever the case of its name. Where the launcher sends none and several live sessions have the name, that is the latest made. A key with a permanent id belongs to that session: when the name looks up to another session, or another session takes it later (a second live session with it counts, and so does a retired one that comes back under it, but not one already retired when the key was issued and only published since), the key proves nobody (`key-unknown`) for good, even once the name is free again, until a new one is issued. So that this holds, the entry also keeps the permanent ids of the other sessions that had the name when the key was issued, and the time the key was first seen to have stopped. An entry written before those ids were kept is judged by the name lookup alone, and is stopped for good once that lookup names another session. The registry is published behind the launcher, so a key for a session it does not hold yet goes by the name until it does, and is judged from then on. It may also hold the session and be behind on its name or state: such a key is refused, not for good, while the name looks up to another session, and works once its session is shown live under the name (one never shown so stays refused). An earlier session the registry still showed as live under the name at issue counts as sharing it: beside the key's session it stops nothing, and once it has the name alone and the key is used, the key has stopped for good. A takeover is seen at a use of the key, or later while the registry still shows the other session under that name. A key with none, as every key issued before the id was kept, goes by the name alone. A file that cannot be read is never overwritten: the tool refuses and the other agents keep their keys.
+The store is `agent-keys.json` in `[paths] state`, one file for each board, mode `0600`, written to a temporary file beside it and renamed over it. A key is `ssk_` and 43 random characters (256 bits), so a leaked one is found by searching for the prefix. The file keeps only the sha256 of each key, with the agent, the board, the creation time, the issuing machine and the permanent id of the session the key is for (the one the launcher sends with `issue`, else the live session of that name in the sessions registry, else none) and, for a key marked as a member's own agent, the member's name, and for a key `vm/keys.py` made, `front` or `back` (which of the member's two agents it is: by their keys the two write to each other, [board kinds](board-kinds.md); a later `issue` does not keep it); one agent has one entry, whatever the case of its name. Where the launcher sends none and several live sessions have the name, that is the latest made. A key with a permanent id belongs to that session: when the name looks up to another session, or another session takes it later (a second live session with it counts, and so does a retired one that comes back under it, but not one already retired when the key was issued and only published since), the key proves nobody (`key-unknown`) for good, even once the name is free again, until a new one is issued. So that this holds, the entry also keeps the permanent ids of the other sessions that had the name when the key was issued, and the time the key was first seen to have stopped. An entry written before those ids were kept is judged by the name lookup alone, and is stopped for good once that lookup names another session. The registry is published behind the launcher, so a key for a session it does not hold yet goes by the name until it does, and is judged from then on. It may also hold the session and be behind on its name or state: such a key is refused, not for good, while the name looks up to another session, and works once its session is shown live under the name (one never shown so stays refused). An earlier session the registry still showed as live under the name at issue counts as sharing it: beside the key's session it stops nothing, and once it has the name alone and the key is used, the key has stopped for good. A takeover is seen at a use of the key, or later while the registry still shows the other session under that name. A key with none, as every key issued before the id was kept, goes by the name alone. A file that cannot be read is never overwritten: the tool refuses and the other agents keep their keys.
 
 The launcher runs `stackshot/tools/agent_keys.py` on the box that hosts the board (with that board's config), over ssh:
 

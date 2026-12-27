@@ -32,7 +32,8 @@ def gaps(folder: Path) -> dict[str, dict[str, list[str]]]:
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     folder = Path(argv[0]).expanduser() if argv else i18n._folder()
     if folder is None:
         print("locale_gap: no [ui] locale_dir, one language")
@@ -54,4 +55,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

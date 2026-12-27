@@ -44,7 +44,8 @@ def affected(store: Any, board: str, kind: str) -> list[tuple[str, str, str, str
     return sorted(set(rows))
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description="List the Slack channel anchors the shared-board rule would affect. Reads only.")
     ap.add_argument("--anchors", metavar="FILE", help="a copy of the anchors file to read instead of this instance's own")
     a = ap.parse_args(argv)
@@ -83,4 +84,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

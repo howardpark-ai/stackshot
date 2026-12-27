@@ -172,7 +172,7 @@ def part_stamp():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     ST = T / "state/waiting.json"
     ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -715,7 +715,7 @@ def part_phase():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -1044,7 +1044,7 @@ def part_phase_sweep():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
     _cfg.CFG.setdefault("model", {}).update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
@@ -1157,9 +1157,9 @@ def part_phase_sweep():
     import _start_order
     started = _start_order.start_order(server)
     check("2 the start runs the sweep after the wake pass and before the runner starts", _start_order.in_order(started, "wake_pass", "_phase_tick", "start"), started)
-    passes = ["migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
+    passes = ["_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
     ran_order = [s for s in started if s in passes or s in ("_close_marks_pass", "_nested_steps_pass")]
-    check("2 the start passes run in the order they always did (holds, needs, session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
+    check("2 the start passes run in the order they always did (session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
           ran_order == passes, ran_order)
     import ast as _ast
     # the order the server's import wires itself in (web/wiring.py: the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's switch, the router's and the queue's switches, THEN the MCP build, THEN
@@ -1385,7 +1385,7 @@ def part_stored_pair():
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
     MODEL_CFG = dict(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)

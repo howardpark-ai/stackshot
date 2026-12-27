@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """tools/single_writer.py: a file one step writes is not edited by hand in a pull request.
 
-Some files are generated from a source (tests/tool_text.snapshot.json from the tool texts, docs/item-model.md and three more pages from the parts in docs/<name>/, stackshot.example.toml from the fragments in stackshot.example.toml.d/). Two PRs that change the source both rewrite the generated file and
+Some files are generated from a source (tests/tool_text.snapshot/ from the tool texts, docs/item-model.md and three more pages from the parts in docs/<name>/, stackshot.example.toml from the fragments in stackshot.example.toml.d/). Two PRs that change the source both rewrite the generated file and
 conflict on it, and a hand edit of it drifts from the source. `.github/single-writer-files` lists such files, one path per line (blank lines and lines starting
 with `#` are ignored). A file is listed only when GENERATORS below knows the command that tells whether it is what its generator writes.
+A line that ends in `/` is a folder one generator writes: every file under it is listed by it.
 
     python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
 
 For the change from the fork point of --base and --head to --head, in the checkout of --repo (the checkout is the tree the PR lands as, which is what CI has):
     - a listed file added or modified passes when its generator's check passes (the file is what the generator writes), and fails otherwise: a hand edit;
-    - a listed file deleted, or renamed away, fails (the generator is its only writer, and a PR does not remove the file);
+    - a listed file deleted, or renamed away, fails (the generator is its only writer, and a PR does not remove the file); a file under a listed folder may go when the folder's check passes (the generator removes it);
     - a listed file the PR does not touch is not looked at, and neither is any unlisted file.
 Exit 0 passes, 1 fails (the output names the file and the command that refreshes it), 2 cannot judge or is misconfigured: a listed path with no generator, an
 unreadable repository, a generator check that could not run (it timed out, was killed, or exited with a code other than 0 and 1), or a crash here. A file found
@@ -25,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST_REL = ".github/single-writer-files"
-SNAPSHOT = "tests/tool_text.snapshot.json"
+SNAPSHOT = "tests/tool_text.snapshot/"
 EXAMPLE_TOML = "stackshot.example.toml"   # TARGET in tools/example_toml_parts.py (a scenario checks they agree)
 DOCS_SPLIT = ("board-ui", "front-door", "item-model", "stall-and-ladder")   # SPLIT in tools/docs_parts.py (a scenario checks they agree)
 # path -> (the command whose exit 0 says the file is what its generator writes, the command that writes it). Run in the repository's root.
@@ -64,16 +65,32 @@ def changes(repo: Path, base: str, head: str) -> list[tuple[str, str, str]]:
     return out
 
 
+def listed_as(path: str, listed: list[str]) -> str | None:
+    """The line of the list that covers `path`: the path itself, or a folder (a line ending in `/`) above it."""
+    return next((e for e in listed if path == e or (e.endswith("/") and path.startswith(e))), None)
+
+
 def judge(entries: list[tuple[str, str, str]], listed: list[str], verify) -> list[str]:
-    """The failures: one line each. verify(path) is False when the file is not what its generator writes; True, or None (could not tell), adds none."""
-    bad, seen = [], set()
+    """The failures: one line each. verify(line of the list) is False when what it names is not what its generator writes; True, or None (could not tell), adds none."""
+    bad: list[str] = []
+    verdicts: dict[str, bool | None] = {}
+
+    def wrong(entry: str) -> bool:
+        if entry not in verdicts:
+            verdicts[entry] = verify(entry)
+        return verdicts[entry] is False
+
     for st, old, new in entries:
-        if old in listed and (st == "D" or (st == "R" and new != old)):
-            bad.append(f"{old}: {'deleted' if st == 'D' else 'renamed to ' + new}; its generator is its only writer and the file stays")
-        if new in listed and st != "D" and new not in seen:
-            seen.add(new)
-            if verify(new) is False:
-                bad.append(f"{new}: edited, and it is not what its generator writes (a hand edit, or a source changed without regenerating it)")
+        gone = listed_as(old, listed)
+        if gone and (st == "D" or (st == "R" and new != old)):
+            what = "deleted" if st == "D" else "renamed to " + new
+            if not gone.endswith("/"):
+                bad.append(f"{old}: {what}; its generator is its only writer and the file stays")
+            elif wrong(gone):
+                bad.append(f"{old}: {what}, and {gone} is not what its generator writes")
+        here = listed_as(new, listed)
+        if here and st != "D" and wrong(here):
+            bad.append(f"{new}: edited, and it is not what its generator writes (a hand edit, or a source changed without regenerating it)")
     return bad
 
 

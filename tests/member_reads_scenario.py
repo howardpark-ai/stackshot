@@ -218,7 +218,7 @@ the person's own is, and where another member's record is shown it carries their
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line)
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note)))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note))
     telling.tell_own_move = lambda gid, owner, note, **k: told.append((gid, note))
     telling.gate_result = lambda: ("", "")

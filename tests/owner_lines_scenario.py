@@ -33,20 +33,12 @@ the code's own kind for the owner is the neutral word; a person-named needs valu
 
     PORT, HUB_PORT = free_port(), free_port()
     base =_instance.apply(_instance.base_toml(), owner=True)
-    base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        base, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', base); assert n == 1, key
-    base, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', base); assert n == 1
-    base, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', base); assert n == 1
     assert re.search(r"(?m)^name = \"Oliver\"", base), "the example instance names its owner Oliver"
     base, n = re.subn(r"(?m)^port = 8020$", f"port = {PORT}", base); assert n == 1                 # a port nothing listens on
     base, n = re.subn(r"(?m)^hook_port = 8010$", f"hook_port = {HUB_PORT}", base); assert n == 1   # the hub's port, free as well (a real hub may listen on the example's)
     base, n = re.subn(r"(?m)^cap_needs_owner = true( *#.*)?$", "cap_needs_oliver = false   # a legacy key an older config may carry; the code does not read it", base); assert n == 1
-    (T / "stackshot.toml").write_text(base, encoding="utf-8")
+    base = _env.write(tmp, base, prefixes=True, transcripts=("no-such-root", "transcripts"))
     CONFIG = T / "stackshot.toml"
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=str(CONFIG), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/example-hub", "brain/projects", "secrets", "transcripts/-home-x", "backups"): (T / d).mkdir(parents=True)
     HERE = "00000000-0000-4000-8000-000000000001"
     now = time.time(); H = 3600.0
@@ -355,10 +347,9 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     def refusal(fn):
@@ -559,10 +550,9 @@ def part_dated_step_park():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     def refusal(fn):
@@ -749,10 +739,9 @@ def part_second_open_step():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     NOTE = "is already"

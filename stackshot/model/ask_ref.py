@@ -33,7 +33,7 @@ def ref_of(meta: dict[str, Any], mockup: str) -> str:
     """The reference of the question `meta` (an item's metadata) holds now; `mockup` is the link its page draws beside the question, "" for none."""
     needs = meta.get("needs")
     needs = needs if isinstance(needs, list) else [needs]        # a list, or the one stored word of the older form
-    options = meta.get("options") if isinstance(meta.get("options"), list) else []
+    options = opts if isinstance(opts := meta.get("options"), list) else []
     draft = meta.get("draft")
     asked = [any(_words(n).lower() == "decision" for n in needs), _words(meta.get("ask")),
              [[_words(o.get("label")), _words(o.get("line")), o.get("recommended") is True] if isinstance(o, dict) else _words(o) for o in options],
