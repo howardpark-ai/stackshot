@@ -362,7 +362,8 @@ four rows; the page says plainly that a personal board's agent writing to a shar
 index lists it, and the page links resolve.
 
     tests/run-suite board_kinds   -> exit 0 / 1"""
-    import os, pathlib, re, sys, tomllib
+    import contextlib, io, os, pathlib, re, sys, tomllib
+    from unittest import mock
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -405,8 +406,16 @@ index lists it, and the page links resolve.
     example = tomllib.loads((pathlib.Path(STACK) / "stackshot.example.toml").read_text(encoding="utf-8"))["board"]["kind"]
     check("the example config's kind is the word the code gives for no kind", example == cfg.kind_of(None) == "shared", example)
     check("the page names that default", re.search(r"default is `%s`" % example, PAGE) is not None)
-    cli = (pathlib.Path(STACK) / "stackshot" / "cli.py").read_text(encoding="utf-8")
-    check("board-create defaults to the same word", re.search(r'--kind", choices=\("shared", "personal"\), default="%s"' % example, cli) is not None)
+    from stackshot import cli
+    made = []
+    with mock.patch.object(cli, "cmd_board_create", lambda a: made.append(a.kind) or 0):
+        cli.main(["board-create", "atlas", "pat@example.com", "--port", "1"])
+    check("board-create defaults to the same word", made == [example], made)
+    usage = io.StringIO()
+    with contextlib.redirect_stdout(usage), contextlib.suppress(SystemExit):
+        cli.main(["board-create", "--help"])
+    offered = re.search(r"--kind \{([^}]*)\}", usage.getvalue())
+    check("board-create takes these two kinds and no other", offered is not None and set(offered[1].split(",")) == {"shared", "personal"}, offered and offered[1])
     check("the page says a bad word or no kind counts as shared", "neither word, counts as shared" in PAGE and cfg.kind_of("family") == "shared" and cfg.kind_of(None) == "shared")
 
     # the four cases

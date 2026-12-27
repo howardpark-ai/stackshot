@@ -306,11 +306,13 @@ def part_project_activity():
     check("7a: the docs name the read and the module", "project-activity" in doc["fleet-tool.md"] and "project_activity.py" in doc["fleet-tool.md"] and "project-activity" in doc["client-contract.md"], [k for k, v in doc.items() if "project-activity" not in v])
     src = pathlib.Path(STACK, "stackshot/service/project_activity.py").read_text()
     check("7b: the module only reads: no save, no routing record, no publish, no push, no subprocess", not re.search(r"\b(_writes|save\(|\.record\(|record_auto|publish|subprocess|\.write_text|write_bytes|os\.replace|open\([^)]*[\"']w)", src.split('"""', 2)[2]), re.findall(r"\b(_writes|save\(|\.record\(|record_auto|publish|subprocess|write_text|open\([^)]*[\"']w)", src))
-    _csrc = pathlib.Path(STACK, "stackshot/fleet/client.py").read_text(encoding="utf-8"); usage = _csrc[_csrc.index("  client.py project-activity"):_csrc.index("  client.py recycle-due")]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): rc = client.main(["client.py", "no-such-verb"])      # an unknown verb prints the usage
+    usage = out.getvalue()[out.getvalue().index("  client.py project-activity"):out.getvalue().index("  client.py recycle-due")]
     served = usage + src.split('"""', 2)[1] + (pathlib.Path(STACK, "stackshot/web/routes/client_api.py").read_text().split('what == "project-activity"')[1].split("\n")[0])
     check("7c: the served text names no machine and no fleet tool by product name", not re.search(r"(?i)\bhp-|\bsala\b|salamander|\bboard#\d", served), re.findall(r"(?i)\bhp-\w+|\bsala\b|salamander|board#\d+", served))
     check("7d: the served text has no Hangul", not re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", served))
-    check("7e: the usage says what is counted and what is not, and that a failure is exit 1", all(w in usage for w in ("anchor notice from outside", "front-chat", "a message", "routine event", "Exit 0", "1 and the reason on stderr")), usage[:300])
+    check("7e: the usage says what is counted and what is not, and that a failure is exit 1", rc == 1 and all(w in usage for w in ("anchor notice from outside", "front-chat", "a message", "routine event", "Exit 0", "1 and the reason on stderr")), usage[:300])
 
     print(f"project_activity: {len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
