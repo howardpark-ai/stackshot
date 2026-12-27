@@ -60,13 +60,13 @@ write  <root>/var/lib/stackshot-vm/alice/user-data (600)
     |  "users": [
     |   {
     |    "name": "member",
-    |    "uid": "2000",
+    |    "uid": 2000,
     |    "shell": "/bin/bash",
     |    "lock_passwd": true
     |   },
     |   {
     |    "name": "maint",
-    |    "uid": "2001",
+    |    "uid": 2001,
     |    "homedir": "/var/lib/maint",
     |    "shell": "/bin/bash",
     |    "lock_passwd": true,

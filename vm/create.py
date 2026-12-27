@@ -239,8 +239,8 @@ def user_data(spec, cert, key, relay_key):
         "ssh_pwauth": False,
         "disable_root": True,
         "users": [
-            {"name": spec.account, "uid": str(ACCOUNT_UID), "shell": "/bin/bash", "lock_passwd": True},
-            {"name": MAINT, "uid": str(MAINT_UID), "homedir": f"/var/lib/{MAINT}", "shell": "/bin/bash", "lock_passwd": True,
+            {"name": spec.account, "uid": ACCOUNT_UID, "shell": "/bin/bash", "lock_passwd": True},
+            {"name": MAINT, "uid": MAINT_UID, "homedir": f"/var/lib/{MAINT}", "shell": "/bin/bash", "lock_passwd": True,
              "sudo": "ALL=(ALL) NOPASSWD:ALL", "ssh_authorized_keys": [spec.maint_key]},
         ],
         # the guest only mounts the data disk, and never gets fs_setup: cloud-init runs it again on every new system disk, and with

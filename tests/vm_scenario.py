@@ -282,6 +282,8 @@ ud = (vm / "user-data").read_text()
 data = json.loads(ud.split("\n", 1)[1])
 users = {u["name"]: u for u in data["users"]}
 check("user-data is cloud-config", ud.startswith("#cloud-config\n"))
+# cloud-init calls a string uid deprecated, and then ends the boot "degraded done", exit 2
+check("each uid is a number", [(u["name"], u["uid"], type(u["uid"])) for u in data["users"]] == [("member", 2000, int), ("maint", 2001, int)], data["users"])
 check("the member has no sudo and no SSH key; the maintenance account has both",
       not {"sudo", "ssh_authorized_keys"} & set(users["member"]) and users["maint"]["ssh_authorized_keys"] == ["ssh-ed25519 AAAAexample operator"])
 # cloud-init runs fs_setup again on every new system disk, and there it can format over a filesystem even with overwrite false
@@ -326,7 +328,7 @@ if shutil.which("mkfs.ext4") and shutil.which("blkid") and made:
 if shutil.which("cloud-init"):
     for name, kind in (("user-data", "cloud-config"), ("network-config", "network-config")):
         r = subprocess.run(["cloud-init", "schema", "-t", kind, "-c", str(vm / name)], capture_output=True, text=True, timeout=120)
-        check(f"cloud-init schema accepts {name}", r.returncode == 0, r.stdout + r.stderr)
+        check(f"cloud-init schema accepts {name}, with nothing deprecated", r.returncode == 0 and "deprecat" not in (r.stdout + r.stderr).lower(), r.stdout + r.stderr)
 else:
     print("note: cloud-init is not installed here, so its schema check did not run")
 
@@ -478,23 +480,23 @@ rc, out = run(h, *create("alice", "--account", "tester"))
 check("the plan of --account tester names tester, and no `member`", rc == 0 and '"name": "tester"' in out and '"owner": "root:tester"' in out and "member" not in out, out)
 rc, out = run(h, *create("alice", "--account", "tester"), "--apply")
 check("--account tester is the guest's account, with the fixed uid, and is recorded",
-      rc == 0 and guest_users(vm) == ([("tester", "2000"), ("maint", "2001")], {"root:tester"}) and json.loads((vm / "vm.json").read_text())["account"] == "tester", (rc, out))
+      rc == 0 and guest_users(vm) == ([("tester", 2000), ("maint", 2001)], {"root:tester"}) and json.loads((vm / "vm.json").read_text())["account"] == "tester", (rc, out))
 (vm / "user-data").unlink()
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
-check("a rebuild keeps the account", rc == 0 and guest_users(vm) == ([("tester", "2000"), ("maint", "2001")], {"root:tester"}), (rc, out))
+check("a rebuild keeps the account", rc == 0 and guest_users(vm) == ([("tester", 2000), ("maint", 2001)], {"root:tester"}), (rc, out))
 moved_to = host("account-moved"); shutil.copytree(h / "var/lib/stackshot-vm", moved_to / "var/lib/stackshot-vm")
 there = moved_to / "var/lib/stackshot-vm/alice"
 rc, out = run(moved_to, "adopt", "alice", "--apply")
 (there / "user-data").unlink()
 rc2, out2 = run(moved_to, "rebuild", "alice", "--image", str(image), "--apply")
-check("an adopted VM keeps the account, at its rebuild too", rc == 0 and rc2 == 0 and guest_users(there)[0][0] == ("tester", "2000"), (out, out2))
+check("an adopted VM keeps the account, at its rebuild too", rc == 0 and rc2 == 0 and guest_users(there)[0][0] == ("tester", 2000), (out, out2))
 record = json.loads((vm / "vm.json").read_text())
 (vm / "vm.json").write_text(json.dumps({**record, "account": "root"}))
 rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("a record that names a system account is refused", rc == 1 and "not a new user name" in out, out)
 h = host("account-default")
 rc, out = run(h, *create("alice"), "--apply")
-check("without --account it is `member`", rc == 0 and guest_users(h / "var/lib/stackshot-vm/alice") == ([("member", "2000"), ("maint", "2001")], {"root:member"}), (rc, out))
+check("without --account it is `member`", rc == 0 and guest_users(h / "var/lib/stackshot-vm/alice") == ([("member", 2000), ("maint", 2001)], {"root:member"}), (rc, out))
 h = host("account-refused")
 before = tree(h)
 for bad in ("default", "root", "maint", "daemon", "nobody", "www-data", "sshd", "sudo", "admin", "systemd-network", "_apt", "Hp", "1hp", "h p", "ab:cd", "", "a" * 33):
