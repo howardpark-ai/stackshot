@@ -21,7 +21,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
-from stackshot.core import board_fields as _bf
 from stackshot.core import members as _members
 from stackshot.core import front_pick as _fp
 from stackshot.core.store import _item_files
@@ -180,6 +179,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     front, lead = _item_open._itemopen_keepers(key, "item_sync")
     if not front and not lead:
         return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
+    from stackshot.core import board_fields as _bf      # at the call, as anchors.sole_front does
     board_back = _bf.get(_bf.BACK)      # the board's own back agent belongs to no project: then may name it on any project of the board (the front agent is not added: it is sent nothing directly)
     agents = {*front, *back, *([lead] if lead else []), *([board_back] if board_back else [])}
     to_lead = ""      # the lead that takes the item as mover, "" for an item on the person
