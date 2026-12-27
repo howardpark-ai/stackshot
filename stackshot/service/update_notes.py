@@ -35,6 +35,7 @@ from stackshot.service.update_hooks import _hooks
 from stackshot.waits import handoff as _ho
 from stackshot.core.text import one_line
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 
 RETIRED_NOTE = ("\n(note: expected_by and expected_reason are no longer kept: a doing item carries no expected time and shows how long it has run. "
@@ -252,7 +253,7 @@ def _answered_since_note(gid: str, item: dict[str, Any], sender: str) -> str:
         if _telling.touched_or_unknown(gid, who, float(rec["ts"])):
             return ""
         at = _hooks().render_when_words(dt.datetime.fromtimestamp(float(rec["ts"]), _hooks().zone()))
-        verb = "answered" if rec.get("kind") == "decision" else "asked a question on" if rec.get("question") else "commented on"
+        verb = "answered" if rec.get("kind") == AnswerKind.DECISION else "asked a question on" if rec.get("question") else "commented on"
         words = _save_hooks().answers_mod()._answer_words(rec, 200)
         where = "on GitHub" if rec.get("via") == "github" else "on the board"
         shared = _mgates.many()
