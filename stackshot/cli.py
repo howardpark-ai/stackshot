@@ -510,9 +510,8 @@ def cmd_setup(a: argparse.Namespace) -> int:
         write_private(secrets / "client.url", f"http://{srv.get('host') or '127.0.0.1'}:{srv.get('port') or port}\n")
         say("  already minted: kept; client.url → the local port")
     else:
-        entry = clients.get(host) or {}      # --rotate: client.token or its record is gone; what is left is replaced, its member and mark kept
-        kept = (["--member", entry["member"]] if entry.get("member") else []) + (["--operations"] if entry.get("operations") else [])
-        r = run([sys.executable, _paths.program("fleet", "client"), "mint", host, "--rotate", *kept], env=env, quiet=True)
+        # --rotate: client.token or its record is gone; what is left is replaced. --keep-marks: the mint reads the member and mark itself, under the record's lock
+        r = run([sys.executable, _paths.program("fleet", "client"), "mint", host, "--rotate", "--keep-marks"], env=env, quiet=True)
         if r.returncode != 0:
             say((r.stdout + r.stderr).strip()); return 1
         say(f"  {secrets / 'client-tokens' / (host + '.token')} (0600), installed as client.token; client.url → the local port")

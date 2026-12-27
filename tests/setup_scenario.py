@@ -31,7 +31,7 @@ a rerun with --force and a new port keeps the token and moves client.url; a port
 says whose it is instead of reporting that user's server as ours.
 
     tests/run-suite setup        → exit 0 / 1"""
-import json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, pathlib, tempfile, threading, time, tomllib
+import fcntl, json, os, re, shlex, shutil, signal, socket, stat, subprocess, sys, pathlib, tempfile, threading, time, tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch
@@ -631,6 +631,26 @@ r = ss("setup", "--yes", "--force", "--data", str(H2 / "sd"), "--no-systemd", en
 now = json.loads((s2 / "clients.json").read_text())[host]
 check("setup re-mints this box's token over its record, member and mark kept", r.returncode == 0 and (s2 / "client.token").is_file() and now["sha256"] != recs[host]["sha256"]
       and now.get("member") == "Someone Else" and now.get("operations") is True, r.stdout[-500:] + r.stderr[-300:])
+# the same re-mint with a revoke landing in between: setup runs while the record's lock is held here, the record goes once its mint waits for that lock, and the new token has no old right
+lock = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config; print(config.state('token-record.lock'))", STACK],
+                      capture_output=True, text=True, env={**e2, "STACKSHOT_CONFIG": str(c2)}, stdin=subprocess.DEVNULL, check=True).stdout.strip()
+now.update(member="Someone Else", operations=True); (s2 / "clients.json").write_text(json.dumps({**recs, host: now})); (s2 / "client.token").unlink()
+fd, p = os.open(lock, os.O_RDONLY | os.O_CREAT, 0o644), None
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    p = subprocess.Popen([SS, "setup", "--yes", "--force", "--data", str(H2 / "sd"), "--no-systemd"], env=e2, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    inode, waits, end = f":{os.fstat(fd).st_ino}", False, time.monotonic() + 60
+    while not waits and p.poll() is None and time.monotonic() < end:      # /proc/locks marks a waiter with `->`
+        waits = any("->" in words and any(w.endswith(inode) for w in words) for words in map(str.split, pathlib.Path("/proc/locks").read_text().splitlines()))
+        time.sleep(0.05)
+    (s2 / "clients.json").write_text(json.dumps({k: v for k, v in recs.items() if k != host}))      # what a revoke writes, under the lock it holds
+    fcntl.flock(fd, fcntl.LOCK_UN)
+    rc = p.wait(60)
+finally:
+    os.close(fd)
+    if p and p.poll() is None: p.kill(); p.wait()
+now = json.loads((s2 / "clients.json").read_text())[host]
+check("a revoke between setup's look at the record and its mint leaves the new token no member and no mark", waits and rc == 0 and "member" not in now and "operations" not in now, (waits, rc, now))
 
 # ---- 8. setup with the units step (systemctl stubbed, lingering off and not allowed): the root command again at the end
 H3 = T / "h3"; H3.mkdir(); (T / "sdbin").mkdir()

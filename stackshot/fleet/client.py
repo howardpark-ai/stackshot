@@ -1,7 +1,7 @@
 """client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]
+  client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
@@ -738,11 +738,15 @@ def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> Non
         access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
 
 
-def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
-    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints."""
+def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "", keep_marks: bool = False) -> tuple[str, bool]:
+    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints.
+    `keep_marks` takes `member` and `operations` from the record the new one replaces, read under the lock: a caller that read them itself could put back what a revoke just took."""
     name = name.strip()
     try:
         with RECORD_LOCK:      # "has it a token" still holds when the mint writes
+            if keep_marks:
+                entry = _clients().get(name, {})
+                member, operations = entry.get("member", ""), bool(entry.get("operations"))
             had = _may_mint(name, rotate, member, operations, jobs_only, named)
             path = mint(name, member, operations, jobs_only)
     except ValueError as e:
@@ -785,7 +789,7 @@ def setup_mint(name: str, rotate: str, named: str, member: str, operations: str)
     else: print(json.dumps({"path": path, "rotated": had}))
 
 
-WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]",
+WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]",
                "revoke": "usage: client.py revoke <machine>", "forget": "usage: client.py forget <machine>"}
 
 
@@ -2915,14 +2919,16 @@ def main(argv: list[str]) -> int:
     if cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[3 if dashed else 2:]):     # after `--` the first word is the name, `-h` too
         print(WRITE_USAGE[cmd]); return 0
     if cmd == "mint" and len(argv) > 2:
-        rest, member, operations, jobs_only, rotate = argv[3:], "", False, False, False
+        rest, member, operations, jobs_only, rotate, keep_marks = argv[3:], "", False, False, False, False
         while rest:
             if rest[0] == "--rotate": rotate, rest = True, rest[1:]
             elif rest[0] == "--operations": operations, rest = True, rest[1:]
+            elif rest[0] == "--keep-marks": keep_marks, rest = True, rest[1:]
             elif rest[0] == "--jobs-only": jobs_only, rest = True, rest[1:]
             elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
             else: print(WRITE_USAGE["mint"]); return 1
-        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only)
+        if keep_marks and (member or operations): print(WRITE_USAGE["mint"]); return 1
+        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only, keep_marks=keep_marks)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
     if cmd == "keys":
