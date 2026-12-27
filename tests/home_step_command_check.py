@@ -6,7 +6,8 @@ words are drawn on screen, above the command box, once.
 
 The board has a second language (a ko.json of two box words, so a visitor reads Korean pages). A second item's step is an English sentence with a URL to paste, a third's is a command alone: the sentence reads in English
 with "the value below", the command alone takes the page's words. A fourth item's step is a numbered list whose second line says "run the command below", with the command on a line of next of its own, as stored by older
-writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist.
+writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist. A fifth item's steps hand him values with a space in them (a name, a chat message) beside
+one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three.
 
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -33,8 +34,11 @@ for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^boa
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 (T / "locales").mkdir()
-KO_CMD, KO_VALUE = "[x:command]", "[x:value]"
-(T / "locales/ko.json").write_text(json.dumps({"home.cmd_below": KO_CMD, "home.value_below": KO_VALUE}), encoding="utf-8")
+KO_CMD, KO_VALUE, NOUN_CMD = "[x:command]", "[x:value]", "[x:noun-command]"
+(T / "locales/ko.json").write_text(json.dumps({"home.cmd_below": KO_CMD, "home.value_below": KO_VALUE, "home.command": NOUN_CMD}), encoding="utf-8")
+# the owner types in a browser shell, so a command box names the machine and links that shell
+for pat, rep in ((r'(?m)^owner_shell = "[^"]*"', 'owner_shell = "sala-shell"'), (r'(?m)^bash_host = "[^"]*"', 'bash_host = "box-a"'), (r'(?m)^shell_url = "[^"]*"', 'shell_url = "https://shell.example.org"')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml, n = re.subn(r'(?m)^\[ui\].*$', lambda m: f'{m.group(0)}\nlocale_dir = "{tmp}/locales"', toml); assert n == 1, "[ui]"
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -60,6 +64,12 @@ FOUR = ["Open the sign-in page on box-a", "Open the host's shell and run the com
 STEP4 = "\n".join(f"{i}. {t}" for i, t in enumerate(FOUR, 1))
 (T / "store/a/4.json").write_text(json.dumps({"id": "4", "subject": "[home] four steps", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
     "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": STEP4, "owner_step": SERVER, "next": f"{MINE}\n{SERVER}"}}))
+NAME, LINK = "stackshot box7", "https://x.example/mcp"
+SAID = " ".join("".join(map(chr, w)) for w in ((0xB0B4,), (0xD56D, 0xBAA9, 0xB9CC), (0xBCF4, 0xC5EC), (0xC918,)))      # a Korean chat message
+BUTTON, RUN = "+ Create new secret key", "sala sign-in-link"
+PASTED = [f"Enter the name `{NAME}`, paste `{LINK}` in Connection", f"In a new chat, send `{SAID}`", f"Open the keys page and click `{BUTTON}`", f"Open Shell and run `{RUN}`"]
+(T / "store/a/5.json").write_text(json.dumps({"id": "5", "subject": "[home] a connector", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Set up the connector", "next": "\n".join(f"Oliver: {t}" for t in PASTED)}}))
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
@@ -99,6 +109,9 @@ NUMBERED = """(sel) => { const b = document.querySelector(sel); if (!b) return n
   const tops = [...list.querySelectorAll('li')].filter(l => { const up = l.parentElement.closest('li'); return !up || !list.contains(up) || up === list; });
   const bare = [...document.querySelectorAll('ul.inext > li')].filter(l => { const t = l.querySelector(':scope > .cl-b > .cl-t'); if (!t) return false; const c = t.cloneNode(true); c.querySelectorAll('.cmd').forEach(x => x.remove()); return t.querySelector('.cmd') && !c.textContent.replace(/^\\s*Oliver:/, '').trim(); }).length;
   return {count: tops.length, boxed: tops.map(l => l.querySelectorAll('.cmd').length), text: list.innerText, bare}; }"""
+# every copy box of a part of the page: what it holds, the place heading over it, whether that links the shell, and what its button says
+BOXES = """(sel) => [...document.querySelectorAll(sel + ' .cmd')].map(c => { const p = c.previousElementSibling, h = p && p.classList.contains('cplace') ? p : null;
+  return {code: c.querySelector('code').textContent, place: h ? h.textContent : '', link: !!(h && h.querySelector('a')), label: c.querySelector('button').getAttribute('aria-label')}; })"""
 try:
     from playwright.sync_api import sync_playwright
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
@@ -129,6 +142,16 @@ try:
                 check(f"{name} at {width} px: a numbered step with its command on a line of next shows the four steps, no more", bool(got) and got["count"] == 4, got)
                 check(f"{name} at {width} px: ... with the command box inside the step that says to run it", bool(got) and got["boxed"] == [0, 1, 0, 0], got)
                 check(f"{name} at {width} px: ... and no checklist row that is only a command", bool(got) and got["bare"] == 0, got)
+            for name, path, sel in (("home", "/", "li#task-a-5 .hnext"), ("item step block", "/items/a5", ".istepbody"), ("item checklist", "/items/a5", "ul.inext")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                boxes, text = pg.evaluate(BOXES, sel), pg.evaluate("(sel) => document.querySelector(sel).textContent", sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name.split()[-1]}-a5-{width}.png"), full_page=True)
+                tag = f"{name} at {width} px"
+                values = [b for b in boxes if b["code"] in (NAME, LINK, SAID)]
+                check(f"{tag}: the name, the URL and the Korean message are copy boxes", sorted(b["code"] for b in values) == sorted([NAME, LINK, SAID]), boxes)
+                check(f"{tag}: ... none under a machine heading or a shell link, none called a command", bool(values) and not any(b["place"] or b["link"] or NOUN_CMD in b["label"] for b in values), values)
+                check(f"{tag}: the command keeps its machine heading and the shell link", [bool(b["place"] and b["link"]) for b in boxes if b["code"] == RUN] == [True], boxes)
+                check(f"{tag}: the button name is no box, and only the command line says 'command'", not any(b["code"] == BUTTON for b in boxes) and BUTTON in text and text.count("command below") + len(re.findall(r"command \d below", text)) == 1, text[:600])
             ctx.close()
         br.close()
 finally:
