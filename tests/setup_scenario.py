@@ -379,9 +379,9 @@ kept = (SEC / "clients.json").read_text()
 (SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
 for extra in ((), ("--rotate",)):
     r = ss("client", "mint", "lap-jobs", *extra)
-    said = re.findall(r"`python3 (\S+ mint lap-jobs --jobs-only)`", r.stderr)
+    said = re.findall(r"`python3 (\S+ mint lap-jobs --rotate --jobs-only)`", r.stderr)
     check(f"client mint {' '.join(extra)} of a jobs-only name names the client program's command, and changes nothing",
-          r.returncode != 0 and len(said) == 1 and "--rotate" not in r.stderr and not (SEC / "client-tokens/lap-jobs.token").exists(), r.stdout + r.stderr)
+          r.returncode != 0 and len(said) == 1 and not (SEC / "client-tokens/lap-jobs.token").exists(), r.stdout + r.stderr)
 if said:
     r = subprocess.run([sys.executable, *said[0].split()], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL)
     check("…and that command re-mints it, still jobs-only", r.returncode == 0 and json.loads((SEC / "clients.json").read_text())["lap-jobs"].get("jobs_only") is True, r.stdout + r.stderr)
@@ -392,7 +392,7 @@ toml, n = re.subn(r'(?m)^secrets = .*$', lambda m: f'secrets = "{two}/secrets"',
 (two / "stackshot.toml").write_text(toml)
 rec = two / "secrets/clients.json"; rec.write_text(json.dumps({"lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
 r = ss("client", "mint", "lap-jobs", env={**ENV, "STACKSHOT_CONFIG": str(two / "stackshot.toml")})
-said = re.findall(r"`([^`]*(?:mint lap-jobs --jobs-only|client revoke lap-jobs))`", r.stderr)
+said = re.findall(r"`([^`]*(?:mint lap-jobs --rotate --jobs-only|client revoke lap-jobs))`", r.stderr)
 check("with STACKSHOT_CONFIG set, both printed commands start with it", len(said) == 2 and all(c.startswith("STACKSHOT_CONFIG=") for c in said), r.stderr)
 if len(said) == 2:
     a = subprocess.run(["sh", "-c", said[0]], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL)
@@ -563,6 +563,13 @@ check("setup --force rewrites the config", r.returncode == 0 and c2.read_bytes()
 check("…with ~/ paths under the HOME", t2["paths"]["repo"] == "~/sd" and t2["paths"]["brain"] == "~/sd/pages" and t2["paths"]["store"] == "~/sd/board-data", t2["paths"])
 check("…and commits the rewritten RULES.md as a second setup commit", subprocess.run(["git", "-C", str(H2 / "sd"), "rev-list", "--count", "HEAD"], capture_output=True, text=True).stdout.strip() == "2")
 check("…keeps the minted token", "already minted" in r.stdout, r.stdout[-500:])
+# the box's token file gone, its record left: setup replaces the token and keeps whose it is
+s2 = H2 / ".config/stackshot"; recs = json.loads((s2 / "clients.json").read_text()); host = socket.gethostname()
+recs[host].update(member="Someone Else", operations=True); (s2 / "clients.json").write_text(json.dumps(recs)); (s2 / "client.token").unlink()
+r = ss("setup", "--yes", "--force", "--data", str(H2 / "sd"), "--no-systemd", env=e2)
+now = json.loads((s2 / "clients.json").read_text())[host]
+check("setup re-mints this box's token over its record, member and mark kept", r.returncode == 0 and (s2 / "client.token").is_file() and now["sha256"] != recs[host]["sha256"]
+      and now.get("member") == "Someone Else" and now.get("operations") is True, r.stdout[-500:] + r.stderr[-300:])
 
 # ---- 8. setup with the units step (systemctl stubbed, lingering off and not allowed): the root command again at the end
 H3 = T / "h3"; H3.mkdir(); (T / "sdbin").mkdir()
