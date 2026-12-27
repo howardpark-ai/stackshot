@@ -6,7 +6,7 @@ What this page covers: how `tools/mq_replay.py` makes its cases from past pull r
 
 tools/mq_replay.py — the cases the merge queue (`salamander mq`) is tested on by replaying past pull requests whose outcome is known.
 
-The queue is tried on about twenty PRs the old release path (release.sh) already decided: merged ones must come out of the queue as a passing group whose tree is the tree of the old merge; refused ones must be refused for the same reason. This file holds the first step, `build-cases`: it reads the release logs and git history and writes tests/mq_replay/cases.json, which is checked in, so the cases outlive the logs (logs are not kept for ever).
+The queue is tried on about twenty PRs the old release path (release.sh) already decided: merged ones must come out of the queue as a passing group whose tree is the tree of the old merge; refused ones must be refused for the same reason. `tools/mq_replay.py` holds the first step, `build-cases`: it reads the release logs and git history and writes tests/mq_replay/cases.json, which is checked in, so the cases outlive the logs (logs are not kept for ever).
 
 ```text
 python3 tools/mq_replay.py build-cases [--repo DIR] [--logdir DIR] [--out FILE] [--main-ref origin/main] [--remote URL] [--repo-owner LOGIN]

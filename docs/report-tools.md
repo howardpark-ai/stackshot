@@ -15,12 +15,12 @@ python3 tools/test_trim_report.py [--root DIR] [--repo NAME] [--map FILE | --fet
 
 What it measures, per run:
 
-- suites: the files tests/<name>_scenario.py (what `tests/suitemap.py list` lists).
+- suites: the files `tests/<name>_scenario.py` (what `tests/suitemap.py list` lists).
 - test lines: the lines of those files that start (after indentation) with `check(`, `ck(`, `assert ` or `self.assert...(`: the suites' own check helper and plain asserts, one count per statement line. A comment, a `def check(` and a call that starts with anything else are not counted. It is a size measure, not a coverage measure: stable between runs, cheap.
 - serial minutes, slowest suites: from the suite map's plain seconds per suite (`suites.<name>.plain_seconds`, the time of a run without strace and coverage; the file tests/suitemap.py writes to .suitemap/map.json on main and CI keeps as the `suitemap` artifact): no second store of durations. A map written before plain times were kept has only `suites.<name>.seconds` (the traced run, two to four times as long), which is used for a suite with no plain time. A suite the map has no time for is counted as untimed, and a time that is negative, not a finite number or above a year (31,622,400 seconds) is ignored with a note naming the suite; a suite whose plain time is ignored takes its `seconds` when that is usable, and is untimed when it is not. Where the map comes from, first that applies:
   - --fetch: the `suitemap` artifact of the newest finished run of suitemap-refresh.yml (the scheduled map refresh) on main that holds one, red or green, among the newest 20, downloaded with `gh` into a temporary folder that is removed again (--github names the repository, default: the origin remote; with no GH_TOKEN or GITHUB_TOKEN set, the token in the file STACKSHOT_GH_TOKEN_FILE names, default ~/.cache/stackshot/gh-token, is passed to gh as GH_TOKEN). CI keeps that artifact for 14 days, so two weeks of failed refreshes leave nothing to fetch. It wins over --map;
   - --map FILE: this file;
-  - otherwise: <root>/.suitemap/map.json.
+  - otherwise: `<root>/.suitemap/map.json`.
 
   With no readable map, one that lists no suites, or one with no usable time for any suite of the checkout, the minutes are reported as n/a (or 0.0 with every suite untimed), the report says why, and the status is 4 (one line on stderr; also with --dry-run and --json), so a scheduled run that could not get its data fails instead of looking like a quiet week. The one exception: when --fetch finds that none of those runs holds the artifact, the report says so, the thresholds on times are not checked, everything else is reported and the status is not 4.
 - since the previous run: suites added and deleted by name, test lines added and deleted (per suite, the rise or fall of its count; a new suite adds all its lines, a deleted one deletes all).
