@@ -20,6 +20,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _needs_kinds
+from stackshot.model.answer_code import AnswerKind
 
 
 def listed() -> str:
@@ -73,7 +74,7 @@ def step_waits(meta: dict[str, Any], member: str) -> bool:
 def partial(rec: Any) -> bool:
     """Is the record `rec` of a board of several members a decision that settles nothing for the one asked: a Done or a note on a shared step by another member (the record names whose the step was,
     `asked`), or a decision on a question whose Decide part opens with another member's name? False for a comment, and always with one member."""
-    if not many() or not isinstance(rec, dict) or rec.get("kind") == "comment":
+    if not many() or not isinstance(rec, dict) or rec.get("kind") == AnswerKind.COMMENT:
         return False
     if rec.get("asked"):
         return True
