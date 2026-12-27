@@ -20,6 +20,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.service import member_scope as _scope
 from stackshot.service import released_live as _live
+from stackshot.model.item import meta_of
 
 PROSE = ("description", "links", "draft", "draft_head", "said", "happened", "brief", "outcome_text")      # no server pass reads a source out of these
 NAMES_SOURCES = ("create", "update", "anchors")      # the tools whose arguments the server reads repositories and pages from
@@ -68,7 +69,7 @@ def _ids(names: list[str]) -> set[str]:
 def _held_sessions() -> set[str]:
     out: set[str] = set()
     for item in _anc.items():
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         said = [e.get("session") for e in meta.get("said") or [] if isinstance(e, dict)]
         for v in [item.get("owner"), *(meta.get(k) for k in ("owner", "mover", "then", "agent", "observers", "contact")), *said]:
             out.update(m for s in _strings(v) for m in _CLOUD.findall(s))

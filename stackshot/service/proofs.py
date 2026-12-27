@@ -53,6 +53,7 @@ from stackshot.waits import wait_end as _we
 from stackshot.waits import handover as _hv
 from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.service import pane_recovery as _pane_recovery
 from stackshot.service import agents as _agents
@@ -260,9 +261,9 @@ def _handover_locked(gid: str, now: float, done: list[str], dry: bool, sends: li
     """The body of `handover`, under the item lock; the notices are appended to `sends`, not sent."""
     with _writes.ITEM_LOCK:
         it = _load(gid)
-        if it.get("status") != "open":
+        if not is_open(it):
             return None
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         seen = {**it, "metadata": {**meta, "needs": _canon_needs([*_needs_of(meta), *unnamed])}} if unnamed else it      # the holder and the skip read the item as it would stand with the taken-back names
         mover = _telling.holder(seen)
         row: dict[str, Any] = {"item": gid, "shown": _gh.shown(gid), "action": "none", "to": "", "step": "", "why": "", "told": ""}
@@ -326,8 +327,8 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         else:
             sends.append(run)
     it = _load(gid)
-    meta = dict(it.get("metadata") or {})
-    if it.get("status") != "open":
+    meta = dict(meta_of(it))
+    if not is_open(it):
         return None
     keeper = str(meta.get("owner") or "")
     cl = _steps.view(meta, keeper=keeper)
@@ -553,7 +554,7 @@ def sweep_proofs(dry: bool = False, only: set[str] | None = None, tick: bool = F
             it = _load_open(gid)
             if it is None:
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             cl = _steps.view(meta, keeper=str(meta.get("owner") or ""))
             ev = sorted(proof_events(cl, meta, own, proof_named(it, cl, anchors.get(gid, set()))))
             if ev:
