@@ -45,7 +45,7 @@ item(3, "[home] time wait", wait_kind="time", wake="2099-01-01", mover="home-oth
 item(4, "[home] item wait", wait_kind="item", after=["a2"], mover="home-other", next="home-other: go on")
 item(5, "[home] anchor wait", wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/9", wait_event="the review lands", mover="home-other", wake="2099-02-01",
      chases=[{"at": now - 2 * H, "by": "home-here", "note": "asked in the PR"}, {"at": now - H, "by": "home-here", "note": "pinged the reviewer"}], next="home-here: wait for it")
-item(6, "[home] relay wait", wait_kind="relay", wait_event="the contract", party="Acme", ask_by="2099-03-01", mover="home-other", next="home-other: read it")
+item(6, "[home] relay wait", wait_kind="relay", wait_event="Acme's the contract", ask_by="2099-03-01", mover="home-other", next="home-other: read it")
 item(7, "[home] done item", status="completed", su=now - 2 * DAY, outcome="done", reason="shipped as asked", mover=None)
 item(8, "[home] history item", mover="home-other", next="home-other: x", written_by="home-other")
 item(9, "[home] no ask item", mover="home-other", next="home-other: x", needs=["home-other"])

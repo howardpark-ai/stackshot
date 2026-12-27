@@ -246,7 +246,7 @@ item(14, needs=[BACK], state="doing", next="team-back: build it")
 item(130, needs=[BACK], after=["a14"], next=NX)
 out = bupd(130, wake=w2)
 check("window note: skipped for an item waiting after an open item", WN_HEAD not in out, out)
-item(131, needs=["external"], party="Acme", chase=w2, next=NX, state="outside")
+item(131, needs=["external"], wait_event="Acme", ask_by=w2, next=NX, state="outside")
 out = bupd(131, wake=w2)
 check("window note: skipped for needs=external and a stored state of outside", WN_HEAD not in out, out)
 for n_, st_ in ((132, "verifying"), (133, "blocked")):

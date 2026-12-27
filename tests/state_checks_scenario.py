@@ -111,7 +111,7 @@ item(2, needs=[BACK], next="AE: try it on the phone")
 check("3: AE opens a line too; a derived doing (a builder in needs) is an agent's state", NOTE3.format(s="doing") in get(2), get(2))
 item(3, needs=[BACK], next="- you: check the link\nteam-back: then merge", after=["a2"])
 check("3: a list marker is skipped, and you opens a line; a derived blocked is an agent's state", NOTE3.format(s="blocked") in get(3), get(3))
-item(4, needs=[BACK], next="AE: check the link", state="verifying", proof="the link opens", end=day(5))
+item(4, needs=[BACK], next="AE: check the link", state="verifying", wake=day(5))
 check("3: a stored verifying is an agent's state", NOTE3.format(s="verifying") in get(4), get(4))
 item(5, needs=[], next="Oliver: run `x y`", state="your-step", step="run `x y`")
 check("3: quiet under your-step", "next names" not in get(5), get(5))
@@ -238,19 +238,19 @@ item(25, needs=[BACK], hold=True, wake=day(20), wait_basis={"text": f"visit on {
 upd(25, wake=day(21), wait_basis=f"visit on {day(40)}"); upd(25, wake=day(22), wait_basis=f"visit on {day(40)}")
 refused_nw("4: …three moves with the same basis text are refused as before", 25, lambda: upd(25, wake=day(23), wait_basis=f"visit on {day(40)}"), "third move of its wake")
 
-# verifying (a stored one, fixture data: no call sets an end or a state any more): the end date is the wait
+# verifying (a stored one, fixture data: no call sets an end or a state any more): an old end stays on the item and is no date of a wait
 item(30, needs=[BACK], state="verifying", proof="one real stuck-pane notice arrives", end=day(25))
-check("4: a stored verifying end 25 days out reads with no wake (the cap on a wake does not apply to an end)", mt(30)["end"] == day(25) and "wake" not in mt(30), mt(30))
+check("4: a stored verifying end 25 days out is kept as it is, with no wake", mt(30)["end"] == day(25) and "wake" not in mt(30), mt(30))
 check("4: …the item's mover is the session in needs, and nothing derives an expected time from the end", W.mover_for({**rd(30), "gid": "a30"})["kind"] == "session" and not hasattr(W, "compute"), W.mover_for({**rd(30), "gid": "a30"}))
 upd(30, priority="p2")
 check("4: …a write that moves nothing it stands on keeps the stored state, proof and end, and counts no re-park", mt(30)["state"] == "verifying" and mt(30)["end"] == day(25) and mt(30)["proof"] == "one real stuck-pane notice arrives" and "repark" not in mt(30), mt(30))
 # a verifying item with a wake of its own: the wake is read as before
 item(34, needs=[BACK], state="verifying", proof="p", end=day(20), wake=day(2), hold=False)
 check("4: …a wake of its own (an explicit reminder) is still read as a wake, ahead of the end", W.wake_epoch(wk_(mt(34))) is not None and W.wake_epoch(wk_(mt(34))) < W.due_epoch(mt(34)["end"]), mt(34))
-# the item stays fresh until its end: render.freshness reads the end as a wait
+# the old end holds nothing: render.freshness reads the item as any other
 r30 = {**rd(30), "gid": "a30", "L": "a", "id": "30"}; r30["metadata"] = dict(r30["metadata"]); r30["confirmed"] = now0 - 10 * DAY
 r30n = json.loads(json.dumps(r30)); r30n["metadata"].pop("state")
-check("4: no stale mark before the end date: freshness reads `held`; without the state the same item reads stale", render.freshness(r30, time.time())[0] == "held" and render.freshness(r30n, time.time())[0] == "stale",
+check("4: an old end holds off no stale mark, with the stored state or without it", render.freshness(r30, time.time())[0] == "stale" and render.freshness(r30n, time.time())[0] == "stale",
       (render.freshness(r30, time.time()), render.freshness(r30n, time.time())))
 # the tool text says so
 import asyncio

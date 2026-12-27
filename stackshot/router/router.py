@@ -1762,7 +1762,7 @@ def open_items_block(root: str, cx: Context) -> list[str]:
     for t in mine[:OPEN_ITEMS_SHOWN]:
         mover = cx.agent_of(_anc.mover_of(t), root)         # only an agent of this project's own list: the call may name no other
         doer = item_doer(t, root, cx)
-        party = _neutral(_clean(meta_of(t).get("party") or meta_of(t).get("wait_event"), 30))      # titles are data too: no angle bracket reaches the call; the wait_event stands in for a party the retire pass took out (retire_fields.py)
+        party = _neutral(_clean(meta_of(t).get("wait_event"), 30))      # titles are data too: no angle bracket reaches the call
         who = f"mover {_neutral(_clean(mover, 80))}" if mover else "no agent of this project moves it"
         lines.append(f"- {cx.shown(t['gid'])} · {who}" + (f" · work by {_neutral(_clean(doer, 80))}" if doer and doer != mover else "") + (f" · party {party}" if party else "")
                      + f" · {_neutral(_clean(_anc.notice_title(t), ITEM_TITLE_CHARS))}")
