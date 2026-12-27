@@ -4,19 +4,8 @@
     python -m stackshot.frontdoor.boardtoken [--board NAME] --check    say whether it does, and write nothing
     stackshot frontdoor-token ...                                      the same
 
-The front door reaches a board with a token of its own (`[[frontdoor.backends]] token_file`). For a board on this machine that is the board's machine token,
-`STACKSHOT_PORTAL_TOKEN` (or the older `BOARD_MCP_PORTAL_TOKEN`) of `<paths.secrets>/oauth.env`, so after a new token there the copy has to be made again.
-
-The order of a rotation: put the new token into oauth.env, restart the board (it reads the file at its start only), run this command at once (the front door
-reads its token file at each request, so it needs no restart; between the restart and this command its calls to that board are refused), then try a call:
-`python -m stackshot.frontdoor.check`.
-
-The token is read from oauth.env as the board reads it, and written to a new file beside the target, readable by its owner only, which then takes the target's
-place in one step: a reader sees the old file or the new one, never a part. The value is never printed, never an argument of a program and never in a message.
-
---board names the [[frontdoor.backends]] board. Left out, it is the one whose url is this machine's own board (a loopback address on [server] port), and the token is
-that of `<paths.secrets>/oauth.env`. A named board on another loopback port (one `stackshot board-create` made) has its token in the oauth.env beside its token_file, in
-`<board folder>/secrets/`. A named board whose url is no loopback address is refused before anything is read or written: no oauth.env of this machine is its own.
+The token is `STACKSHOT_PORTAL_TOKEN` (or the older `BOARD_MCP_PORTAL_TOKEN`) of an `oauth.env`. Which one, what --board means and the order of a
+rotation: docs/front-door.md, *After a new machine token*. The value is never printed, never an argument of a program and never in a message.
 
 Exit 0: the file holds the board's token (written now, or already). 1: --check found that it does not. 2: nothing was done, and the line says why.
 """

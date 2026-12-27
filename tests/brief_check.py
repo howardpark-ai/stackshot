@@ -90,12 +90,12 @@ from stackshot.web import server, board_home, uiprefs
 from stackshot.core import config as _cfg
 from stackshot.service import translate
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import answer as answer_svc, telling
+from stackshot.service import answer as answer_svc
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []
 
 

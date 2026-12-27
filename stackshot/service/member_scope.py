@@ -21,6 +21,7 @@ import os
 import sys
 from typing import Any, Callable
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -243,7 +244,7 @@ def _same(ref: str, name: str) -> bool:
 
 def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     """Whether `name`, in any case, is an agent of this board that is not the member `p`'s: one the record lists or holds pending, or the roster places here. A record entry names the member it
-    belongs to (`member`, written when their machine listed it); an agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
+    belongs to (`member`, written when their machine listed it). The front the board's record writes is one of them too, though the roster lists the name its session has now. An agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
     is theirs. A record or a roster that cannot be read makes every name someone else's."""
     if p is not None and any(_same(name, a) for a in p.agents):
         return False
@@ -253,7 +254,7 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
         roster = _roster_read.load_roster()
         low = {s.casefold() for s in _spellings(name, roster)}
         listed = _records_of(low, entries)
-        if not listed and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
+        if not listed and _bf.stored_front().casefold() not in low and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
             return False
         owner = p is not None and _cfg.board_kind() == "personal" and p == _members.first()
         return p is None or any(_members.person_of(m) != p if (m := str(a.get("member") or "")) else not owner for a in listed or [{}])
@@ -374,14 +375,14 @@ def reports_alone(who: str, name: str) -> bool:
 def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     """Whether the session name `name`, reported for the id `sid`, is someone else's than the member `p`'s: another member's name, label or listed agent, a session the registry
     holds under another id, a transcript id other than `sid` itself (a waiting line is matched by it, and a session known from a heartbeat alone has nothing else to tell it by), an
-    agent of this board that is not theirs (`_anothers_agent`), or an agent another board's roster places. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
+    agent of this board that is not theirs (`_anothers_agent`), or an agent another board's roster places or record writes as its front. Case tells no name apart. A roster that cannot be read makes every name someone else's."""
     if (low := name.strip().lower()) != sid.strip().lower() and _clients.UUID.match(low):
         return True
     if any(q is not None and q != p for q in (_members.person_of(name), _members.agent_member(name))):
         return True
     if name.strip().casefold().startswith(_members.MEMBER_LABEL.casefold()):      # a member's own label is taken by name in may_send_as
         return True
-    if _anothers_agent(name, p):
+    if _anothers_agent(name, p) or name.casefold() in _boards.stored_fronts():
         return True
     try:
         roster = _roster_read.load_roster()

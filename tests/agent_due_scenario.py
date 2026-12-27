@@ -71,7 +71,7 @@ ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 telling.front_sender = lambda who: False
 ST = T / "state/waiting.json"
 ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))

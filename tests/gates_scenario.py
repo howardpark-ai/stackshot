@@ -120,18 +120,14 @@ def part_gates():
         with contextlib.ExitStack() as st:
             for k, v in kv.items(): st.enter_context(patched(_SRV_MOVED[k], **{k: v}))
             yield
-    FLAGMOD = server if MAIN else writes           # where the per-write flags live: the server on main (`_QUESTION`), service/writes.py here (`QUESTION`)
-    def flagname(n): return ("_" + n) if MAIN else n
     def tel(**kv): return patched(server if MAIN else telling, **{("_" + k) if MAIN else k: v for k, v in kv.items()})      # the telling's functions: `_tell_woken` on the server on main, `tell_woken` on service/telling.py here
     @contextlib.contextmanager
     def flags(**on):
-        """The per-write thread-local flags (`question`, `reformat`, `terminal_row`, `session_next`: service/writes.py), on for a case."""
-        objs = {k: getattr(FLAGMOD, flagname(k.upper())) for k in ("question", "reformat", "terminal_row", "session_next")}
-        old = {k: getattr(o, "on", False) for k, o in objs.items()}
-        for k, o in objs.items(): o.on = bool(on.get(k, False))
+        """The per-write marks (`question`, `reformat`, `terminal_row`, `session_next`: service/writes.py), on for a case."""
+        old = writes.marks()
+        writes.MARKS.now = writes.Marks(**on)
         try: yield
-        finally:
-            for k, o in objs.items(): o.on = old[k]
+        finally: writes.MARKS.now = old
 
     NOW = time.time()
     DAYS = lambda n: (dt.datetime.fromtimestamp(NOW, dt.timezone(dt.timedelta(hours=4))) + dt.timedelta(days=n)).strftime("%Y-%m-%d")
@@ -473,23 +469,13 @@ def part_gates():
     check("2 a failing check lets the write through; with strict (the migration) it is refused", got == [("ok", ""), ("refused", "Refused: the guards could not judge this write (ZeroDivisionError); the migration makes none that they have not judged")], got)
     check("2 a closed item, and a write with the guards off, are never judged", [outcome(lambda: G.gate_model(item(status="completed"), None, "a1")), _guards_off(lambda: G.gate_model(item(), None, "a1"))] == [("ok", ""), ("ok", "")])
     check("2 gate_step_gap reads the session's-own-write flag when it runs: off, no judgement; on, the gap is refused", [_gap(session=False)[0], _gap(session=True)[0]] == ["ok", "refused"], [_gap(session=False), _gap(session=True)])
-    class Spy:
-        """A flag object that counts its reads."""
-        def __init__(self): self.reads = 0; self._on = False
-        @property
-        def on(self): self.reads += 1; return self._on
-        @on.setter
-        def on(self, v): self._on = v
-    spy = Spy()
-    with patched(FLAGMOD, **{flagname("SESSION_NEXT"): spy}):
+    reads = []
+    with patched(writes, session_next=lambda: reads.append(1) or False):
         _gap()
-    check("2 …and reads the flag on its module when the gate runs, not when the module was imported", spy.reads >= 1, spy.reads)
-    real_q = getattr(FLAGMOD, flagname("QUESTION"))
-    with patched(_mg, check=lambda *a, **k: PROBS("alarm", "mover")):
-        setattr(FLAGMOD, flagname("QUESTION"), type("F", (), {"on": True})())
-        try: got = outcome(lambda: G.gate_model(item(), None, "a1"))
-        finally: setattr(FLAGMOD, flagname("QUESTION"), real_q)
-    check("2 a flag object swapped out on its module is the one the gate reads (the name is looked up when it runs)", got == ("refused", "Refused: the mover guard says no"), got)
+    check("2 …and reads the mark on its module when the gate runs, not when the module was imported", len(reads) >= 1, reads)
+    with patched(_mg, check=lambda *a, **k: PROBS("alarm", "mover")), patched(writes, question=lambda: True):
+        got = outcome(lambda: G.gate_model(item(), None, "a1"))
+    check("2 a reader swapped out on its module is the one the gate calls (the name is looked up when it runs)", got == ("refused", "Refused: the mover guard says no"), got)
 
     # ---------------------------------------------------------------- 3. order
     # a gate that calls another gate calls it on its own module (the order inside a gate)
@@ -534,13 +520,13 @@ def part_gates():
     check("5 …and re-exports none of them under an old name (no `from stackshot.service.gates import`, no alias assigned)", not rebound and not [n for n in old_names if re.search(rf"^{re.escape(n)}\s*=\s*_?gates\.", SERVER_SRC, re.M)], rebound)
     check("5 …and each GATES name exists in gates.py as a function", all(isinstance(getattr(gates, n), type(check)) for n in GATES) and set(GATES) <= moved_defs, sorted(set(GATES) - moved_defs))
     called = set()
-    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/create.py", "stackshot/web/server.py", "stackshot/web/wiring.py", "stackshot/web/tools/create.py", "stackshot/web/tools/update.py"):
+    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/create.py", "stackshot/web/server.py", "stackshot/web/wiring.py", "stackshot/web/tools/create.py", "stackshot/web/tools/update.py"):
         for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_gates": called.add(node.attr)
     missing = sorted(n for n in called if not hasattr(gates, n))
     check("5 every name the server, the tool modules and the two services take from `_gates` exists on it", not missing and {"gate_cap", "gate_model", "gate_after", "gate_close", "fix_front_mover", "until_in", "ask_pre"} <= called, (missing, sorted(called)))
     hook_gates = []
-    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/create.py"):
+    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/create.py"):
         for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute) and node.attr.startswith("gate_") and isinstance(node.value, ast.Name) and node.value.id in ("h", "hk"): hook_gates.append(f"{f}:{node.attr}")
     stayed = {"gate_ask", "gate_options"}

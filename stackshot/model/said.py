@@ -215,7 +215,7 @@ def find_transcript(session: str, roots: Any) -> Path | None:
     keeps one directory per working directory, and each config dir its own projects/); the newest found. None when the
     session is not a transcript uuid or no file carries it."""
     s = str(session or "").strip().lower()
-    if not is_uuid(s):
+    if not is_uuid(s) or _ab.withheld():      # the server's own transcripts are the owner's
         return None
     hits: list[tuple[float, Path]] = []
     for root in ([roots] if isinstance(roots, (str, Path)) else list(roots or ())):
