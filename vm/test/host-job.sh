@@ -194,6 +194,8 @@ private_files() {
 
 # a rebuild that must not go ahead: the guest stays as it was, its system disk with it
 refused_rebuilds() {
+    # the rebuild before this one gave the guest a new system disk, so it is marked again
+    expect ok "the system disk is marked again" G $ONE 'sudo touch /var/lib/maint/on-the-system-disk && sync'
     nft delete table inet ssvm_one
     refusal "is not loaded" "rebuild with the rules flushed is refused" "${CREATE[@]}" rebuild one --image "$IMAGE" --apply
     systemctl restart stackshot-vm-one-firewall.service
@@ -211,6 +213,8 @@ move_and_adopt() {
     virsh -c qemu:///system shutdown one >/dev/null
     for n in $(seq 90); do virsh -c qemu:///system list --name | grep -qx one || break; sleep 2; done
     expect ok "before the move: the guest is off" test "$(virsh -c qemu:///system domstate one)" = "shut off"
+    echo "host-job: the disks and keys of the stopped guest (owner, mode):"
+    stat -c '    %U:%G %a %n' /var/lib/stackshot-vm/one/*
     expect ok "a stopped guest's disks are root's" test "$(stat -c %U /var/lib/stackshot-vm/one/os.qcow2 /var/lib/stackshot-vm/one/data.qcow2 | sort -u)" = root
     expect ok "the folder is archived" sh -c "umask 077 && tar --sparse -C /var/lib/stackshot-vm -cpf $WORK/one.tar one"
     expect ok "removed where it was" "${CREATE[@]}" remove one --apply
