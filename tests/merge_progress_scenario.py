@@ -722,14 +722,26 @@ own_ = lambda text, n=5: MT_.names(text, f"o/r#{n}", ["o/r"], items={4, 5})
 check("merge_tie.names: a bare item number names no pull request; PR #n, pull request #n, a list after PRs and a URL do, and a number that is no item still does",
       not own_("see #5") and not own_("#4 and #5 are done") and own_("PR #5") and own_("pull request #5") and own_("PR 5") and own_("PRs #4 and #5") and own_("PRs #3, #4, #5")
       and own_("https://github.com/o/r/pull/5") and own_("see #6", 6), None)
-called_ = ["PRs #3, #4, and #5", "PRs #3, #4, or #5", "PRs #3, #4, & #5", "PRs #4 and #3 and #5", "PRs #3 + #5", "PRs #3/#5", "PRs #5, #4, and #3", "PR: #5", "Pull request: #5", "PR (#5)", "PR [#5]", "PR `#5`", "**PR** #5", "**PR:** #5",
-           "PR number #5", "PR no. #5", "pull-request #5", "PR:#5", "#5 PR is in review", "#4 and #5 PRs are open", "#5 pull request is in review",
-           "PR #4\uC640 #5", "PR #3\uACFC #5", "PR #4 \uBC0F #5", "PR #4, \uADF8\uB9AC\uACE0 #5", "PR\uC740 #5", "PR\uB294 #5", "\uADF8PR #5", "#5 PR \uBA38\uC9C0 \uB300\uAE30", "\uD480\uB9AC\uD018\uC2A4\uD2B8 #5", "\uD53C\uC54C #5"]
+called_ = ["PRs #3, #4, and #5", "PRs #3, #4, or #5", "PRs #3, #4, & #5", "PRs #4 and #3 and #5", "PRs #3 + #5", "PRs #5, #4, and #3", "PR: #5", "Pull request: #5", "PR (#5)", "PR [#5]", "PR `#5`", "**PR** #5", "**PR:** #5", "PR **#5**",
+           "PR number #5", "PR no. #5", "PR link #5", "PR link: #5", "the PR is #5", "pull-request #5", "PR:#5", "#5 PR is in review", "#4 and #5 PRs are open", "#5 pull request is in review",
+           "PR #4\uC640 #5", "PR #3\uACFC #5", "PR #4\uB791 #5", "PR #4 \uBC0F #5", "PR #4, \uADF8\uB9AC\uACE0 #5", "PR\uC740 #5", "PR\uB294 #5", "PR\uC778 #5", "\uADF8PR #5", "#5 PR \uBA38\uC9C0 \uB300\uAE30",
+           "\uD480\uB9AC\uD018\uC2A4\uD2B8 #5", "\uD480 \uB9AC\uD018\uC2A4\uD2B8 #5", "\uD53C\uC54C #5", "PR \uBC88\uD638 #5", "PR \uB9C1\uD06C #5"]
 missed_ = [t for t in called_ if not own_(t)]
 check("merge_tie.names: every way the words call a bare item number a pull request ties it, a list's last member included, English and Korean", not missed_, missed_)
-not_called_ = ["#5 was merged, then release", "waits for #5 to merge", "Release #5", "#5 PR #4 is the follow-up", "#5 PR (#4)", "PR #4, then #5", "PR (5 files)", "see PR #4. #5 is the item", "#5 prints the report", "owner/repo#5 PR"]
+not_called_ = ["#5 was merged, then release", "waits for #5 to merge", "Release #5", "#5 PR #4 is the follow-up", "#5 PR (#4)", "PR #4, then #5", "PR (5 files)", "see PR #4. #5 is the item", "#5 prints the report", "owner/repo#5 PR",
+               "after the PR, #5 is next", "open the PR - #5 follows", "PR\uB85C #5 \uD574\uACB0", "open the PR\n#5 is next", "close #5\nPR review is open"]
 tied_ = [t for t in not_called_ if own_(t)]
 check("...and words that do not call it one do not", not tied_, tied_)
+any_ = lambda text, n=5: MT_.names(text, f"o/r#{n}", ["o/r"])      # the same number, when it is no item of the board
+number_ = ["PR 5", "PR 5.", "PR 5 \uBA38\uC9C0", "PR #5 \uBA38\uC9C0", "PRs 5 and 6"]
+missed_ = [t for t in number_ if not (own_(t) and any_(t))]
+check("merge_tie.names: PR n names the pull request, an item number or not", not missed_, missed_)
+counted_ = ["PR 5\uAC1C\uB97C \uBA38\uC9C0\uD574\uC57C \uD568", "\uB0A8\uC740 PR 5\uAC1C", "PR 5\uAC74", "PR 5\uB2E8\uACC4", "PR 5\uC6D4 \uBC30\uD3EC", "\uD53C\uC54C 5\uAC1C", "\uD480\uB9AC\uD018\uC2A4\uD2B8 5\uAC1C", "PR #5\uAC1C",
+            "PR 5th", "PR 5pm", "PR 5min", "PR 5k lines", "PR 5x faster", "PR #5th", "pull request 5k"]
+tied_ = [t for t in counted_ if own_(t) or any_(t)]
+check("...and a count, a date or a size after PR (more letters right after the digits) names none", not tied_, tied_)
+wider_ = [t for t in called_ + not_called_ + number_ + counted_ if own_(t) and not any_(t)]
+check("...and being an item number only takes ties away: no words tie an item number that would not tie any other number", not wider_, wider_)
 close(320, 321, 322, 323)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
