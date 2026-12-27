@@ -35,6 +35,7 @@ from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_open, meta_of
 
 KEYS = ("until", "wait_kind", "wake", "ask_by", "hold", "hold_set")       # the wait keys the pass may change
 ENTRY_KEYS = frozenset(KEYS)                                               # what an undo entry's before and after may name: the wait keys only (the History line is `history`, below)
@@ -178,7 +179,7 @@ def apply_edits(item: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
 
 def snapshot(item: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     """The values `keys` hold on the item, None = absent."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return {k: meta.get(k) for k in keys}
 
 
@@ -204,7 +205,7 @@ def reading(S: Any, gid: str, item: dict[str, Any]) -> dict[str, Any]:
     probe = {**copy.deepcopy(item), "gid": gid}
     seen = copy.deepcopy(probe)
     S._legacy_hold(seen); S._legacy_needs(seen)                    # as _retire_reading reads it
-    return {**S._retire_reading(gid, item), "held": bool(S._rmod.is_held(probe)), "stamp": list(S._stamp_values(gid, probe)), "date": _wt.until_of(probe.get("metadata") or {}),
+    return {**S._retire_reading(gid, item), "held": bool(S._rmod.is_held(probe)), "stamp": list(S._stamp_values(gid, probe)), "date": _wt.until_of(meta_of(probe)),
             "conflicts": sorted(S._item_read._model_of(seen).conflicts)}
 
 
@@ -322,7 +323,7 @@ def undo_one(S: Any, w: Any) -> dict[str, Any]:
             h0 = S._stamp_sha(data)
             now = snapshot(raw, keys)
             out = {"item": shown, "before": before, "after": after, "history": history, "dropped": dropped, "sha256_before": h0}
-            if raw.get("status") != "open":          # closed since the pass: a close ended the wait and cleared its keys, and the item is left as it is, like one a later save changed
+            if not is_open(raw):          # closed since the pass: a close ended the wait and cleared its keys, and the item is left as it is, like one a later save changed
                 return {**out, "action": "kept", "why": f"it was closed since the pass ({raw.get('status')}): left as it is", "now": now}
             if now == before:
                 return {**out, "action": "same", "why": "it already holds the keys it had"}

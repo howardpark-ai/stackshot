@@ -11,7 +11,7 @@ header made from a bearer token), so the caller is known from the board's own se
 (`behind_door_members.boards_of`, read at each request by file stamp: a member taken off a board is gone from the next request, in a session that is still open). Nothing else is read: never this board's store,
 so a person sees no text that names a board they are not on.
 
-The answer is read only: no store, no write, no cookie renewal, and `no-store` on every answer at `/`. Each row is a link to the board's home (this server's own board: its address here, `/index.html`
+The answer is read only: no store write (all_boards.py keeps each board's counts in the state folder), no cookie renewal, and `no-store` on every answer at `/`. Each row is a link to the board's home (this server's own board: its address here, `/index.html`
 until `[web] path_prefix` names it; another board: `/<address>/`) labelled with the board's one name (the same as the address in the link). Every text is escaped as it is put in."""
 from __future__ import annotations
 
@@ -311,11 +311,11 @@ async def root(request: Request) -> Response:
 
 
 def _counts(reads: list) -> str:
-    """The header's count cards alone, the ones `page` draws for the same reads."""
+    """The header's count cards, the ones `page` draws for the same reads, then the notice of each board whose counts in them are from an earlier read."""
     from stackshot.core import store as _store
     from stackshot.web.ui import render as R
     board = _rows.kept_board() or R.Board(str(_store.STORE))
-    return board.home_counts(totals=_view.totals(reads), closed_href="/closed", home_href="/")
+    return board.home_counts(totals=_view.totals(reads), closed_href="/closed", home_href="/") + _view.notice([r for r in reads if r.data is not None], board.when)
 
 
 def _fresh(request: Request) -> bool:
