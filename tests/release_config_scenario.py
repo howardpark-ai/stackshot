@@ -68,7 +68,7 @@ prs = [str(41 + i) for i in range(most + 2)]
 q = scenario("cfg-queue", args=tuple(prs), front=True, pr="queue", units="")
 asked = (q["dir"] / "started-args").read_text().splitlines() if (q["dir"] / "started-args").exists() else []
 check("release.sh queue starts merge.start_max releases at once, the others wait (release.sh's own number, not a setting)", q["rc"] == 0 and q["started"] == prs[:most] and q["queue"] == prs, (q["rc"], q["started"], q["queue"], q["out"][-300:]))
-check("release.sh: the unit of a release is <repo.unit_prefix><pr>", len(asked) == most and all(f"--unit {live['repo.unit_prefix']}{n} " in line for n, line in zip(prs, asked)), asked[:2])
+check("release.sh: the unit of a release is <repo.unit_prefix><pr>", len(asked) == most and all(f"--unit {live['repo.unit_prefix']}{n} " in line for n, line in zip(prs[:most], asked, strict=False)), asked[:2])
 check("loader: stackshot's deploy command is ./deploy.sh and it has no pre-merge check (deploy.cmd, deploy.check_cmd)", live["deploy.cmd"] == "./deploy.sh" and live["deploy.check_cmd"] == "", (live["deploy.cmd"], live["deploy.check_cmd"]))
 check("release.sh: the snapshot mend is tests/tool_text.snapshot.json alone (snapshot_mend.path)", live["snapshot_mend.path"] in RELEASE_SH and live["snapshot_mend.path"] in pathlib.Path(STACK, "tools/snapshot_regen.py").read_text())
 
