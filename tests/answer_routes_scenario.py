@@ -1406,7 +1406,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     from stackshot.web import server, i18n, uiprefs
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.github import ghsync as G
-    from stackshot.service import answer as answer_svc, telling
+    from stackshot.service import answer as answer_svc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, answers as _web_answers
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render, answer_frame as ui_frame

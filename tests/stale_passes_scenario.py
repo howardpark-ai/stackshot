@@ -371,7 +371,6 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
-    from stackshot.service import telling
     from stackshot.github import ghsync as _gh
     from stackshot.core import config as _cfg
     from stackshot.audit import stale_waits as sw

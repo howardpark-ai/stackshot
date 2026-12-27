@@ -82,7 +82,7 @@ def _front_kit(T, U, now0, DESC, MIN):
     an open doing item on a mover (`put`), its reads, the folders of the pick-up's mark and the owner's prompt stamps, `wipe` and `at`.
     Returns (sent, outcome, fake_tell, put, rd, mt, marks_file, stamps_dir, wipe, at)."""
     import threading
-    from stackshot.service import handoff as handoff_svc, telling
+    from stackshot.service import handoff as handoff_svc
     from stackshot.fleet import sessions_registry as _fleet_sessions_registry
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
