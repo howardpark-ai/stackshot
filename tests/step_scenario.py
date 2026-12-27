@@ -891,6 +891,7 @@ check("stage 5 text: with one member the members note is empty and no placeholde
 
 # ================================================================ 16. a value he pastes is a copy box, a name he clicks is no command
 from stackshot.web import home as _home16
+import html as _html16
 URL16 = "https://stackshot.example.org/auth/callback"
 L795 = f"under Authorized redirect URIs click Add URI, paste `{URL16}`, click Save"
 SALA16 = "open the client named `sala gate` in the list and check its ID starts with `3dqp`"
@@ -913,7 +914,8 @@ check("16 value: a token the clause tells him to paste, enter, type or copy is a
 check("16 value: only the span the cue is for is a box ('paste `x` into `Field`')", SC.split_spans("paste `3dqp7x` into `field`") == ("paste the value below into `field`", ["3dqp7x"]), SC.split_spans("paste `3dqp7x` into `field`"))
 check("16 value: two values after one paste cue are both boxes, numbered", SC.split_spans("paste `a1b2c3` and `d4e5f6`") == ("paste value 1 below and value 2 below", ["a1b2c3", "d4e5f6"]), SC.split_spans("paste `a1b2c3` and `d4e5f6`"))
 check("16 value: a command and a value in one line are numbered together, each by its own word", SC.split_spans("run `git a b`, then paste `https://x.example/a`") == ("run command 1 below, then paste value 2 below", ["git a b", "https://x.example/a"]), SC.split_spans("run `git a b`, then paste `https://x.example/a`"))
-check("16 value: one URL in running text with no cue is a box (the shape is the cue); a spaced span that is no command stays inline", SC.split_spans("open `https://x.example/a` now")[1] == ["https://x.example/a"] and SC.split_spans("paste `read only` now")[1] == [], None)
+check("16 value: one URL in running text with no cue is a box (the shape is the cue); a spaced span that is no command stays inline, unless he is told to paste it",
+      SC.split_spans("open `https://x.example/a` now")[1] == ["https://x.example/a"] and SC.split_spans("set it to `read only` now")[1] == [] and SC.split_spans("paste `read only` now") == ("paste the value below now", ["read only"]), None)
 check("16 kind: span_kind says command, value, name or text, the one answer every call site uses",
       [SC.span_kind("ls -la /tmp", "run "), SC.span_kind(URL16, ""), SC.span_kind("sala gate", "click the client named "), SC.span_kind("Add URI", "click "), SC.span_kind("3dqp", "check its ID starts with ")] == ["command", "value", "name", "text", "text"],
       [SC.span_kind("ls -la /tmp", "run "), SC.span_kind(URL16, ""), SC.span_kind("sala gate", "click the client named "), SC.span_kind("Add URI", "click "), SC.span_kind("3dqp", "check its ID starts with ")])
@@ -951,6 +953,45 @@ upd(161, sender="team-back", next="team-back: look again")
 check("16 guard: …nor a write of another session's own lines", "look again" in mt(161)["next"], mt(161)["next"])
 rep16 = mg.check({"status": "open", "subject": "[home] x", "metadata": {"project": "projects/alpha", "owner": U["home-front"], "next": f"Oliver: paste {URL16}"}}, mg.Ctx(), touched={"next"})[0]
 check("16 guard: it is a key of GUARDS with a label, and check names it", "paste_unboxed" in mg.GUARDS and "paste_unboxed" in mg.LABELS and [p.key for p in rep16] == ["paste_unboxed"], rep16)
+
+# ---- a value with a space in it (a name, a chat message) is a copy box of a value: no place heading and no word "command"; a real command keeps both
+NAME16, BUTTON16 = "stackshot box7", "+ Create new secret key"
+SAID16 = " ".join("".join(map(chr, w)) for w in ((0xB0B4,), (0xD56D, 0xBAA9, 0xB9CC), (0xBCF4, 0xC5EC), (0xC918,)))      # a Korean chat message
+CURL16 = f"curl -fsS {URL16}"
+CASES16 = (
+    ("a plain name", "Enter the name `{}`, leave the description empty", NAME16, "value"),
+    ("a URL", "paste `{}` in Connection", URL16, "value"),
+    ("a Korean sentence", "In a new chat, send `{}` (good: only the new items are listed)", SAID16, "value"),
+    ("a name after a colon", "paste this name: `{}`", NAME16, "value"),
+    ("a button name", "open the keys page, `{}`, then Create", BUTTON16, "text"),
+    ("a script with a path", "press Shell, run `{}`", "bash /path.sh arg", "command"),
+    ("an ssh command", "paste `{}`", "ssh box-a 'uptime'", "command"),
+    ("a command with no flag after 'run'", "run `{}`", "sala sign-in-link", "command"),
+    ("a command with no flag pasted into a shell", "open a shell and paste `{}`", "sala sign-in-link", "command"),
+    ("a URL with a command before it", "paste `{}`", CURL16, "command"),
+    ("a span called a command", "paste this command: `{}`", "git pull", "command"),
+)
+for what, line, span, kind in CASES16:
+    said, got = SC.split_spans(line.format(span))
+    if kind == "text":
+        ok = got == [] and said == line.format(span)
+    else:      # the sentence says which it is (a box that ends the line after a colon is dropped from it), and only a command names a place
+        want = line.replace(" `{}`", "") if line.endswith(": `{}`") else line.replace("`{}`", f"the {kind} below")
+        ok = got == [span] and said == want and (kind == "value") == (SC.runs_on(got[0]) == ("", False))
+    check(f"16 kinds: {what} is {kind}", ok, (said, got, got and SC.runs_on(got[0])))
+check("16 guard: a spaced value is no command: a step holding one is not refused for a command and needs no place it runs",
+      SC.step_carries_command(f"Enter the name `{NAME16}` in the form") == "" and SC.command_problem(f"Enter the name `{NAME16}` in the form", "next line") == "" and SC.step_carries_command("run `sala sign-in-link`") != "",
+      (SC.step_carries_command(f"Enter the name `{NAME16}` in the form"), SC.command_problem(f"Enter the name `{NAME16}` in the form", "next line")))
+check("16 guard: a line that only hands him a spaced value is no command-only line; a line that only runs a command is", not SC.only_command(f"paste `{NAME16}`") and SC.only_command("run `bash /path.sh arg`"), None)
+LINES16 = [line.format(span) for _w, line, span, _k in CASES16[:3]] + [CASES16[4][1].format(BUTTON16), CASES16[5][1].format("bash /path.sh arg")]
+item(166, needs=["team-back"], next="".join(f"Oliver: {ln}\n" for ln in LINES16) + "team-back: check it", state="your-step", step="Set up the connector")
+p166 = page(166)
+boxes16 = [(_html16.unescape(code), bool(place), label) for place, code, label in
+           re.findall(r'(<div class="cplace">(?:(?!</div>).)*</div>)?<div class="cmd"><pre><code>((?:(?!</code>).)*)</code></pre><button type="button" class="b copy" aria-label="([^"]*)"', p166, re.S)]
+check("16 page: the name, the URL and the Korean sentence are each a box in both places (Your step, Next) with no place heading and no word 'command' on the button",
+      all(len([b for b in boxes16 if b[0] == v]) == 2 and not any(place or "command" in label for t, place, label in boxes16 if t == v) for v in (NAME16, URL16, SAID16)), boxes16)
+check("16 page: the script keeps its heading in both places, and the button name is inline with no box",
+      [place for t, place, _l in boxes16 if t == "bash /path.sh arg"] == [True, True] and len(boxes16) == 8 and p166.count(f"<code>{BUTTON16}</code>") == 2, boxes16)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": step scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
