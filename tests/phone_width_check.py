@@ -287,6 +287,13 @@ search.sync(b); (OUT / "results.html").write_text(ui_search.results_html(b, "ite
 HEADER_PAGES["Search"] = ui_search.results_html(b, "item"); HEADER_PAGES["runners"] = ui_runners.page_html(b, _six)
 for _nm, _html in HEADER_PAGES.items():
     HEADER_FILES[_nm] = OUT / ("header-page-" + re.sub(r"\W+", "-", _nm).strip("-") + ".html"); HEADER_FILES[_nm].write_text(_html, encoding="utf-8")
+# the Projects page before and after the board's front and back agents are stored: the two are drawn once, in their own group above the scopes (projects_table)
+from stackshot.web.ui import render_panel as _panel
+_pair, _agents = _panel._bf.pair, b.board_agents
+_panel._bf.pair, b.board_agents = (lambda: ("ops-falcon-front", LONG)), (lambda: [("ops-falcon-front", "talks to the board's person", False), (LONG, "", True)])
+(OUT / "projects-board-agents.html").write_text(b.projects_html(), encoding="utf-8")
+_panel._bf.pair, b.board_agents = _pair, _agents
+(OUT / "projects-before.html").write_text(HEADER_PAGES["Projects"], encoding="utf-8")
 PAGES = {"board": OUT / "index.html", "project page": OUT / "project.html", "landed page": OUT / "landed.html", "item page": OUT / "items/a1.html", "results page": OUT / "results.html", "runners page": OUT / "runners.html", "audits page": OUT / "audits-findings.html", "audits page (empty)": OUT / "audits-empty.html", "item page (waiting)": OUT / "items/a4.html", "item page (closed)": OUT / "items/a3.html", "step page (with a draft)": OUT / "items/a67.html", "step page (numbered)": OUT / "items/a68.html", "step page (long history entry)": OUT / "items/a69.html", "ask page (long history entry)": OUT / "items/a70.html", "checklist page": OUT / "items/cl1.html", "step page (his Next lines)": OUT / "items/cl2.html",
          "comment box (doing)": OUT / "items/cb-doing.html", "comment box (waiting)": OUT / "items/cb-waiting.html", "comment box (verifying)": OUT / "items/cb-verifying.html", "comment box (decision)": OUT / "items/a60.html"}
 
@@ -1548,6 +1555,13 @@ with sync_playwright() as p:
     HINTW = """() => { const i = document.querySelector('header.top form.sbox input'), cs = getComputedStyle(i), c = document.createElement('canvas').getContext('2d');
       c.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
       return {hint: i.placeholder, text: c.measureText(i.placeholder).width, cw: i.clientWidth, sw: i.scrollWidth, room: i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)}; }"""
+    for nm in ("projects-before", "projects-board-agents"):      # PHONE_WIDTH_SHOTS keeps both, the before and after of the board agents group
+        for w in (390, 1280):
+            ctx = br.new_context(viewport={"width": w, "height": 900}); pg = ctx.new_page(); pg.goto((OUT / f"{nm}.html").as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(80)
+            sw, vw, wide = pg.evaluate(WIDE)
+            check(f"{nm} {w}: the page is the screen's width", sw == vw == w, (sw, vw, wide))
+            if os.environ.get("PHONE_WIDTH_SHOTS"): pg.screenshot(path=os.path.join(os.environ["PHONE_WIDTH_SHOTS"], f"{nm}-{w}.png"), full_page=True)
+            ctx.close()
     for nm, f in HEADER_FILES.items():
         for scheme in ("light", "dark"):
             for w in (360, 390, 1280):

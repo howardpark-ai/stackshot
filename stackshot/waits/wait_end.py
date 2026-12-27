@@ -109,6 +109,18 @@ def sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
             _sf.decline(meta, _sf.WAIT_END, tok)
 
 
+def merge_awaited(meta: dict[str, Any], own_repo: str = "") -> str:
+    """The pull request ("owner/repo#n") whose merge is, for certain, all the item waits for; "" in every other case. Only a stored `pr_merged` event wait says so (a bare #n is `own_repo`'s). No words are read: what an
+    anchor wait expects is free text ("PR 5 and 6 merged", "release notes merged"), and so was the line behind an event wait the server set itself (its WAIT_END mark). An `after` beside the event is one more wait."""
+    if _watch.stored_kind(meta) != "event" or _wt.after_of(meta) or any(kind_of_token(t) == PR for t in _sf.mark_tokens(meta, _sf.WAIT_END)):
+        return ""
+    try:
+        spec = _ew.resolved(_ew.parse(meta.get("wait_event")), own_repo, _cfg.canon_repo)
+    except _ew.EventWaitError:
+        return ""
+    return spec.key if spec.kind == _ew.PR_MERGED else ""
+
+
 # ---------------------------------------------------------------------------------------------------------------- which lines are read
 def own_steps(meta: dict[str, Any], mover: str, same: Callable[[str, str], bool]) -> list[tuple[int, str]]:
     """[(1-based position in the checklist, the step as written)] of the open steps the mover owns or that name nobody. Another session's step and the owner's are the openers' to word, never read here."""
@@ -509,12 +521,11 @@ def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap 
 
 
 def _dates(meta: dict[str, Any]) -> list[tuple[str, str, float]]:
-    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by, and a verifying item's end (the end of that day)."""
-    end = meta.get("end") if meta.get("state") == "verifying" else ""
+    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by."""
     out = []
-    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by")), ("end", end)):
+    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by"))):
         v = str(value or "").strip()
-        ep = (_wt.due_epoch(v) if key == "end" else _watch.day_epoch(v)) if v else None
+        ep = _watch.day_epoch(v) if v else None
         if ep is not None:
             out.append((key, v, ep))
     return out

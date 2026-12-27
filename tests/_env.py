@@ -3,7 +3,7 @@
     toml = _instance.apply(_instance.base_toml())          # the suite picks the text it starts from: how it reads the example config decides when CI picks it
     _env.write(tmp, toml, prefixes=True, require_marks=False)
 
-write() points the config at the scratch folder `tmp` (repo, store, markdown, brain, state, secrets, project_touch, rules, the timezone), turns the session links off, applies the
+write() points the config at the scratch folder `tmp` (repo, store, markdown, brain, state, secrets, project_touch, rules, the timezone), turns the session links off (`sessions=` names a scratch store instead), applies the
 settings asked for, writes `tmp/stackshot.toml` and `tmp/RULES.md`, sets STACKSHOT_CONFIG, STACKSHOT_AUTH=off and STACKSHOT_FLEET_DIR=`tmp/fleet`, and drops STACKSHOT_URL.
 It makes no folder under `tmp`. It returns the config text as written. Every replacement must match exactly once. It runs before the suite's first `from stackshot` import.
 
@@ -19,7 +19,8 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
     rulebook=False         no RULES.md
     home=True              HOME = tmp/home
     timezone="UTC"         timezone = "UTC" (the default is "Asia/Dubai"); None leaves the example's line
-    rules=False            the example's `rules` line stays"""
+    rules=False            the example's `rules` line stays
+    sessions="a"           session_links = "tmp/a", a session store of the suite's own, in place of off"""
 import os, pathlib, re
 
 import _instance
@@ -62,9 +63,11 @@ def sign_in(mode):
     return lambda: setattr(signin, "_auth_mode", was)
 
 
-def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False, timezone="Asia/Dubai", rules=True):
+def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False, timezone="Asia/Dubai", rules=True, sessions=None):
     T = pathlib.Path(tmp)
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+    if sessions is not None:
+        toml = _sub(toml, r'(?m)^session_links = ""', f'session_links = "{tmp}/{sessions}"')
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
                      ("rules", f"{tmp}/RULES.md" if rules else None), ("timezone", "Asia/Dubai")):   # suite_guards reads this pair as the default zone

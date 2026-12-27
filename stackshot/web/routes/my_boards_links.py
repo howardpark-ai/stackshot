@@ -20,6 +20,7 @@ from stackshot.model.ids import _ITEM_KEY
 from stackshot.service import canvas as _canvas
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
+from stackshot.web.auth import RENDER_COOKIE_MARK
 from stackshot.web.auth import signin as _signin
 
 PATH = "/boards"      # the old address of the list: an alias of `/`, never under a board's prefix (core/board_names.py reserves the name)
@@ -127,8 +128,7 @@ def resolve_board(request: Request) -> str:
 def render_read(request: Request) -> bool:
     """True for a request carrying this board's own read-only render cookie, which web/auth/render_cookie.py has checked (known to this board, not revoked, not expired, a page view). Such a request is answered at
     the board's own address, not moved to the `/` shell: the shell is the server at `/` (another board's, with its own cookie file), which refuses this board's cookie."""
-    from stackshot.web.auth import render_cookie as _rc
-    return bool(request.scope.get(_rc.MARK))
+    return bool(request.scope.get(RENDER_COOKIE_MARK))
 
 
 def needs_board(request: Request) -> Response | None:
