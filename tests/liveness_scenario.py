@@ -131,10 +131,20 @@ check("alias: fleet presence names are liveness.py's", all(getattr(fleet, n) is 
       (("running", "running"), ("gone_for", "gone_for"), ("present", "present"), ("_grace", "grace"), ("dead_after", "dead_after"), ("_ts", "ts"))))
 check("alias: clients.online and clients._ts are liveness.py's", clients.online is LV.puller_online and clients._ts is LV.ts and clients._online is LV.online_window)
 check("alias: mover_state's pane names are liveness.py's", all(getattr(mover_state, n) is getattr(LV, n) for n in ("pane_row", "status", "is_idle", "idle_since", "idle_seconds", "idle_for", "IDLE")))
-src = lambda f: __import__("inspect").getsource(f)
-check("the four readers are one call into liveness.py each", all(f"_lv.{call}(" in src(getattr(_messaging if fn == "_pane_dead" else _pane_recovery, fn)) for fn, call in
-      (("_idle_live", "idle_live"), ("_machine_unreachable", "machine_unreachable"), ("_session_down", "session_down"), ("_pane_dead", "pane_dead"))))
-check("stall: the idle test is liveness.py's", "_lv.is_idle(" in src(stall.action) and not hasattr(stall, "_mover_state"))
+def through(name, stand_in, call):
+    """`call()` with liveness.py's `name` replaced by `stand_in`: a reader that answers from a copy of its own does not follow it."""
+    real = getattr(LV, name); setattr(LV, name, stand_in)
+    try: return call()
+    finally: setattr(LV, name, real)
+READERS = {"idle_live": lambda: _pane_recovery._idle_live("home-x", {}, {}), "machine_unreachable": lambda: _pane_recovery._machine_unreachable("a"),
+           "session_down": lambda: _pane_recovery._session_down("home-x", {}, {}), "pane_dead": lambda: _messaging._pane_dead({})}
+for name, call in READERS.items():
+    mark = f"liveness.py's {name}"
+    got = through(name, lambda *a, _said=mark, **k: _said, call)
+    check(f"one rule: the reader of {name} answers what liveness.py says", got == mark, got)
+asked = lambda status: stall.action({}, status, 1000.0, 0.0, 1000.0 + 3600.0, 10.0)
+got = (through("is_idle", lambda *a: False, lambda: asked("idle")), through("is_idle", lambda *a: True, lambda: asked("busy")))
+check("stall: the idle test is liveness.py's", got == ("", stall.STEPS[0]), got)
 
 # ================================================================= 1. the windows
 for online, dead, ttl, hz in ((10, 60, 12, 30), (3, 60, 12, 30), (3, 2, 1, 1), (90, 60, 12, 30), (10, 0, 12, 30), (0, 0, 0, 0)):     # (0 reads as unset: the default)

@@ -117,6 +117,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.router import router as _router
 from stackshot.waits import held as _held       # a notice that asks nothing of a background agent is held for its next turn
 from stackshot.core import atomic as _atomic
+from stackshot.core.lines import append_record, records
 from stackshot.core.text import one_line as _one_line
 
 BY = "stackshot (router)"           # the ruler's name in the routing log, and the sender of what the router delivers
@@ -327,7 +328,7 @@ def stashed(nid: str) -> str:
 
 
 def _log(line: dict[str, Any]) -> None:
-    _router._append(live_path(), line)
+    append_record(live_path(), line)
 
 
 def _owner_mark(target: str = "") -> str:
@@ -782,7 +783,7 @@ def _last() -> dict[tuple[str, str], dict[str, Any]]:
     """The last live.jsonl line of each notice, by (project key, id) (two older six-hex notices may share an id), and (in `tries`) how many errors it has had, (in `rule_tries`) how many times writing
     its ruling to the routing log failed. A line with no id (a digest's) is no notice's."""
     out: dict[tuple[str, str], dict[str, Any]] = {}
-    for d in _router._read(live_path()):
+    for d in records(live_path()):
         i = str(d.get("id") or "")
         if not i:
             continue
@@ -936,7 +937,7 @@ def _judge(root: str, rows: list[tuple[str, dict[str, Any]]], cx: "_router.Conte
             attempts = _router._load_attempts()
             before = dict(attempts)
             got, rec = _router.call_project(agent_root(root, cx.reg), todo, cx, runner, attempts, offered)
-            _router._append(_router.calls_path(), rec)
+            append_record(_router.calls_path(), rec)
             if attempts != before:       # merge into the file as it is now: another pass may have saved its own meanwhile
                 cur = _router._load_attempts()
                 for key, n in todo:
@@ -1593,8 +1594,8 @@ def status(now: float | None = None) -> list[dict[str, Any]]:
     that digest went out (0 = none yet), the last error (text, when)."""
     now = time.time() if now is None else now
     rows = []
-    lines = _router._read(live_path())
-    calls = _router._read(_router.calls_path())
+    lines = records(live_path())
+    calls = records(_router.calls_path())
     last, st = _last(), _read_digest()
     for root in _anc.pilot_roots():
         mine = [d for d in lines if d.get("project") == root]

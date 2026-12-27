@@ -181,11 +181,27 @@ try:
         rn3.stop()
     rn4 = runner_svc._new()
     check("1 wake: the server's runner is built over the event, the wake file and the status file", rn4.wake is runner_svc.WAKE_EVENT and rn4.wake_stamp is F.wake_stamp and rn4.beat is runner_svc._beat, (rn4.wake_stamp, rn4.beat))
-    import inspect
-    from stackshot.web import wiring as _wiring
+    # the three writers that wake the runner, each run for real: a bare `WAKE_EVENT.set()` would leave the wake file (the runner of another process) as it was
     from stackshot.service import answer as _answer, migrations as _migrations
-    check("1 wake: update's hook, the answer and the migration's end call `wake_event.wake()`, and nothing sets the event bare",
-          all("WAKE_EVENT.set()" not in inspect.getsource(m) for m in (_wiring, _answer, _migrations)) and all("_wake_event.wake()" in inspect.getsource(m) for m in (_wiring, _answer, _migrations)))
+    from stackshot.web.tools import update as _wt_update
+    day = time.strftime("%Y-%m-%d", time.localtime(time.time() + 5 * 86400))
+    def item(i, **meta):
+        (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
+                                                         "updated": time.time() - 3600, "state_updated": time.time() - 3600, "confirmed": time.time() - 3600,
+                                                         "metadata": {"owner": "home-peer", "mover": "home-peer", "project": "projects/alpha", "next": "home-peer: do the thing", **meta}}))
+    (T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\nstatus: active\n---\n", encoding="utf-8")      # the update gate wants the item's project page
+    item(1); item(2, needs=["decision"], ask="Wait for the vendor?", options=[{"label": "Park", "line": "Look again later", "recommended": True, "wake": day}, {"label": "Go on", "line": "Go on now", "recommended": False}])
+    def wakes(write):
+        """Run one writer → (did the wake file get a new line, was the event set, what the writer answered)."""
+        before = F.wake_stamp(); runner_svc.WAKE_EVENT.clear(); said = write()
+        return F.wake_stamp() != before, runner_svc.WAKE_EVENT.is_set(), said
+    got = wakes(lambda: _wt_update.stackshot_update("a1", wake=day, wait_reason="the vendor has not replied yet", sender="home-peer"))
+    check("1 wake: an update that sets a wake date wakes the runner, by the event and the file", got[:2] == (True, True), got)
+    got = wakes(lambda: _answer._answer("a2", "Park", "", "answer"))
+    check("1 wake: …and so does his answer that parks the item", got[:2] == (True, True) and got[2] == "decision", got)
+    _migrations.migrate_write({"op": "begin", "sender": "home-peer"}, "testbox")
+    got = wakes(lambda: _migrations.migrate_write({"op": "end", "sender": "home-peer"}, "testbox"))
+    check("1 wake: …and so does the migration's end", got[:2] == (True, True), got)
 
     # ---- 2. the hold file
     clear_files(); W.release()
@@ -351,8 +367,9 @@ try:
     runner_svc.record_server_start()
     sd = F._json(F.START) or {}
     check("5 start: the server writes its pid and its start (the flag's value) when it starts the runner", sd.get("pid") == os.getpid() and sd.get("start") == fleetev.INBOX_FLAG_START[0], sd)
-    src_sb = inspect.getsource(server._start_background)
-    check("5 start: the server's start writes the start before it starts the runner", 0 <= src_sb.find("_runner.record_server_start()") < src_sb.find("_runner.start()"), src_sb[-400:])
+    import _start_order
+    started = _start_order.start_order(server)
+    check("5 start: the server's start writes the start before it starts the runner", _start_order.in_order(started, "record_server_start", "start"), started)
     check("5 start: in the server with the runner inline the flag's start is its own value, and its own file is not read back", fleetev.flag_start() == fleetev.INBOX_FLAG_START[0] and F.start_read() is None)
     real_start, real_last = fleetev.INBOX_FLAG_START[0], fleetev.INBOX_FLAG_LAST[0]
     from stackshot.fleet import inbox as _inbox, clients as _clients

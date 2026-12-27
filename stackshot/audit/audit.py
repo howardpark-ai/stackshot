@@ -75,6 +75,7 @@ from stackshot import paths as _paths
 REGISTRY_ENV = "STACKSHOT_AUDIT_REGISTRY"      # "1" in the environment of a run the registry-level audit starts for one board (all_boards.py): a board with no [audit] enabled is audited too
 HERE = _paths.ROOT
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
 from stackshot.core import proc as _proc  # noqa: E402
 
@@ -231,8 +232,7 @@ def _push(agent: str, text: str) -> tuple[bool, str]:
 
 def _log(reason: str, code: int, text: str, now: float) -> None:
     try:
-        with open(state_dir() / "cues.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"ts": now, "reason": reason, "code": code, "text": text}, ensure_ascii=False) + "\n")
+        append_record(state_dir() / "cues.jsonl", {"ts": now, "reason": reason, "code": code, "text": text})
     except Exception as e:  # noqa: BLE001
         print(f"audit: cue log not written: {e}", file=sys.stderr, flush=True)
 
