@@ -375,6 +375,30 @@ if (os.cpu_count() or 1) > 1:
     left = [n for n in "pq" if pathlib.Path("/proc", (marks / f"{n}.pid").read_text()).exists()]
     check("run -j: a TERM stops the running suites, starts no further one and exits 143", p.returncode == 143 and not left and not (marks / "s.pid").exists(), (p.returncode, left, out[-1500:]))
 for n in "pqs": (R / "tests" / f"{n}_scenario.py").unlink()
+# `run -j` that dies itself (its stdout closed under it) leaves no suite running: p ends after the pipe is closed, q is still asleep
+write("tests/p_scenario.py", "import os, pathlib, time; d = pathlib.Path(os.environ['J_MARKS'])\nwhile not (d / 'go').exists(): time.sleep(0.05)")
+write("tests/q_scenario.py", "import os, pathlib, time; pathlib.Path(os.environ['J_MARKS'], 'q.pid').write_text(str(os.getpid())); time.sleep(60)")
+if (os.cpu_count() or 1) > 1:
+    marks = T / "j-marks-broken"; marks.mkdir()
+    p = subprocess.Popen([sys.executable, os.path.join(SCR, "suitemap.py"), "run", "-T", "120", "-j", "2", "p", "q"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**ENV, "J_MARKS": str(marks)}, cwd=str(R))
+    pid, left = "", False
+    try:
+        end = time.monotonic() + 60
+        while time.monotonic() < end and not pid:
+            time.sleep(0.05)
+            pid = (marks / "q.pid").read_text() if (marks / "q.pid").is_file() else ""
+        p.stdout.close()
+        (marks / "go").touch()
+        p.wait(timeout=90)
+        left = bool(pid) and pathlib.Path("/proc", pid).exists()
+        check("run -j: when the run itself fails (stdout closed), the running suites are stopped before it exits", bool(pid) and p.returncode != 0 and not left, (pid, p.returncode, left))
+    finally:
+        (marks / "go").touch()
+        if p.poll() is None:
+            p.terminate(); p.wait()
+        if left:
+            os.kill(int(pid), signal.SIGKILL)
+for n in "pq": (R / "tests" / f"{n}_scenario.py").unlink()
 MAP = T / "map.json"
 r = tool("measure", "--map", str(MAP), "-T", "120")
 check("measure: every suite passes measured and the map is written", r.returncode == 0 and MAP.exists(), (r.stdout, r.stderr[-1500:]))

@@ -53,7 +53,7 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           exit 1 when a suite fails (a suite that fails only when measured
                                                           passes on a plain rerun: a warning, and the map marks it `ok: false`, keeping the
                                                           earlier clean measurement beside it as `carry` for a reader of the map; release.sh no longer reads it)
-  tests/suitemap.py run [-T secs] [--report FILE] suite…  run the suites plainly, as pytest items (tests/_pytest_suites.py); exit 1 when one fails; exit 2 with one line on stderr when no
+  tests/suitemap.py run [-T secs] [-j N] [--report FILE] suite…  run the suites plainly, as pytest items (tests/_pytest_suites.py); exit 1 when one fails; exit 2 with one line on stderr when no
                                                           suite is named (a launch error, a variable that expanded to nothing, an empty `select`:
                                                           never a green run of nothing; a caller whose selection may be empty tests it first).
                                                           With --report, the run also writes FILE: which commit and which suites ran, and
@@ -2934,6 +2934,10 @@ def run_parallel(args, jobs):
                         for p in [p for p in running if p.poll() is not None]:
                             finish(p)
             finally:
+                for p in list(running):   # left only when this run itself failed (stdout gone, say): stop each one and wait for it
+                    p.send_signal(signal.SIGTERM)
+                for p in list(running):
+                    p.wait()
                 os.close(held)
     finally:
         for s, h in old.items():
@@ -2962,7 +2966,8 @@ def run(args):
         os.environ.setdefault("UV_PROJECT_ENVIRONMENT", os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "stackshot", "test-venv"))   # tests/run-suite's
         os.execvp("uv", ["uv", "run", "--locked", "--project", root, "--only-group", "tests", "python", *sys.argv])
     jobs = min(args.jobs, MAX_JOBS, os.cpu_count() or 1)
-    args.timeout = args.timeout or (1800 if args.jobs > 1 else 600)
+    if args.timeout is None:   # 0 is `timeout`'s own "no limit"
+        args.timeout = 1800 if args.jobs > 1 else 600
     if jobs > 1 and len(args.suites) > 1:
         rc, done = run_parallel(args, jobs)
         if rc > 1:   # a cancel
