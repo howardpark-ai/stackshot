@@ -361,8 +361,10 @@ def _other(a):
     snap.write_text(tt.render(A)); wc.record(snap, today, st); snap.write_text(tt.render(B)); wc.record(snap, today, st)
     first = [l for l in _wt_brief.stackshot_brief().split("\n") if l.startswith("stackshot changed on")]
     check("the brief tool carries the generated line from the default history under the state dir (and the seeds while they are live)", f"stackshot changed on {wc.day_words(today)}: {want}; see {wc.PAGE}" in first, first)
-    src = (pathlib.Path(STACK) / "stackshot" / "web" / "server.py").read_text(encoding="utf-8")
-    check("the server's start calls whatschanged.record with the committed snapshot (the mark of a release), and deploy.sh is not part of it", '_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot")' in src and "tool_text" not in (pathlib.Path(STACK) / "deploy.sh").read_text(encoding="utf-8"))
+    import _start_order
+    recorded = []
+    _start_order.start_order(server, record=lambda path: recorded.append(path) or "")
+    check("the server's start calls whatschanged.record with the committed snapshot (the mark of a release), and deploy.sh is not part of it", [pathlib.Path(p) for p in recorded] == [pathlib.Path(STACK) / "tests" / "tool_text.snapshot"] and "tool_text" not in (pathlib.Path(STACK) / "deploy.sh").read_text(encoding="utf-8"), recorded)
 
     import shutil; shutil.rmtree(T, ignore_errors=True)
     tt.cleanup()
