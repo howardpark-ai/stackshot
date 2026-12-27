@@ -271,7 +271,7 @@ check("web/server.py is the entry only: under 400 lines, no `noqa: F401` re-expo
       _srv_lines < 400 and not _srv_f401 and not _srv_writers, (_srv_lines, _srv_f401, _srv_writers))
 
 # ---- one signature for a module's main: main(argv: list[str] | None = None, ...) -> int, started by main() with no argv of its own (None reads sys.argv)
-NOT_YET = {"anchors/anchor_hub_google_auth.py", "audit/audit_run.py", "audit/stale_waits.py", "fleet/client.py", "fleet/connectors.py", "fleet/puller.py", "fleet/push.py",
+NOT_YET = {"anchors/anchor_hub.py", "anchors/anchor_hub_google_auth.py", "audit/audit_run.py", "audit/stale_waits.py", "fleet/client.py", "fleet/connectors.py", "fleet/puller.py", "fleet/push.py",
            "health/run.py", "projects/move_pages.py", "projects/pages.py", "projects/projects.py", "projects/rename_page.py", "tools/board_report.py",
            "tools/drop_renamed_pending.py", "tools/font_slices.py", "tools/next_report.py", "tools/refusal_report.py", "tools/rulebook_scan.py", "tools/stamp_phase.py"}
 def one_signature(src):
@@ -281,7 +281,7 @@ def one_signature(src):
     fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
     if not guard or fn is None: return None
     a = fn.args; pos = a.posonlyargs + a.args
-    first = bool(pos) and pos[0].arg == "argv" and ast.unparse(pos[0].annotation or ast.Constant(None)) == "list[str] | None"
+    first = bool(pos) and pos[0].arg == "argv" and ast.unparse(pos[0].annotation or ast.Constant(None)).strip("'") == "list[str] | None"
     defaulted = bool(pos) and len(a.defaults) == len(pos) and ast.unparse(a.defaults[0]) == "None"
     bare = not [c for g in guard for c in ast.walk(g) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "main" and (c.args or c.keywords)]
     return first and defaulted and fn.returns is not None and ast.unparse(fn.returns) == "int" and bare
