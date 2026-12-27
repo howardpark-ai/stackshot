@@ -572,7 +572,7 @@ try:
     fr = T / "state/releases/feeder/acme__widgets"; fr.parent.mkdir(parents=True, exist_ok=True)
     def fed(waiting, at):
         fr.write_text(json.dumps({"stamp": 1, "waiting": waiting})); os.utime(fr, (at, at))
-    told = lambda: green_msgs(needle=f"{KEY}330")
+    told = lambda: green_msgs(needle=f"{KEY}330 has been green")
     for m_ in (0, 40, 110, 180):
         fed({"330": "s1"}, T9 + m_ * MIN); tick(T9 + m_ * MIN)
     check("11 a pull request the release feeder says it will queue: no notice, no History line, no ladder, no clock", not told() and not history(700) and stall_svc.stall_load().get("a700") is None
