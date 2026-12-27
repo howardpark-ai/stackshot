@@ -132,7 +132,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Table, list[str]]:
             out.append(f"{where} timeout_seconds is not a number above 0 and up to {_sp.MAX_TIMEOUT_SECONDS:g}, so {_sp.DEFAULT_TIMEOUT_SECONDS:g} is used")
             secs = _sp.DEFAULT_TIMEOUT_SECONDS
         if owner.present and (url == owner_url or name.lower() == owner_name or _path(key) == owner_key):
-            out.append(f"{where} shares a url, host or key_file with [{_sp.TABLE}] (the owner's sessions manager), so it is not used")
+            out.append(f"{where} shares a url, host or key_file with [{_sp.TABLE}] (the instance owner's sessions manager), so it is not used")
             continue
         read[address] = VM(address, "https://" + origin, "https://" + url, name, cert, key, float(secs))
         for field in (("address", address.lower()), ("origin", origin), ("url", url), ("host", name.lower()), ("cert_file", _path(cert)), ("key_file", _path(key))):
