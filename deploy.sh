@@ -36,7 +36,8 @@
 #                            (the code font's, render.py font_href), shared/* (the shared color tool, read at import by ui/colortool.py), or
 #                            stackshot/web/tools/text/*.md (the tools' text files, read at import by web/tools/textfile.py), or
 #                            stackshot/web/i18n_catalog.json (the pages' copy, read at import by web/i18n_catalog.py), or
-#                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py)
+#                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py), or
+#                            stackshot/web/ui/static/* (the pages' scripts and styles, read at import by web/ui/__init__.py asset)
 #   stackshot-minute.service whatever restarts stackshot.service for its code or data (it imports the server's modules: the same files, but not the unit files of the server and of its reload watcher),
 #                            install.sh, or its unit; and only when that unit is installed, the instance's config still says [runner] process = "unit" (install.sh installs it only then and
 #                            removes it at "inline") and the box is not a read-only standby (install.sh removes it there too: units/scope.sh standby()), so at "inline" (set in the config: "unit" is the default) it is never in the plan
@@ -52,8 +53,8 @@
 #                            A runner that does not show is one WARNING line (the unit, its state, what was seen of the heartbeat, and the systemctl and journalctl commands to run) and the deploy still exits 0, like a failed
 #                            republish: the server runs the new code and the deploy is done by then, and a nonzero exit would read to release.sh as "merged, not live" and pause its queue for a runner that is only slow to start.
 #                            The server's runner watchdog and `stackshot doctor` flag a runner that stays down. At "inline" (no unit restarted) there is no check and no wait.
-#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py (all under stackshot/), or its unit
-#   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, or its unit
+#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py, core/proc.py (all under stackshot/), or its unit
+#   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, stackshot/core/proc.py, or its unit
 #   stackshot-frontdoor.service, stackshot-signin.service (docs/front-door.md): whatever restarts stackshot.service, or the unit's own template; and only a unit its
 #                            owner has turned on (installed, and enabled or running: installing one turns nothing on, and a failed unit that is not enabled is off, since `disable --now`
 #                            leaves that state behind). Restarted after the server, by name, with `reset-failed` first;

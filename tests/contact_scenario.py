@@ -73,7 +73,7 @@ sh = _gh.shown
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
-telling.tell_woken = lambda *a, **k: told.append((a, k))
+_env.notices(lambda *a, **k: told.append((a, k)))
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 OWNER = _own_members.first_name()
 

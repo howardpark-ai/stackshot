@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from stackshot.core import agentbox as _ab
 from stackshot.core import sala_app_config as _conf
 from stackshot.web import upstream_client as _upstream
 
@@ -56,7 +57,7 @@ _flights: dict[str, asyncio.Future[Verdict]] = {}
 
 
 def enabled(settings: _conf.Settings | None = None) -> bool:
-    return (settings or _conf.settings()).enabled
+    return (settings or _conf.settings()).enabled and not _ab.withheld()      # the verify door is on the owner's machine
 
 
 def cookie_of(request: Any) -> str | None:
@@ -113,7 +114,7 @@ async def _ask(value: str, s: _conf.Settings) -> Verdict:
 async def verify(value: str, settings: _conf.Settings | None = None) -> Verdict:
     """What sala says of the cookie `value` (see the module's text). Never raises; with the relay off, or for an unusable value, "no" and nothing is sent."""
     s = settings or _conf.settings()
-    if not s.enabled or not value:
+    if not enabled(s) or not value:
         return NO
     digest = hashlib.sha256(value.encode("ascii")).hexdigest()
     hit = _cache.get(digest)

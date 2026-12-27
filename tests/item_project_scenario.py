@@ -89,7 +89,7 @@ from stackshot.service import telling
 from stackshot.web.ui import render as R2
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 telling.front_sender = lambda who: False
 CFGM = _cfg.CFG.setdefault("model", {})
 CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)

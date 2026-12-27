@@ -302,6 +302,11 @@ kind = "python"
 [[scan]]
 files = ["stackshot/*.py", "stackshot/**/*.py"]
 
+# The page scripts and stylesheets kept as files under the package (web/ui/static/): words a person or a session reads, once string literals of the modules above.
+# Read line by line, comments included.
+[[scan]]
+files = ["stackshot/**/*.js", "stackshot/**/*.css"]
+
 # The tools' text files (stackshot/web/tools/text/*.md): the words a session reads a tool from, which used to be string literals of the tool modules. Read by section,
 # the wrapped lines of one section joined by a space, so the allow phrases of the code's literals apply to them as they did.
 [[scan]]

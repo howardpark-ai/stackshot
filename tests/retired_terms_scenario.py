@@ -119,7 +119,7 @@ check("the live list, run on a tree that plants a retired word in pages.py, clie
 
 # the paths the REAL repository keeps its text in: a fixture that plants into a path the repository lacks passes while the real scan has a gap, so every planted
 # file here is a path that exists in the repository (asserted), and the live list must reach it
-REAL = ("stackshot/cli.py", "stackshot/web/server.py", "stackshot/web/ui/render.py", "stackshot/tools/migrate_model.py", "docs/item-model.md", "docs/router.md")
+REAL = ("stackshot/cli.py", "stackshot/web/server.py", "stackshot/web/ui/render.py", "stackshot/web/ui/static/brief.js", "stackshot/web/ui/static/brief.css", "stackshot/tools/migrate_model.py", "docs/item-model.md", "docs/router.md")
 check("the files the scenario plants into are files of the real repository", all((pathlib.Path(STACK) / f).is_file() for f in REAL), [f for f in REAL if not (pathlib.Path(STACK) / f).is_file()])
 PHRASES = ("steward", "Send with an empty box finishes the step.", "the stuck state")
 for rel in REAL:

@@ -65,7 +65,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 told = []; kinds = []      # kinds: the kind each push was told in (the hint tell_kind sets; "" is a turn)
 def _tell_woken(gid, owner, note, tag="wake", **k):
     told.append((gid, owner, note, tag)); kinds.append((gid, owner, tag, getattr(telling.FRONT_HINT, "kind", "")))
-telling.tell_woken = _tell_woken
+_env.notices(_tell_woken)
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 SID = _web_page_debts._session_id
 OWNER = _own_members.first_name()

@@ -39,7 +39,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
-from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.anchors import anchors as A; from stackshot.tools import page_agent_report as PAR; from stackshot.audit import audit_run as AR
+from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.anchors import anchors as A; from stackshot.audit import page_agents as PAR; from stackshot.audit import audit_run as AR
 from stackshot.service import messaging as _messaging
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
@@ -50,10 +50,9 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import message as _wt_message
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 OWNER = _own_members.first_name()
 NOTE = "(note: "
 NAMES = {u: n for n, u in U.items()}

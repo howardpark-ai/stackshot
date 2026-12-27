@@ -53,7 +53,7 @@ from stackshot.service import telling
 from stackshot.web import snapshot_dir
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 
 def conf(table):
