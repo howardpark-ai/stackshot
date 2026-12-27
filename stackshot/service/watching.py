@@ -92,7 +92,7 @@ def _front_to_background(post: str, meta: dict[str, Any]) -> str:
 
 def kept_ask(gid: str, meta: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
     """The question the item already holds for the owner when a wait he picks up ends, or None: a valid stored ask (with its options), else the ask the server took off his move (`metadata.ask_left`, its
-    options with it), else a draft the item still holds (a send decision whose step the park closed: Send / Change it / Don't send)."""
+    options with it), else a draft the item still holds (a send decision whose step the park closed: Send / Change it / Leave it unsent)."""
     ask, opts = str(meta.get("ask") or ""), _hooks().rmod_options_of({"metadata": meta}, raw=True)
     if _hooks().rmod_parse_ask(ask) is not None:      # a valid ask with no options is a yes/no: it comes back as written
         return ask, opts

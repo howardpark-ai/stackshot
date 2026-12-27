@@ -167,9 +167,24 @@ def part_client():
     rc, out = _cli("mint", "box-help", "--jobs-only")
     check("--jobs-only on a name with an ordinary token is refused and changes nothing", rc == 1 and "revoke" in out and _kept() == _before, (rc, out))
     rc, out = _cli("mint", "box-help")
-    check("an ordinary re-mint of an ordinary name still works", rc == 0 and _kept() != _before, (rc, out))
-    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--jobs-only")
+    check("mint of a name that has a token is refused without --rotate and changes nothing", rc == 1 and "--rotate" in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help", "--rotate")
+    check("mint --rotate replaces an ordinary name's token", rc == 0 and _kept() != _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--rotate", "--jobs-only")
     check("a jobs-only name is minted and re-minted with --jobs-only", rc == 0 and rc2 == 0 and client._clients()["box-help-jobs"].get("jobs_only") is True, (rc, out, rc2, out2))
+    client.mint("box-help-jobs", "Ann", True, True); _before = _kept()
+    for flags, printed in ((("--rotate", "--jobs-only"), "--rotate --member Ann --operations --jobs-only"),
+                           (("--rotate", "--jobs-only", "--member", "Ann"), "--rotate --member Ann --operations --jobs-only")):
+        rc, out = _cli("mint", "box-help-jobs", *flags)
+        check("a jobs-only name's refusal prints a command with --jobs-only", rc == 1 and printed in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--rotate", "--member", "Ann", "--operations", "--jobs-only")
+    check("…and the printed command replaces the token", rc == 0 and _kept() != _before, (rc, out))
+    _lines = [json.loads(x) for f in sorted(client._cfg.state("access").glob("*.jsonl")) for x in f.read_text().splitlines()]
+    _mine = [(x["event"], x["reason"]) for x in _lines if x["actor"] == "cli" and x.get("detail", {}).get("name") == "box-help-jobs"]
+    check("a command-line refusal and a rotate are each logged", ("client_access_refused", "refused") in _mine and ("client_token_minted", "") in _mine, _mine)
+    check("…with no token in a line", client._clients()["box-help-jobs"]["sha256"] not in json.dumps(_lines) and (pathlib.Path(client.TOKENS) / "box-help-jobs.token").read_text().strip() not in json.dumps(_lines))
+    rc, out = _cli("mint", "box-help")
+    check("a mint refused for a name that has a token is logged as name_taken", any(x["reason"] == "name_taken" and x["actor"] == "cli" for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines())), (rc, out))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
     # a token a flag once became can still be removed

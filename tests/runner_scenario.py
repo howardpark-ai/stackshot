@@ -732,8 +732,6 @@ try:
     finally:
         time.sleep, wakes_svc.wake_pass, _web_publish._publish_now = real_sleep, real_wp7, real_pn; _wt_rules._publish_now = real_pn
     check("6 publish loop: two passes publish twice (always probing versions) and call no wake pass and no watchdog", woke == [] and sent6 == [] and len(pubs) == 2 and all(p.get("force_versions") for p in pubs), (woke, sent6, pubs))
-    import inspect
-    check("6 publish loop: its source holds neither the wake pass nor the watchdog", "wake_pass(" not in inspect.getsource(runner_svc.publish_loop) and "watchdog(" not in inspect.getsource(runner_svc.publish_loop))
 finally:
     fleetev.inbox_flag_send = real_flag; _cfg.CFG["audit"] = real_audit_cfg; runner_svc.RUNNER[:] = []; runner_svc.RUNNER_STALL[0] = False
 

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
-from stackshot.core.lines import newline_lines
+from stackshot.core.lines import append_record, newline_lines
 
 DIR: Path = _cfg.state("routing")
 RULINGS = ("passed", "merged", "archived", "held", "dropped")
@@ -39,9 +39,7 @@ def _file(project: str, base: Path | None = None) -> Path:
 
 
 def _append(project: str, line: dict[str, Any], base: Path | None = None) -> None:
-    (DIR if base is None else base).mkdir(parents=True, exist_ok=True)
-    with open(_file(project, base), "a", encoding="utf-8") as f:
-        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    append_record(_file(project, base), line)
 
 
 def record(project: str, *, kind: str, to: str, label: str = "", who: str = "", text: str = "", url: str = "", target: str = "",

@@ -185,6 +185,7 @@ the site root; a value that still ends in the board's name (`https://<host>/<add
         "stackshot/web/routes/sessions_proxy.py": "reads an address (the matcher of the pages drawn in the manager's frame)",
         "stackshot/web/routes/client_api.py": "registers the client routes",
         "stackshot/web/app.py": "the write-route guard's path prefixes",
+        "stackshot/web/member_reach.py": "the route templates a member's request is matched against (compared, not linked)",
         "stackshot/web/tools/get.py": "the client files route (a machine address, not a page)",
         "stackshot/fleet/client.py": "a request path to the board's own API",
         "stackshot/web/ui/brief_assets.py": "a page script: its root is replaced by the prefix when the page is drawn",

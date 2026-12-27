@@ -1,0 +1,53 @@
+"""member_reach.py: what a member who is no admin of the instance (service/member_scope.py `restricted`) reaches at all. The lists below are closed: a tool, a route or a client verb that is not written
+here refuses such a member until someone adds it, having looked at what it gives them. Being listed only lets the call through to the tool or route, whose own checks still answer
+(an owner's or admin's page stays theirs). tests/member_reach_scenario.py fails on a route or tool of the server that is not listed here."""
+from __future__ import annotations
+
+import sys
+
+# `message` is listed so that the relay answers it with its own refusal (service/messaging.py).
+TOOLS = frozenset({
+    "anchors", "autonomy", "brief", "bump_versions", "canvas", "complete", "confirm", "create", "get", "get_file", "invite", "message", "route", "rules", "sessions", "start", "update",
+})
+
+# The writes and reads of /client/{what} for a member's machine token or key pass. A write that is the whole fleet's is refused by its own flag and is not listed.
+CLIENT_WRITES = frozenset({
+    "ack", "anchor-add", "answer", "bare-board-id", "catch", "client-mint", "consent-stop", "consent-twin", "consent-twin-end", "consent-verdict",
+    "delivery-points", "drain", "event", "held", "inbox-hold", "inbox-release", "item-open", "job", "job-failed", "job-gap", "job-ok",
+    "keys-approve", "may-sign-in", "message", "migrate", "orphan-handover", "poll", "project", "project-agent", "project-agent-mandate", "project-agent-move",
+    "project-agent-rename", "project-agent-retire", "project-list", "question", "question-close", "rebullet", "recycle-due", "recycled", "register",
+    "said-vouch", "seen", "setup-result", "state", "terminal-prompt",
+})
+CLIENT_READS = frozenset({
+    "agent-listed", "agent-name", "anchors-record", "answer", "asks-named", "background-wanted", "brief", "config", "consents", "decision-time", "for-you",
+    "holds", "inbox-holds", "inbox-waiting", "involved", "item-facts", "item-record", "items", "jobs", "notice", "open-records", "page-ts", "project",
+    "project-activity", "project-fields", "projects", "projects-record", "puller-lag", "recycle-wanted", "registry", "requests", "roles", "roster", "rules",
+    "search", "state-files", "test-items", "whoami", "your-move",
+})
+
+# the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
+ROUTES: frozenset[str] = frozenset({
+    "/", "/.well-known/assetlinks.json", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
+    "/app-update/{rest:path}", "/audit/status", "/audits", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
+    "/canvas/{n}/versions/{id}", "/canvas/{n}/versions/{id}/raw", "/chat", "/client/canvases/{n}", "/client/colors/combos", "/client/colors/combos/delete",
+    "/client/for-you/seen", "/client/items/{key}", "/client/items/{key}/files/{id}/{name}", "/client/{what}", "/closed", "/colors/combos", "/colors/combos/delete",
+    "/drive", "/find", "/for-you/seen", "/fragment-routes.json", "/frontdoor/home-rows", "/frontdoor/owns", "/frontdoor/page-written", "/frontdoor/search",
+    "/frontdoor/verify", "/harness", "/hook/github", "/index.html", "/items/{key}/answer", "/items/{key}/answer-frame", "/items/{key}/brief", "/items/{key}/files",
+    "/items/{key}/files-up/{token}", "/items/{key}/files/{id}/{name}", "/items/{key}/send-report", "/jobs", "/jobs/{name}", "/jobs/{name}/on/{machine}", "/join",
+    "/keys/enroll", "/keys/pass", "/landed", "/landed/clear", "/landed/seen", "/landed/unclear", "/lane/{lane}", "/machines", "/new", "/not-set-up/{row}", "/open",
+    "/open-counts.json", "/overview", "/prefs/frame-origins", "/prefs/lang", "/prefs/panel-open", "/prefs/panel-order", "/projects", "/render-stamp",
+    "/routing/{key:path}", "/runners", "/runners.json", "/runners/switch", "/s/{name}", "/search", "/search.json", "/sessions", "/sessions/{rest:path}", "/side",
+    "/static/{name}", "/ui/callback", "/ui/login", "/ui/logout", "/usage", "/{name:path}",
+})
+
+
+CLIENT_CLOSED = "Refused: this call is not open to a member who is no admin of the instance."
+
+
+def log_client_refusal(who: str, method: str, what: str) -> None:
+    """The one log line of a refused client write or read. `who` is `machine:<name>`; the name asked for is clipped and quoted, so it cannot write a second line."""
+    print(f"member refused: {method} /client/{what[:60]!r} by {who!r}", file=sys.stderr, flush=True)
+
+
+def tool_refusal(name: str) -> str:
+    return "" if name in TOOLS else f"Refused: {name!r} is not open to a member who is no admin of the instance."
