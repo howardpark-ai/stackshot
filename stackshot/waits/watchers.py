@@ -138,7 +138,7 @@ def time_epoch(meta: dict[str, Any]) -> float | None:
 
 
 def can_end(meta: dict[str, Any]) -> bool:
-    """Can some watcher end this stored wait: a time wait needs a wake (or a verifying end date), a relay its ask-by day, an item wait its `after` or a backstop date, an anchor wait the
+    """Can some watcher end this stored wait: a time wait needs an `until` or a wake, a relay its ask-by day, an item wait its `after` or a backstop date, an anchor wait the
     anchor it watches, an event wait its event phrase and a backstop date. A wait no watcher can end stays with today's mechanisms."""
     k = stored_kind(meta)
     if k == "time":

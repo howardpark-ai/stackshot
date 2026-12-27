@@ -11,7 +11,7 @@ delivered. The router's holding is switched off here (router_live.holds), so a n
 router_live_scenario covers the holding itself.
 
     tests/run-suite pilot        → exit 0 / 1"""
-import json, os, re, sys, time, pathlib, tempfile, logging, datetime, threading
+import json, os, re, sys, time, pathlib, logging, datetime, threading
 BID_A = 9189
 BID_B = 9190
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -115,7 +115,6 @@ from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.model import decision_gates as _dg
-from stackshot.service import migrations as migsvc
 from stackshot.service import checks as checks_svc
 from stackshot.service import wakes as wakes_svc
 from stackshot.service import runner as runner_svc

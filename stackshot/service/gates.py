@@ -1162,7 +1162,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
 
 # The server's state checks. They note, and refuse only where the design says so:
 #   3  next opens with the owner while the state (stored or derived) is an agent's: a note in get and on the write's reply
-#   4  a third re-park in a row (a move of a parked or verifying item's wake or end with nothing else changed) is refused; a verifying item's end date is its wait (the watchers end the wait that day)
+#   4  a third re-park in a row (a move of a parked item's wake with nothing else changed) is refused
 #   5  next may be stale: another session changed needs, state, hold, wake or after and not next (metadata.next_stale), or next names a date that has passed
 #   6  needs decision put back within an hour of the owner's last answer on the item with the ask line unchanged is refused; a question of his is no answer once the description has answered it
 #   7  (gone: an owner's item with no stored state was once told what storing it took; no call stores a state now)
@@ -1593,7 +1593,7 @@ _SELF_WAIT_STATES_OUT = ("parked", "outside", "blocked", "verifying", "completed
 
 
 def reads_time_wait(item: dict[str, Any]) -> bool:
-    """The model reads the open item as a wait on a time with no hold flag: a verifying item (its end date is its wait), or any item the model reads as a time wait (wait_kind=time). The snooze guard
+    """The model reads the open item as a wait on a time with no hold flag: a verifying item, or any item the model reads as a time wait (wait_kind=time). The snooze guard
     (model_guards) asks such a wait for its reason like a hold's, so update takes a wait_basis for its wake at any length, as it does for a held item; a wake an alive item
     carries as a hand-off's backstop (no until) is not a wait and reads False."""
     if not is_open(item):
