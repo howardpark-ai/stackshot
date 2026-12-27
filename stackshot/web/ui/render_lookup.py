@@ -5,17 +5,16 @@ import re
 from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
 from stackshot.model import actor_names as _actors
 from stackshot.web.ui import item_words as _words
+from stackshot.web.ui.lookup_shared import SharedLookups
 from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, esc, esc_dq, linkify, md_block, md_inline, when_words
-from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
+from stackshot.core import config as _cfg, datewords as _datewords, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.web import board_home as _board_home, home as _home, i18n as _i18n
 from stackshot.service import member_scope as _scope
-from stackshot.model import item_project as _iproj, josa as _josa, model as _model, said as _said, step_commands as _sc, work as _work
+from stackshot.model import item_project as _iproj, josa as _josa, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
-from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
-from stackshot.waits import waiting as _wt
 from stackshot.web.ui.render_state import after_open, clean_anchor_entries, due_of, hold_at, hold_by, hold_set_of, hold_whys, is_held, item_href, num, proj_key, rid, shown, wake_of
 from stackshot.web.ui.render_parts import NO_AGENT, _AFLAG, _BOARD_MENTION, _KIND_ORDER, _MSKIP
 
@@ -25,18 +24,10 @@ def _links() -> bool:
     return _board_home.links_open() or _scope.opens_sessions(_board_home.viewer())
 
 
-class LookupMixin:
+class LookupMixin(SharedLookups):
     """Names and lookups: Board's methods, moved here unchanged (render.py)."""
     # ---------------- the model ----------------
-    def basis_due(self):
-        """Is today the weekday the head lists the waits that stand on a real-world date ([waiting] basis_weekday, Monday when unset; -1 every day)?"""
-        wd = _wt.basis_weekday()
-        return wd == -1 or self.now.weekday() == wd
 
-    def mover_name(self, who):
-        """A session mover as the Owner field names it (sess_of: a transcript id or a cse_ id → the session's name); an id that does not resolve stays as it is."""
-        try: return str((self.sess_of(who) or {}).get("name") or who)
-        except Exception: return str(who)
     def sess_of(self, owner, owner_name=""):
         """`_sess_row`, without the session's address for a viewer who may open no session (member_scope.opens_sessions)."""
         x = self._sess_row(owner, owner_name)
@@ -151,57 +142,12 @@ class LookupMixin:
         left = (d - self.now.date()).days
         cls = "due"   # one color for every due date (no traffic-light coloring)
         return badge(_t("item.due_today" if left == 0 else "item.due_overdue" if left < 0 else "item.due_in", n=abs(left), md=f"{_datewords.numeric_day(d, self.now)} {_t(f'date.wd.{d.weekday()}')}"), cls)
-    def _sess_obj(self, r): return self.sess_of(*self.mover_ref(r))
-    def mover_ref(self, r):
-        """The agent an item sits under on the board, as a (session ref, display name) pair: the session that moves it now (alive: its mover; waiting: the one who picks it up when the wait ends);
-        an item the owner moves sits under its `then` agent. ("", "") for none: the creator is no one's agent (it stays a History fact, "created by")."""
-        try:
-            mod = r.get("_mod") or _model.derive(r, self.now.timestamp())
-            if mod.state == _model.ALIVE:
-                who = mod.then if _members.is_member(mod.mover) else mod.mover
-            else:      # waiting: the one who picks it up when the wait ends; when the owner does, his `then`
-                who = (mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
-        except Exception: return ("", "")
-        if not who or _members.is_member(who): return ("", "")
-        return (who, "")
-    def mover_word(self): return "mover"
     def lab(self, r):
         """The agent label an item is drawn under ("machine/name"); the no-agent group's name for an open item that sits under none; "" for a closed item with no session
         (a closed item has no mover, so there is nothing to name: the store letter "g" it used to return drew as a stray letter on the Completed rows)."""
         x = self.sess_of(*self.mover_ref(r))
         if not x: return NO_AGENT if r.get("status") != "completed" else ""
         return f"{x.get('machine') or r['L']}/{x.get('name') or x.get('id')}"
-    def url(self, r):
-        x = self._sess_obj(r); return (x or {}).get("url") or None
-    def keeper_split(self, k, rs):
-        """The project's keeper — its page's `session:` — as (label, url), and the owners of its open items who are not the
-        keeper as {label: (url, [rows], short)} (the column shows the keeper, not every owner). A cloud or
-        Cowork keeper is named by its items' owner_name."""
-        sid = str((self.proj.get(k) or {}).get("session") or "")
-        x = self.sess_of(sid) if sid else None
-        st = (f"{x.get('machine') or '?'}/{x.get('name') or x.get('id')}", x.get("url") or "") if x else None
-        sname, smach = str((x or {}).get("name") or ""), str((x or {}).get("machine") or "")
-        others = {}                                    # label → (url, [rows], short): short = "-<suffix>" for an agent named <keeper>-<suffix>
-        for r in rs:                                   # on the keeper's machine (the naming convention makes the suffix enough);
-            o = self._sess_obj(r) or {}                # any other owner keeps its full label
-            if x and ((o.get("id") and o.get("id") == x.get("id")) or (o.get("name") and o.get("name") == x.get("name"))): continue
-            oname = str(o.get("name") or "")
-            short = oname[len(sname):] if sname and oname.startswith(sname + "-") and len(oname) > len(sname) + 1 and str(o.get("machine") or r["L"]) == smach else ""
-            others.setdefault(self.lab(r), (self.url(r), [], short))[1].append(r)
-        return st, others
-    def declared_agents(self, k):
-        """The agents a hub page lists in its `agents:` line → {name: what it is for} (the keeper writes it, the
-        board checks it against the open items and the live sessions)."""
-        a = (self.proj.get(k) or {}).get("agents")
-        return {str(n): str(m) for n, m in a.items()} if isinstance(a, dict) else {}
-    def agent_roles(self, k):
-        """The page's agents split by role → (front, back), each {name: one-line mandate}: front agents are the ones the owner
-        talks to; background agents run out of his sight. The registry's `agents` holds every agent and `back_agents` the
-        background ones (pages.py's reading of the page's nested `agents: background:` map); front = the
-        rest. (The transitional "background:" mandate prefix went once every page had moved.)"""
-        back = {str(n): str(m).strip() for n, m in ((self.proj.get(k) or {}).get("back_agents") or {}).items()}
-        front = {n: m.strip() for n, m in self.declared_agents(k).items() if n not in back}
-        return front, back
     def agent_live(self, name):
         """False when roles.json says sala lists no session of that name (its `live` flag is false) or lists it only as the old name of a renamed session (`renamed_to`: the agent is drawn under its new name);
         a name roles.json does not know, or a file written while sala could not be read, is shown."""
@@ -214,8 +160,6 @@ class LookupMixin:
         """A hub page splits its sessions into a keeper and agents: it lists them under `agents:` (background ones nested under `background:`)."""
         front, back = self.agent_roles(k)
         return bool(front or back)
-    def lines(self, k, rs):
-        return self._lines(k, rs)[1]
     def _lines(self, k, rs):
         """A project's lines on the index, each a session with the open items it owns (an agent is its own
         row with its items on it, instead of a hover): the keeper first, then the other owners by label.
@@ -287,26 +231,10 @@ class LookupMixin:
             cand = "/".join(parts[:n])
             if (self.proj.get(cand) or {}).get("board_row"): return cand
         return _hub_of(k, self.proj)
-    def proj_label(self, k):
-        """An item's project as the card says it: the scope and the row's name, then the sub-page's when the item sits below the row, with plain
-        slashes ("ops/hub/sharing/sub-page", "home/general")."""
-        row = self.row_of(k)
-        if row == k: return self.proj_title(k)
-        return f"{self.proj_title(row)}/{self.sub_title(k, row)}"
-    def sub_title(self, k, row):
-        """A sub-page's name below its row: an unnamed sub-page is named by its path below the row ("alpha-ops/notes",
-        not "alpha-ops/alpha-ops/notes"); a page on another project's row through `hub:`
-        keeps its own name. The card's project label and the project page's sub-page badge. No scope: the row's name in front of it has one."""
-        return (self.proj.get(k) or {}).get("name") or (k[len(row) + 1:] if k.startswith(row + "/") else self.proj_name(k))
     def proj_name(self, k):
         """The project's name without its scope: the page's `name:`, else the slug — never the long title."""
         info = self.proj.get(k) or {}
         return info.get("name") or (k.split("/", 1)[1] if "/" in k else k) or _t("item.no_project")
-    def proj_title(self, k):
-        """The name the board shows for a project: its scope, a slash and its name ("ops/general", "home/general", "work/General"; projects.scoped_name). Made here,
-        at display time, from the page key and the page's own lines: the `display-name:` line, the session names and the keys are never changed. An instance with
-        a single scope shows the plain name."""
-        return _prj.scoped_name(self.label_scope(k), self.proj_name(k))
     def label_scope(self, k):
         """The scope word in front of a project's name (projects.label_scope), read once per key for the draw; "" for no key, a key that is no page, or a single-scope instance."""
         if not k or k not in self.proj: return ""
@@ -322,21 +250,6 @@ class LookupMixin:
             except ValueError: ids = {}
             self.__dict__["_lscope_id"] = (ids, _prj.marks())
         return self.__dict__["_lscope_id"]
-    def proj_mirror(self, k):
-        return (self.proj.get(k) or {}).get("mirror") or ""
-    def proj_scope(self, k):
-        _SC_DEFAULT, _SC_ORG, _SC_TAG, _SC_PRE = self._sc
-        info = self.proj.get(k) or {}
-        if not k: return _SC_DEFAULT
-        org = str(info.get("org") or "").lower()
-        if org in _SC_ORG: return _SC_ORG[org]
-        tags = info.get("tags") or []
-        if isinstance(tags, str): tags = [tags]
-        for t in tags:
-            if str(t).lower() in _SC_TAG: return _SC_TAG[str(t).lower()]
-        for pre, sc in _SC_PRE.items():
-            if k.startswith(pre): return sc
-        return _SC_DEFAULT
     def stamp(self, t, cls="", quiet=False, label=""):
         """HTML: a time shown as its age (">21h ago" when it only marks the start of a silence), the full time in an instant CSS
         tooltip (a native title waits ~1 s); the page script keeps the age current. title="" stops a card's own title popping up.
@@ -394,9 +307,6 @@ class LookupMixin:
             groups.setdefault(kind, []).append(row)
         return [(kind, groups[kind], any(x[4] for x in groups[kind])) for kind in _KIND_ORDER if kind in groups]
 
-    def routing_counts(self, k):
-        """The row's last 24 hours from the routing log, over every page that rolls up to it."""
-        return _routing.counts(self.group.get(k) or [k], now=self.now.timestamp(), wait=60.0 * float(_cfg.get("pilot", "waiting_minutes") or 60))
     def watch(self, k):
         """The row's watch state (a green / yellow / red icon showing status health;
         mapping by the project's main agent), or None for the no-project row. → (state, the detail lines). Precedence bad > wait > ok > none:
