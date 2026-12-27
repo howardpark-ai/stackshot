@@ -53,7 +53,7 @@
 #                            A runner that does not show is one WARNING line (the unit, its state, what was seen of the heartbeat, and the systemctl and journalctl commands to run) and the deploy still exits 0, like a failed
 #                            republish: the server runs the new code and the deploy is done by then, and a nonzero exit would read to release.sh as "merged, not live" and pause its queue for a runner that is only slow to start.
 #                            The server's runner watchdog and `stackshot doctor` flag a runner that stays down. At "inline" (no unit restarted) there is no check and no wait.
-#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py, core/proc.py (all under stackshot/), or its unit
+#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py, core/datewords.py, core/proc.py (all under stackshot/), or its unit
 #   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, stackshot/core/proc.py, or its unit
 #   stackshot-frontdoor.service, stackshot-signin.service (docs/front-door.md): whatever restarts stackshot.service, or the unit's own template; and only a unit its
 #                            owner has turned on (installed, and enabled or running: installing one turns nothing on, and a failed unit that is not enabled is off, since `disable --now`
@@ -78,6 +78,7 @@
 # Code is restarted here, deliberately; stackshot-reload.path only reloads the config file (SIGHUP). It is still held
 # while the units are reinstalled, so a config change never reloads a service whose unit is being replaced.
 # After a server restart the board is published once more, so a change to the renderer is live at once and not at the next timer.
+# DEPLOY_RESULT_FILE (release.sh names it): the restarted units, and a failed board health check, are also written there (write_result), so the caller does not parse the lines printed here.
 # A failed fast-forward (local commits, a dirty tree) stops everything: this checkout is deployed to, never worked in.
 # The units are user units (systemctl --user, no sudo; the system scope was removed in an earlier change). A config that still names a
 # removed mode ([units] scope = "system", a legacy [client] value) stops config.py, and so this script, before anything changes.
@@ -286,9 +287,15 @@ move() {   # the checkout moves to NEW and the units are reinstalled; the reload
     python3 -m stackshot.version --write | sed 's/^/  version: /' || echo "  WARNING: the version file was not written; healthz and --version show no release version (the deploy goes on)" >&2   # the restarts below read it; a failure never stops the deploy
     ./install.sh units --force-host | sed 's/^/  /'      # deploy.sh runs on the server host only (the deploy lock and the restart below are of this box), so the server-host check of `units` has nothing to refuse here: a refusal after the merge would leave a half-done deploy
 }
+RESTARTED=()   # every unit restarted, in order: what the result file lists
+restarted() { RESTARTED+=("$1"); echo "  restarted $1"; }
+write_result() {   # the facts release.sh acts on, into the file DEPLOY_RESULT_FILE names: the restarted units, then the arguments (one fact each), then `complete`. Moved into place whole; a file that cannot be written never fails the deploy
+    [ -n "${DEPLOY_RESULT_FILE:-}" ] || return 0
+    { mkdir -p "$(dirname "$DEPLOY_RESULT_FILE")" && { [ ${#RESTARTED[@]} -eq 0 ] || printf 'restarted %s\n' "${RESTARTED[@]}"; [ $# -eq 0 ] || printf '%s\n' "$@"; echo complete; } > "$DEPLOY_RESULT_FILE.tmp" && mv "$DEPLOY_RESULT_FILE.tmp" "$DEPLOY_RESULT_FILE"; } 2>/dev/null || true
+}
 try_restart() {   # past a start limit a plain restart is refused, hence reset-failed first. A restart that fails is a WARNING line, never a failed deploy here (returns 1): the checks in verify say what does not answer
     systemctl --user reset-failed "$1" 2>/dev/null || true
-    if systemctl --user restart "$1"; then echo "  restarted $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; return 1; fi
+    if systemctl --user restart "$1"; then restarted "$1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; return 1; fi
 }
 beat_since=""   # set when the minute unit was restarted here: the moment, for the check of its heartbeat after the health check
 BOARDS_DONE=""   # the board units this deploy restarted, for the health check below
@@ -299,10 +306,10 @@ restart_all() {   # every unit in RESTARTS, in order. server, minute, hub and pu
         unit="${entry#* }"
         due "${entry% *}" "$unit" || continue
         case "${entry% *}" in
-            server) server_ctl restart "$unit"; echo "  restarted $unit" ;;
-            minute) beat_since="$(python3 -c 'import time; print(time.time())')"; systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit"; echo "  restarted $unit" ;;   # after the server (it waits for /healthz at its own start)
-            hub) if [ -f "$HOME/.config/systemd/user/$unit" ]; then systemctl --user restart "$unit"; echo "  restarted $unit"; fi ;;   # not installed: [anchor_hub] enabled is off
-            puller) systemctl --user restart "$unit"; echo "  restarted $unit" ;;
+            server) server_ctl restart "$unit"; restarted "$unit" ;;
+            minute) beat_since="$(python3 -c 'import time; print(time.time())')"; systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit"; restarted "$unit" ;;   # after the server (it waits for /healthz at its own start)
+            hub) if [ -f "$HOME/.config/systemd/user/$unit" ]; then systemctl --user restart "$unit"; restarted "$unit"; fi ;;   # not installed: [anchor_hub] enabled is off
+            puller) systemctl --user restart "$unit"; restarted "$unit" ;;
             board) if try_restart "$unit"; then BOARDS_DONE="$BOARDS_DONE $unit"; fi ;;
             bminute)   # after the board servers (a runner waits for its server's /healthz at its own start)
                 [ -n "$bmin_since" ] || bmin_since="$(python3 -c 'import time; print(time.time())')"
@@ -431,10 +438,11 @@ verify() {   # healthz, the republish and every check of what was restarted; end
                 else echo "  WARNING: the republish failed ($(echo "$out" | tail -1)); the deploy itself is done and the server publishes on its own at its next timer mark ([publish] every_minutes, 10 min by default)"; fi
             fi
             if [ -n "$beat_since" ]; then minute_check "$beat_since"; fi      # only when this deploy restarted the minute unit (so never at "inline": it is not installed there)
-            board_check || { echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
+            board_check || { write_result "failed board_health"; echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
             for u in $BMINUTES_DONE; do minute_check "$bmin_since" "$u" "$(minute_cfg "$u")"; done      # each per-board runner this deploy restarted: after its board's /healthz (a WARNING line when it shows no heartbeat, never a failed deploy)
             front_check || { echo "the front door check failed after the deploy (the lines above say which part)" >&2; exit 1; }
             board_wiring
+            write_result
             exit 0
         fi
         sleep 2

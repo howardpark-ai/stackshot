@@ -35,6 +35,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _store
+from stackshot.fleet import clients as _clients
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
@@ -284,8 +285,15 @@ def _own_roster(doc: dict) -> dict:
 _HELD_MACHINE = ("letter", "fleet", "online", "master", "master_session")      # what of a machine.json a held caller's box mirrors: which machine, and whether it is up
 
 
+_NO_HOST = "-"      # the `host` a member's box is answered: no hostname, and not empty (the puller takes an answer that names no host for a failed read)
+
+
 def _own_fleet(fleet: dict) -> dict:
-    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them."""
+    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them. For a member who is no admin
+    of the instance, a machine that is not the one asking is its letter alone."""
+    who = _scope.CALLER.get()
+    member = _scope.held_member(who)
+    mine_letter = ((_clients.load().get("machines") or {}).get(who.removeprefix(_scope.MACHINE)) or {}).get("letter") if member and who.startswith(_scope.MACHINE) else None
     out = {}
     for letter, v in fleet.items():
         rows = _sr._Index(v["sessions"] or {})
@@ -296,6 +304,8 @@ def _own_fleet(fleet: dict) -> dict:
         for field in ("master", "master_session"):
             if machine.get(field) and not _scope.own(machine[field]):
                 machine[field] = ""
+        if member and letter != mine_letter:
+            machine = {"letter": letter}
         out[letter] = {"machine": machine, "sessions": {sid: {**row, "url": ""} for sid, row in mine.items()}}
     return out
 
@@ -341,7 +351,8 @@ def _state_files() -> tuple[int, str, str]:
     state folder. `projects` is projects.json, `fleet` is {letter: {machine, sessions}} (clients/fleet/<letter>/machine.json and sessions.json, a letter only when both read), `versions` is
     site/versions.json and `advertised_commit` the text of clients/advertised-commit; one that is not there is null (or "" for the commit), never an empty stand-in. `host` is the server's
     own hostname: the puller writes nothing on the box that carries it. roles.json is `get roles`. Read only; the machine token the route checks is the gate. A held caller
-    gets this board's own projects and sessions alone, no `versions` (the instance's machine list, the admin's in the web panel too) and of a machine its name and whether it is online alone."""
+    gets this board's own projects and sessions alone and no `versions` (the instance's machine list, the admin's in the web panel too). A member who is no admin of the instance gets no hostname in `host`,
+    the name and online state of the asking machine alone, and of any other machine its letter."""
     broken = set(_fleet.sessions_unreadable())
     fleet = {L: {"machine": _fleet.read(L, "machine"), "sessions": _fleet.read(L, "sessions")} for L in _fleet.letters() if L not in broken}
     held = _held()
@@ -352,7 +363,7 @@ def _state_files() -> tuple[int, str, str]:
         sha = _cfg.state("clients", "advertised-commit").read_text(encoding="utf-8").strip()
     except OSError:
         sha = ""
-    out = {"host": socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    out = {"host": _NO_HOST if _scope.held_member(_scope.CALLER.get()) else socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "projects": _projects_record(), "fleet": {L: v for L, v in fleet.items() if v["machine"]},
            "versions": None if held else _json_file(_cfg.state("site", "versions.json")), "advertised_commit": sha}
     return 200, "application/json", json.dumps(out, ensure_ascii=False)

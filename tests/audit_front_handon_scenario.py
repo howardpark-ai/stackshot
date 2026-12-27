@@ -82,7 +82,7 @@ def _front_kit(T, U, now0, DESC, MIN):
     an open doing item on a mover (`put`), its reads, the folders of the pick-up's mark and the owner's prompt stamps, `wipe` and `at`.
     Returns (sent, outcome, fake_tell, put, rd, mt, marks_file, stamps_dir, wipe, at)."""
     import threading
-    from stackshot.service import handoff as handoff_svc, telling
+    from stackshot.service import handoff as handoff_svc
     from stackshot.fleet import sessions_registry as _fleet_sessions_registry
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
@@ -100,7 +100,7 @@ def _front_kit(T, U, now0, DESC, MIN):
         if result is not None: result.update(ok=outcome["ok"], why="" if outcome["ok"] else "the pane is gone")
         th = threading.Thread(target=lambda: None); th.start()
         return th
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     handoff_svc.handoff_pane = lambda who, idx=None: ""
 
     def put(i, mover="a-main", status="open", act=60, project="projects/alpha", log=None, nxt=None, **meta):
@@ -822,15 +822,14 @@ def part_pickup():
     tp(0); outcome["ok"] = True
     check("8 a failed delivery's backoff is the item's own: another item is not held back by it", tp(10) == [] and tp(30) == ["a1", "a2"] and set(marks()) == {"a1", "a2"})
     wipe(); put(1, act=120); put(2, mover="b-main", project="projects/beta", act=120, nxt="b-main: ship it"); outcome["ok"] = True
-    real_tell = telling.tell_woken
     def tell_one_fails(gid, owner, note, tag="wake", result=None):
-        th = real_tell(gid, owner, note, tag=tag, result=result)
+        th = fake_tell(gid, owner, note, tag=tag, result=result)
         if result is not None and owner == U["a-main"]: result.update(ok=False, why="the pane is gone")
         return th
-    telling.tell_woken = tell_one_fails
+    restore_tell = _env.notices(tell_one_fails)
     with _Err() as e8d:
         try: got8d = tp(0)
-        finally: telling.tell_woken = real_tell
+        finally: restore_tell()
     check("8 the ids returned and the 'told' line are for the lines that were delivered only: one of two failed, one id and one line", got8d == ["a2"] and e8d.text.count("told of its own step") == 1 and "a2 idle front agent b-main told" in e8d.text and "a1 front pick-up not delivered" in e8d.text, (got8d, e8d.text))
 
     wipe(); put(1, act=120)

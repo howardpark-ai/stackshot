@@ -51,28 +51,10 @@ TEXT = {"signIn": "Sign in to the board to use saved combinations.",
 CFG_VARS = {"bg": ["--bg"], "card": ["--card"], "line": ["--line"], "fg": ["--fg"], "mut": ["--mut"], "link": ["--orange-text"], "ibd": ["--ibd"]}
 # what is set besides: the input fill under a set background; what reads the text orange; the solid fill and its label (and the classes that re-point the fills); the small labels' three tokens together, once a label field or one it follows (the text orange, the page, cards) is set;
 # the disabled pair together, once either field or one it follows (the solid fill, its label, the page) is set
-ON_APPLY = """function(r,s,set,add,t){
-if(s.bg)set('--ifill',r.ifill);
-if(s.link){['--acc','--call','--t-you'].forEach(function(k){set(k,'var(--orange-text)')});set('--selbg','color-mix(in srgb,var(--orange-text) 8%,var(--card))');set('--t-you-bg','color-mix(in srgb,var(--orange-text) 12%,var(--card))')}
-if(s.link||s.solid||s.onsolid){add('ct-on');set('--orange-solid',s.solid?r.solid:'var(--orange)');set('--on-solid',(s.solid||s.onsolid)?r.onsolid:'var(--on-acc)');if(t.lighter(s,r))add('ct-wl')}
-if(s.labbg||s.labfg||s.labbd||s.link||s.bg||s.card){set('--lab-bg',r.labbg);set('--lab-fg',r.labfg);set('--lab-bd',r.labbd)}
-if(s.disbg||s.disfg||s.solid||s.onsolid||s.bg){set('--dis-bg',r.disbg);set('--dis-fg',r.disfg)}}"""
+ON_APPLY = (_Path(__file__).parent / "static" / "colortool-apply.js").read_text(encoding="utf-8")
 SOLID_RULES = (".b.main", ".adot", "#panel-drop", "ul.hist li.ev-answer")      # the solid orange fills of the shipped stylesheet, which the CSS below re-points (tests/color_trial_scenario.py checks each is still a fill there)
 
-CSS = """/* the solid fills read --orange-solid while an override is on (the label --on-solid); a lighter label hovers and presses toward black */
-html.ct-on .b.main,html.ct-on .adot,html.ct-on #panel-drop{--acc:var(--orange-solid);--on-acc:var(--on-solid)}
-html.ct-on ul.hist li.ev-answer::before{--call:var(--orange-solid)}
-html.ct-wl .b.main{--fg:#000}
-/* the small labels (the orange badges and the "Your move" tag) and the disabled buttons are drawn by the dark rules of the stylesheet (ui/render.py) from --lab-bg --lab-fg --lab-bd and --dis-bg --dis-fg: the tool only sets those five inline */
-/* the mount: the last thing in the side panel, outside the sections that move. While the tool has drawn its button (the dark theme) the panel is a flex column that gives up its own bottom padding, so that the mount, a band
-   with the button at its left, sits at the very bottom of a short panel and sticks there while a tall one scrolls; the gap before it keeps what the padding kept, the last section clear of the reload and Back to top buttons
-   (126px in all, while the panel is pinned) */
-#panel-colors-gap,#panel-colors{display:none}
-#panel:has(#panel-colors>.ct:not([hidden])){display:flex;flex-direction:column;padding-bottom:0}
-#panel:has(#panel-colors>.ct:not([hidden]))>*{flex:none}
-#panel:has(#panel-colors>.ct:not([hidden])) #panel-colors{display:block;position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
-#panel:has(#panel-colors>.ct:not([hidden])) #panel-colors-gap{display:block;height:0}
-@media(min-width:800px){body.panel-pin #panel:has(#panel-colors>.ct:not([hidden])) #panel-colors-gap{height:76px}}"""
+CSS = (_Path(__file__).parent / "static" / "colortool.css").read_text(encoding="utf-8")
 
 # the preview strip: the shipped classes, so the buttons and labels are the real ones
 # (the preview badge writes its classes as "rec badge", the same .badge.rec rule, so that tests counting the page's own class="badge rec" count only the real ones)

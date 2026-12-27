@@ -24,3 +24,7 @@ On the server box, `~/.config/stackshot/stackshot.toml` is the live instance. A 
 (`~/stackshot`, `PRODUCTION_CHECKOUT` in stackshot/web/server.py) without `$STACKSHOT_CONFIG` is refused before it reads the store; run it only
 with a temporary config (as the scenarios do). A start binds its port before anything else, so a second server on a port already
 held exits without touching the store.
+
+## Script notes
+
+The module notes of the agents' box and some maintenance tools are in [Script notes](script-notes.md).

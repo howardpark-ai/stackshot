@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it, or take in one moved here. Stdlib only.
+"""vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it (keeping the data disk), or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--signins DIR] [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--signins DIR] [--restore-from DIR] [--apply]
     vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--signins DIR] [--apply]
     vm/create.py remove  NAME [--moved] [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach.
---signins DIR is the folder `vm/keys.py issue --machine NAME` made on the board's host: it goes into the guest and is deleted here."""
-import argparse, contextlib, fcntl, http.client, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time, urllib.error, urllib.request
+--signins DIR is the folder `vm/keys.py issue --machine NAME` made on the board's host: it goes into the guest and is deleted here.
+vm/datadisk.py, beside this file, backs a data disk up and restores it."""
+import argparse, contextlib, fcntl, hashlib, http.client, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time, urllib.error, urllib.request, uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -27,6 +28,7 @@ LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one 
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
 VIRSH = ["virsh", "-c", "qemu:///system"]
+NAME = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]")      # a VM's
 MADE = "user.stackshot-vm.made"           # an attribute on each folder this command made: it deletes no other folder
 # never reachable from a guest, whatever the host routes: every range the standard library calls private (private-use, loopback,
 # link-local and the other special ones), so that this file names no network of anyone's, and the two it leaves out: shared address
@@ -233,7 +235,7 @@ def linked_subnets(host_bridge=""):
 # of them or puts one on a command line
 
 SIGNINS = "signins"                      # their folder in GUEST_DIR
-KEPT = ("client.url", "client.token")    # written in this order and removed in the reverse one: a token on file always has its address
+SIGNIN_FILES = ("client.url", "client.token")    # written in this order and removed in the reverse one: a token on file always has its address
 SERVER_WAIT = 20
 SHAPES = {"client.token": r"[A-Za-z0-9_-]{43}", "client.url": r"https?://[^\s@?#]+", "agent-keys": r"ssk_[A-Za-z0-9_-]{43}"}
 
@@ -272,7 +274,7 @@ def bundle_of(folder):
         if sorted(p.name for p in folder.iterdir()) != ["agent-keys", "client.token", "client.url"] \
                 or len(keys) != 2 or not all(re.fullmatch(r"\w[\w.-]*\.key", k) for k in keys):
             raise Refused(f"{folder} does not hold exactly client.token, client.url and two agent-keys/NAME.key")
-        found = {f: line_of(folder / f, SHAPES[f]) for f in KEPT}
+        found = {f: line_of(folder / f, SHAPES[f]) for f in SIGNIN_FILES}
         found |= {f"agent-keys/{k}": line_of(folder / "agent-keys" / k, SHAPES["agent-keys"]) for k in keys}
     except (Refused, OSError) as e:
         raise Refused(f"--signins: {e}") from None
@@ -493,13 +495,13 @@ def boot_rule(spec, folder):
 
 @dataclass
 class Step:
-    kind: str                 # ask | need | dir | write | run | end | stop | keys | keep | seed | delete | prune
+    kind: str                 # ask | need | dir | write | run | end | stop | keys | signins | keep | seed | delete | prune
     what: object              # a path, an argv, or for ask the questions
     content: str = ""
     mode: int = 0o644
     when: tuple = None        # a question: run only if it holds; end: what the command is to end
     may_fail: bool = False    # said, and gone on without: only for what leaves nothing behind
-    signins: dict = None      # keep, seed: the bundle's lines, which show() never prints
+    signins: dict = None      # signins, seed: the bundle's lines, which show() never prints
 
     def show(self):
         when = self.when and self.when[0].format(self.when[1])
@@ -514,9 +516,11 @@ class Step:
             return f"end    {' '.join(self.what)}   [if {when}; refuse unless that has ended]"
         if self.kind == "stop":
             return f"stop   {' '.join(self.what)}   [then wait up to {self.content} s for it to be off, else refuse]"
+        if self.kind == "keep":
+            return f"keep   {self.what}/data*.qcow2 -> {self.content}   [moved there with their checksums, never deleted]"
         head = {"dir": f"mkdir  {self.what} ({self.mode:o})", "write": f"write  {self.what} ({self.mode:o})",
                 "keys": f"keys   {self.what}: tls.crt, tls.key, relay.key (new, mode 600; kept if present)",
-                "keep": f"write  {self.what}: {', '.join(KEPT)} (600), from --signins" if self.signins else f"delete {self.what}: {', '.join(KEPT)}",
+                "signins": f"write  {self.what}: {', '.join(SIGNIN_FILES)} (600), from --signins" if self.signins else f"delete {self.what}: {', '.join(SIGNIN_FILES)}",
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
                 "prune": f"delete {self.what}   [if empty and made by this command]"}[self.kind]
         return "\n".join([head, *("    | " + line for line in self.content.splitlines())])
@@ -600,8 +604,8 @@ def run_step(step, spec):
                  "-keyout", path / "tls.key", "-out", path / "tls.crt"], capture_output=True)
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
-    elif step.kind == "keep":
-        for f in KEPT if step.signins else reversed(KEPT):
+    elif step.kind == "signins":
+        for f in SIGNIN_FILES if step.signins else reversed(SIGNIN_FILES):
             if step.signins:
                 write(path / f, step.signins[f] + "\n", 0o600)
             else:
@@ -610,6 +614,8 @@ def run_step(step, spec):
     elif step.kind == "seed":
         read = lambda f: (path / f).read_text()
         write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key"), step.signins), 0o600)
+    elif step.kind == "keep":
+        keep_disks(path, Path(step.content), spec)
     elif step.kind == "delete":
         if path.is_dir():
             remove_folder(path)
@@ -625,7 +631,7 @@ def remove_folder(folder):
     """a VM's record goes after everything else in its folder: a removal that is cut short can be run again"""
     record = folder / "vm.json"
     if record.is_file():
-        for entry in sorted(folder.iterdir(), key=lambda e: e.name != "client.token"):      # the token first (KEPT)
+        for entry in sorted(folder.iterdir(), key=lambda e: e.name != "client.token"):      # the token first (SIGNIN_FILES)
             if entry == record:
                 continue
             if entry.is_dir() and not entry.is_symlink():
@@ -664,6 +670,99 @@ def write(path, content, mode):
         new.unlink(missing_ok=True)
         raise
     sync_folder(path.parent)
+
+
+# ---- copies of the data disk -------------------------------------------------------------------------------------
+# A copy is a folder: the data disk, and manifest.json, which says whose it is and holds its checksum. vm/datadisk.py makes one without
+# the credential files; `remove` makes one of the data disks it takes out of a VM's folder
+
+DISK_ID = "data.id"      # in a VM's folder: the UUID of the filesystem on its data disk, by which a copy is known to be of this VM's
+KEPT = ".kept"           # in the state folder: the data disks `remove` kept. No VM's name starts with a dot
+DATA_DISKS = re.compile(r"data(-before-restore-[0-9]+)?\.qcow2")      # the one the guest is given, and those a restore set aside
+
+
+def disk_id_of(folder):
+    try:
+        return str(uuid.UUID((folder / DISK_ID).read_text().strip()))
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        raise Refused(f"{folder / DISK_ID} does not hold a filesystem's UUID") from None
+
+
+def checksum(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_manifest(folder, spec, disk_id, credentials, left_out=()):
+    """last into the folder: one without it is no copy"""
+    files = {p.name: {"size": p.stat().st_size, "sha256": checksum(p)} for p in sorted(folder.iterdir()) if DATA_DISKS.fullmatch(p.name)}
+    write(folder / "manifest.json", json.dumps({"format": 1, "name": spec.name, "account": spec.account, "data_disk": spec.data_disk, "disk_id": disk_id,
+                                                 "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "credentials": credentials,
+                                                 "left_out": list(left_out), "files": files}, indent=1) + "\n", 0o600)
+
+
+def checked_copy(folder, name=None, account=None):
+    """the manifest of the copy in `folder`, if all in it is what was written there and, where asked, it is of that VM and that account"""
+    def no(why):
+        return Refused(f"{folder} is not a checked copy of a data disk: {why}")
+
+    manifest = folder / "manifest.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        raise no("it has no manifest.json")
+    try:
+        said = json.loads(manifest.read_text())
+        of, user, size = said["name"], said["account"], said["data_disk"]
+        said["disk_id"] = said["disk_id"] and str(uuid.UUID(said["disk_id"]))
+        files = {n: (f["size"], f["sha256"]) for n, f in said["files"].items()}
+        known = (said["format"] == 1 and isinstance(of, str) and isinstance(user, str) and type(size) is int and size > 0
+                 and bool(files) and all(DATA_DISKS.fullmatch(n) for n in files))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        known = False
+    if not known:
+        raise no("its manifest.json is not one this command wrote")
+    if name and of != name:
+        raise no(f"it is a copy of the VM {of!r}, not of {name!r}")
+    if account and user != account:
+        raise no(f"it holds the account {user!r}, not {account!r}")
+    if {p.name for p in folder.iterdir()} != {*files, "manifest.json"}:
+        raise no("it does not hold what its manifest lists, and that alone")
+    for n, (size, digest) in files.items():
+        disk = folder / n
+        if disk.is_symlink() or not disk.is_file() or disk.stat().st_size != size or checksum(disk) != digest:
+            raise no(f"{n} is not the file that was copied: changed, cut short or not a plain file")
+        stands_alone(disk, "qcow2")
+    return said
+
+
+def kept_folder(host, name):
+    """where `remove` keeps this VM's data disks: a folder that is not there yet"""
+    there, n = host.state / KEPT / name, 1
+    while os.path.lexists(there):
+        n += 1
+        there = host.state / KEPT / f"{name}.{n}"
+    return there
+
+
+def keep_disks(folder, to, spec):
+    """every data disk of a VM that is being removed moves into `to`: renamed, so that it is the same file, whole"""
+    disks = [p for p in sorted(folder.glob("*.qcow2")) if DATA_DISKS.fullmatch(p.name)]
+    if not disks:
+        return
+    disk_id = disk_id_of(folder)
+    to.parent.mkdir(mode=0o700, exist_ok=True)
+    to.mkdir(mode=0o700)
+    for disk in disks:
+        os.rename(disk, to / disk.name)
+        (to / disk.name).chmod(0o600)
+    for changed in (to, to.parent, folder):
+        sync_folder(changed)
+    write_manifest(to, spec, disk_id, "kept")
+    say(f"kept: the data disk is in {to}; delete that folder by hand when nothing in it is wanted", to=sys.stdout)
 
 
 # ---- the plans ---------------------------------------------------------------------------------------------------
@@ -711,16 +810,29 @@ def data_disk_steps(spec, directory):
     ]
 
 
-def create_plan(host, spec, image, linked, signins=None):
+def restored_disk_steps(directory, copy, manifest):
+    """the data disk from a checked copy, in place of a blank one. The copy stays as it is"""
+    source, disk = copy / "data.qcow2", directory / "data.qcow2"
+    steps = [
+        Step("run", ["qemu-img", "convert", "-f", "qcow2", "-O", "qcow2", source, disk]),
+        Step("run", ["qemu-img", "compare", source, disk]),
+        private(disk),
+    ]
+    if manifest["disk_id"]:
+        steps.append(Step("write", directory / DISK_ID, manifest["disk_id"] + "\n", 0o600))
+    return steps
+
+
+def create_plan(host, spec, image, linked, signins=None, restored=None):
     d = host.vm(spec.name)
     return [
         Step("dir", host.state, mode=0o755),                        # set outright: a root shell's umask could shut the hypervisor out
         Step("dir", d, mode=0o711),                                  # the hypervisor's user walks through it, and lists nothing
         Step("write", host.record(spec.name), json.dumps(asdict(spec), indent=1) + "\n", 0o600),
         Step("keys", d),
-        *([Step("keep", d, signins=signins)] if signins else []),
+        *([Step("signins", d, signins=signins)] if signins else []),
         *disk_steps(spec, d, image, signins),
-        *data_disk_steps(spec, d),
+        *(restored_disk_steps(d, *restored) if restored else data_disk_steps(spec, d)),
         *host_plan(host, spec, linked),
     ]
 
@@ -770,7 +882,7 @@ def rebuild_plan(host, spec, image, wait, signins=None, held=False):
         *ruled(spec),                                                # before the guest is touched, and again at the start, which may be long after
         Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
         # before the seed holds them: from then on a remove asks about these
-        *([Step("keep", host.vm(spec.name), signins=signins)] if signins or held else []),
+        *([Step("signins", host.vm(spec.name), signins=signins)] if signins or held else []),
         *disk_steps(spec, host.vm(spec.name), image, signins),       # the data disk is in none of these
         private(host.vm(spec.name) / "data.qcow2"),
         *ruled(spec),
@@ -778,9 +890,10 @@ def rebuild_plan(host, spec, image, wait, signins=None, held=False):
     ]
 
 
-def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl")):
+def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl"), keep=False):
     """The guest ends first, then its network, then the rules. `reached`: the commands a failed create or adopt had started. What it never
-    had made (the guest by virt-install, the network by virsh, the unit by systemctl) its undo neither asks about nor touches"""
+    had made (the guest by virt-install, the network by virsh, the unit by systemctl) its undo neither asks about nor touches. `keep`: the
+    data disks move aside before the folder goes. An undo does not ask for it: the disk it deletes is the one its own create has just made"""
     running, defined = ("the VM {} is running", spec.name), ("the VM {} is defined", spec.name)
     up, network, on = ("the network {} is up", spec.network), ("the network {} is defined", spec.network), ("the unit {} is on", spec.unit)
     guest, systemd = [], "systemctl" in reached
@@ -801,6 +914,7 @@ def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl")):
         steps += [Step("run", ["systemctl", "daemon-reload"], may_fail=True)]     # the unit is off and its file gone; systemd forgets it at its next reload
     return steps + [
         Step("delete", host.logs / f"{spec.name}.log"),
+        *([Step("keep", host.vm(spec.name), str(kept_folder(host, spec.name)))] if keep else []),
         Step("delete", host.vm(spec.name)),                          # disks, keys and the record, last
         Step("prune", host.state),
     ]
@@ -888,10 +1002,11 @@ def new_spec(host, a):
     return spec, linked
 
 
-def stands_alone(disk, kind):
-    """a disk that came from elsewhere is the kind create makes, and names no other file: the guest would be given that file of this host's"""
+def stands_alone(disk, kind, held=False):
+    """a disk that came from elsewhere is the kind create makes, and names no other file: the guest would be given that file of this host's.
+    `held`: a running guest has the file open, and qemu-img refuses to look at it without -U"""
     asked = ["-f", kind] if kind == "qcow2" else []        # the seed is probed, as virt-install probes it
-    said = ask(["qemu-img", "info", *asked, "--output=json", str(disk)])
+    said = ask(["qemu-img", "info", *(["-U"] if held else []), *asked, "--output=json", str(disk)])
     try:
         info = json.loads(said)
         other = "backing-filename" in info or "data-file" in info.get("format-specific", {}).get("data", {})
@@ -971,6 +1086,7 @@ def parser():
     c.add_argument("--index", type=int, help="which private subnet, 1 to 254 (default: the first free)")
     c.add_argument("--port", type=int, help=f"the host port forwarded to the guest's listener (default {FORWARD_BASE} + index)")
     c.add_argument("--dns", action="append", help="a public resolver for the guest (repeatable)")
+    c.add_argument("--restore-from", metavar="DIR", help="start the data disk from a checked copy of this VM's (vm/datadisk.py, or what remove kept), not blank")
     return p
 
 
@@ -990,7 +1106,7 @@ def undo(verb, host, spec, reached):
 def main(argv=None):
     a = parser().parse_args(argv)
     try:
-        if not re.fullmatch(r"[a-z][a-z0-9-]{0,30}[a-z0-9]", a.name):
+        if not NAME.fullmatch(a.name):
             raise Refused("a name is 2 to 32 of a-z, 0-9 and '-', starting with a letter")
         host = Host(a.host_root)
         check_host(host)
@@ -1021,7 +1137,14 @@ def command(host, a):
     needs, notes = [], []            # needs: (what the plan says, the check), all passed before anything is changed
     if a.verb == "create":
         spec, linked = new_spec(host, a)
-        steps = create_plan(host, spec, image_of(a), linked, signins)
+        restored = None
+        if a.restore_from:
+            copy = Path(a.restore_from).resolve()
+            restored = copy, checked_copy(copy, spec.name, spec.account)
+            if "data.qcow2" not in restored[1]["files"]:
+                raise Refused(f"{copy} holds no data.qcow2")
+            spec.data_disk = restored[1]["data_disk"]
+        steps = create_plan(host, spec, image_of(a), linked, signins, restored)
         tools += ["virt-install", "openssl", "nft", "mkfs.ext4"]
     elif a.verb == "rebuild":
         spec = load(host, a.name)
@@ -1030,18 +1153,19 @@ def command(host, a):
         old = kept_token(host.vm(a.name))
         if old and old != (signins or {}).get("client.token"):      # the same token: a rebuild that was cut short, run again
             needs.append((f"the server to refuse the sign-ins {a.name} holds now", lambda: signins_ended(a.name, host.vm(a.name), old)))
-        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=any(os.path.lexists(host.vm(a.name) / f) for f in KEPT))
+        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=any(os.path.lexists(host.vm(a.name) / f) for f in SIGNIN_FILES))
     elif a.verb == "adopt":
         spec, linked = moved_spec(host, a.name)
         d = host.vm(spec.name)
         # as create makes them, whatever the copy made of their owners and modes
         steps = [Step("run", ["chown", "-hR", "root:root", d]), Step("run", ["chmod", "711", d]),
-                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data", *KEPT) if (d / f).is_file())),
+                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data", DISK_ID, *SIGNIN_FILES) if (d / f).is_file()),
+                         *sorted(d.glob("data-before-restore-*.qcow2"))),
                  *host_plan(host, spec, linked)]
         tools += ["virt-install", "nft", "chown"]
     else:
         spec = load(host, a.name)
-        steps = remove_plan(host, spec)
+        steps = remove_plan(host, spec, keep=True)
         if a.moved:
             notes.append(f"the sign-ins of {a.name} stay live, for the copy that was moved")
         elif old := kept_token(host.vm(a.name)):
@@ -1050,7 +1174,7 @@ def command(host, a):
         needs.append((f"the server to take --signins as the machine {a.name}'s, held to one member's own", lambda: takes_signins(a.name, signins)))
     print(f"plan: {a.verb} {a.name} (guest {spec.guest}, host port {spec.forward_port}, server {spec.server}:{spec.port})")
     if a.verb == "remove":
-        print("this deletes both disks, the data disk included")
+        print("this deletes the system disk and the keys; the data disk is kept")
     for line in notes:
         print(line)
     for what, _ in needs:

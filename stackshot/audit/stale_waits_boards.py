@@ -60,7 +60,8 @@ def run(runner: Callable[[Any], tuple[int | None, str]] | None = None, boards: l
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     dry = "--dry-run" in argv
     if set(argv) - {"--dry-run"}:
         print("usage: python -m stackshot.audit.stale_waits_boards [--dry-run]", file=sys.stderr)
@@ -87,4 +88,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
