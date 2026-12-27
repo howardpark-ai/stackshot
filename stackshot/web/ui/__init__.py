@@ -25,3 +25,8 @@ def under(path: str) -> str:
 def asset(name: str) -> str:
     """The text of ui/static/<name>, a page's script or stylesheet. Read once, at the import of the module that names it (units/restart-map.toml restarts the server for a change)."""
     return (Path(__file__).parent / "static" / name).read_text(encoding="utf-8")
+
+
+def joined_asset(name: str) -> str:
+    """asset(name) with its line breaks taken out, for a text a page carries as one line. The file's lines only make it readable, so it takes no `//` comment."""
+    return asset(name).replace("\n", "")
