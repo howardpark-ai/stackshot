@@ -274,9 +274,9 @@ injected clock, snapshot and sender; no network, no message really sent.
     check("5 …the same on the next tick (nothing is marked, so setting the key later tells)", o is None and got == [] and not MARKER.exists())
     _cfg.CFG["audit"]["stale_feed_project"] = PROJECT; feed(now0 + 20 * MIN, None)
     check("5 …and with the key set the outage is told", len(got) == 1 and asked == [PROJECT] and MARKER.exists(), (got, asked))
-    reset(); real_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+    reset(); _ro._reload_for_test(True)
     try: o = feed(now0, None)
-    finally: _ro.is_read_only = real_ro
+    finally: _ro._reload_for_test(False)
     check("5 a read-only copy sends nothing and writes nothing", o is None and got == [] and not MARKER.exists() and asked == [])
     reset()
     def boom_snapshot(): raise OSError("disk gone")

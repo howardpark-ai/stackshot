@@ -14,7 +14,6 @@ from typing import Any
 from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
 from stackshot.core import store as _cstore
-from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
@@ -24,6 +23,7 @@ from stackshot.notify import foryou_rows as _rows
 from stackshot.service import foryou as _fy
 from stackshot.service import foryou_slack as _fyslack
 from stackshot.service import item_read as _item_read
+from stackshot.service import items as _items
 from stackshot.service import landed as _ld
 from stackshot.service.foryou_hooks import hooks as _hooks
 from stackshot.service.foryou_slack import _foryou_slack
@@ -158,9 +158,11 @@ def _foryou_tick(now: float | None = None) -> list[str]:
     _FORYOU_LAST[0] = now
     made: list[str] = []
     sc = _anc.scope_ctx()
-    for gid, _p in _item_files():
+    for gid, _p, kept in _items.open_items():
         try:
-            it = _load(gid)
+            if _rows.due_state(kept, now) is None:
+                continue
+            it = _load(gid)                     # a row and a post follow: from the file as it is now, not from the kept copy
             due = _rows.due_state(it, now)
             if due is None:
                 continue
