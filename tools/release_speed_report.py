@@ -150,7 +150,7 @@ def read_segments(path: str, slug: str | None, notes: list[str]) -> list[dict]:
         i = bisect.bisect_right([s["start"] for s in segs], ts + near) - 1
         if i >= 0:
             told[i] += [(ts, k, a) for k, a in kinds]
-    for s, new in zip(segs, told):                # an event stands in place of the log line beside it; a line with no event beside it stays
+    for s, new in zip(segs, told, strict=True):   # an event stands in place of the log line beside it; a line with no event beside it stays
         lost = [x for x in s["events"] if not any(x[1] == k and abs(x[0] - t) <= near for t, k, _ in new)]
         s["events"] = sorted(new + lost, key=lambda x: x[0])
     return [s for s in segs if slug is None or s["slug"] is None or s["slug"] == slug]
