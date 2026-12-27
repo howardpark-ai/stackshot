@@ -1256,7 +1256,7 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         on = r.get("status") == "online"
         x: dict[str, Any] = {"name": str(r.get("name") or ""), "repo": col, "box": _box_of(r), "state": ("running" if r.get("busy") else "idle") if on else "offline",
                              "job": None, "kind": "", "reason": "", "disabled": False, "stopping": False}
-        if routed and x["box"] not in routed and x["state"] != "running":      # taken out of the router: none of the machine's runners carries a role label, while other machines' do
+        if routed and x["box"] not in routed | {"other"} and x["state"] != "running":      # taken out of the router: none of the machine's runners carries a role label, while other machines' do ("other" is no machine)
             if not on:
                 continue                                    # gone for good: not on the page
             x["retired"] = True

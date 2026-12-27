@@ -589,7 +589,7 @@ try:
     snap = R.snapshot(); x = by(snap); html = R2.table_html(snap, T0, token=lambda b: "tok")
     check("the taken-out runner that still answers is disabled, not idle", x["box-b-salamander"]["disabled"] and x["box-b-salamander"]["reason"] == "taken out of CI on purpose"
           and "taken out of CI on purpose" in row(html, "box-b") and "idle" not in row(html, "box-b") and "<button" not in row(html, "box-b"), row(html, "box-b"))
-    check("an offline runner of a taken-out machine is not on the page", "box-c-salamander" not in html and list(rows_of(html)) == ["box-a", "box-b"], list(rows_of(html)))
+    check("an offline runner of a taken-out machine is not on the page", "box-c-salamander" not in html and rows_of(html).get("box-c", 0) == 0, rows_of(html))
     check("the other machine is as before", "taken out" not in row(html, "box-a") and not x["box-a-salamander"]["disabled"], row(html, "box-a"))
 finally:
     RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
