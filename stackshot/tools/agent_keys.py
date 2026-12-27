@@ -13,7 +13,7 @@ and it reaches no personal brain. A mark is changed only by issuing again.
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
 members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays on the key until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
-board to that member's own sessions (service/member_scope.py, which holds no admin of the instance); `vm/keys.py` records the member on the keys of a member's VM, so those are marked keys too. The front door checks
+board to that member's own sessions (service/member_scope.py, which holds no admin of the instance); `vm/keys.py` records the member on the keys of a member's VM, so those are marked keys too. A new key for one of them stays tied to the VM's token: ending the token ends it, and after that none is issued until `revoke`. The front door checks
 the members file again at each call, so taking the member off the brain ends the key's reach into it at once. It also wants MEMBER on this board, joined (where the board invited them) and the key newer than any removal; this tool
 does not check those, so a key may be marked before MEMBER joins and reaches the brain only from then on. The agent gets the brain's read and page-write tools only: no delete, secret, settings or admin tool.
 
