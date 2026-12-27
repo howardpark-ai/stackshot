@@ -941,8 +941,8 @@ with TestClient(app) as c:
     # the favicon: committed as icons/favicon.svg (the mark's own bytes), served from the checkout like the PNG icons, never from <state>/site
     import base64; from stackshot.web.routes import board_pages as _bpg
     fav = pathlib.Path(STACK, "icons", "favicon.svg"); fv = _hv(fav)
-    _m = re.search(r'^_ICON = "data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"', pathlib.Path(STACK, "stackshot/web/app.py").read_text(encoding="utf-8"), re.M)
-    mark = base64.b64decode(_m.group(1)) if _m else b""
+    from stackshot.web import app as _app
+    mark = base64.b64decode(_app._ICON.partition("base64,")[2])
     check("icons/favicon.svg is exactly the mark (web/app.py _ICON, decoded), byte for byte", bool(mark) and fav.read_bytes() == mark, (len(mark), fav.stat().st_size))
     check("…and <state>/site is empty, so what follows is served from the checkout alone", sorted(x.name for x in (T / "state/site").iterdir()) == [], sorted(x.name for x in (T / "state/site").iterdir()))
     r, rv = c.get("/favicon.svg", follow_redirects=False), c.get(f"/favicon.svg?v={fv}", follow_redirects=False)

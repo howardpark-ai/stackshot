@@ -128,9 +128,11 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
   1. no map, a map of another format, a commit that does not resolve           → all (and one line says the pick is wider than CI's, which has a map)
   2. F is the harness: .github/, tests/run-suite, pyproject.toml, uv.lock, tests/suitemap.py → all;
      F is a link of the DATA table (tests/example_base.toml) → all
-  3. F = tests/<suite>_scenario.py                                              → that suite
+  3. F = tests/<suite>_scenario.py                                              → that suite, and on by rules 5 and 6: other suites read it
+     too (a scan of tests/ such as `suitemap`), so its own suite alone let a change to it reach main past their checks. An added one also reaches the
+     suites that read more than half of the suite files (a scan of *_scenario.py alone reads not every .py file of tests/)
   4. F ends in .lock (a script's lock: the lock step checks every one)          → none;
-     F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map) → none
+     F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map): no suite runs it, and it goes on by rules 5 and 6
   5. F is a new path (added, or a rename's new side) in a directory no measured suite lists, or the map has no strace →
      all: a new path is read by code that names it (its own change selects) or that lists the directory; one no suite
      lists may still be looked up by a name nobody tried before (the import machinery lists the sys.path directories, the
@@ -141,9 +143,8 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      module the suites import, which it could shadow → all); a new .py file (added, or a rename's new side) also reaches the
      suites that read as text every .py file the directory held at the map's commit, or every one it held when their reads
      were traced: such a suite globs the directory (a scenario that parses every module of service/), so it reads the new file
-     too, and no earlier measurement could have named it. The second half is for `measure --prev`, which keeps the reads of a
-     suite the change does not reach: a new suite or *_check.py reaches no reader (rules 3 and 4), so the kept reads lack it
-     while the map's commit holds it. The map keeps that verdict beside the reads, per suite, as `globs`: the folders whose
+     too, and no earlier measurement could have named it. The second half is for a map that
+     `measure --prev` made, keeping the reads of a suite past a change that did not reach it: they can lack a file the map's commit holds. The map keeps that verdict beside the reads, per suite, as `globs`: the folders whose
      every .py file the traced run read, and "*" when that is each folder that held one (a map without the key is judged by
      the map's commit alone). The directory listing is no signal for this: the import machinery lists a package directory for
      every suite that imports from it (216 of 262 suites listed stackshot/service), so the whole-file reads are the signal.
@@ -4049,17 +4050,15 @@ def selection(m, a, b, pathspec=(), skip_b=False):
             sel |= hit & now
             continue
         ms = SUITE_RE.match(f)
-        if ms:
+        if ms:   # no `continue` here or for a manual check: the suites that scan tests/ read these files too (rules 3 and 4)
             if ms.group(1) in now:
                 sel.add(ms.group(1))
             why.append((f, "the suite itself"))
-            continue
         if f.endswith(".lock"):
             why.append((f, "a script's lock: the lock step checks it"))
             continue
         if re.match(r"tests/\w+_check\.py$", f):
             why.append((f, "a manual check, not a CI suite"))
-            continue
         added = new if st[0] == "A" or (st[0] == "R" and new != old) else None
         if added:
             # a new path is read only by code that names it (whose own change selects) or lists its directory (the listers,
@@ -4072,6 +4071,10 @@ def selection(m, a, b, pathspec=(), skip_b=False):
         hit = set()
         if f.endswith(".py"):
             hit |= {s for s, e in S.items() if any(p in e.get("whole", ()) for p in (old, new) if p)}
+            if added and SUITE_RE.match(added):
+                # an added suite file: a suite that read most suite files of tests/ scans them, though it read not every .py file there
+                scen = {p for p in (git("ls-tree", "--name-only", a, "tests/") or "").split("\n") if SUITE_RE.match(p)}
+                hit |= {s for s, e in S.items() if len(scen & set(e.get("whole", ()))) * 2 > len(scen)}
             if added:
                 # a suite that read as text every .py file of the directory (a glob over it) reads the new one too; the files are those of the
                 # map's commit (not those of its subfolders), or those of the commit the suite's reads were traced at (its `globs`: reads that
