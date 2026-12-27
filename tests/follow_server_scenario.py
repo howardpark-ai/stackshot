@@ -14,15 +14,11 @@ the move before any reset; the card (ui.render.machine_alerts) clears itself whe
     tests/run-suite follow_server        → exit 0 / 1"""
 import contextlib, io, json, os, re, socket, subprocess, sys, pathlib, logging, shutil
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="follow-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+_env.write(tmp, toml, rulebook=False)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 for d in ("state", "secrets"): (T / d).mkdir(parents=True)
 (T / "names.tsv").write_text(f"# hostname\tfleet\tletter\n{socket.gethostname()}\ttestbox\ta\n")

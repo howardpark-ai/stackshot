@@ -1,47 +1,10 @@
 """agentbox.py: reaching the box the agents run on, over ssh, when the server runs on another one.
 
-By default the server and the agents' sessions share a box, and everything the server asks of the agents' side (the fleet tool's session list, the model calls, the CLI's
-registry of live panes, the fleet tool's stores, the prompt stamps, the transcripts) is a local command or a local file. With `[agents_box] ssh = "<host>"` the server runs on
-another box and this module is the one place that reaches the agents' side: no setting (the default) and every function here does what the caller did before, so nothing changes on
-a single box.
+How it works: docs/script-notes.md, "core/agentbox.py".
 
-Two ways in, both over non-interactive ssh (BatchMode, a connect timeout, no pty, every argument shell-quoted, anything with user text on standard input: the box's own script gets its request on standard input too, so a quoted word or a message id never shows in the remote command line), and a failure is a
-`BoxError` with a plain reason and a line in the log, never a hang (every call has a time limit and a failed host is not tried again for `retry_seconds`):
-
-  Commands   `argv(cmd)` is the argv to start instead of `cmd` (cmd itself when the setting is off): hand it to `subprocess.Popen` as before. `run(cmd, input=, timeout=)` is
-             `subprocess.run` over it (one shared ssh connection, at most `max_parallel` calls at once) and raises `BoxError` when the box does not answer (ssh's own exit 255, a timeout, no ssh program).
-  Files      `mirror_dir(path, patterns)` / `mirror_file(path, *beside)` copy the agents' files that match to a local mirror (one ssh call for all of them, repeated at most every
-             `cache_seconds`) and return the path to read: the code that read the directory reads the mirror and is otherwise unchanged. When the box stops answering the last copy
-             is served; a copy of what reads as unknown when absent (pane liveness, prompt stamps) is dropped after `stale_seconds`, so the caller reads a missing file as before, while
-             a copy that must not vanish (`keep`: the session registry and links, the lane-names file) stays served, flagged stale, and `require_copy` is the test of a reader that must refuse
-             when that copy is absent or older than `registry_max_age`. `pid_key` drops, on the agents' box, the rows whose process is gone (the registry of live panes). A path under
-             the server's home is read under the agents' box's home (`~` means the agents' box there).
-  Transcripts `glob(pattern)` and `grep_lines(file, ...)`: a transcript is too big to mirror, so a lookup lists the files on the box and a read brings back only the lines
-             that can matter (the caller's own checks run on them unchanged).
-
-Never under the item lock. A thread that holds the item lock (`xlock.holds("item")`: a write of an item) never makes an ssh call: a slow or silent box would stall every write of every item for the length of the call. `down()` is true for it (callers that
-take a fallback when the box is down take it), a copy of files is served as held and never started, and a lookup of transcripts (`glob`, `grep_lines`) is answered only from the write's own lookaside: the write, before it takes the lock, runs the lookups inside
-`lookaside()` (the `said` gate's `said_preread`), which keeps each answer for the write; a lookup the lookaside does not hold is a `BoxError` ("not looked up before the write"), never an ssh call.
-
-Adding a site is one line: `agentbox.mirror_dir(path, ("*.json",))` where a directory was read, `agentbox.argv(cmd)` where a command was started.
-
-Inside a pass (core/passmemo.py: a read of every open item) a copy is made at most once per folder, and inside a round of the minute set (every tick of it) at most once per folder as well, with
-`round_seconds` as the most the round spends on copies (past it a folder with a good copy is served as held): the second look reads what the first made, even when `cache_seconds` have gone by
-meanwhile (many items or many ticks, each look costing a handshake, would otherwise pay it again and again and hold the runner's one thread for minutes).
-
-The box is the instance owner's machine. A board of the instance whose members do not include him (`members.shares_member` with the instance config: a member's board; a board he shares with
-others is not one) is `withheld` from it, and this module is where that holds, for every caller: nothing is started (`argv` and `run` raise `BoxError`), a copied path reads as an empty folder,
-a lookup of transcripts finds none, and `down()` is true. Never the fallback to this machine: `host()` stays set, so no caller reads the server's own files instead.
-An `ssh` entry of [released.repos] does not come through here (it is plain ssh): service/released_live.py `where` refuses it on a withheld board.
-Nor do the server's own panes and the CLI's sign-in there: fleet/push.py (message delivery) and core/cloud.py (a cloud session's title) each ask `withheld()` themselves.
-Nor do the server's own transcripts (model/said.py find_transcript) or the owner's sessions manager and its sign-in door ([sessions_proxy], [sala_app]): the relay, the
-app's cookie check (web/sala_owner.py) and the sessions page (web/routes/sessions_proxy.py) ask it too.
-
-One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 255, a timeout) every other read and lookup is answered from what is held, at once, until
-`retry_seconds` are over, and then one call (the probe) goes through for all of them.
-
-The setting belongs to the server's configuration. The agents' box itself ignores it when it names this machine (a configuration shared by both boxes: the machine's own name or
-short name, or a loopback address), and the puller sets `LOCAL_ONLY` so that a process that runs on the agents' box never reaches for itself. Standard library, config.py, lines.py, members.py (imported at call time), passmemo.py and xlock.py only."""
+With no `[agents_box] ssh` setting every function here does what a single box does. Never under the item lock: a thread that holds it makes no ssh call.
+A board the box is withheld from never falls back to this machine. Standard library, config.py, lines.py, members.py (imported at call time), passmemo.py, proc.py and xlock.py only.
+"""
 from __future__ import annotations
 
 import contextlib

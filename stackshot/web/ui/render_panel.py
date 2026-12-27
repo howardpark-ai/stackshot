@@ -9,6 +9,7 @@ from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAI
     _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, _viewer_is_machine_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
 from stackshot.web.ui.render_state import _fact_time, machine_alerts, machine_columns, n_apart, one_read, proj_key, receiver_state, receiver_type, shown
@@ -261,10 +262,10 @@ class PanelMixin:
             return (f'<div class="agw"><details class="audg"><summary><span class="agn"><b>{e(name)}</b></span><span class="anum">{_t("audit.n_audits", n=len(g["audits"]))}</span>{num}</summary>'
                     f'<ul class="aaud">{items}</ul></details>{about}</div>')
         groups_html = "".join(group(g) for g in ov["groups"])
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
         def finding(r):
             n = _ov.item_path(r["id"])
-            ref = f'<a href="{e(_mb.item_at(n) if _mb.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
+            ref = f'<a href="{e(_mbl.item_at(n) if _mbl.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
             return (f'<div class="af">{ref} {e(r["detail"])}<div class="am">{e(stamp(r["at"]))} · {e(_t("audit.source." + r["source"]) if r["source"] in _ov.SOURCES else (r["source"] or _t("audit.source_default")))} · {e(r["agent"])}</div></div>')
         if not ov["log"]:
             feed, fsub = f'<p class="aempty">{_t("audit.feed_off")}</p>', _t("audit.log_off")
@@ -329,15 +330,15 @@ class PanelMixin:
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        on = _mb.enabled()
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        on = _mbl.enabled()
         self.no_board = on      # the page belongs to no board: no search box over one board, no Projects panel of one board's
         return self.page_header(counts="" if on else None, account=on)
 
     def account_site(self) -> str:
         """What an account page's tab title names, already escaped: where the `/` shell is offered the account's title as the all-boards page's tab has it, `stackshot: <name>` (the name slot is filled per request, `with_account`), else the board's title."""
-        from stackshot.web.routes import my_boards as _mb
-        return f"stackshot: {_mb.acct_slot()}" if _mb.enabled() else esc(self.title)
+        from stackshot.web.routes import my_boards_links as _mbl
+        return f"stackshot: {_mbl.acct_slot()}" if _mbl.enabled() else esc(self.title)
 
     def panel_tail(self, blocks: dict | None = None) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
@@ -560,14 +561,22 @@ class PanelMixin:
         lists a running session of are listed (agent_live, as the project page decides it); `declared` is whether the page names
         any agent (or a keeper session) at all, so a project with none can say so. A page without an `agents:` map has its
         keeper session as its one front agent."""
+        pair = {n.casefold() for n in _bf.pair() if n}      # the board's own two are drawn once, by board_agents, on no project's row
+        own = lambda n: str(n).split("/", 1)[-1].casefold() not in pair
         front, back = self.agent_roles(k)
         if front or back:
+            front = {n: w for n, w in front.items() if own(n)}; back = {n: w for n, w in back.items() if own(n)}
             names = _fp.front_sorted(front)          # stable: -main first, the rest in the page's order
-            return True, [(n, front[n], False) for n in names if self.agent_live(n)] + [(n, back[n], True) for n in back if self.agent_live(n)]
+            return bool(front or back), [(n, front[n], False) for n in names if self.agent_live(n)] + [(n, back[n], True) for n in back if self.agent_live(n)]
         st, _others = self.keeper_split(k, [])
-        if not st: return False, []
+        if not st or not own(st[0]): return False, []
         name = st[0].split("/", 1)[-1]
         return True, ([(name, "", False)] if self.agent_live(name) else [])
+    def board_agents(self) -> "list[tuple[str, str, bool]]":
+        """The board's own front and back agents (core/board_fields.py) that are running, as project_agents lists an agent; the front's line is its `front_agent` mandate, when stored."""
+        front, back = _bf.pair()
+        line = str((_bf.fields().get(_bf.FRONT_AGENT) or {}).get("mandate_line") or "") if front else ""
+        return [(n, what, behind) for n, what, behind in ((front, line, False), (back, "", True)) if n and self.agent_live(n)]
     def project_keys(self) -> list:
         """The registered projects, by title: a top-level page of type project, with or without open items (notes and sub-pages roll up). The one list the Projects page's table
         and the side panel's Projects section both count from."""
@@ -611,6 +620,11 @@ class PanelMixin:
         out = {False: [], True: []}     # the table rows of the active projects and of the archived ones
         n_arch = 0
         _anchored = set()      # a scope's id (scope_anchor, the side panel's link) sits on its first group, the active one, or the archived one when that is all it has
+        if any(_bf.pair()):          # the board's own agents, members of no project: one row above the scopes
+            ags = self.board_agents()
+            cell = f'<ul class="pagents">{"".join(agent_li("board", *x) for x in ags)}</ul>' if ags else f'<span class="dim">{_t("projects.none_running")}</span>'
+            out[False].append(f'<tr class="scope"><th colspan="2"><span class="sc">{_t("projects.board_agents")}</span></th></tr>'
+                              f'<tr><td class="proj"><span class="dim">{_t("projects.no_project")}</span></td><td class="sess">{cell}</td></tr>')
         for sc, fin_pass in [(x, False) for x in SCOPES] + [(x, True) for x in SCOPES]:      # the active projects first, then the archived ones in a closed group of their own
             ks = [k for k in rows if self.proj_scope(k) == sc and self.finished(k) == fin_pass]
             if not ks: continue

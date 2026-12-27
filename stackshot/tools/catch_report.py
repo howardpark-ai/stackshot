@@ -149,7 +149,8 @@ def run(*, dry: bool = False, force: bool = False, day: dt.date | None = None, n
     return {"day": d, "text": text, "sent": True, "why": f"sent to {cfg['to']}"}
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -177,4 +178,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

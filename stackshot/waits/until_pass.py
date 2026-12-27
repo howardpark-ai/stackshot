@@ -1,23 +1,10 @@
 """until_pass.py: the data change that rewrites the waits stored before `until` as `until` (until_write.py has the mapping; the ops until and ununtil of POST /client/migrate run it).
 
-Items stored before the until writers carry a wait in the old fields: `wake`, `ask_by` and `hold`. The writers store the same wait as one date, `until`, and a `wait_kind` where the old fields
-imply one. This pass gives a stored item the form the writers would give the same wait today, through their own `fold` (until_write.py), and nothing else: it is not a second mapping.
+How it works: docs/wait-modules.md, "waits/until_pass.py".
 
-What a stored item gets (`plan_for`; the server's `one` refuses any item whose reading would change):
-  wake (+ hold)        until = the wake, the hold flag gone (a wait on the date alone, or the stored kind time); its stamp (hold_set: who set the hold, and when) stays on the item; a hold that waits on an anchor scoped to the item or on a pane recycle keeps its flag
-  ask_by, wait_kind    until = the ask-by day (a relay), or the earlier of ask_by and wake (an anchor, item or event wait); the kind stays
-  ask_by / wake beside an after link with no kind    until = the date, wait_kind = item (as create and update store it)
-  a bare wake (no hold, no kind, no wait_basis, no after link)    kept as it is: it is a backstop (a hand-off's, or one stored before until), not a wait, and as `until` it would park the item
-  an ask_by with nothing beside it (no wake either) on an item that waits    kept as it is and listed: no watcher and no wake pass reads that date, so nothing wakes the item until someone re-saves it with a date
-  an item with no old date, or one that stores an until and an old date both    left as it is (the second is listed)
-  a date the old code did not act on (an ask_by the old watchers did not read: they read it only for a relay, or as the backstop of an item wait, or of an anchor or event wait they could end, so one beside no kind, a time kind, an anchor wait with no anchor or an event wait with a bad phrase was never read; or a wake with no hold on a wait the watchers did not own (no kind, an anchor wait with no anchor, an event wait with a bad phrase), which only got a notice)
-                       As until the watchers act on it. A date already past is NOT migrated (it would wake the item on the next tick): it is listed as "already due" for a person to re-save with the date meant;
-                       a future one is migrated and listed as "newly watched", with the day it wakes and how it was read before (never watched, or only a notice). An item with a wake and a hold is not in
-                       this class: the old wake pass released it at the date, as the watchers do.
-A rewritten item also gets one History line (metadata.stall.log, shown as "stackshot: ..."), which says the wait was rewritten as until; no other key changes (the other keys of `stall` stay; a `stall` that is not an object with a plain log is left alone and the item gets no line), no clock moves, nobody is told.
-A hold + wake whose release differs from the old wake pass's (release_differs) is migrated and listed with the reason; an item whose reading would change, its model conflicts included, is refused.
-
-Pure functions of a metadata dict and callbacks: no server import. `entry_for` builds the undo entry (the keys before and after), `apply_edits` the new item."""
+A date already past is not migrated; an item whose reading would change is refused.
+Pure functions of a metadata dict and callbacks: no server import.
+"""
 from __future__ import annotations
 
 import copy
@@ -204,7 +191,7 @@ def reading(S: Any, gid: str, item: dict[str, Any]) -> dict[str, Any]:
     would store, the date the wait ends on, and the model's conflicts (a new one is a difference)."""
     probe = {**copy.deepcopy(item), "gid": gid}
     seen = copy.deepcopy(probe)
-    S._legacy_hold(seen); S._legacy_needs(seen)                    # as _retire_reading reads it
+    S._legacy_needs(seen)                    # as _retire_reading reads it
     return {**S._retire_reading(gid, item), "held": bool(S._rmod.is_held(probe)), "stamp": list(S._stamp_values(gid, probe)), "date": _wt.until_of(meta_of(probe)),
             "conflicts": sorted(S._item_read._model_of(seen).conflicts)}
 
@@ -239,7 +226,6 @@ def one(S: Any, gid: str, dry: bool = False) -> dict[str, Any]:
             meta = raw["metadata"]
             keeps = bool({"anchor", "recycle"} & set(S._wait_fixes._hold_held_by(gid, meta))) if meta.get("hold") else False
             seen = {**copy.deepcopy(raw), "gid": gid}
-            S._legacy_hold(seen)
             S._legacy_needs(seen)                    # the item as the board reads it (as `reading` does)
             plan = plan_for(meta, keeps, waiting=S._item_read._model_of(seen).state == _model.WAITING)
             if not plan["edits"]:

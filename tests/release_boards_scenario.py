@@ -6,7 +6,7 @@ a stub config.py and a local HTTP server.
     tests/run-suite release_boards        -> exit 0 / 1"""
 import http.server, json, os, pathlib, socket, subprocess, sys, threading
 import _scratch
-from _release_harness import ENV0, GOOD, GOOD_RUN, HIST, MERGE, STACK, check, dirs, fast, finish, red, ssh_all
+from _release_harness import BASE, ENV0, GOOD, GOOD_RUN, HIST, MERGE, STACK, check, dirs, fast, finish, red, ssh_all
 
 UNIT = "stackshot-board-two.service"
 STUB = '''import os, sys
@@ -87,6 +87,38 @@ s = fast("boards-never", merge="ok", files=FILES, lastgood=HANGS, good=HANGS, hi
 check("the commit known to hang a board is never a rollback target: no rollback runs, and the report says so",
       s["rc"] == 1 and s["deploys"] == [MERGE] and any("never a rollback target" in m for m in red(s)), (s["rc"], s["deploys"], s["msgs"], s["log"][-1500:]))
 check("...and no command that would roll back to it is printed", not any(f"DEPLOY_TO={HANGS}" in m for m in s["msgs"]) and any("no rollback command" in m for m in red(s)), s["msgs"])
+
+# ---------------------------------------------------------------- DEPLOY_RESULT_FILE: what release.sh takes from deploy.sh's result file, and when it reads the output's text instead
+RESULT = "restarted one.service\\nrestarted " + UNIT + "\\ncomplete\\n"
+FROM_FILE, FROM_TEXT = f"restarted one.service {UNIT} ", "restarted stackshot.service "
+asked = lambda s: (s["dir"] / "result_files").read_text().split() if (s["dir"] / "result_files").exists() else []
+left = lambda s: sorted(str(p.relative_to(s["dir"])) for p in s["dir"].rglob("deploy-result*"))
+for where, ssh in (("here", {}), ("over ssh", {"deploy_ssh": "deploy-host"})):
+    tag = "ssh" if ssh else "local"
+    s = fast(f"result-{tag}", merge="ok", files=FILES, extra={"RT_RESULT": RESULT}, **ssh)
+    check(f"deploy {where}: the restarts come from the result file, not the text, in the report and in the board check's units",
+          s["rc"] == 0 and FROM_FILE in s["log"] and FROM_FILE.replace("restarted ", "restarted: ") in s["msg"] and UNIT in boards_log(s)[-1], (s["rc"], s["msg"], boards_log(s), s["log"][-1500:]))
+    check(f"deploy {where}: no result file is left behind", asked(s) != ["none"] and left(s) == [], (asked(s), left(s)))
+    for name, content in (("half-written", "restarted one.service\\nrestar"), ("no last newline on the marker", "restarted one.service\\ncompl"), ("missing (an older deploy.sh)", "")):
+        s = fast(f"result-{tag}-{name[:6]}", merge="ok", files=FILES, extra={"RT_RESULT": content}, **ssh)
+        check(f"deploy {where}, result file {name}: the text is read as before", s["rc"] == 0 and FROM_TEXT in s["log"] and "one.service" not in s["msg"] and left(s) == [], (s["rc"], s["msg"], left(s), s["log"][-800:]))
+    s = fast(f"result-{tag}-fails", merge="ok", files=FILES, deploy_fail="1", move_on_fail="1", moved_head=MERGE, extra={"RT_RESULT": "restarted one.service\\nfailed board_health\\ncomplete\\n"}, **ssh)
+    check(f"a failed deploy {where}: red, rolled back, the rollback is asked for no result file, none is left",
+          s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and len(asked(s)) == 2 and asked(s)[0] != "none" and asked(s)[1] == "none" and left(s) == [], (s["rc"], s["deploys"], asked(s), left(s), s["log"][-1500:]))
+
+# a group release rolls a failed deploy back only when a board's health check failed: the fact, from the file or from the text
+M1, M2, M3 = "a1a1a1a" + "0" * 33, "b2b2b2b" + "0" * 33, "c3c3c3c" + "0" * 33   # M3: where the failed deploy left the checkout
+GROUP = dict(merge="ok", raw=["--run-group", "23", "25"], pr="23", mqhost='mode = "on"\ndeploy_lock = "@DIR@/releases/deploy.lock"\n', mq="off", units="", history=",".join([GOOD, BASE, M1, M2]), live=M2,
+             live_after=M2, tip=M2, fullshas=f"{M1},{M2}", files={"releases/queue": "23\n25\n", "releases/queue.started": "23\n"}, runs=json.dumps([{"databaseId": 7, "headSha": M2}]),
+             mq_prs=f"23=merged@{M1[:7]},25=merged@{M2[:7]}", heads=f"{BASE},{M2}", deploy_fail="1", move_on_fail="1", moved_head=M3)
+HEALTH = "a board's health check failed after the deploy (the lines above say which board)"
+for name, kw, rolled in (("file", {"extra": {"RT_RESULT": "failed board_health\\ncomplete\\n"}}, True),
+                         ("text", {"deploy_fail_text": HEALTH}, True),
+                         ("half-written file, text", {"deploy_fail_text": HEALTH, "extra": {"RT_RESULT": "restarted one.ser"}}, True),
+                         ("another failure", {}, False)):
+    s = fast(f"result-group-{name[:5]}", **{**GROUP, **kw})
+    check(f"a group release, a failed deploy ({name}): {'rolled back' if rolled else 'no rollback here'}",
+          s["rc"] == 1 and (s["deploys"] == [M2, f"rollback {GOOD}"]) == rolled and s["deploys"][:1] == [M2], (s["rc"], s["deploys"], s["log"][-1500:]))
 
 # ---------------------------------------------------------------- tools/board_health.py
 TOOL = pathlib.Path(STACK) / "tools/board_health.py"

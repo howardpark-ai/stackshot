@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 from stackshot import paths as _paths
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
@@ -164,12 +165,8 @@ def is_parked(r):
     """Out of the queue: on hold, or waiting on an open item (after). Drawn under on agent, after the active ones."""
     return is_held(r) or bool(after_open(r))
 def is_verifying(r):
-    """In the verifying state (stored: states.py never derives it). The item model reads it as a wait on its end date."""
+    """In the verifying state (stored: states.py never derives it). The item model reads it as waiting."""
     return _states.of(r, after_open)[0] == "verifying"
-def waits_on_end(r):
-    """A verifying item whose wait is its end date (no wake of its own): held until then, like a parked item."""
-    m = r.get("metadata") or {}
-    return is_verifying(r) and not _wt.wake_value(m) and bool(m.get("end"))
 def anchor(r): return f"task-{r['L']}-{r['id']}"
 def is_held(r):
     """On hold: parked, out of the queue; drawn as a kind of on agent, never your call or on others. A
@@ -322,13 +319,13 @@ _FRESH_KEY = {"call": "call_days", "": "agent_days", "relay": "external_days"}
 def freshness(r, now):
     """("fresh" | "stale" | "held", age in seconds) of an item; computed only, never sent. age = now − confirmed_at(r)
     (the wake pass moves state_updated but never `confirmed`, so a woken item reads stale until its owner refreshes it). An
-    item on hold, or after an open item, and a verifying item that waits on its end date, is "held", never stale: it is held
-    until its own wake, its blocker's close or its end date (waiting.py); a completed one is never stale. Otherwise stale once
+    item on hold, or after an open item, is "held", never stale: it is held
+    until its own wake or its blocker's close (waiting.py); a completed one is never stale. Otherwise stale once
     the age reaches its lane's limit ([freshness] call_days for your call, agent_days for on agent, external_days for on others;
     config.freshness_days). now = an aware datetime or epoch seconds."""
     t = now.timestamp() if isinstance(now, datetime.datetime) else float(now)
     age = max(0.0, t - confirmed_at(r))
-    if is_parked(r) or waits_on_end(r):     # held until its own wake, its blocker's close or its end date: no stale mark
+    if is_parked(r):     # held until its own wake or its blocker's close: no stale mark
         return "held", age
     if r.get("status") == "completed": return "fresh", age
     days = _cfg.freshness_days()[_FRESH_KEY[needs_kind({"metadata": r.get("metadata") or {}})]]
@@ -497,6 +494,7 @@ from stackshot.anchors import anchors as _anc   # roles.json's live flag per ses
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
 from stackshot.model.schema import NEEDS_KINDS
+from stackshot.model.answer_code import AnswerKind
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says
@@ -610,7 +608,7 @@ class Board:
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
+                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
                 t["L"] = L; t["gid"] = f"{L}{t['id']}"
                 t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
                 t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
@@ -841,9 +839,10 @@ class Board:
                 sflag = "" if smach == "c" or (sx and _fleet.present(sx)) else "no session"
         out = [(st[0], st[1], "", False, srows, sflag, decl.get(sname, ""))] if st else []   # a keeper the page lists keeps its mandate
         rest, seen = [], set()
+        pair = _bf.pair()      # the board's own agents are its members on every project: never "unlisted"
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and name not in pair and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)
@@ -1216,7 +1215,7 @@ class Board:
                     for a in na_[len(pa_):]:
                         ch, tx = str(a.get("choice") or ""), str(a.get("text") or a.get("server_note") or "")      # a step the server ticked on a mail he sent carries its own sentence, not his words
                         ev.append(("answer", f"{e(_members.recorded_by(a))} ({e(a.get('via') or 'board')}): " + (f"<b>{e(ch)}</b>" if ch else "") + (" — " if ch and tx else "")
-                                   + e(tx) + (' <span class="dim">· comment</span>' if a.get("kind") == "comment" else ' <span class="dim">· note on his step</span>' if a.get("kind") == "step-reply" else "")))
+                                   + e(tx) + (' <span class="dim">· comment</span>' if a.get("kind") == AnswerKind.COMMENT else ' <span class="dim">· note on his step</span>' if a.get("kind") == AnswerKind.STEPREPLY else "")))
                 for w in _work.legacy_changes(pm, m): ev.append(("work", e(w)))   # a line of the old work list added, moved or removed (a step status is folded under its step in the page, not a line each here)
                 new_said = _said.new_entries(pm, m)                          # the trailers: his words recorded by this version, a tag each
                 if new_said: ev.append(("said", e(_said.recorded_words([x for _n, x in new_said])) + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in new_said)))

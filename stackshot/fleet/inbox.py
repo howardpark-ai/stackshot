@@ -18,10 +18,6 @@ Stdlib only: push.py, the server and the reboot hooks import it.
 """
 from __future__ import annotations
 
-try:
-    import fcntl
-except ModuleNotFoundError:      # Windows has no flock: the file lock below is then not taken (a module the puller's box may import must load there)
-    fcntl = None  # type: ignore[assignment]
 import json
 import logging
 import os
@@ -33,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet import stale_notice as _stale
@@ -56,19 +53,8 @@ def label(sender: str, text: str) -> str:
     return f"from: {sender}\n{text}" if sender else text
 
 
-class _locked:
-    def __enter__(self):
-        DIR.mkdir(parents=True, exist_ok=True)
-        self.f = open(DIR / "lock", "w")
-        if fcntl is not None:
-            fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *a):
-        if fcntl is not None:
-            fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
-        return False
+def _locked():
+    return _flock.held(DIR / "lock")
 
 
 def _leases() -> dict[str, float]:

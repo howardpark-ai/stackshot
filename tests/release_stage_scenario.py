@@ -10,18 +10,13 @@ import calendar, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="relstage-"))
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml, _n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert _n == 1
-for key, val in (("repo", str(T)), ("store", f"{T}/store"), ("markdown", f"{T}/board.md"), ("brain", f"{T}/brain"), ("state", f"{T}/state"), ("secrets", f"{T}/secrets"),
-                 ("project_touch", f"{T}/touch"), ("rules", f"{T}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, _n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]', toml); assert _n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(str(T), toml, rulebook=False, timezone=None)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{T}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{T}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "state/releases", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
 logging.disable(logging.INFO)
 

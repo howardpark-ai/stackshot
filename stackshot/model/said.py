@@ -59,8 +59,6 @@ FORM = ("said=[{tag: Acked-by | Suggested-by | Reported-by, quote: his sentences
 JSON_EXAMPLE = ('said=[{"tag": "Acked-by", "quote": "<his sentences, cut verbatim>", "msg": "00000000-0000-4000-8000-000000000000"}] '
                 '(the zero uuid stands for the uuid of his message)')
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
-TRAILER_RX = re.compile(r"^(?P<tag>Acked-by|Suggested-by|Reported-by|Done-by): (?P<who>[^<\n]+?) <(?P<url>[^>\s]+)>(?P<unchecked> \(unchecked\))?$")
-_ANCHOR_RX = re.compile(r"#said-(\d+)$")
 
 
 def norm_ws(text: Any) -> str:
@@ -286,7 +284,7 @@ def locate(session: str, roots: Any) -> "Path | _ab.RemoteFile | None":
     return _ab.RemoteFile(max(hits, key=lambda h: h[0])[1]) if hits else None
 
 
-def find_entry(path: Path, msg: str) -> dict[str, Any] | None:
+def find_entry(path: "Path | _ab.RemoteFile", msg: str) -> dict[str, Any] | None:
     """The transcript entry whose uuid is `msg`, None when none has it. The file is read line by line; only a line that
     carries the uuid is parsed. OSError when the file cannot be read."""
     m = str(msg or "").strip().lower()
@@ -402,7 +400,7 @@ def check(entry: dict[str, Any] | None, quote: str, prefixes: tuple[str, ...] | 
     text, tool = text_of(entry)
     if tool:
         return "tool_result", "it is a tool result"
-    origin = entry.get("origin") if isinstance(entry.get("origin"), dict) else {}
+    origin = o if isinstance(o := entry.get("origin"), dict) else {}
     kind = str(origin.get("kind") or "")
     if kind != "human":
         return "not_human", (f"its origin is {kind}, not human" if kind else "it has no human origin")
@@ -457,7 +455,7 @@ _ATTACHMENT_WHAT = {                # a plain word on the attachment types a cit
 
 def queued_prompt(entry: dict[str, Any]) -> str:
     """The text of a queued message: its attachment's `prompt` only (a string, or a list of content blocks whose text parts are joined by newlines)."""
-    att = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
+    att = a if isinstance(a := entry.get("attachment"), dict) else {}
     p = att.get("prompt")
     if isinstance(p, str):
         return p
@@ -480,13 +478,13 @@ def check_acted(entry: dict[str, Any] | None, quote: str, prefixes: tuple[str, .
     if str(entry.get("type") or "") != "attachment":
         t = str(entry.get("type") or "typeless")
         return "not_attachment", f"it is a {t} entry, not an attachment entry" + ("; a typed message of his is cited as his words (a tag, no kind)" if t == "user" else "")
-    att = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
+    att = a if isinstance(a := entry.get("attachment"), dict) else {}
     atype = str(att.get("type") or "")
     if atype != QUEUED:
         what = _ATTACHMENT_WHAT.get(atype, "")
         return "not_queued", (f"it is a{'n' if atype[:1] in 'aeiou' and atype else ''} {atype or 'typeless'} attachment" + (f" ({what})" if what else "")
                               + f", not a message he sent; only a {QUEUED} attachment with origin human counts")
-    origin = att.get("origin") if isinstance(att.get("origin"), dict) else {}
+    origin = o if isinstance(o := att.get("origin"), dict) else {}
     kind = str(origin.get("kind") or "")
     if kind != "human":
         return "not_human", (f"it is a {QUEUED} whose origin is {kind}, not human" if kind else f"it is a {QUEUED} with no origin, so nothing shows he sent it")
@@ -553,24 +551,6 @@ def trailer(tag: str, owner: str, url: str, checked: bool) -> str:
     """One kernel-style trailer line for the issue comment: "Acked-by: the owner <https://…/items/<n>#said-2>", " (unchecked)"
     after the link when the transcript could not be read. Never the quote."""
     return f"{tag}: {owner} <{url}>" + ("" if checked else " (unchecked)")
-
-
-def split_trailers(text: str) -> tuple[str, list[dict[str, Any]]]:
-    """A comment's text → (the text without its trailer block, the trailers parsed: [{tag, who, url, n, checked}]). The
-    trailers are the last lines of the text, one per line, after a blank line; a text with none is returned as it is."""
-    lines = str(text or "").rstrip().split("\n")
-    found: list[dict[str, Any]] = []
-    while lines:
-        m = TRAILER_RX.match(lines[-1].strip())
-        if not m:
-            break
-        a = _ANCHOR_RX.search(m.group("url"))
-        found.insert(0, {"tag": m.group("tag"), "who": m.group("who").strip(), "url": m.group("url"), "n": int(a.group(1)) if a else 0,
-                         "checked": not m.group("unchecked")})
-        lines.pop()
-    if not found:
-        return str(text or ""), []
-    return "\n".join(lines).rstrip("\n").rstrip(), found
 
 
 def recorded_words(entries: list[dict[str, Any]]) -> str:

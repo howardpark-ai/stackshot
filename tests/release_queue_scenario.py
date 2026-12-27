@@ -175,7 +175,7 @@ check("PR checks: no salamander on PATH: the GitHub read every cycle, nothing el
       s["rc"] == 0 and s["deployed"] and s["sleeps"] == ["20"] and pr_reads(s) == 2 and not s["sal"] and "ci-runs file" not in s["log"], (s["rc"], s["sleeps"], s["gh"], s["sal"]))
 s = scenario("pr-wait-poller-off", merge="ok", salamander="running", checks="pending,pass", extra={"RELEASE_CIRUNS_MAX_AGE": "0"})
 check("RELEASE_CIRUNS_MAX_AGE=0: the poller is never asked, the GitHub read every cycle", s["rc"] == 0 and pr_reads(s) == 2 and not s["sal"], (s["gh"], s["sal"]))
-s = scenario("pr-wait-poller-dated", merge="ok", salamander="running", checks="pending,pass", extra={"RELEASE_CIRUNS_MAX_AGE": "30"})
+s = scenario("pr-wait-poller-dated", merge="ok", salamander="running,completed", checks="pending,pass", extra={"RELEASE_CIRUNS_MAX_AGE": "30"})
 check("RELEASE_CIRUNS_MAX_AGE is the --max-age handed to salamander", s["sal"] and s["sal"][0] == SAL_ARGS.replace("--max-age 120", "--max-age 30"), s["sal"][:1])
 
 # main's wait, the old path (3b): sequence of the stub's answers is the PR wait's first (one call), then one per look at main's run
@@ -904,9 +904,15 @@ check("main's run fails on the group's merge after the fast deploy: rolled back 
       s["rc"] == 1 and "FAILED at main's tests" in glog(s) and s["deploys"][-1].startswith("rollback") and s["paused"] and s["paused_at_rollback"] == "present" and not s["released"], (s["rc"], s["deploys"], glog(s)[-700:], s["paused"], s["paused_at_rollback"]))
 check("…and the rollback names none of the group's own members as a rider (no `PR #23 was rolled back with #23`): no PR is told it was rolled back with itself, and no member gets a rolled-back marker",
       not any("was rolled back with" in m for m in s["msgs"]) and not (s["dir"] / "releases/pr-23.rolledback").exists() and not (s["dir"] / "releases/pr-25.rolledback").exists(), (s["msgs"],))
-s = grp("on-group-lock-held", hold="until-waiting", files=QF(["23", "25"], started=["23"]))   # never a fixed second: a measured start can reach the lock after it was let go
+s = grp("on-group-lock-held", hold="until-waiting", flock_log=True, extra={"DEPLOY_LOCK_WAIT": "77"}, files=QF(["23", "25"], started=["23"]))   # never a fixed second: a measured start can reach the lock after it was let go
 check("the deploy lock is held by a lone release (its merge or deploy under way): the group waits for it before its deploy, and the lock is the one the host file names (the queue's push takes the same file)",
       s["rc"] == 0 and "another release holds the deploy lock; waiting" in glog(s) and s["deploys"] == [M2], (s["rc"], glog(s)[-500:]))
+flocks = {n: (s["dir"] / n).read_text().splitlines() if (s["dir"] / n).exists() else [] for n in ("flock_args", "flock_parents")}
+waits = [l for l in flocks["flock_args"] if l.split()[-1:] == ["9"] and l != "-n 9"]   # every other call on the deploy lock's fd; the arguments are checked because the lock here is let go long before any wait ends
+check("…and that lock is waited for twice (before the deploy, then to record the last good commit), each time for the configured DEPLOY_LOCK_WAIT and by no other form of flock",
+      waits == ["-w 77 9"] * 2, (waits,))
+check("…and no flock call is cut short by a `timeout` around it",
+      flocks["flock_parents"] and "timeout" not in flocks["flock_parents"], (flocks["flock_parents"],))
 src = pathlib.Path(STACK, "release.sh").read_text()
 check("the code comment says how the two paths exclude each other (the host file's deploy_lock is the lock this script takes; one thing started at a time; the marker per handed PR)",
       "HOW THE TWO PATHS EXCLUDE EACH OTHER" in src and "deploy_lock" in src.split("HOW THE TWO PATHS EXCLUDE EACH OTHER", 1)[1][:900] and "MQ_HANDED" in src.split("HOW THE TWO PATHS EXCLUDE EACH OTHER", 1)[1][:1800])
