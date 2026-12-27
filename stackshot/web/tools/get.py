@@ -59,6 +59,7 @@ from stackshot.web.tools import notes as _notes
 from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
 from stackshot.core.text import one_line
+from stackshot.model.item import is_completed, is_open, meta_of
 
 _T = load_text("get")
 
@@ -75,7 +76,7 @@ def _next_names_lines(item: dict[str, Any]) -> list[str]:
     """(a closed item must not be reported as waiting): the lines get shows under next, one per
     <board name>#N that next names, in the order it names them, with that item's live state: `<board name>#N: closed Tue Feb 3rd 2099 14:10 (done)`, `<board name>#N: open, mover my-engineer`, `<board name>#N: open,
     waiting after <board name>#N`, `<board name>#N: not found`. The item itself is left out. A reading that fails gives no line, never a failed get."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     me = _gh.resolve(str(item.get("gid") or item.get("id") or ""))
     seen: list[str] = []
     for n in _BOARD_REF_RX.findall(str(m.get("next") or "")):
@@ -94,15 +95,15 @@ def _next_names_lines(item: dict[str, Any]) -> list[str]:
             continue
         except Exception:  # noqa: BLE001
             continue
-        cm = it.get("metadata") or {}
-        if it.get("status") == "completed":
+        cm = meta_of(it)
+        if is_completed(it):
             at = float(it.get("state_updated") or it.get("updated") or 0)
             sup = str(cm.get("superseded_by") or "")
             lines.append(f"- {_gh.shown(g)}: closed" + (f" {_rmod.when_words(dt.datetime.fromtimestamp(at, _wttext.ZONE))}" if at else "")
                          + f" ({_rmod.outcome_word(cm.get('outcome') or 'done')}{' by ' + _gh.shown(sup) if sup else ''})")
             continue
         try:
-            mod = _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}))      # the same view as the home page, so a long-doing item reads as waiting here too
+            mod = _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_)))      # the same view as the home page, so a long-doing item reads as waiting here too
             who = lambda w: _sr._session_label(w) if w and not _members.is_member(w) else (w or "no one")
             if mod.state == _model.WAITING:
                 left = _item_read._after_open(cm)
@@ -131,10 +132,10 @@ def stall_lines(m: dict[str, Any], now: float) -> list[str]:
 
 
 def _fmt(item: dict[str, Any], brief: bool = False) -> str:
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {_anc.notice_title(item)}"]
     mt = m.get("moved_to")
-    if item.get("status") == "completed" and isinstance(mt, dict):     # a stub left by a move to another board: the one line and its link lead, the old text stays below
+    if is_completed(item) and isinstance(mt, dict):     # a stub left by a move to another board: the one line and its link lead, the old text stays below
         out.append(str(m.get("reason") or f"moved to {mt.get('board')}#{mt.get('id')} {mt.get('url') or ''}").strip())
     if not brief:                            # step 4b: get leads with the mover (and then); the brief's item lines carry the `model:` line, which names it
         out.extend(_notes._mover_lines(item))
@@ -142,7 +143,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         out.append(item["description"])
     if m.get("goal"):                        # the end-state in one sentence
         out.append(f"goal: {m['goal']}")
-    if item.get("status") == "completed" and m.get("outcome"):   # how it ended
+    if is_completed(item) and m.get("outcome"):   # how it ended
         by_server = _model.server_outcome(m)                 # the fields the server wrote in the close's place, each marked so (a default whose words already say so is not marked twice)
         mark = lambda f: f" {_model.SERVER_SET}" if f in by_server and _model.SERVER_SET not in str(m.get(f) or "") else ""
         out.append(f"outcome: {_rmod.outcome_word(m['outcome'])}" + (f" by {m['superseded_by']}" if m.get("superseded_by") else "") + mark("outcome"))
@@ -157,8 +158,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         out.append("timeline:\n" + "\n".join(f"- {_rmod.when_words(dt.datetime.fromtimestamp(e['at'], _wttext.ZONE))} {e['by']}: {e['text']}" for e in tl_))
     if c_ := _consent.of(m):                 # the member's consent for a personal source this item waits on: its state and what may cross, never any content (it stays after a stop or a close)
         out.append(_consent.line(c_))
-    if item.get("status") == "open":         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
-        out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))] if w)
+    if is_open(item):         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
+        out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(meta_of(i_)))] if w)
         out.extend(f"{k}: {v}" for k, v in _states.carry_of(item).items())
         ls_ = _ref_links.of(item.get("metadata"))    # the reference links the card shows beside the ask, label: url, one per line
         if ls_:
@@ -184,7 +185,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     out.extend(_notes._model_lines(item, brief))                   # dead, alive or waiting, with the mover and the wait
     if not brief:
         out.extend(_handoff.handoff_lines(item))                    # step 2: handed to X, not yet taken | taken | returned
-    if not brief and item.get("status") == "open" and (_prn := _pr_link.name_of(str(item.get("gid") or ""))):      # the name a public repository's pull request may carry: the server anchors that pull request to this item
+    if not brief and is_open(item) and (_prn := _pr_link.name_of(str(item.get("gid") or ""))):      # the name a public repository's pull request may carry: the server anchors that pull request to this item
         out.append(f"pr ref: {_prn} (a public pull request cannot name this item: put the ref on a line of its own in the PR body or end the head branch with it, and the server anchors the PR to this item)")
     for k in ("project", "needs", "ask", "priority", "due", "wake", "until"):       # the creator is no line here (the History says "created by"); the mover leads the model line
         if k == "needs":                     # the list
@@ -208,13 +209,13 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         hs = _rmod.hold_set_of(item)
         out.append(f"parked: set by {_rmod.hold_by(item) or 'unknown'}"
                    + (f" {_rmod.when_words(dt.datetime.fromtimestamp(_rmod.hold_at(item), _wttext.ZONE))}" if _rmod.hold_at(item) else ""))
-    if item.get("status") == "open" and _wt.basis_of(m):   # a wake past the cap that stands on a real-world date, and who said so
+    if is_open(item) and _wt.basis_of(m):   # a wake past the cap that stands on a real-world date, and who said so
         wb = m["wait_basis"]
         out.append(f"wait basis: {_wt.basis_of(m)} (lifts the {_wt.cap_days():g}-day cap for the wake {_wt.wake_value(m)} only; set by {wb.get('by') or 'unknown'}"
                    + (f" {_rmod.when_words(dt.datetime.fromtimestamp(float(wb['at']), _wttext.ZONE))}" if isinstance(wb.get("at"), (int, float)) else "") + ")")
-    if item.get("status") == "open" and _wt.reason_of(m) and _wt.stored_until(m) and _wt.kind_of(m) in ("", "time"):   # the reason a wait on a date alone was accepted with
+    if is_open(item) and _wt.reason_of(m) and _wt.stored_until(m) and _wt.kind_of(m) in ("", "time"):   # the reason a wait on a date alone was accepted with
         out.append(f"wait reason: {_clip_line(_wt.reason_of(m), 300)} (for the wait until {_wt.wake_value(m)})")
-    if item.get("status") == "open" and _wt.words_of(m):   # his words behind the wake, quoted, and where they came from
+    if is_open(item) and _wt.words_of(m):   # his words behind the wake, quoted, and where they came from
         ww = _wt.words_of(m)
         head = "words behind the wake" if _mgates.many() else f"{_model.item_person(m).name}'s words behind the wake"      # several members: the source names whose they are
         out.append(f"{head} {_wt.wake_value(m)}: “{_clip_line(ww['quote'], 300)}”" + (f" ({ww['source']})" if ww["source"] else ""))
@@ -225,12 +226,12 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
                 states.append(f"{g} ({_svcstore._load(g).get('status')})")
             except ToolError:
                 states.append(f"{g} (missing)")
-        out.append("after: " + ", ".join(states) + ("" if _item_read._after_open(m) else " — all closed" if item.get("status") == "open" else ""))
+        out.append("after: " + ", ".join(states) + ("" if _item_read._after_open(m) else " — all closed" if is_open(item) else ""))
     if _observers_of(m):
         out.append("observers: " + ", ".join(_shown_ref(x) for x in _observers_of(m)))
     if _tell_him_of(m):
         out.append("tell_him: " + ", ".join(_shown_ref(x) for x in _tell_him_of(m)))
-    if item.get("status") != "completed" and _work.lines_of(m):   # what is in motion on it, one line (the item page shows each on its step)
+    if not is_completed(item) and _work.lines_of(m):   # what is in motion on it, one line (the item page shows each on its step)
         out.append("step status: " + _work.words(m))
     for e in _said.entries_of(m):            # the trailers: his words on the item, each with where it was checked; an acted entry is a pasted result that proves a step, not his words
         sess_ = _sr._session_label(e["session"]) or "unknown session"
@@ -263,9 +264,9 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         at = m.get("recycle_at")
         out.append("recycle: waits for a pane recycle" + (f" (since {_rmod.when_words(dt.datetime.fromtimestamp(float(at), _wttext.ZONE))})" if isinstance(at, (int, float)) else ""))
     gid = str(item.get("gid") or "")
-    if item.get("status") == "open" and m.get("check"):   # the done check: what closes it, and what the last pass found
+    if is_open(item) and m.get("check"):   # the done check: what closes it, and what the last pass found
         out.append("check: " + _checks.check_shown(str(m["check"])) + _checks.check_words(gid, item))
-    if item.get("status") == "open" and isinstance(m.get("step_proof"), dict) and m["step_proof"]:   # a step that names the event which ticks it (step_proof)
+    if is_open(item) and isinstance(m.get("step_proof"), dict) and m["step_proof"]:   # a step that names the event which ticks it (step_proof)
         told_ = {str(x) for x in (m.get(_proofs.RELEASED_TOLD) or [])}
         sp_, dead_ = [], False
         for s_ in _drawn_steps(m, keeper=str(m.get("owner") or "")):
@@ -277,11 +278,11 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
                 sp_.append(f"{i}. {_steps.quoted(s_['text'])[:70]} ← {pv}" + (" (dead: that pull request was closed without being merged; reword or drop the step)" if isdead else ""))
         if sp_:
             out.append("step proof: " + "; ".join(sp_) + ("" if dead_ and all("(dead:" in x for x in sp_) else " (the server ticks the step when it happens)"))
-    if item.get("status") == "open" and _GID.match(gid):   # a wait that can no longer end
+    if is_open(item) and _GID.match(gid):   # a wait that can no longer end
         fail = _wt.failed_of(m)
         if fail:
             out.append(f"wait failed: {fail.get('what') or 'a wait'}: {fail.get('why') or 'it can no longer end'} ({_rmod.when_words(dt.datetime.fromtimestamp(float(fail['at']), _wttext.ZONE))})")
-    if item.get("status") == "open" and isinstance(m.get("undelivered"), list) and m["undelivered"]:   # a notice that was not delivered (a log line nobody read)
+    if is_open(item) and isinstance(m.get("undelivered"), list) and m["undelivered"]:   # a notice that was not delivered (a log line nobody read)
         out.append("undelivered notices:\n" + "\n".join(
             f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(u.get('at') or 0), _wttext.ZONE))} ({u.get('tag') or 'notice'}) to {u.get('to') or '?'}: {u.get('why') or 'not delivered'}"
             for u in m["undelivered"] if isinstance(u, dict)))
@@ -291,10 +292,10 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         out.append(f"confirmed: {_rmod.when_words(dt.datetime.fromtimestamp(seen, _wttext.ZONE))} ({'stale ' + _rmod.age_words(age) if fresh == 'stale' else fresh})")
     if m.get("next"):
         out.append("next:\n" + _steps.shown(m["next"]))
-        if item.get("status") == "open" and not brief:
+        if is_open(item) and not brief:
             out.extend(_next_names_lines(item))      # the live state of each item next names, so nobody relays a stale status
     try:                                     # the whole checklist with its positions (done=[…], dropped=[…] and reword={n: …} take them); the brief, which loads into every session, only once a step is done or dropped
-        cl = _drawn_steps(m, closed=item.get("status") == "completed")
+        cl = _drawn_steps(m, closed=is_completed(item))
         if cl and (not brief or any(x["status"] != _steps.OPEN for x in cl)):
             def _cl_line(i: int, x: dict[str, Any]) -> str:
                 who = f" · {_shown_ref(str(x['by']))}" if x.get("by") else ""

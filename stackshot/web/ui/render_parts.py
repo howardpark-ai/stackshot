@@ -9,6 +9,7 @@ from stackshot.web import home as _home, i18n as _i18n, runners as _runners
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_text import esc
 from stackshot.web.render import FONT_FAMILY, FONT_SLICES, font_href
+from stackshot.model.item import meta_of
 
 
 _AGE_LABEL = {_home.YOUR_MOVE: "age.label.mine", _home.AGENTS: "age.label.agent_since", RELEASE_LIST: "age.label.release", _home.WAITING: "age.label.wait"}      # what each list's age counts (the string table's keys); Waiting's slot is its end date and the age is its hover, so its label shows only where another member's move has no slot
@@ -105,7 +106,7 @@ def _named_only(r):
 
 def question_ref(r) -> str:
     """The reference (model/ask_ref.py) of the question an item shows, its mockup link included: what its answer forms carry and what the answer path compares a posted one with, read the one way for both."""
-    return _askref.ref_of(r.get("metadata") or {}, mockup_url(r))
+    return _askref.ref_of(meta_of(r), mockup_url(r))
 
 def _ref_field(r) -> str:
     """The hidden field of a form that answers the item's question: the reference of the question as this page shows it, which the answer path compares with the one that stands when the form arrives."""

@@ -51,6 +51,7 @@ from stackshot.fleet import inbox as _inbox   # FLAGS: the folder the anchors re
 from stackshot.github import ghsync as _gh
 from stackshot.router import routing as _routing
 from stackshot.core.text import one_line
+from stackshot.model.item import is_completed
 
 QUIET_DAYS = 14                      # a merged or closed GitHub anchor goes after this many days without activity
 QUIET_S = QUIET_DAYS * 86400
@@ -251,7 +252,7 @@ def item_state(gid: str) -> tuple[str, str]:
         return "unknown", f"{g}'s file cannot be read ({e.__class__.__name__})"
     if not isinstance(t, dict):
         return "unknown", f"{g}'s file is not an item"
-    return ("closed", "") if t.get("status") == "completed" else ("open", "")
+    return ("closed", "") if is_completed(t) else ("open", "")
 
 
 def item_status(gid: str) -> str:
@@ -439,7 +440,7 @@ def _waiters() -> Callable[[str, dict[str, Any]], bool]:
                 _SAID.add(key)
                 print(f"anchor sweep: {len(failed)} item file(s) could not be read ({', '.join(failed[:5])}{', ...' if len(failed) > 5 else ''}), so rules 2, 3 and 5 remove nothing while that holds", file=sys.stderr, flush=True)
         for t in found:
-            if t.get("status") == "completed":
+            if is_completed(t):
                 continue
             try:
                 m = t.get("metadata") if isinstance(t.get("metadata"), dict) else {}
