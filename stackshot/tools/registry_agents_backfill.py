@@ -1,25 +1,12 @@
 """tools/registry_agents_backfill.py: fill the registry's `agents` (migrations 0005, 0007) and `projects` (0006) tables from each board's project record.
 
-    uv run --extra server python -m stackshot.tools.registry_agents_backfill            DRY RUN (the default): reads the database and the boards' files, writes nothing
-    uv run --extra server python -m stackshot.tools.registry_agents_backfill --apply    inserts, updates and deletes rows of `agents` and `projects` in one transaction
-    uv run --extra server python -m stackshot.tools.registry_agents_backfill --add NAME --board BOARD [--apply]    writes the row of a project-less agent
-    uv run --extra server python -m stackshot.tools.registry_agents_backfill --remove NAME [--apply]               deletes that row
+How it works: docs/script-notes.md, "tools/registry_agents_backfill.py".
 
-A project-less agent has a board and no project, so no record holds it: `--add` is how its row is written and `--remove` how it goes. Both are a dry run without `--apply`. `--add` refuses a name
-a record lists on a project, a name that has a row already (in any case of letters) and a board with no `boards` row. The backfill itself never deletes or changes such a row.
+    uv run --extra server python -m stackshot.tools.registry_agents_backfill [--apply]    a dry run unless --apply
+    ... --add NAME --board BOARD [--apply]    ... --remove NAME [--apply]                 rows of project-less agents
 
-Run it under the front door's config, the one with the [frontdoor] table, which reaches every other board under [board_create] boards_dir; any other config is refused. A row is an agent that the record of a board lists on a project
-that is not archived: its name, that board (as `boards` names it: [behind_frontdoor] board_name, else `main`, or another board's folder), that project's id and, from migration 0007, the agent's role (front is
-one), keeper flag and the sub-pages its `page_keepers` marks name. The table follows the
-records, so a row no record gives is deleted. From migration 0006 every project of every record, archived ones too, gets a `projects` row on that record's board; a row of a board whose config was not read is left as it is, and a recorded name that differs only in case from such a row is a refusal.
-
-The dry run also builds each board's roster.json and roles.json twice, in memory, in a process under that board's config: once from the records alone, then with each record's agents cut to
-what the planned rows say, facts included. It compares board, project, role, front, keeper and surface of every agent, and prints how many cells differ. This is the proof that the rows hold what the
-records say.
-
-`--apply` refuses, and writes nothing, when: a board name has no `boards` row; a name is on two boards; an agent is on two projects (names are compared without case, as the table's index
-does); one project id is in two boards' records; a board folder or record is missing or cannot be read; a cell differs; or the database has no `agents` table. Exit: 0 done (dry run, or applied), 1 refused, 2 the database or the config cannot be read.
-The database password is never printed.
+The backfill's --apply inserts, updates and deletes rows of `agents` and `projects` in one transaction.
+Run it under the front door's config. The database password is never printed.
 """
 from __future__ import annotations
 
