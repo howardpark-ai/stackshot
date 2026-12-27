@@ -628,15 +628,18 @@ def page_flavor() -> str:
 def ask_leaves_on() -> bool:
     """[ask] leaves: true (the default) lets the server take an ask off the owner's move when its author's write is, whole, one plain sentence saying it is wrong (ask_leaves.py); a dropped dependency only reminds its author. false = never removes: the
     reminder and the ask-time check on the owner's notes still show, nothing is taken off his move."""
-    return get("ask", "leaves", default=True) is not False
+    return ASK_LEAVES.value()
 
 
 def ask_refuse_after() -> str:
     """[ask] refuse_after: the date (YYYY-MM-DD in the instance timezone) from which a needs=decision item without an ask
     line is refused rather than nagged. "" (the default) = never refuse, nag only. A value
     that is not a date reads as "" (nag)."""
+    return ASK_REFUSE_AFTER.value()
+
+
+def _day_text(v: Any) -> str:
     import datetime
-    v = get("ask", "refuse_after")
     if not v:
         return ""
     try:
@@ -648,7 +651,10 @@ def ask_refuse_after() -> str:
 def ask_refuse_link_prefixes() -> tuple[str, ...]:
     """[ask] refuse_link_prefixes: URL prefixes whose pages are too long to decide from. A write that sets an ask (or an option) holding a link that starts with one is refused (model/decision_gates.py
     `_gate_ask_links`). A list, or one string; an entry that is not an http(s) URL is ignored, so is anything else. Empty (the default) = nothing refused. Read at each use: a reload is live."""
-    v = get("ask", "refuse_link_prefixes")
+    return ASK_REFUSE_LINK_PREFIXES.value()
+
+
+def _url_prefixes(v: Any) -> tuple[str, ...]:
     if isinstance(v, str):
         v = [v]
     if not isinstance(v, (list, tuple)):
@@ -678,8 +684,7 @@ from stackshot.core.config_health import HEALTH_SENDER, health_judge, health_lan
 def background_agent_enabled() -> bool:
     """[background_agent] enabled: off by default (an instance whose fleet tool creates no agents leaves it off); read at each use. The one reading: the want for a background agent (service/background_want.enabled)
     and the router's call to it ask it first, so a switch that is off costs no lookup."""
-    v = get("background_agent", "enabled")
-    return v is True or str(v).strip().lower() in ("true", "1", "yes", "on")
+    return BACKGROUND_AGENT_ENABLED.value()
 
 
 REPORT_TO = "projects/example"        # the stand-in page the audit's summary and a release's report go to until an instance names its own
@@ -966,6 +971,28 @@ def _true(v: Any, default: bool) -> bool:
     return default if v is None else v is True
 
 
+def _want_count(v: Any, default: int) -> int:     # unlike _count: a float is cut to a whole number and true is 1
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 0 else default
+
+
+def _cap_switch(v: Any, default: bool) -> bool:      # unlike _switch: only a text is read for its word, any other value by its truth ([] is off)
+    if isinstance(v, str):
+        return v.strip().lower() not in ("false", "no", "0", "off")
+    return default if v is None else bool(v)
+
+
+def _weekday(v: Any, default: int) -> int:
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError):
+        return default
+    return n if -1 <= n <= 6 else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -999,12 +1026,27 @@ ANSWER_TIMELINE_ENABLED = Setting("answer_timeline", "enabled", False, _true)
 ANSWER_TIMELINE_SECOND_BRAIN = Setting("answer_timeline", "second_brain", False, _true)
 PRESENCE_MINUTES = Setting("presence", "minutes", 30.0, _positive)
 LOCKS_CROSS_PROCESS = Setting("locks", "cross_process", True, lambda v, _: v is not False)
+ASK_LEAVES = Setting("ask", "leaves", True, lambda v, _: v is not False)
+ASK_REFUSE_AFTER = Setting("ask", "refuse_after", "", lambda v, _: _day_text(v))
+ASK_REFUSE_LINK_PREFIXES = Setting("ask", "refuse_link_prefixes", (), lambda v, _: _url_prefixes(v))
+BACKGROUND_AGENT_ENABLED = Setting("background_agent", "enabled", False, lambda v, _: v is True or str(v).strip().lower() in ("true", "1", "yes", "on"))
+BACKGROUND_AGENT_MAX_OPEN = Setting("background_agent", "max_open", 3, _want_count)                     # wants open at once
+BACKGROUND_AGENT_COOLDOWN_MINUTES = Setting("background_agent", "cooldown_minutes", 60, _want_count)    # before a project whose want was served wants again
+GREEN_PR_REPOS = Setting("green_pr", "repos", (), lambda v, _: tuple(str(x) for x in v) if isinstance(v, (list, tuple)) else ())
+GREEN_PR_MINUTES = Setting("green_pr", "minutes", 30.0, _days)                                          # a positive number, else the default
+WAITING_CAP_DAYS = Setting("waiting", "cap_days", 7.0, _days)
+WAITING_CAP_NEEDS_OWNER = Setting("waiting", "cap_needs_owner", True, _cap_switch)
+WAITING_BASIS_WEEKDAY = Setting("waiting", "basis_weekday", 0, _weekday)
+WAITING_DATED_MIN_HOURS = Setting("waiting", "dated_wait_min_hours", 1.0, _days)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
-                                      LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS)
+                                      LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS,
+                                      ASK_LEAVES, ASK_REFUSE_AFTER, ASK_REFUSE_LINK_PREFIXES, BACKGROUND_AGENT_ENABLED, BACKGROUND_AGENT_MAX_OPEN, BACKGROUND_AGENT_COOLDOWN_MINUTES,
+                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
-                ("ladder", "main_hours"), ("ladder", "silence"))      # or left unsaid, as before the table was declared
+                ("ladder", "main_hours"), ("ladder", "silence"),
+                ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:
