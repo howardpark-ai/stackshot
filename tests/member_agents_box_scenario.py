@@ -13,6 +13,8 @@ or of that checkout; the three others call both as before and get their answers.
 
 Message delivery does not go through the box: it uses the server's own registry of panes (a live one here, with a real socket) and the sign-in of the CLI and its token on the server (a fake `claude`, a fake lookup).
 Pass: from barn no line reaches that pane, no `claude` is started and the token is sent nowhere; the three others deliver as before.
+The sessions manager ([sessions_proxy], [sala_app], a listener here that counts what connects) and the server's own transcripts are not behind the box either. Pass: from barn none of the doors that pass a call on connects,
+the owner calling included, and no transcript of the server is found; the three others reach both as before.
 
     tests/run-suite member_agents_box        -> exit 0 / 1"""
 import io, json, os, pathlib, re, socket, statistics, subprocess, sys, threading, time
@@ -30,6 +32,7 @@ ROUNDS = 5
 LOCAL, REPO, DEPLOY = "acme/local", "acme/widgets", "deploy.example.invalid"      # a [released.repos] repository whose live checkout is on another machine
 PANE, NOBODY = "heron-ops", "wren-docs"      # a pane in the server's own registry that no board's fleet view lists, and a name nothing lists at all
 CSE = "cse_" + "0b" * 12
+OWN_SID = "00000000-0000-4000-8000-000000000003"      # a session of the server's own, with a transcript there
 
 fails = []
 
@@ -40,7 +43,7 @@ def check(name, cond, got=None):
         print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-def make_config(root, name):
+def make_config(root, name, manager):
     d = root / name; now = time.time()
     toml = _instance.apply(_instance.base_toml())
     for key, val in (("repo", d), ("store", d / "store"), ("markdown", d / "board.md"), ("brain", d / "brain"), ("state", d / "state"), ("secrets", d / "secrets"),
@@ -60,6 +63,8 @@ def make_config(root, name):
         toml = _instance._set(_instance._set(toml, "agents_box", "ssh", f'"{HOST}"'), "agents_box", "control_persist", "0")
     if name in ("main", "solo"):
         toml += f'\n[released.repos]\n"{REPO}" = {{ checkout = "~/widgets", ssh = "{DEPLOY}" }}\n"{LOCAL}" = {{ checkout = "/srv/demo/work" }}\n'
+    if name in ("main", "solo"):
+        toml += f'\n[sessions_proxy]\nurl = "https://127.0.0.1:{manager}"\nhost = "sessions.example.invalid"\nkey_file = "{root / "relay.key"}"\n[sala_app]\n'
     if name != "solo":
         toml += f'\n[web]\npath_prefix = "{name}"\n' if name != "main" else ""
         toml += f'\n[behind_frontdoor]\nmembers_file = "{root / "members.json"}"\nboard_name = "{name}"\nidentity_secret_file = "{d / "secrets/identity"}"\n'
@@ -120,6 +125,7 @@ def make_server(home, short):
     threading.Thread(target=serve, daemon=True).start()
     for rel, text in {".claude/sessions/2.json": json.dumps({"pid": os.getpid(), "name": PANE, "sessionId": "00000000-0000-4000-8000-000000000002", "messagingSocketPath": path}),
                       ".claude/.credentials.json": json.dumps({"claudeAiOauth": {"accessToken": "fixture-token"}}),
+                      f".claude/projects/-srv-demo-server/{OWN_SID}.jsonl": json.dumps({"type": "user"}) + "\n",
                       ".local/bin/claude": f'#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> {calls}\necho >> {calls}\necho "Sent to cloud session"\n'}.items():
         p = home / rel
         p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
@@ -162,6 +168,61 @@ def message_probes():
     return out
 
 
+def make_manager(log):
+    """The sessions manager's listener: a port that writes a line for each connection and hangs up. → its port."""
+    sock = socket.socket(socket.AF_INET)
+    sock.bind(("127.0.0.1", 0)); sock.listen(16)
+
+    def serve():
+        while True:
+            conn, _ = sock.accept()
+            with open(log, "a") as f:
+                f.write("connect\n")
+            conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return sock.getsockname()[1]
+
+
+def manager_probes(app, prefix, log):
+    """Every door that passes a call on to the sessions manager → the connections it made. The sign-in of the board is off here, so the owner calling is played: that is the most any board could be asked.
+    The app's routes and the socket are at the root address only, the sessions page under the board's own prefix as well."""
+    import asyncio
+    from starlette.testclient import TestClient
+    from stackshot.web import sala_owner
+    from stackshot.web.auth import signin
+    from stackshot.web.routes import sessions_proxy as sp
+    count = lambda: len(pathlib.Path(log).read_text().splitlines()) if os.path.exists(log) else 0
+    keep = sp.is_owner, signin._ui_email, signin._ui_signed_address, signin._ui_guard
+    sp.is_owner = lambda address: True
+    signin._ui_email = signin._ui_signed_address = lambda *a, **k: "ada@example.invalid"
+    signin._ui_guard = lambda *a, **k: None
+    out = {}
+    try:
+        with TestClient(app, raise_server_exceptions=False) as web:
+            def socket_door():
+                try:
+                    with web.websocket_connect("/sessions/tty/ws", headers=here) as ws:
+                        ws.receive_text()
+                except Exception:  # noqa: BLE001  (refused or hung up on: what counts is the connection)
+                    pass
+
+            here = {"origin": "http://testserver"}      # a write of the board's own page
+            doors = {f"{m} {p}": (lambda m=m, p=p: web.request(m, (prefix if p.startswith("/sessions") else "") + p, headers=here, follow_redirects=False)) for m, p in (
+                ("POST", "/app-signin/nonce"), ("POST", "/app-signin/google"), ("POST", "/app-signin/pickup"), ("GET", "/app-signin/signout"), ("GET", "/app-update/latest"),
+                ("GET", "/app-update/apk"), ("GET", "/app-signin/start"), ("POST", "/api/call-record"), ("GET", "/sessions/"), ("POST", "/sessions/api/upload"))}
+            doors["socket"] = socket_door
+            doors["cookie check"] = lambda: asyncio.run(sala_owner.verify("fixture-cookie"))
+            for label, door in doors.items():
+                before = count()
+                answer = door()
+                time.sleep(0.05)      # the listener's thread has written its line
+                out[label] = [count() - before, getattr(answer, "status_code", None)]
+    finally:
+        sp.is_owner, signin._ui_email, signin._ui_signed_address, signin._ui_guard = keep
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ one board, in a process of its own
 def settle():
     """The copies made on threads of their own have ended."""
@@ -183,7 +244,7 @@ def board(name, d, log):
     from stackshot.router import router
     from stackshot.service import autospawn, checks, foryou_slack, member_sources, messaging, released, released_live, runner, store, telling, writes
     _env.no_publish()
-    telling.tell_woken = telling.tell_own_move = lambda *a, **k: None
+    _env.notices(); telling.tell_own_move = lambda *a, **k: None
     telling.tell_kind = lambda *a, **k: None
     logged = lambda: len(pathlib.Path(log).read_text().splitlines()) if os.path.exists(log) else 0
 
@@ -276,6 +337,8 @@ def board(name, d, log):
         out["probes"][label] = {"got": got, "calls": logged() - before}
 
     out["message"] = message_probes()
+    out["server transcript"] = said.find_transcript(OWN_SID, ["~/.claude/projects"]) is not None
+    out["manager"] = manager_probes(server.mcp.http_app(), prefix, pathlib.Path(d).parent / "manager.log")
 
     if name == "barn":
         from stackshot.core import members
@@ -300,8 +363,10 @@ if CHILD:
 # ------------------------------------------------------------------------------------------------ the run
 root = pathlib.Path(_scratch.mkdtemp(prefix="member-box-"))
 (root / "members.json").write_text(json.dumps({k: {"boards": v, "emails": [f"{k}@example.invalid"]} for k, v in MEMBERS.items()}))
+(root / "relay.key").write_text(os.urandom(32).hex()); (root / "relay.key").chmod(0o600)
+manager = make_manager(root / "manager.log")
 for n in BOARDS:
-    make_config(root, n)
+    make_config(root, n, manager)
 assert os.environ["HOME"] == os.environ["STACKSHOT_TEST_HOME"], "the instance config is only ever written under the suite's own HOME"
 link = pathlib.Path(os.path.expanduser("~/.config/stackshot/stackshot.toml"))
 link.parent.mkdir(parents=True, exist_ok=True)
@@ -376,6 +441,14 @@ for n in ("main", "den", "solo"):
     check(f"{n}: the server's pane gets its lines", len(lines[n]) == 3 and m["pane"][0] == 0 and m["hub pane"] == 0 and m["flush pane"] == 0, (lines[n], m))
     check(f"{n}: cloud lines go out", len(started[n]) == 2 and m["cloud"][0] == 0 and m["flush cloud"] == 0, (started[n], m))
     check(f"{n}: the rest is as before", m["nobody"][1].startswith("queued") and m["list"] and m["reply to cloud"] and m["cloud title"] == ["owner title", 1], m)
+
+for label, (sent, status) in barn["manager"].items():
+    check(f"member board, manager, {label}: nothing sent", sent == 0, (sent, status))
+check("member board: no transcript of the server", not barn["server transcript"])
+for n in ("main", "den", "solo"):
+    for label, (sent, status) in results[n]["manager"].items():
+        check(f"{n}, manager, {label}: reaches it", sent > 0, (sent, status))
+    check(f"{n}: the server's transcript is found", results[n]["server transcript"])
 
 print(f"{len(fails)} failures" if fails else "PASS", flush=True)
 sys.exit(1 if fails else 0)

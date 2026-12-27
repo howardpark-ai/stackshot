@@ -219,7 +219,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 def jobs(): return [json.loads(p.read_text()) for p in G.pending()]
 def refused(name, f, *want):
     try:

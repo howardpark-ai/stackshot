@@ -70,7 +70,7 @@ from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told: list[tuple[str, str, str, str]] = []           # every notice the server sends: (gid(s), recipient, note, tag)
-telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
 def close_told(since=0): return [t for t in told[since:] if t[3] == "close"]
 def BID(n): return "board" + "#" + str(n)      # an item id as the note shows it, built from pieces
 def upd(i, **kw): return _update_svc._update(f"board#{i}", sender="home-front", **kw)

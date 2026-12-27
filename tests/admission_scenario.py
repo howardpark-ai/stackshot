@@ -72,7 +72,7 @@ from stackshot.audit import agent_state as _AS
 from stackshot.waits import admission as RULE, stall as ST
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 _fsr._sessions_index = handoff_svc._sessions_index = lambda: {}
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 

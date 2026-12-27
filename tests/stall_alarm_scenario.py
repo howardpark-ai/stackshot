@@ -51,7 +51,7 @@ from stackshot.model import last_activity as LA
 from stackshot.anchors import event_log as EL
 _env.no_publish()
 TOLD = []      # every message the pass hands to the telling: [kind, session id, text]; kind: "woken" (a session) | "own" (a front agent's progress notice)
-telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: TOLD.append(["woken", owner, note, tag, gid])
+_env.notices(lambda gid, owner, note, tag="wake", **kw: TOLD.append(["woken", owner, note, tag, gid]))
 telling.tell_own_move = lambda gid, owner, note, tag="wake", **kw: TOLD.append(["own", owner, note, tag, gid])
 OWN = _own_members.first_name()
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())

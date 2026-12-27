@@ -200,12 +200,11 @@ def part_repo_id():
     from stackshot.service import checks as checks_svc
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _wt.cap_needs_owner = lambda: False
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     GHC = _cfg.CFG["github"]
 
 
@@ -870,7 +869,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
-telling.tell_woken = lambda *a, **k: None            # no push.py
+_env.notices()            # no push.py
 def refused(name, f, *want):
     try:
         out = f(); check(name, False, out)
@@ -1405,7 +1404,7 @@ check("while temporary, /items/board-tmp-boxa-1 serves the item; /items/l1 and t
       and r6.status_code == 404, (r1.status_code, r0.status_code, r0.headers.get("location"), r5.status_code, r6.status_code))
 # a notice pushed to a session names a temporary item as it is shown and links its item page (the builders called
 # directly: a write here would queue a fourth job)
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 it_l1 = rd("l", 1); it_l1["metadata"] = {**it_l1["metadata"], "needs": ["home-other"], "mover": "home-here"}
 wakes_svc.wake_notify("l1", it_l1, "woke (wake 2020-01-01)")
 _pr, _fs = _anc.pilot_root, telling.front_keeper
@@ -1421,10 +1420,10 @@ check("a wake notice for a temporary item names board-tmp-boxa#1 and links /item
 check("an owner notice (a close on a front agent's item, to its keeper) for a temporary item names board-tmp-boxa#1 and links /items/board-tmp-boxa-1",
       any(t[1] == "home-keeper" and t[3] == "owner" and t[2].startswith("[stackshot] board-tmp-boxa#1 (mover home-here, a front agent) was completed (done: closed by another session) by home-other: ")
           and t[2].endswith(f"→ {TMP_URL}") for t in told), told)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 r = G.drain(GH, STORE, say=lambda s: None)
 check("the queue waits out the outage with the three jobs", r["done"] == 0 and r["left"] == 3 and (STORE / "l/1.json").exists(), r)
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 F.down = False; F.log.clear()
 r = G.drain(GH, STORE, say=lambda s: None)
 n1, n2 = nxt2, nxt2 + 1
@@ -1449,7 +1448,7 @@ check("the anchor scoped to l1 now names g<n>", any(e["url"].endswith("/issues/1
 check("the owner was told the new id in one plain line, through the owner-notice path: board-tmp-boxa#1 is now board#<n>, with the new page's link",
       any(t[0] == f"g{n1}" and t[1] == OWNER and t[2].startswith(f"[stackshot] board-tmp-boxa#1 is now board#{n1} (") and "board-tmp-boxa#1 still names it" in t[2]
           and t[2].endswith(f"https://board.example.org/items/{n1}") and t[3] == "owner" for t in told) and len(told) == 2, told)
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 out = _wt_create._create(subject="[home] after the outage", description=DESC, project="projects/alpha", owner="home-here", next="x")
 check("with GitHub up a create takes its issue number straight away, no local id", out.startswith(f"created board#{nxt2 + 2} — ")
       and not list((STORE / "l").glob("*.json")) and G.load_map(STORE)["local_last"] == 2, (out[:60], list((STORE / "l").glob("*.json"))))
@@ -1467,7 +1466,7 @@ check("a stale old file after a cut-short re-key is removed by the next job, the
       and F.next == n_cut + 1 and not comments(n_cut), (r, stale.exists(), F.next))
 
 # ---- 6b. notices pushed to sessions name an issue-numbered item as it is shown, board#<n>; the stderr tag keeps g<n>
-told = []; telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+told = []; _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 num = lambda g: int(g[1:])
 mk = lambda subject, **kw: G.norm(made(subject, **kw)[0])   # the reply says board#<n>; the store id is g<n>
 # a wake: an item on hold whose wake has come
@@ -1995,7 +1994,7 @@ check("with sync off the git-derived History carries his words too: the line of 
 F.comment(n_c, "while the mirror is off"); told.clear(); F.log.clear()
 r = G.poll_comments(GH, STORE, say=lambda s: None)
 check("with sync off a read reads nothing: no GET, nothing told, nothing recorded", r.get("off") and not F.log and not told and len(rd(g_c[0], gn)["metadata"]["answers"]) == n_ans, (r, F.log, told))
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 
 # ---- the shown form on the way in (why did a session write the store's g<n> for an item?): every write
 # that takes text writes a bare g<n> that names an item as board#<n>; code, links, unknown ids and glued tokens stay as written
