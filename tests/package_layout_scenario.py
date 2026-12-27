@@ -270,5 +270,27 @@ _srv_writers = {str(f.relative_to(ROOT)): h for d in ("tests", "tools", "stacksh
 check("web/server.py is the entry only: under 400 lines, no `noqa: F401` re-export in it, and no test, tool or script sets, deletes or patches a name on the server module (the clock chains set `wiring.time`)",
       _srv_lines < 400 and not _srv_f401 and not _srv_writers, (_srv_lines, _srv_f401, _srv_writers))
 
+# ---- one signature for a module's main: main(argv: list[str] | None = None, ...) -> int, started by main() with no argv of its own (None reads sys.argv)
+NOT_YET = {"anchors/anchor_hub_google_auth.py", "audit/audit_run.py", "audit/stale_waits.py", "fleet/client.py", "fleet/connectors.py", "fleet/puller.py", "fleet/push.py",
+           "health/run.py", "projects/move_pages.py", "projects/pages.py", "projects/projects.py", "projects/rename_page.py", "tools/board_report.py",
+           "tools/drop_renamed_pending.py", "tools/font_slices.py", "tools/next_report.py", "tools/refusal_report.py", "tools/rulebook_scan.py", "tools/stamp_phase.py"}
+def one_signature(src):
+    """None when the module has no main() started under `__main__`, else whether it has the one signature and is started without an argv."""
+    tree = ast.parse(src)
+    guard = [n for n in tree.body if isinstance(n, ast.If) and "__main__" in ast.unparse(n.test)]
+    fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+    if not guard or fn is None: return None
+    a = fn.args; pos = a.posonlyargs + a.args
+    first = bool(pos) and pos[0].arg == "argv" and ast.unparse(pos[0].annotation or ast.Constant(None)) == "list[str] | None"
+    defaulted = bool(pos) and len(a.defaults) == len(pos) and ast.unparse(a.defaults[0]) == "None"
+    bare = not [c for g in guard for c in ast.walk(g) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "main" and (c.args or c.keywords)]
+    return first and defaulted and fn.returns is not None and ast.unparse(fn.returns) == "int" and bare
+
+shapes = {p.relative_to(ROOT / "stackshot").as_posix(): one_signature(p.read_text(encoding="utf-8")) for p in (ROOT / "stackshot").rglob("*.py")}
+other = sorted(k for k, v in shapes.items() if v is False and k not in NOT_YET)
+check("a module's main is main(argv: list[str] | None = None, ...) -> int and __main__ calls it with no argv", not other, other)
+stale = sorted(k for k in NOT_YET if shapes.get(k) is not False)
+check("... and NOT_YET names only modules that still differ (take a converted or removed one off)", not stale, stale)
+
 print(("ok" if not fails else "FAILED") + f": package layout scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)
