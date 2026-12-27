@@ -5,7 +5,8 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
   - a board that goes down after a good load keeps its counts and rows, a notice names it, and the notice goes when it answers again;
   - a board that is down from the first load shows a dash, never 0, on the cards and the headings (of `/` and of `/closed`), a notice names it, and its numbers appear when it answers;
   - with another board that does answer, no card or heading reads 0 while one board is unknown;
-  - after a restart (at 390 px, light and dark) a board that is down keeps its counts, marked as last known with their time;
+  - after a restart (at 390 px, light and dark) a board that is down keeps its counts and rows, marked as last known with their time, and the page refills when it answers, with no reload;
+  - after a restart, rows kept only seconds ago are shown with no late notice;
   - on the real `/closed` route with its real event stream, a board that answers after 2 s is shown from its last read as slow, then its new rows are swapped in and the notice goes, with no reload;
   - in each state the page does not scroll sideways and the notice, the cards and the sections lie inside the window.
 
@@ -69,6 +70,9 @@ def wire():
     _ab._fc = types.SimpleNamespace(parse=lambda: (types.SimpleNamespace(backends=[types.SimpleNamespace(name="side", kind="board")], identity_secret_file="x"),))
     _ab._over_http = over_http
     _ab.CACHE_SECONDS = 0      # each request reads again
+    _ab.QUIET_SECONDS = 0.0      # a late board is named at once, however young its copy (the young copy has its own check below)
+    if hasattr(_ab, "_kept_rows"):
+        _ab._kept_rows.rights = lambda address: "ada"      # no members file here: the one person's rights, unchanging
 
 
 wire()
@@ -204,15 +208,27 @@ try:
             pg, errs = fresh(ctx, URL + "/?board=side", ())
             good = pg.evaluate(STATE)
             importlib.reload(_ab); wire(); DOWN.add("side")      # a restart: nothing of the board is held in memory
-            pg.reload(); s = pg.evaluate(STATE); DOWN.clear()
+            pg.reload(); s = pg.evaluate(STATE)
             check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good, s))
+            check(f"{tag}: the rows of the last good answer stay on screen", good["rows"] and s["rows"] == good["rows"], (good["rows"], s["rows"]))
             marks = [m.strip() for m in pg.locator("#boards p.lastk").all_text_contents()]   # text, not inner text: a mark in a folded section is not rendered
-            check(f"{tag}: the notice and each section say the numbers are last known, with their time", "last known numbers, from " in s["notice"] and marks and all(re.match(r"Last known, .*\d\d:\d\d", m) for m in marks), (s["notice"], marks))
+            check(f"{tag}: the notice and each section say the numbers are last known, with their time", "side" in s["notice"] and marks and all(re.match(r"Last known, .*\d\d:\d\d", m) for m in marks), (s["notice"], marks))
             check(f"{tag}: the marks are drawn", pg.locator("#boards details[open] p.lastk").first.is_visible())
             fits(tag, s)
             shade.append(pg.evaluate("() => getComputedStyle(document.body).backgroundColor"))
+            pg.evaluate("() => { window.stayed = true }")
+            s = update(pg, ())
+            check(f"{tag}: the board answers and the page refills with no reload", not s["notice"] and s["rows"] == good["rows"] and pg.evaluate("() => window.stayed === true && !document.querySelector('#boards p.lastk')"), s)
             check(f"{tag}: no script error", not errs, errs); ctx.close()
         check("the light and dark pages differ", len(set(shade)) == 2, shade)
+        ctx = br.new_context(viewport={"width": 390, "height": 800}); ctx.add_init_script(_live_stub.ONE_SHOT)
+        tag = "390 px, a restart of seconds"
+        pg, errs = fresh(ctx, URL + "/?board=side", ())
+        good = pg.evaluate(STATE)
+        importlib.reload(_ab); wire(); _ab.QUIET_SECONDS = 60.0; DOWN.add("side")
+        pg.reload(); s = pg.evaluate(STATE); DOWN.clear()
+        check(f"{tag}: the rows stay and nothing calls the board late", good["rows"] and s["rows"] == good["rows"] and not s["notice"] and not pg.locator("#boards p.lastk").count(), s)
+        check(f"{tag}: no script error", not errs, errs); ctx.close(); wire()
         # the real route and its real event stream, served by uvicorn: a board that is only slow
         import socket, uvicorn
         from starlette.applications import Starlette

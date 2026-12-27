@@ -10,7 +10,7 @@ the decision cards, the note box with its Confirm button and Send arrow, the Don
      boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
      rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
   3. a board that did not answer and has no earlier read is a grey section after the states, with its name and a short reason, no count and no rows.
-A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows (only its counts after a restart), and each of its sub-sections says when they are from (`_last_known`). While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
+A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows, and each of its sub-sections says when they are from (`_last_known`); neither is drawn while that read is only seconds old (`all_boards.Read.quiet`). While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -201,6 +201,7 @@ def notice(reads: list[_ab.Read], when: Callable[[float], str]) -> str:
     def line(text: str) -> str:
         return f'<div class="conn down bdown" role="status"><span class="c-down">{_e(text)}</span></div>'
 
+    reads = [r for r in reads if not r.quiet]
     down = [r for r in reads if r.state in _ab.UNREACHABLE and r.state != _ab.SLOW]
     out = "".join(line(_t("boards.down_last", board=r.name, at=when(r.at))) for r in down if r.data is not None)
     names = [r.name for r in down if r.data is None]
@@ -215,7 +216,7 @@ def notice(reads: list[_ab.Read], when: Callable[[float], str]) -> str:
 
 def _last_known(rd: _ab.Read, when: Callable[[float], str]) -> str:
     """The line over what a sub-section draws from an earlier read ('' for a board read just now)."""
-    return "" if rd.at is None or rd.state not in _ab.UNREACHABLE else f'<p class="lnote lastk">{_e(_t("boards.last_known", at=when(rd.at)))}</p>'
+    return "" if rd.at is None or rd.quiet or rd.state not in _ab.UNREACHABLE else f'<p class="lnote lastk">{_e(_t("boards.last_known", at=when(rd.at)))}</p>'
 
 
 def off_section(rd: _ab.Read, extra: str = "") -> str:

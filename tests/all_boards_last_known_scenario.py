@@ -1,6 +1,6 @@
-"""The last known counts of a board that is late or unreachable, on the all-boards page (web/all_boards.py, web/last_counts.py, web/all_boards_view.py). Made-up people and boards in a temporary folder; the
-other board's HTTP call is replaced by one that answers, is late, is refused or has no connection, and everything else is the real `read_all` and the real page. A restart is a reload of web/all_boards.py:
-the module starts with nothing in memory, as the server does after a release.
+"""The last known rows and counts of a board that is late or unreachable, on the all-boards page (web/all_boards.py, web/kept_rows.py, web/last_counts.py, web/all_boards_view.py). Made-up people and boards in a
+temporary folder, with a real members file; the other board's HTTP call is replaced by one that answers, is late, is refused or has no connection, and everything else is the real `read_all` and the real page.
+A restart is a reload of web/all_boards.py: the module starts with nothing in memory, as the server does after a release.
 
     tests/run-suite all_boards_last_known        -> exit 0 / 1"""
 import asyncio, importlib, json, logging, os, pathlib, re, stat, sys, time, types
@@ -13,10 +13,27 @@ toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^emails = \[[^\]]*\]', 'emails = ["ada@example.invalid"]', toml); assert n == 1
+MEMBERS = T / "members.json"
+toml += f'''
+[behind_frontdoor]
+members_file = "{MEMBERS}"
+board_name = "main"
+identity_secret_file = "{tmp}/secrets/identity"
+
+[frontdoor]
+identity_header = "x-forwarded-user"
+identity_secret_file = "{tmp}/secrets/identity"
+members_file = "{MEMBERS}"
+'''
+for i, n in enumerate(("main", "barn")):
+    toml += f'\n[[frontdoor.backends]]\nname = "{n}"\nurl = "http://127.0.0.1:{i + 1}/mcp"\ntoken_file = "{tmp}/secrets/{n}-token"\n'
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
+for n in ("identity", "main-token", "barn-token"):
+    (T / "secrets" / n).write_text("made-up-" + "x" * 40); (T / "secrets" / n).chmod(0o600)
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 logging.disable(logging.CRITICAL)
 from stackshot.web import all_boards as _ab, home_rows as _rows
@@ -31,9 +48,8 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-WHO = "ada@example.invalid"
-SECRET_WORD = "row-text-that-must-never-be-kept"
-MINE = [("side", "side")]
+WHO, BO = "ada@example.invalid", "bo@example.invalid"      # ada runs the instance (the config's member), bo does not
+ROW_WORD = "row-of"
 MODE = ["ok"]
 COUNTS = {"your-move": 7, "agents": 3, "release": 2, "waiting": 1, "closed": 4}
 DASH = chr(0x2013)
@@ -49,9 +65,16 @@ async def over_http(settings, backend, member, page=1, lang="en", lean=False, ca
         return _ab.Read(backend.name, "", _ab.REFUSED)
     if mode == "error":
         return _ab.Read(backend.name, "", _ab.ERROR)
-    row = f'<li class="irow hrow"><span class="hgoal">{SECRET_WORD}</span></li>'
-    return _ab.Read(backend.name, "", _ab.OK, {"v": _rows.VERSION, "prefix": "", "new": 1, "counts": dict(COUNTS),
+    # as a board does: each member gets rows of their own, and the admin of the instance a session link in them
+    link = '<a href="/s/alpha">session</a>' if member == "ada" else ""
+    row = f'<li class="irow hrow"><span class="hgoal">{ROW_WORD}-{member}</span>{link}</li>'
+    return _ab.Read(backend.name, "", _ab.OK, {"v": _rows.VERSION, "prefix": "", "new": 1, "counts": dict(COUNTS), "closed_page": 1,
                                               "lists": {**{k: [row] if cards else [] for k in _rows.LISTS}, "closed": [], "landed": []}})
+
+
+def members(ada=("barn",), bo=("barn",), **bo_more):
+    """Write the members file: each account, the boards it is on and its sign-in address."""
+    MEMBERS.write_text(json.dumps({"ada": {"boards": list(ada), "emails": [WHO]}, "bo": {"boards": list(bo), "emails": [BO], **bo_more}}), encoding="utf-8")
 
 
 def wire():
@@ -59,11 +82,6 @@ def wire():
     _ab._over_http = over_http
     _ab.TIMEOUT_SECONDS = 0.2
     _ab.SOFT_SECONDS = 0.05
-    _ab._members = types.SimpleNamespace(board_ids_of=lambda w, cfg=None: tuple(MINE), member_key_of=lambda w, cfg=None: "ada")
-    _ab._door = types.SimpleNamespace(settings=lambda cfg=None: types.SimpleNamespace(board="main"))
-    backend = type("B", (), {"name": "side", "kind": "board", "url": "http://127.0.0.1:1/mcp"})()
-    settings = type("F", (), {"backends": [backend], "identity_secret_file": "x"})()
-    _ab._fc = types.SimpleNamespace(parse=lambda cfg=None: (settings,))
 
 
 def restart():
@@ -71,10 +89,27 @@ def restart():
     wire()
 
 
-def read(mode, **kw):
+def kept_files():
+    return sorted((T / "state/all-boards-rows").glob("*/*.json"))
+
+
+def age(seconds):
+    """Every copy, on disk and in memory, was sent `seconds` ago."""
+    then = time.time() - seconds
+    for f in kept_files():
+        os.utime(f, (then, then))
+    for k, v in list(_ab._last.items()):
+        _ab._last[k] = (v[0], then, *v[2:])
+    _ab._dropped = 0.0      # ... and no answer has been recorded since
+
+
+def read(mode, who=WHO, drop=True, **kw):
     MODE[0] = mode
-    _ab.drop()
-    return asyncio.run(_ab.read_all(WHO, **kw))
+    if drop:
+        _ab.drop()
+    else:
+        _ab._cache.clear()
+    return asyncio.run(_ab.read_all(who, **kw))
 
 
 def drawn(reads, closed=False):
@@ -94,31 +129,85 @@ def marked(page):
 KEPT = T / "state/all-boards-counts.json"
 FULL = ["7", "3", "2", "1", "4"]
 
+members()
 wire()
 good = drawn(read("ok"))
 check("a good read draws the counts and no last-known mark", cards(good) == FULL and not marked(good), (cards(good), marked(good)))
 check("the counts are kept in the state folder, for the owner alone", KEPT.is_file() and stat.S_IMODE(KEPT.stat().st_mode) == 0o600, KEPT.is_file() and oct(KEPT.stat().st_mode))
 text = KEPT.read_text(encoding="utf-8") if KEPT.is_file() else ""
-check("what is kept is counts and a time: no row text", text and SECRET_WORD not in text and "<" not in text, text)
+check("what is kept of the counts is counts and a time: no row text", text and ROW_WORD not in text and "<" not in text, text)
+check("the rows are kept in the state folder, in files for the owner alone", kept_files() and all(stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700 for f in kept_files()), [oct(f.stat().st_mode) for f in kept_files()])
+check("... and no temporary file is left beside them", not list((T / "state/all-boards-rows").glob("*/.*")))
 check("no temporary file is left beside it", not list((T / "state").glob(".all-boards-counts.json.*")))
 
 for mode in ("late", "down", "error"):
+    age(120)
     restart()
     reads = read(mode)
     page = drawn(reads)
     check(f"{mode} after a restart: the cards keep the counts, none blank", cards(page) == FULL, cards(page))
     check(f"{mode} after a restart: the board is marked as last known, with a time", marked(page) and re.search(r"Last known, [^<]*\d\d:\d\d", page), re.findall(r"Last known[^<]*", page))
-    check(f"{mode} after a restart: no grey section and no row from before", 'class="bsec off"' not in page and SECRET_WORD not in page)
+    check(f"{mode} after a restart: the rows of the last good answer stay, the late line above them", 'class="bsec off"' not in page and f"{ROW_WORD}-ada" in page and page.index("Last known, ") < page.index(f"{ROW_WORD}-ada"), page.count(ROW_WORD))
 
 read("ok")
 page = drawn(read("down"))
-check("with no restart, a board that goes down keeps its rows too, marked with the time", SECRET_WORD in page and "Last known, " in page and cards(page) == FULL, (cards(page), marked(page)))
+check("with no restart, a board that goes down keeps its rows too, marked with the time", ROW_WORD in page and "Last known, " in page and cards(page) == FULL, (cards(page), marked(page)))
 COUNTS["your-move"] = 9
 read("ok", closed_rows=False, cards=False)      # another page's read counts again, with no rows
 page = drawn(read("late"))
-check("counts newer than the rows held win over them", cards(page) == ["9", "3", "2", "1", "4"] and SECRET_WORD not in page, cards(page))
+check("a later count with no rows does not take the rows away: they stay with their own counts", cards(page) == FULL and ROW_WORD in page, cards(page))
 COUNTS["your-move"] = 7
 read("ok")
+
+# a copy only seconds old, the case of a short restart
+for label, restarted in (("after a restart", True), ("with no restart", False)):
+    read("ok")
+    age(20)
+    if restarted:
+        restart()
+    page = drawn(read("late", drop=False))
+    check(f"a copy seconds old {label}: rows and counts, and no late line", ROW_WORD in page and cards(page) == FULL and not marked(page), (cards(page), marked(page)))
+    age(getattr(_ab, "QUIET_SECONDS", 60.0) + 1)
+    page = drawn(read("late", drop=False))
+    check(f"... an older one {label} is marked", ROW_WORD in page and marked(page))
+read("ok")
+age(20)
+page = drawn(read("late"))      # an answer was recorded since (drop)
+check("a copy sent before an answer was recorded is marked, however young", ROW_WORD in page and marked(page))
+read("ok")
+page = drawn(read("late", drop=False, fresh=True))
+check("... and so is one for a page that asks past what is kept", ROW_WORD in page and marked(page))
+page = drawn(read("ok"))
+check("the board answers again: the same page is drawn with no late line", ROW_WORD in page and not marked(page))
+
+# two accounts of different rights
+kept_word = lambda page: sorted(set(re.findall(ROW_WORD + r"-(\w+)", page)))
+read("ok")
+age(120)
+restart()
+page = drawn(read("down", BO))
+check("an account that has not read the board gets none of another account's rows", kept_word(page) == [] and "/s/alpha" not in page, kept_word(page))
+read("ok", BO)
+age(120)
+restart()
+ada, bo = drawn(read("down")), drawn(read("down", BO))
+check("each account gets the rows made for it: the admin's with its session link", kept_word(ada) == ["ada"] and "/s/alpha" in ada, kept_word(ada))
+check("... the other account's with no row and no link of the admin's", kept_word(bo) == ["bo"] and "/s/alpha" not in bo, kept_word(bo))
+for label, restarted in (("after a restart", True), ("in the same process", False)):
+    members(); read("ok", BO)
+    members(bo=("barn",), admin=True)      # any change to what the members file says of them
+    if restarted:
+        restart()
+    page = drawn(read("down", BO, drop=False))
+    check(f"rights changed {label}: the rows made under the old ones are not shown", kept_word(page) == [], kept_word(page))
+members()
+read("ok"); read("ok", BO)
+members(bo=())
+restart()
+page_bo, ada = read("down", BO), drawn(read("down"))
+check("an account taken off the board sees nothing of it", page_bo == [], page_bo)
+check("... its copy is removed, and the other account's stays", len(kept_files()) >= 1 and not any(f"{ROW_WORD}-bo" in f.read_text(encoding="utf-8") for f in kept_files()) and kept_word(ada) == ["ada"], [f.name for f in kept_files()])
+members()
 
 restart()
 page = drawn(read("late", closed_rows=True, cards=False), closed=True)
@@ -133,31 +222,34 @@ restart()
 reads = read("refused")
 page = drawn(reads)
 check("a refused board shows no kept count", cards(page) == [DASH] * 5 and not marked(page), (cards(page), marked(page)))
-check("... and its copy is dropped", "side" not in KEPT.read_text(encoding="utf-8"), KEPT.read_text(encoding="utf-8"))
+check("... and its copy is dropped", "barn" not in json.loads(KEPT.read_text(encoding="utf-8"))["members"].get("ada", {}) and not any(f"{ROW_WORD}-ada" in f.read_text(encoding="utf-8") for f in kept_files()), [f.name for f in kept_files()])
 restart()
 check("... so nothing comes back when it is late after another restart", cards(drawn(read("late"))) == [DASH] * 5)
 
 read("ok")
-MINE[:] = []
+members(ada=())
 restart()
 reads = read("late")
 check("a member taken off the board sees nothing of it", reads == [] and "7" not in cards(drawn(reads)), reads)
-check("... and its copy is removed", "side" not in KEPT.read_text(encoding="utf-8"), KEPT.read_text(encoding="utf-8"))
-MINE[:] = [("side", "side")]
+check("... and its copy is removed", "barn" not in json.loads(KEPT.read_text(encoding="utf-8"))["members"].get("ada", {}) and not any(f"{ROW_WORD}-ada" in f.read_text(encoding="utf-8") for f in kept_files()), KEPT.read_text(encoding="utf-8"))
+members()
 restart()
 check("... so it is not there for them again", cards(drawn(read("late"))) == [DASH] * 5)
 
 read("ok")
 d = json.loads(KEPT.read_text(encoding="utf-8"))
-d["members"]["ada"]["side"]["at"] = time.time() - 25 * 3600
+d["members"]["ada"]["barn"]["at"] = time.time() - 25 * 3600
 KEPT.write_text(json.dumps(d), encoding="utf-8")
+age(25 * 3600)
 restart()
 check("a copy over a day old is not shown", cards(drawn(read("late"))) == [DASH] * 5)
 
 KEPT.write_text("{not json", encoding="utf-8")
+for f in kept_files():
+    f.write_text("{not json", encoding="utf-8")
 restart()
 check("a damaged file reads as nothing kept", cards(drawn(read("late"))) == [DASH] * 5)
-check("... and the next good read writes it again", cards(drawn(read("ok"))) == FULL and json.loads(KEPT.read_text(encoding="utf-8"))["members"]["ada"]["side"]["counts"] == COUNTS)
+check("... and the next good read writes it again", cards(drawn(read("ok"))) == FULL and json.loads(KEPT.read_text(encoding="utf-8"))["members"]["ada"]["barn"]["counts"] == COUNTS)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
