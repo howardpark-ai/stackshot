@@ -41,7 +41,7 @@ check("the reader's command line is in the table as the code sends it", reader a
 # ---- the reader, asked by the server's own functions through a stub ssh
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="agentsreader-"); T = pathlib.Path(tmp)
-BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"
+BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"; SYSLOG = T / "syslog.log"
 toml = _instance.set_person(_instance.apply(_instance.base_toml()))
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
                  ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
@@ -218,6 +218,9 @@ check("reader: the released-live script has one time limit for all its reads", c
 (BOX / ".local/bin/git").unlink()
 
 check("reader: the program sent with a request never ran", not PWNED.exists())
+logged = SYSLOG.read_text(encoding="utf-8") if SYSLOG.exists() else ""
+check("reader: its log lines went to the stub, not this machine's system log (sent as sshd does, and run directly)",
+      "answered 'stackshot-reader-ping' status 0" in logged and "refused 'bash -i'" in logged, logged[-400:])
 check("reader: its copy of the runners status command is the page's", runpy.run_path(str(READER))["status_command"]("~/.config/build-pool") == runners._sh_status())
 
 print(f"agents_box_commands: {'FAILED: ' + str(fails) if fails else 'passed'}")
