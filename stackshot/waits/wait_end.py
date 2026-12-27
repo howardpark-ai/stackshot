@@ -509,12 +509,11 @@ def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap 
 
 
 def _dates(meta: dict[str, Any]) -> list[tuple[str, str, float]]:
-    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by, and a verifying item's end (the end of that day)."""
-    end = meta.get("end") if meta.get("state") == "verifying" else ""
+    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by."""
     out = []
-    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by")), ("end", end)):
+    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by"))):
         v = str(value or "").strip()
-        ep = (_wt.due_epoch(v) if key == "end" else _watch.day_epoch(v)) if v else None
+        ep = _watch.day_epoch(v) if v else None
         if ep is not None:
             out.append((key, v, ep))
     return out

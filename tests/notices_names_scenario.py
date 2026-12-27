@@ -22,16 +22,12 @@ duplicate in any letter case, or a second member writing the first member's `[gi
     tests/run-suite notices_names        → exit 0 / 1"""
     import datetime as dt, json, logging, os, pathlib, re, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="noticesmembers-"); T = pathlib.Path(tmp)
     REC = T / "recorded.jsonl"
     for name in ("oliver", "dana", "shared"):
         (T / f"rec-{name}.py").write_text(f"import sys, json\nopen({str(REC)!r}, 'a').write(json.dumps({{'via': {name!r}, 'text': sys.stdin.read()}}) + '\\n')\n")
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^ui_open = true', 'ui_open = false'),
                      (r'(?m)^slack_command = ""', f'slack_command = "{sys.executable} {T}/rec-shared.py"'),
                      (r"(?m)^require_marks = true", "require_marks = false")):
@@ -39,8 +35,7 @@ duplicate in any letter case, or a second member writing the first member's `[gi
     MEMBERS = (f'\n[[members]]\nname = "Oliver"\nslack_command = "{sys.executable} {T}/rec-oliver.py"\n'
                f'\n[[members]]\nname = "Dana"\ngithub = "Dana-GH"\nagents = ["dana-main"]\nslack_command = "{sys.executable} {T}/rec-dana.py"\n'
                '\n[[members]]\nname = "Eli"\n')
-    (T / "stackshot.toml").write_text(_instance.drop_members(toml) + MEMBERS, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, _instance.drop_members(toml) + MEMBERS, rulebook=False)
     for d in ("store/a", "fleet/a", "state", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -257,17 +252,12 @@ def part_one_member():
 reads exactly as it did when it named the first member, whoever the front agent is. The old strings are pinned here; tests/notices_names_scenario.py covers a board of several.
 
     tests/run-suite notices_names  → exit 0 / 1"""
-    import json, logging, os, pathlib, re, sys, time
+    import json, logging, os, pathlib, sys, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="noticesone-"); T = pathlib.Path(tmp)
     toml = _instance.set_person(_instance.apply(_instance.base_toml()), "Oliver")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, rulebook=False, timezone="UTC")
     for d in ("store/a", "fleet/a", "state", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
