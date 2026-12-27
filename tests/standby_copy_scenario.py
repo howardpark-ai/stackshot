@@ -188,6 +188,56 @@ def child_hooked(hook, argv):
         s.sync = sync
         if hook == "torn":
             s._now = now
+    elif hook.startswith("moved-"):          # a file that changes its name around the reads of the changing files before the second pass under the locks
+        here, there = STATE / "clients/here.json", STATE / "clients/there.json"
+        real_collect, real_now = s.collect, s._now
+        away = STATE.parent / "moved-away.json"
+
+        def sync(tree, **k):
+            if k["locked"] and tree.name == "state" and not seen["n"]:      # written before the first pass: from then on they are changing files
+                seen["n"] = 1
+                put(here, "moved")
+                if hook not in ("moved-back", "moved-as-read"):
+                    put(there, "other")
+            got = real_sync(tree, **k)
+            if k["locked"] and tree.name == "state" and away.exists():      # back after the one pass whose listing did not have it
+                os.rename(away, here)
+            return got
+
+        def leaves(path):                       # the file is there for the look and gone for the read that follows it
+            got = real_now(path)
+            if path == str(here) and got:
+                os.rename(here, away)
+                s._now = real_now
+            return got
+
+        def collect(trees, check):
+            seen["reads"] = seen.get("reads", 0) + 1
+            second = seen["reads"] == 2
+            if second and hook == "moved-back":
+                os.rename(here, there)
+            elif second and hook == "moved-unseen":
+                there.unlink()
+                s._now = unseen
+            elif second and hook == "moved-as-read":
+                put(here, "moved")              # written again, so that it is read
+                s._now = leaves
+            elif second and hook == "moved-over-before":
+                os.replace(here, there)
+            moving = real_collect(trees, check)
+            s._now = real_now
+            if second and hook == "moved-back":
+                os.rename(there, here)
+            elif second and hook == "moved-over-after":
+                os.replace(here, there)
+            return moving
+
+        def unseen(path):                       # the file leaves each of its two names just before that name is looked at
+            for name, other in ((here, there), (there, here)):
+                if path == str(name) and name.exists():
+                    os.rename(name, other)
+            return real_now(path)
+        s.sync, s.collect = sync, collect
     elif hook == "boardburst":                # a hosted board saves a new file before every pass under the locks, until they have been let go once
         def held(*a, **k):
             seen["held"] = seen.get("held", 0) + 1
@@ -991,6 +1041,21 @@ def main():
             got = [(d / p).read_text() for p in pair]
             check(f"boards: files {name} are in the copy as they stood at one moment", got[0] == got[1] != "000000", got)
             check(f"boards: files {name}: the copy verifies", s.verify(str(d))[1] == [], s.verify(str(d))[1])
+    pair = (STATE / "clients/here.json", STATE / "clients/there.json")
+    for hook, name, want in (
+            ("moved-back", "moved away before the reads and back after them", [{"here.json": "moved"}]),
+            ("moved-unseen", "that no read finds under either of its names", [{"here.json": "moved"}, {"there.json": "moved"}]),
+            ("moved-as-read", "that leaves as it is read and is back after one pass", [{"here.json": "moved"}]),
+            ("moved-over-before", "moved onto another before the reads", [{"there.json": "moved"}]),
+            ("moved-over-after", "moved onto another after the reads", [{"here.json": "moved", "there.json": "other"}])):
+        for path in pair:
+            path.unlink(missing_ok=True)
+        d = T / hook
+        rc, _, err = standby("--out", str(d), env=env, hook=hook)
+        got = {p.name: (d / "state/clients" / p.name).read_text() for p in pair if (d / "state/clients" / p.name).exists()}
+        check(f"changing files: one {name} is in the copy", rc == 0 and got in want, (rc, got, err))
+    for path in pair:
+        path.unlink(missing_ok=True)
     d = T / "boards-moves"
     rc, _, err = standby("--out", str(d), env=env, hook="boardmoves")
     check("boards: commits, packing and moves between the passes do not fail the run", rc == 0, err)
