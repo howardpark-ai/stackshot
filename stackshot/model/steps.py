@@ -35,7 +35,7 @@ from stackshot.model import model as _model
 from stackshot.model.line_forms import opener
 from stackshot.model import nextlines as _nl
 from stackshot.core.text import one_line as clean
-from stackshot.model.schema import NEEDS_KINDS as KINDS
+from stackshot.model.schema import NEEDS_KINDS as KINDS      # openers that name no session: a kind of need, kept as words
 
 OPEN, DONE, DROPPED = "open", "done", "dropped"
 STATUSES = (OPEN, DONE, DROPPED)

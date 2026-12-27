@@ -37,49 +37,31 @@ def _same(a: str, b: str) -> bool:
 
 
 OWNER_KIND = _cfg.OWNER_KIND      # the mover kind of an item that is the owner's move, inside the code (the items API words it by [items_api] owner_mover_kind: service/client_reads._wait_fields)
-DEFAULTS = {"cap_days": 7.0, "cap_needs_owner": True, "basis_weekday": 0.0, "dated_wait_min_hours": 1.0}
 MAX_EPOCH = 32503680000.0     # Jan 1st 3000: a date beyond it is not a date (the stored value is garbage), so it counts as no date at all
 _WAKE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$")
 
 
 # ---------------------------------------------------------------- settings ([waiting], read at use: a reload is live)
-def _num(key: str) -> float:
-    try:
-        v = float(_cfg.get("waiting", key))
-        return v if v >= 0 else DEFAULTS[key]
-    except (TypeError, ValueError):
-        return DEFAULTS[key]
-
-
 def cap_days() -> float:
     """[waiting] cap_days: the longest a wake a session sets may run (7 when unset)."""
-    v = _num("cap_days")
-    return v if v > 0 else DEFAULTS["cap_days"]
+    return _cfg.WAITING_CAP_DAYS.value()
 
 
 def cap_needs_owner() -> bool:
     """[waiting] cap_needs_owner: a wake past cap_days is refused without the owner's words (true when unset; false = allowed)."""
-    v = _cfg.get("waiting", "cap_needs_owner")
-    if isinstance(v, str):
-        return v.strip().lower() not in ("false", "no", "0", "off")
-    return DEFAULTS["cap_needs_owner"] if v is None else bool(v)
+    return _cfg.WAITING_CAP_NEEDS_OWNER.value()
 
 
 def dated_wait_min_hours() -> float:
     """[waiting] dated_wait_min_hours: how far ahead a doing item's wake must lie, with every open step dated for that day or later, for the board to show it as waiting (1 hour when
     unset; dated_wait.py). Closer than that, the item is work in hand."""
-    v = _num("dated_wait_min_hours")
-    return v if v > 0 else DEFAULTS["dated_wait_min_hours"]
+    return _cfg.WAITING_DATED_MIN_HOURS.value()
 
 
 def basis_weekday() -> int:
     """[waiting] basis_weekday: the weekday (0 = Monday … 6 = Sunday, the instance zone) on which the board's head lists the waits that stand on a
     real-world date (metadata.wait_basis); -1 = every day. Monday when unset or not a whole number in -1..6."""
-    try:
-        v = int(float(_cfg.get("waiting", "basis_weekday")))
-    except (TypeError, ValueError):
-        return int(DEFAULTS["basis_weekday"])
-    return v if -1 <= v <= 6 else int(DEFAULTS["basis_weekday"])
+    return _cfg.WAITING_BASIS_WEEKDAY.value()
 
 
 # ---------------------------------------------------------------- an item's fields
