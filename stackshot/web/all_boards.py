@@ -67,6 +67,7 @@ class Read:
 
 _last: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[int, float, dict[str, Any], str]] = {}      # (address, board, page, language, the rows as in _cache): of the newest good read, its start number, when it came, its data and the rights it was read under
 _refused: dict[tuple[str, str], int] = {}      # (address, board): the start number of the newest read the board refused; a read started before it keeps nothing
+_forgotten: dict[str, int] = {}      # address: the number drawn when it was last forgotten (sign-out): a read begun before keeps nothing
 _starts = itertools.count(1)      # the order the reads began in: a slow read may end after one started later, and must not replace it
 _inflight: dict[tuple, "asyncio.Task[Read]"] = {}      # (event loop, address, _cache's key, _gen): the read of another board under way, shared by all who ask for it; also holds it to its end
 _gen = 0      # moved by drop()
@@ -86,8 +87,19 @@ def clear() -> None:
     drop()
     _last.clear()
     _refused.clear()
+    _forgotten.clear()
     _counts.clear()
     _kept_rows.clear()
+
+
+def forget(address: str) -> None:
+    """Delete what is kept of the rows for `address`, in memory and on disk: its session here has ended."""
+    _forgotten[address] = next(_starts)
+    while len(_forgotten) > CACHE_MAX:
+        _forgotten.pop(next(iter(_forgotten)))
+    for k in [k for k in _last if k[0] == address]:
+        del _last[k]
+    _kept_rows.forget(address)
 
 
 def _kind(lang: str, rows: tuple[bool, bool]) -> str:
@@ -122,14 +134,15 @@ def _last_known(member: str, key: tuple[str, str, int, str, tuple[bool, bool]]) 
     return kept[0], {**kept[1], "prefix": "", "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED, _rows.LANDED)}}, False
 
 
-def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int) -> Read:
+def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int, may: str) -> Read:
     """`got`, of the read that began as number `start`, as the page draws it: a good read is remembered unless a later-begun one already is, an unreachable board carries the last known data (`_last_known`), a board that will not be read loses it."""
     key = (address, got.id, page, lang, rows)
     if got.ok:
         if start < _refused.get(key[:2], 0) or (key in _last and start < _last[key][0]):
             return got
+        if start < _forgotten.get(address, 0):      # signed out since this read began: nothing is kept of it
+            return got
         _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
-        may = _kept_rows.rights(address)
         _last[key] = (start, time.time(), got.data, may)
         if page == 1:
             _kept_rows.put(address, got.id, _kind(lang, rows), may, got.data)
@@ -225,7 +238,8 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
 
         async def asked() -> Read:
             start = next(_starts)
-            got = _with_last(address, member, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start)
+            may = _kept_rows.rights(address)      # as they were before the read: a change made while it runs drops what it kept
+            got = _with_last(address, member, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start, may)
             if gen != _gen or (key in _cache and start < _cache[key][2]):
                 return got
             _cache[key] = (time.monotonic(), got, start)

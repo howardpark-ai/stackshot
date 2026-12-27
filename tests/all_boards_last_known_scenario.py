@@ -90,7 +90,7 @@ def restart():
 
 
 def kept_files():
-    return sorted((T / "state/all-boards-rows").glob("*/*.json"))
+    return sorted((T / "state/tmp/all-boards-rows").glob("*/*.json"))
 
 
 def age(seconds):
@@ -137,7 +137,7 @@ check("the counts are kept in the state folder, for the owner alone", KEPT.is_fi
 text = KEPT.read_text(encoding="utf-8") if KEPT.is_file() else ""
 check("what is kept of the counts is counts and a time: no row text", text and ROW_WORD not in text and "<" not in text, text)
 check("the rows are kept in the state folder, in files for the owner alone", kept_files() and all(stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700 for f in kept_files()), [oct(f.stat().st_mode) for f in kept_files()])
-check("... and no temporary file is left beside them", not list((T / "state/all-boards-rows").glob("*/.*")))
+check("... and no temporary file is left beside them", not list((T / "state/tmp/all-boards-rows").glob("*/.*")))
 check("no temporary file is left beside it", not list((T / "state").glob(".all-boards-counts.json.*")))
 
 for mode in ("late", "down", "error"):
@@ -250,6 +250,113 @@ for f in kept_files():
 restart()
 check("a damaged file reads as nothing kept", cards(drawn(read("late"))) == [DASH] * 5)
 check("... and the next good read writes it again", cards(drawn(read("ok"))) == FULL and json.loads(KEPT.read_text(encoding="utf-8"))["members"]["ada"]["barn"]["counts"] == COUNTS)
+
+# where the rows lie: out of the standby copy and of a backup that leaves tmp/ out
+from stackshot.tools import standby_copy as _sc
+from stackshot.web import kept_rows as _kr
+
+ROWS = T / "state/tmp/all-boards-rows"
+members(); restart(); read("ok"); read("ok", BO)
+check("the rows folder and each address folder are the owner's alone, as are the files", kept_files() and stat.S_IMODE(ROWS.stat().st_mode) == 0o700 and all(stat.S_IMODE(f.parent.stat().st_mode) == 0o700 and stat.S_IMODE(f.stat().st_mode) == 0o600 for f in kept_files()))
+top = kept_files()[0].relative_to(T / "state").parts[0]
+check("the standby copy leaves their folder out of the state folder", top == "tmp" and _sc.left_out("state")(top, top, True))
+check("... and out of a hosted board's state folder", _sc.left_out("settings", "boards")("boards/x/state/tmp", "tmp", True))
+_kr.clear()
+(T / "board.id").write_text("0" * 32, encoding="utf-8")
+read("ok")
+check("a hosted board, whose folder a backup takes whole, keeps no row on disk", kept_files() == [], [f.name for f in kept_files()])
+(T / "board.id").unlink()
+
+# sign-out
+from stackshot.web.auth import signin as _si
+
+
+class Req:
+    headers: dict = {}
+
+
+def sign_out(who):
+    keep = _si._ui_opened_as_page, _si._ui_signed_address
+    _si._ui_opened_as_page, _si._ui_signed_address = lambda r: True, lambda r: who
+    try:
+        asyncio.run(_si.ui_logout(Req()))
+    finally:
+        _si._ui_opened_as_page, _si._ui_signed_address = keep
+
+
+of = lambda word: [f for f in kept_files() if f"{ROW_WORD}-{word}" in f.read_text(encoding="utf-8", errors="replace")]
+members(); restart(); read("ok"); read("ok", BO)
+sign_out(BO)
+check("sign-out deletes that account's saved rows and leaves the other's", of("bo") == [] and of("ada") != [], [f.name for f in kept_files()])
+restart()
+check("... so none comes back after a restart", kept_word(drawn(read("down", BO))) == [])
+
+# removal, with no read by the person removed
+for label, left in (("from one board", ("main",)), ("from every board", ())):
+    members(); restart(); read("ok"); read("ok", BO)
+    barn = _kr._path(BO, "barn", "en 11").parent.glob(_kr._digest("barn") + ".*")
+    had = list(barn)
+    members(bo=left)
+    restart()
+    _kr.purge()
+    check(f"a removal {label} deletes the saved rows at the next purge, with nobody reading", had and of("bo") == [] and of("ada") != [], [f.name for f in kept_files()])
+    members()
+    restart()
+    check(f"... and they are not there if the person is put back ({label})", kept_word(drawn(read("down", BO))) == [])
+members(); restart(); read("ok", BO)
+members(bo=())
+_mb._ended(BO)
+check("the page's refusal of an address on no board deletes what was kept for it", of("bo") == [])
+
+# the purge: age, a broken file, the thread
+members(); restart(); read("ok")
+age(25 * 3600)
+_kr.purge()
+check("a copy over a day old is deleted with no write and no read", kept_files() == [], [f.name for f in kept_files()])
+read("ok")
+for f in kept_files():
+    f.write_bytes(bytes([0xFF, 0xFE, 0x00]))
+restart()
+check("a file that is not text is read as nothing, and the next good read writes it again", cards(drawn(read("ok"))) == FULL and of("ada") != [])
+for f in kept_files():
+    f.write_bytes(bytes([0xFF, 0xFE, 0x00]))
+_kr.purge()
+check("... and the purge deletes one", kept_files() == [])
+
+# a row from disk is checked like a row from a board
+read("ok")
+for f in kept_files():
+    f.write_text(f.read_text(encoding="utf-8").replace(f"{ROW_WORD}-ada", f"<script>x()</script>{ROW_WORD}-ada"), encoding="utf-8")
+restart()
+page = drawn(read("down"))
+check("a row changed on disk goes through the row check", "<script>x()" not in page and ROW_WORD in page)
+
+# rights narrowed while the read is under way
+_kr.clear()
+members(); restart()
+plain = _ab._over_http
+
+
+async def narrowed(*a, **kw):
+    got = await plain(*a, **kw)
+    members(bo=("barn",), admin=True)
+    return got
+
+
+_ab._over_http = narrowed
+read("ok", BO)
+wire(); restart()
+check("rows read while the rights changed are not shown under the new ones", kept_word(drawn(read("down", BO))) == [])
+
+members(); restart(); read("ok")
+age(25 * 3600)
+_kr.PURGE_SECONDS = 0.05
+_kr.start()
+for _ in range(100):
+    if not kept_files():
+        break
+    time.sleep(0.05)
+check("the purge runs on its own once started", kept_files() == [])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

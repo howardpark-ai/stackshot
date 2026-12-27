@@ -407,6 +407,9 @@ async def ui_logout(request: Request):
     who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
     if who and _access.hourly("signout:" + who):      # a visit with no session of ours signs nobody out: no line; a cookie that stays valid is not a line for each visit: one an hour per account
         _access.event("signout", "ok", actor=who, account=who, board=_board())
+    if who:      # no row kept for a late board outlives the session that read it
+        from stackshot.web import all_boards as _all_boards
+        _all_boards.forget(who)
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     r.delete_cookie(_UI_COOKIE, path="/")
     return r

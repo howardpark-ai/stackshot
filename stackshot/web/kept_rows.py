@@ -1,11 +1,13 @@
 """kept_rows.py (web): the rows of each board's last good answer for each sign-in address, kept across a restart for the all-boards view (web/all_boards.py), so that a late board still shows its rows.
 
-One file per copy under <state>/all-boards-rows/<address>/<board>.<language and kind of rows>.json (the names are digests), folders 0700, files 0600, written whole (a temporary file, then os.replace).
+One file per copy under <state>/tmp/all-boards-rows/<address>/<board>.<language and kind of rows>.json (the names are digests), folders 0700, files 0600, written whole (a temporary file, then os.replace).
+Under tmp/ on purpose: the rows are item text, and tmp/ is left out of the standby copy (tools/standby_copy.py, STATE_DIRS_LEFT_OUT) and of a backup of the state folder. A hosted board (its folder holds `board.id`, core/board_create.py)
+keeps none: its whole folder lies in the server's settings folder, which a backup takes.
 A file's time is when the board sent what it holds: an unchanged answer only moves the time.
 
-A copy is served only to the address it was made for, and only while `rights(address)` still says what it said when the copy was made: the member key, the boards, the sign-in addresses and the admin marks. Any change drops the copy.
-The caller asks only for boards the members file lists for the person now. A copy older than last_counts.MAX_AGE_SECONDS is not served. A file that cannot be read or does not parse holds nothing; a write that fails is logged
-and the page is served all the same."""
+A copy is served only to the address it was made for, and only while `rights(address)` still says what it said before the read that made it: the member key, the boards, the sign-in addresses and the admin marks.
+It is deleted at sign-out (`forget`), and by `purge` when the rights changed (a removal from a board or from every board included) or when it is older than last_counts.MAX_AGE_SECONDS. `purge` runs on its own thread
+every PURGE_SECONDS (`start`), whether or not anyone reads. A file that cannot be read or does not parse holds nothing; a write that fails is logged and the page is served all the same."""
 from __future__ import annotations
 
 import hashlib
@@ -14,6 +16,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -27,8 +30,16 @@ from stackshot.web import last_counts as _counts
 log = logging.getLogger("stackshot.kept_rows")
 
 
+PURGE_SECONDS = 60.0      # a removal made by editing the members file is acted on within this
+_started = threading.Event()
+
+
 def folder() -> Path:
-    return _cfg.state("all-boards-rows")
+    return _cfg.state("tmp", "all-boards-rows")
+
+
+def hosted() -> bool:
+    return _cfg.state().parent.joinpath("board.id").is_file()
 
 
 def rights(address: str) -> str:
@@ -47,11 +58,11 @@ def _path(address: str, board: str, kind: str) -> Path:
 
 def put(address: str, board: str, kind: str, may: str, data: dict[str, Any]) -> None:
     """Keep `data`, what `board` has just sent for `address` (`kind`: the language and which rows it holds; `may`: rights(address) at this read)."""
-    if not may:
+    if not may or hosted():
         return
     p, tmp = _path(address, board, kind), ""
     try:
-        text = json.dumps({"rights": may, "data": data})
+        text = json.dumps({"address": address, "rights": may, "data": data})
         if p.is_file() and p.read_text(encoding="utf-8") == text:
             os.utime(p)
             return
@@ -61,8 +72,7 @@ def put(address: str, board: str, kind: str, may: str, data: dict[str, Any]) -> 
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, p)
-        _sweep()
-    except OSError as e:
+    except (OSError, ValueError) as e:
         log.warning("kept rows not written: %s", type(e).__name__)
     finally:
         if tmp and os.path.exists(tmp):
@@ -76,7 +86,8 @@ def get(address: str, board: str, kind: str, may: str) -> tuple[float, dict[str,
         at = p.stat().st_mtime
         kept = json.loads(p.read_text(encoding="utf-8"))
         if may and kept["rights"] == may and time.time() - at <= _counts.MAX_AGE_SECONDS and kept["data"]["v"] == _rows.VERSION:
-            return at, kept["data"]
+            if data := _rows.checked(kept["data"], board):      # a row from disk is checked like a row from a board
+                return at, data
         p.unlink(missing_ok=True)
     except FileNotFoundError:
         pass
@@ -102,15 +113,47 @@ def clear() -> None:
     shutil.rmtree(folder(), ignore_errors=True)
 
 
-def _sweep() -> None:
-    """Remove every copy too old to be served: a person taken off every board never asks again."""
+def forget(address: str) -> None:
+    """Delete every copy made for `address`."""
+    shutil.rmtree(_path(address, "", "").parent, ignore_errors=True)
+
+
+def purge() -> None:
+    """Delete every copy that may no longer be served: too old, made under rights the person no longer has, or unreadable. A temporary file a killed write left goes too."""
     oldest = time.time() - _counts.MAX_AGE_SECONDS
     for p in folder().glob("*/*"):
         try:
-            if p.stat().st_mtime < oldest:
-                p.unlink()
-        except OSError:
+            at = p.stat().st_mtime
+            if p.name.startswith("."):
+                if at < time.time() - PURGE_SECONDS:
+                    p.unlink()
+                continue
+            if at >= oldest:
+                kept = json.loads(p.read_text(encoding="utf-8"))
+                if kept["rights"] and kept["rights"] == rights(kept["address"]):
+                    continue
+            p.unlink()
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            _remove(p)
+
+
+def start() -> None:
+    """Run `purge` now and every PURGE_SECONDS, on a thread of its own; a second call does nothing."""
+    if _started.is_set():
+        return
+    _started.set()
+
+    def run() -> None:
+        while True:
+            try:
+                purge()
+            except Exception as e:      # the thread must outlive one bad pass; no path or content is logged
+                log.warning("kept rows not purged: %s", type(e).__name__)
+            time.sleep(PURGE_SECONDS)
+
+    threading.Thread(target=run, name="kept-rows-purge", daemon=True).start()
 
 
 def _remove(p: Path) -> None:

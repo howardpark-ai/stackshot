@@ -34,6 +34,7 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
 from stackshot.web import home_rows as _rows
+from stackshot.web import kept_rows as _kept_rows
 from stackshot.web import landing_live as _live
 from stackshot.web import live as _push
 from stackshot.web import uiprefs as _uiprefs
@@ -278,6 +279,7 @@ async def root(request: Request) -> Response:
     own = bool(request.scope.get("board_own_address"))
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):      # no sign-in, or one whose address the file no longer lists on any board (struck out, or taken off the last board): the session has ended, as on every other page
+        _ended(who)
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         nxt = _ui.PREFIX + "/" if own else ROOT + ("?" + request.url.query if request.url.query else "")      # the query is kept: a combination survives sign-in (`_safe_next` lets only a path of this origin back)
@@ -323,12 +325,19 @@ def _fresh(request: Request) -> bool:
     return request.headers.get("x-stackshot-fresh") == "1"
 
 
+def _ended(who: str) -> None:
+    """A session that is no member's any more: the rows kept for its address are deleted."""
+    if who:
+        _all_boards.forget(who)
+
+
 def _stream(request: Request, closed: bool) -> Response:
     """The landing page's stream (web/landing_live.py): the fingerprint of the page this person would be drawn now, and the panel's state."""
     async def look():
         from stackshot.web.routes import board_pages as _bp
         who = _signin._ui_signed_address(request)
         if not who or not _door_members.listed(who):
+            _ended(who)
             return None
         boards = _door_members.boards_of(who) or ()
         scope = asked(request, boards)
@@ -357,6 +366,7 @@ async def closed_review(request: Request) -> Response:
     One board is the same page with one section per list, a name that is no board of the person's the one 404 `root` gives, and a person who is signed out gets what `root` gives."""
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):
+        _ended(who)
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + quote("/closed" + ("?" + request.url.query if request.url.query else ""), safe="/"), status_code=302, headers=_HEADERS)
@@ -388,4 +398,5 @@ async def my_boards(request: Request) -> Response:
 
 def register(mcp) -> None:
     """Add the alias route, before the catch-all of board_pages (`/` itself is registered there, with `root`). It is always registered and says 404 when `enabled()` is false, so a config change needs no restart."""
+    _kept_rows.start()      # the purge of the kept rows runs whether or not anyone opens the page
     mcp.custom_route("/boards", methods=["GET"])(my_boards)      # the literal address: the read-only suite reads each route's methods from its decorator (PATH is the same text)
