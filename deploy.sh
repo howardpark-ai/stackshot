@@ -36,7 +36,8 @@
 #                            (the code font's, render.py font_href), shared/* (the shared color tool, read at import by ui/colortool.py), or
 #                            stackshot/web/tools/text/*.md (the tools' text files, read at import by web/tools/textfile.py), or
 #                            stackshot/web/i18n_catalog.json (the pages' copy, read at import by web/i18n_catalog.py), or
-#                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py)
+#                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py), or
+#                            stackshot/web/ui/static/* (the pages' scripts and styles, read at import by web/ui/__init__.py asset)
 #   stackshot-minute.service whatever restarts stackshot.service for its code or data (it imports the server's modules: the same files, but not the unit files of the server and of its reload watcher),
 #                            install.sh, or its unit; and only when that unit is installed, the instance's config still says [runner] process = "unit" (install.sh installs it only then and
 #                            removes it at "inline") and the box is not a read-only standby (install.sh removes it there too: units/scope.sh standby()), so at "inline" (set in the config: "unit" is the default) it is never in the plan

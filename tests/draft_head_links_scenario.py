@@ -222,7 +222,7 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     check("2 row check: a row with a tag outside the list still falls back to its plain text", not _hr._row_ok(bad) and "<blink>" not in fell and "Plain words kept" in fell and _hr._row_ok(fell), fell)
 
     # the held box of the brief: the panel script's note box holds what he typed; no head markup is drawn there
-    src_js = inspect.getsource(sys.modules["stackshot.web.ui.brief_assets"])
+    src_js = pathlib.Path(STACK, "stackshot/web/ui/static/brief.js").read_text(encoding="utf-8")
     check("2 panel: the held box is built from the typed text alone (d.h); the head is drawn by the server above the draft", "dmeta" not in src_js and "el('code','',d.h)" in src_js, None)
 
     # the style is in the page
