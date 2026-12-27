@@ -27,7 +27,7 @@ def asks_about(item: Any) -> str:
 
 def seal(item: dict[str, Any]) -> str:
     """A hash of what the item shows. A field that is empty and one that is absent are the same."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     steps = [[s.get("text"), s.get("tag") or None] if isinstance(s, dict) else s for s in meta.get("steps") or []]
     shown = [asks_about(item), item.get("subject"), item.get("description"), [meta.get(k) or None for k in _TEXTS], steps]
     return hashlib.sha256(json.dumps(shown, sort_keys=True, default=str).encode("utf-8")).hexdigest()
