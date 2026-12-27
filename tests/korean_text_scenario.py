@@ -260,8 +260,7 @@ the translator with a fake model that puts two Hangul syllables before every lin
 
     (T / "locale/ko.json").write_text(json.dumps({"item.show_original": SHOW_ORIGINAL, "item.show_translation": SHOW_TRANSLATION}), encoding="utf-8")
     cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
-    REAL_MODE, OAUTH = signin._auth_mode, (lambda: "oauth")
-    signin._auth_mode = OAUTH
+    _env.sign_in("oauth")
     COOKIE = signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 
 
@@ -1120,8 +1119,7 @@ def part_page_korean():
     # ---------------------------------------------------------------- 3  the raw address
     from starlette.testclient import TestClient  # noqa: E402
     from stackshot.web import app as _app  # noqa: E402
-    from stackshot.web.auth import signin as _signin  # noqa: E402
-    _signin._auth_mode = lambda: "off"
+    _env.sign_in("off")
     LANG = {"v": "ko"}
     _real_lang = _app._request_lang
     _app._request_lang = lambda request: LANG["v"]
