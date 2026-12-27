@@ -24,7 +24,7 @@ SERVICES = {"stackshot.service": ("server", True), "stackshot-minute.service": (
 PER_BOARD = {"stackshot-board-*.service": "stackshot.service", "stackshot-minute-*.service": "stackshot-minute.service"}
 # periodic jobs: unit -> command. Jobs that call systemctl, and the units that move the code, stay on the host (docs/containers.md).
 JOBS = {"stackshot-audit.service": CLI + ["audit", "boards"],
-        "stackshot-stale-waits.service": ["python", "-m", "stackshot.audit.stale_waits_boards"],
+        "stackshot-stale-waits.service": CLI + ["stale-waits"],
         "stackshot-memo-files-clean.service": CLI + ["memo-files-clean"],
         "stackshot-pages-mirror.service": CLI + ["pages-mirror"],
         "stackshot-standby-push.service": CLI + ["standby-push"]}

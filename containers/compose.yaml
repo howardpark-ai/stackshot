@@ -40,10 +40,10 @@ services:
     command: [python, -m, stackshot.cli, minute]
   frontdoor:
     <<: *app
-    command: [python, -m, stackshot.frontdoor]
+    command: [python, -m, stackshot.cli, frontdoor]
   signin:
     <<: *app
-    command: [python, -m, stackshot.frontdoor.signin]
+    command: [python, -m, stackshot.cli, signin]
   anchor-hub:
     <<: *app
     command: [python, -m, stackshot.cli, anchor-hub]
