@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import proc as _proc
+from stackshot.core import statefile as _statefile
 
 HERE = Path(__file__).resolve().parents[2]
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "migration-dryrun"
@@ -92,11 +93,8 @@ def load_all() -> dict[str, dict[str, Any]]:
         gid = p.parent.name + p.stem
         if not re.fullmatch(r"[a-z]\d+", gid):
             continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
+        d = _statefile.read_object(p)
+        if d is not None:
             out[gid] = d
     return out
 

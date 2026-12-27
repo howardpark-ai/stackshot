@@ -33,6 +33,7 @@ from typing import Any, Callable
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.service import catches as _catches  # noqa: E402
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 SENDER = "stackshot catch report"
 TOP_DEFAULT = 5
@@ -96,11 +97,8 @@ def build(day: dt.date, cur: dict[str, Any], prev: dict[str, Any], *, top: int =
 
 
 def _read_sent(p: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"days": []}
-    return d if isinstance(d, dict) and isinstance(d.get("days"), list) else {"days": []}
+    d = _statefile.read_object(p)
+    return d if d is not None and isinstance(d.get("days"), list) else {"days": []}
 
 
 def _write_sent(p: Path, d: dict[str, Any]) -> None:

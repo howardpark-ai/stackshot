@@ -40,6 +40,7 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 from stackshot.model import bullet_text as _bt  # noqa: E402
 from stackshot.model import model_guards as _mg  # noqa: E402
 from stackshot.model import rebullet as _rb  # noqa: E402
@@ -52,11 +53,8 @@ def load_all(store: Path) -> dict[str, dict[str, Any]]:
         gid = p.parent.name + p.stem
         if not re.fullmatch(r"[a-z]\d+", gid):
             continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
+        d = _statefile.read_object(p)
+        if d is not None:
             out[gid] = d
     return out
 

@@ -34,6 +34,7 @@ from typing import Any
 
 from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 from stackshot.tools import board_check as _bc  # noqa: E402
 from stackshot.tools import next_report as _nr  # noqa: E402
 from stackshot.audit import page_agents as _par  # noqa: E402
@@ -44,11 +45,7 @@ def _doc(b: _boards.Board) -> dict[str, Any]:
     """The board's project record file as a dict, {} when it has none or it does not read (agent_boards names an unreadable one)."""
     if b.store is None:
         return {}
-    try:
-        d = json.loads((b.store / _boards.RECORD_FILE).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _statefile.read_object(b.store / _boards.RECORD_FILE) or {}
 
 
 def _entries(doc: dict[str, Any]) -> dict[str, dict[str, Any]]:
