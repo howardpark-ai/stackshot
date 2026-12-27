@@ -710,9 +710,31 @@ class HasToken(ValueError):
     """A mint of a name that has a token, without --rotate."""
 
 
+def _log_command_mint(name: str, reason: str = "") -> None:
+    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a rotate. The name only, never a token."""
+    from stackshot.core import access_log, behind_door_settings      # at the call: this module runs on boxes with no server
+    board = behind_door_settings.settings().board
+    if reason:
+        access_log.event("client_access_refused", "refused", actor="cli", board=board, reason=reason, tool="client-mint", detail={"name": name})
+    else:
+        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": True})
+
+
 def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
     """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints."""
     name = name.strip()
+    try:
+        had = _may_mint(name, rotate, member, operations, jobs_only, named)
+        path = mint(name, member, operations, jobs_only)
+    except ValueError as e:
+        _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
+        raise
+    if had: _log_command_mint(name)
+    return path, had
+
+
+def _may_mint(name: str, rotate: bool, member: str, operations: bool, jobs_only: bool, named: str) -> bool:
+    """Raises `command_mint`'s refusal; → whether the name has a token."""
     _mintable(name, member, operations, jobs_only)
     path = os.path.join(TOKENS, name + ".token")
     entry = _clients().get(name, {})
@@ -720,11 +742,12 @@ def command_mint(name: str, rotate: bool, member: str = "", operations: bool = F
     if had and not rotate:
         raise HasToken(f"{name} already has a token ({path}); minting again would make the copy on that machine stop working. Rerun with --rotate to replace it.")
     whose, marked = entry.get("member", ""), bool(entry.get("operations"))
+    kind = " --jobs-only" if entry.get("jobs_only") else ""    # without it the printed command is refused in turn
     if whose and not member:    # a new token keeps no member unless it is named
-        raise ValueError(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else ""))
+        raise ValueError(f"{name}'s token records the member {whose}: run it again with --rotate --member {shlex.quote(whose)}" + (" --operations" if marked else "") + kind)
     if marked and not operations:    # nor the operations mark unless it is asked for
-        raise ValueError(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
-    return mint(name, member, operations, jobs_only), had
+        raise ValueError(f"{name}'s token has the operations mark: run it again with --rotate --member {shlex.quote(member)} --operations{kind} (to drop the mark, `{named}stackshot client revoke {shlex.quote(name)}` first)")
+    return had
 
 
 def setup_mint(name: str, rotate: str, named: str, member: str, operations: str) -> None:
@@ -732,6 +755,7 @@ def setup_mint(name: str, rotate: str, named: str, member: str, operations: str)
     name that has a token and no rotate, else {"path", "rotated"}."""
     name = name.strip()
     if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
+        _log_command_mint(name, "refused")
         sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --rotate --jobs-only` "
                  f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
     try: path, had = command_mint(name, rotate == "1", member, operations == "1", named=named)
