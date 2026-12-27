@@ -782,6 +782,8 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     (d / "bin/ssh").write_text(SSH); (d / "bin/ssh").chmod(0o755)   # what [release] deploy_ssh runs (RT_DEPLOY_SSH)
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
     (d / "bin/warmcmd").write_text(WARMCMD); (d / "bin/warmcmd").chmod(0o755)   # what [release] suitemap_warm_cmd names (RT_WARM)
+    if env.pop("flock_log", False):   # every flock call's arguments go to flock_args and its parent's name to flock_parents (a `timeout` around flock shows only there), then the real flock runs on the same file descriptors
+        (d / "bin/flock").write_text(f'#!/bin/sh\necho "$*" >> "$RT_DIR/flock_args"\nread -r parent < /proc/$PPID/comm; echo "$parent" >> "$RT_DIR/flock_parents"\nexec {shutil.which("flock")} "$@"\n'); (d / "bin/flock").chmod(0o755)
     real = env.pop("real_config", False)   # the real core/config.py and what it reads (see REAL_CONFIG_FILES), with a TOML file of this scenario's: [release] deploy_ssh = the deploy_ssh value, [hosts] lookup = where-is (a role's host)
     release_toml = env.pop("release_toml", "")   # real_config only: more lines of that file's [release] table
     no_agentbox = env.pop("no_agentbox", False)   # real_config only: core/agentbox.py is not in the checkout, so `from stackshot.core import agentbox` fails
@@ -813,7 +815,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if hold is not None:
         (d / "releases").mkdir(exist_ok=True); held = open(d / "releases/deploy.lock", "w"); fcntl.flock(held, fcntl.LOCK_EX)
         if hold == "until-waiting":   # never a fixed time: a slow start (a measured run under strace) would reach the lock after it was let go
-            def unhold(logs=(d / "releases" / f"pr-{pr}.log",), end=time.time() + 60):
+            def unhold(logs=(d / "releases" / f"pr-{pr}.log", d / "releases" / f"group-{pr}.log"), end=time.time() + 60):   # a group release writes its wait to the lead's group log
                 while time.time() < end and not any("another release holds the deploy lock; waiting" in (l.read_text() if l.exists() else "") for l in logs): time.sleep(0.05)
                 time.sleep(0.3)
                 if lockhook: lockhook(d)

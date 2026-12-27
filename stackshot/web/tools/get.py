@@ -60,6 +60,7 @@ from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
 from stackshot.core.text import one_line
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 _T = load_text("get")
 
@@ -247,7 +248,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         by = lambda a: f"{_members.recorded_by(a)}, " if shared else ""
         step_note = "note on their step" if shared else "note on his step"
         out.append(("answers on the board" if shared else f"{_model.item_person(m).name}'s answers on the board") + (f" (last 3 of {len(ans)})" if len(ans) > 3 else "") + ":\n" + "\n".join(
-            f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(a.get('ts') or 0), _wttext.ZONE))} {by(a)}{'comment' if a.get('kind') == 'comment' else step_note if a.get('kind') == 'step-reply' else 'answer'}: "
+            f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(a.get('ts') or 0), _wttext.ZONE))} {by(a)}{'comment' if a.get('kind') == AnswerKind.COMMENT else step_note if a.get('kind') == AnswerKind.STEPREPLY else 'answer'}: "
             + _answer_words(a, 1200) + (f" [chosen option: {a['choice']}: {a['choice_line']}]" if a.get("choice") and a.get("choice_line") else "") for a in ans[-3:]))
     if _memo.listing(item):                  # the files he sent with a note: where a machine fetches each (the client route, with its token)
         base = _gh.board_base(_inst.BOARD_URL)

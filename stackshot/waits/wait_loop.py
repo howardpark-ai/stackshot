@@ -1,28 +1,9 @@
 """wait_loop.py: a loop of waits (item A waits on item B, B waits on A, or a longer ring) and how it is found.
 
-The write path refuses an `after` that would close a ring (service/mover_steps.py `_after_reaches`), but a ring can still form: a wait written only in a step's words ("once board#N closes") is no link the write
-test reads, two writes can cross, and an older item can carry a link the test never saw. Nothing then moves either side until the backstop day of one of them. This module reads every wait one open item has
-on another open item and finds the rings. It is pure: functions of dicts and strings, no store, no clock, no message. The walk that feeds it and the notice that follows are audit/wait_loops.py's.
+How it works: docs/wait-modules.md, "waits/wait_loop.py".
 
-What counts as a link (`reads`):
-
-  after   an id the item's `after` names, and an item line of its list of waits that has not arrived (the two sources the write test walks, wait_list.item_ids) when the list is mode `all`; a parked item's
-          `until` with an `after` is the same `after` link, the date is only its backstop. A list in mode `any` is no link at all, whatever its lines: it ends when ANY line arrives, so it always has another
-          way out (a time, an anchor, another item) and is no wait that none of the items can break. (The simpler of the two rules: one test of the mode, no weighing of which lines could arrive.)
-  words   an open step of the item whose words wait ON another item: `waits_on` below. The wait-end rule (wait_end.py `_item_refs`) reads any clause with a time word before an id ("after merging, post the
-          result on board#N", "when done, tell board#N") because it only asks a mover to state the wait; a ring told to two movers and told again must be a wait for certain, so this reader keeps only the
-          clauses where the item is the thing waited for, and skips an ambiguous one (a ring missed is cheaper than a false alarm that is told again and again). A wait the server later turns into an `after`
-          (the wait-end rule) is the same link under its other name, so it keeps its place in the ring and its age
-
-A link counts only between two OPEN items. A link to a closed item or to an id no item has ends nothing and loops nothing (the target closed: the wait is over; no such item: nothing to wait for), and a step that
-names its own item is no wait. An item that names itself in `after` is a ring of one.
-
-The rings (`loops`) are the strongly connected parts of the graph of those links (Tarjan), so a ring of two, of three or longer, and a ring with a chord, are each one finding. For a part with more than one
-ring in it the loop told is the shortest ring through the newest link (`cycle`), which is also the link to break: the link written last is the one a writer added to a graph that worked, so cutting it
-restores what held before. The age of a link is what the caller knows of when it was written (`stamp`); a tie is settled by the higher item number, so the answer never depends on the order the items were read.
-The fingerprint of a loop is a short digest of its links, so a ring that stands is the same ring minute after minute and a ring that gained or lost a link, or moved to other items, is a new one.
-
-Imports the domain only (model, waits)."""
+Pure: functions of dicts and strings, no store, no clock, no message. Imports the domain only (model, waits).
+"""
 from __future__ import annotations
 
 import collections

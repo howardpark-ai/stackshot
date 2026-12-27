@@ -41,6 +41,7 @@ from stackshot.model import steps as _steps
 from stackshot.core.text import one_line as clean
 from stackshot.model.schema import Item
 from stackshot.model.item import is_completed, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 MAX = 20000                                  # a draft is at most this many characters (a sane total, not a line cap)
 NONE = ("none", "clear", "-")                # a whole value of these clears the field, as for ask and due (draft="" is the default and means "not passed")
@@ -170,7 +171,7 @@ def _ticked(done_key: str, key: str) -> bool:
 def _picks(meta: dict[str, Any]) -> list[dict[str, Any]]:
     """His answers to decisions on the item (a Done or a note on a step carries `step` and is none)."""
     answers = meta.get("answers")
-    return [r for r in answers if isinstance(r, dict) and r.get("kind") == "decision" and "step" not in r] if isinstance(answers, list) else []
+    return [r for r in answers if isinstance(r, dict) and r.get("kind") == AnswerKind.DECISION and "step" not in r] if isinstance(answers, list) else []
 
 
 def _offer(meta: dict[str, Any]) -> str:
