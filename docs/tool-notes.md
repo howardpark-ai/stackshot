@@ -116,33 +116,6 @@ The file's text is the fragments' text: a test, a regex patch or a reader of sta
 The file is listed in `.github/single-writer-files`, so a pull request that edits it passes only when it is what this command writes (tools/single_writer.py).
 Standard library only.
 
-## tools/i18n_report.py
-
-tools/i18n_report.py — how much of the board's page text is routed through the string table (stackshot/web/i18n.py, i18n_catalog.json), module by module. A helper, not a gate: it exits 0.
-
-Usage:
-```text
-  python3 tools/i18n_report.py                 the table for the page modules and the shared render code
-  python3 tools/i18n_report.py --list          also each unrouted text, with its file and line
-  python3 tools/i18n_report.py --functions N   also the N functions of each module with the most unrouted texts
-  python3 tools/i18n_report.py FILE...         only these files (paths relative to the checkout)
-```
-
-What it counts (a heuristic: it reads the Python syntax tree, it does not run the pages):
-```text
-  routed      calls of the string table with a literal key: t("..."), _t("..."), _i18n.t("..."), i18n.t("..."), and SST('...') inside a script held in a string.
-  unrouted    string literals, and the literal parts of f-strings, that read as text a person sees and are not a call's key. A literal that holds markup is split at its tags: the text between
-              tags counts, and so does the value of an aria-label, title, placeholder, alt or data-tip attribute. A piece counts when, with its {fields} and entities taken out, it has two or more
-              words, or one capitalized word of three letters or more, and none of the characters of code ({ } ; = [ ] # \ and so on).
-  script      in the page-script constants (a module-level name ending _JS), the single-quoted literals that read as text and are not an SST(...) key: the words a script says on its own.
-  coverage    routed / (routed + unrouted + script), in percent.
-```
-
-What it skips: docstrings; the operands of a comparison, a subscript or a dict key; the arguments of print, raise, assert and of the calls that only test or cut text (startswith, endswith, split, get, re.*);
-module-level CSS, SVG and regular-expression constants (names ending _CSS, _SVG, _RX, _RE, _PATTERN); text under an `# i18n: skip` comment on its line. Item text (titles, descriptions, steps, history, asks) is data, not source, and
-the tools' text is not page text: neither is counted. A number is a measure of the work left, not a promise that the rest is missing: a literal the heuristic reads as text may be a log line or a data word, and a word it
-misses is not counted. No file here holds text in another language (CONTRIBUTING.md).
-
 ## tools/live_check.py
 
 tools/live_check.py: the no-sign-in check of the public site, for after a release. Requests with no cookie, no redirect followed; one attempt takes under 30 s.
