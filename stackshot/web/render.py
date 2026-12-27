@@ -328,10 +328,6 @@ def recycle_due(r, open_after):
     if _wt.stored_until(r.get("metadata") or {}) and _wt.kind_of(r.get("metadata") or {}) in ("time", "item"): return False      # parked on a date or on an open item (the one until, no hold beside it): held for something else too
     return not is_held(r) or held_only_for_recycle(r, open_after)
 WHOSE ={"call": "your call", "relay": "on others", "": "on agent"}   # whose move, in words: needs_kind → the board's names
-def answers_of(r):
-    """The owner's answers from the board as stored (metadata.answers), oldest first; [] when none or misshaped."""
-    v = (r.get("metadata") or {}).get("answers")
-    return [a for a in v if isinstance(a, dict)] if isinstance(v, list) else []
 def open_options(r):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
