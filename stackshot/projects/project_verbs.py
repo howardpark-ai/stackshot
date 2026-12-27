@@ -320,7 +320,7 @@ def _one_front(before: dict, after: dict, section: Any, ids: Any) -> None:
     added = new.keys() - old.keys()
     if not added or _cfg.board_kind() != "personal":
         return
-    board = str(_bf.current(section, ids).get(_bf.FRONT) or "") if isinstance(section, dict) else ""
+    board = str(_bf.current(section, ids, after).get(_bf.FRONT) or "") if isinstance(section, dict) else ""
     all_ = {**({} if not board or (board.casefold() in old and board.casefold() not in new) else {board.casefold(): board}), **new}
     if len(all_) > 1:
         held = sorted(v for k, v in all_.items() if k not in added) or sorted(all_.values())[:1]
@@ -1277,7 +1277,7 @@ def board_set(field: str, name: str, *, by: str = "", dry: bool = False, mandate
         except ValueError as e:
             raise VerbError(409, f"the record's board section is damaged ({e}): fix it by hand first") from None
         kept = d["extra"].get(_bf.IDS)
-        cur, ids = _bf.current(stored, kept), _bf.ids_of(stored, kept)
+        cur, ids = _bf.current(stored, kept, d["extra"].get(pr.SECTION)), _bf.ids_of(stored, kept)
         new = {k: v for k, v in cur.items() if k != field}
         listed = _front_names(pr.parse({pr.SECTION: d["extra"].get(pr.SECTION, {}), pr.VERSION: d["extra"].get(pr.VERSION, pr.SCHEMA)}))
         if name and field == _bf.FRONT and listed and name.casefold() not in listed and _cfg.board_kind() == "personal":
@@ -1344,7 +1344,7 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it (the record's flag, else the page's `keeper:` line), read before the agent leaves
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): the agent leaves and the mark is left as it is
         try:
-            fa = _bf.current(_bf.parse(ctx.d["extra"].get(_bf.SECTION)), ctx.d["extra"].get(_bf.IDS)).get(_bf.FRONT_AGENT) or {}
+            fa = _bf.current(_bf.parse(ctx.d["extra"].get(_bf.SECTION)), ctx.d["extra"].get(_bf.IDS), ctx.ents).get(_bf.FRONT_AGENT) or {}
         except ValueError:
             fa = {}
         stays = bool(fa.get("keeper")) and str(fa.get("name") or "").casefold() == have.casefold()      # the board's front agent keeps its roster row through front_agent (lay_front_agent), which lays the mark back: not leaving, so not moved
@@ -1616,10 +1616,10 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
         ctx.warn = (ctx.warn + "; " if ctx.warn else "") + f"the record's board section is damaged ({e}): it was not changed, so a field naming {old} still names it"
         return []
     kept = ctx.d["extra"].get(_bf.IDS)
-    fold, sid, now, ids = old.casefold(), _session_id(new), _bf.current(cur, kept), _bf.ids_of(cur, kept)
+    fold, sid, now, ids = old.casefold(), _session_id(new), _bf.current(cur, kept, ctx.d["extra"].get(pr.SECTION)), _bf.ids_of(cur, kept)
     new_sec = copy.deepcopy(cur); done: list[str] = []
     for k in _bf.FIELDS:
-        if k not in cur or not (now[k].casefold() == fold or (sid and ids.get(k) == sid)):
+        if k not in cur or not (now[k].casefold() == fold or (sid and ids.get(k) == sid and not (_bf.WHY_NOT and _bf.WHY_NOT(sid, cur[k], new)))):
             continue
         if cur[k] == new and ids.get(k, "") in ("", sid):
             continue                                  # already followed: a repeat changes nothing
@@ -1641,6 +1641,28 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
     return done
 
 
+def board_forget_ids(uuid: str) -> list[str]:
+    """Drop the id a board field keeps for the session of the transcript `uuid`, a session whose rename is not to be followed (member_scope.as_reported `unfollowed`): the field reads its stored name again. → the fields."""
+    sid = _sr.resolve(uuid)
+    if not sid:
+        return []
+    with prj.locked():
+        d = prj._read()
+        kept = d["extra"].get(_bf.IDS)
+        gone = [k for k, e in kept.items() if isinstance(e, dict) and e.get("id") == sid] if isinstance(kept, dict) else []
+        if not gone:
+            return []
+        rest = {k: e for k, e in kept.items() if k not in gone}
+        if rest:
+            d["extra"][_bf.IDS] = rest
+        else:
+            d["extra"].pop(_bf.IDS)
+        prj._write(d)
+    log.warning("board fields %s: the session's id is dropped, its rename is not this member's to make", ", ".join(gone))
+    pr._roster_sync_safe()
+    return gone
+
+
 def board_agent_rename(old: str, new: str, *, by: str = "") -> dict:
     """The rename of an agent that no project lists, named only in the board's fields (core/board_fields.py): those fields follow, as `agent_rename` moves them for a listed agent. → {board: [the fields
     changed], [warning]}. The sub-page marks of the entries that name `old` move in the same write; the sub-pages' own `agent:` lines are `board_agent_pages`. `board` is [] and nothing is written while a project still lists `old` (its entry moves by `agent_rename`) or when no field names it. Refused (409) when a project here or
@@ -1652,7 +1674,7 @@ def board_agent_rename(old: str, new: str, *, by: str = "") -> dict:
         if not board:
             return {"board": []}
         why = f"{new} is already listed on a project of this board" if _on_a_project(ctx, new) else _board_clash(new)
-        sec = _bf.current(ctx.d["extra"][_bf.SECTION], ctx.d["extra"].get(_bf.IDS))
+        sec = _bf.current(ctx.d["extra"][_bf.SECTION], ctx.d["extra"].get(_bf.IDS), ctx.ents)
         if not why and sec.get(_bf.BACK, "").casefold() == sec.get(_bf.FRONT, "").casefold() != "":
             why = f"{new} would be both the board's front agent and its back agent"
         if why:

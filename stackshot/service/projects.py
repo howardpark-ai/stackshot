@@ -538,6 +538,7 @@ def _follow_board_rename(old: str, new: str) -> None:
 
 
 _clients.ON_RENAME.append(follow_session_rename)
+_clients.ON_UNFOLLOWED.append(_verbs.board_forget_ids)
 
 
 def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
