@@ -181,7 +181,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         PUB = _fleet.publisher()                                                 # the box that runs the server: first column, always live
         FLEET = fleet_names()                                                    # letter → fleet name
         TITLE = _bdm.site_title() or str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "stackshot")      # the board's record first (core/behind_door_members.py), the config for a board with none
-        _PKGS = list(_cfg.get("machines_panel", "packages") or [])
+        _PKGS = list(_cfg.MACHINES_PANEL_PACKAGES.value())
         PKG_ORDER = [x["name"] for x in _PKGS]                                   # rows of the Machines panel, top to bottom
         OWNER = {x["name"]: x["owner"] for x in _PKGS if x.get("owner")}         # the session with jurisdiction over a package; its card links to it
         ANCH_STATUS_FILE = str(_cfg.state("anchor-hub", "status.json")); VERSIONS_FILE = str(_cfg.state("site", "versions.json"))

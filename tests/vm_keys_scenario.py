@@ -40,6 +40,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
     agents_of.update({a: {"mandate_line": "helps"} for a in (BACK, MATE, PIAS, *ADAS)})
     for a, m in ((FRONT, "zed"), (BACK, "zed"), (PIAS, "pia"), *((x, "ada") for x in ADAS)):      # whose each agent is, as `post project-agent` from a member's machine writes it
         agents_of[a]["member"] = m
+    doc.update(front=FRONT, back=BACK)      # the member board's cos front and cos back
     record.write_text(json.dumps(doc))
 
     def whose(agent, member):
@@ -53,7 +54,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
         return r.returncode, r.stdout + r.stderr
 
     def issue(bundle, machine="vm-one", member="zed", agents=(FRONT, BACK)):
-        return keys("issue", "--machine", machine, "--member", member, *(x for a in agents for x in ("--agent", a)), "--url", URL, "--bundle", str(bundle))
+        return keys("issue", "--machine", machine, "--member", member, "--front", agents[0], "--back", agents[1], "--url", URL, "--bundle", str(bundle))
 
     def files(folder):
         return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
@@ -201,7 +202,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
     r = post({"to": MATE, "text": "hello", "sender": "zed"})
     check("token: a member's message reaches no session, this board's own included", r.status_code == 400 and "reaches no session" in r.text, (r.status_code, r.text[:300]))
     error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
-    check("key: a member's key writes to no session, the member's other agent included", error and "reaches no session" in text, text[:400])
+    check("key: the pair writes to each other only when the other's session is on the VM, not another machine", error and "reaches no session" in text, text[:400])
     for other in (THEIRS, MATE, "00000000-0000-4000-8000-0000000000f0", "projects/mainsecret"):
         error, text = call(FRONT, "message", {"to": other, "text": "hello from the VM", "sender": FRONT})
         check(f"key: refused writing to {other}", error and "queued" not in text, text[:400])
@@ -209,6 +210,53 @@ with mb.Boards("vmkeys-", instance=True) as b:
     check("key: lists no session but the member's own", not error and BACK in text and MATE not in text and THEIRS not in text, text[:900])
     error, text = call(FRONT, "update", {"item_id": "a1", "mover": MATE, "sender": FRONT})
     check("key: refused handing an item to a session that is not the member's", error, text[:400])
+
+    # ---------------------------------------------------------------- the one exception: the VM's cos front and cos back write to each other, by the side their keys record
+    check("each key records its side", [json.loads((shop / "state/agent-keys.json").read_text())["keys"][a].get("side") for a in (FRONT, BACK)] == ["front", "back"])
+    elsewhere = json.loads(sessions.read_text())
+    sessions.write_text(json.dumps({k: v for k, v in elsewhere.items() if v["name"] not in (FRONT, BACK)}))      # the pair runs in the VM alone
+    uuid_of = {FRONT: "11111111-0000-4000-8000-000000000001", BACK: "11111111-0000-4000-8000-000000000002"}
+    for a in (FRONT, BACK):
+        r = http("shop", "POST", "/client/register", bearer(token, **{"content-type": "application/json"}), json.dumps({"uuid": uuid_of[a], "name": a}))
+        check(f"the VM reports the session of {a}", r.status_code == 200 and r.json().get("name") == a, (r.status_code, r.text[:300]))
+
+    # the suite's server reads its fleet view from the fixture folder (STACKSHOT_FLEET_DIR), not the one a report materializes: the VM is written there as box `b`, as a live server's view has a client machine
+    (shop / "fleet/b").mkdir()
+    (shop / "fleet/b/machine.json").write_text(json.dumps({"letter": "b", "fleet": "vm-one", "claude": "1.0.0"}))
+    (shop / "fleet/b/sessions.json").write_text(json.dumps({uuid_of[a]: {"name": a, "machine": "b", "seen": held[mb.BUILD_S]["seen"]} for a in (FRONT, BACK)}))
+
+    def drain(a):
+        r = http("shop", "POST", "/client/drain", bearer(token, **{"content-type": "application/json"}), json.dumps({"uuid": uuid_of[a]}))
+        h = http("shop", "POST", "/client/held", bearer(token, **{"content-type": "application/json"}), json.dumps({"uuid": uuid_of[a]}))
+        return r.text + h.text
+
+    for a, to in ((FRONT, BACK), (BACK, FRONT)):
+        word = f"PAIRWORD from {a}"
+        error, text = call(a, "message", {"to": to, "text": word, "sender": a})
+        check(f"pair: {a} writes to {to}", not error and "reaches no session" not in text, text[:600])
+        got = drain(to)
+        check(f"pair: the VM takes it for {to}", word in got, (text[:300], got[:600]))
+    for name, a, args in (("the other member's agent", FRONT, {"to": PIAS}), ("the other's transcript id, not its name", FRONT, {"to": uuid_of[BACK]}), ("itself", FRONT, {"to": FRONT}),
+                          ("another session of the board", BACK, {"to": MATE}), ("a page", BACK, {"to": "projects/shopproj"})):
+        error, text = call(a, "message", {"text": "hello", "sender": a, **args})
+        check(f"pair: still no message to {name}", error and "queued" not in text, text[:400])
+    r = post({"to": BACK, "text": "hello", "sender": FRONT})
+    check("pair: the VM's token alone still sends nothing", r.status_code == 400 and "reaches no session" in r.text, (r.status_code, r.text[:300]))
+    whose(BACK, "pia")
+    error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
+    check("pair: refused once the other is another person's", error and "reaches no session" in text, text[:400])
+    whose(BACK, "zed")
+    store = shop / "state/agent-keys.json"
+    kept = store.read_text()
+    for name, change in (("no side", {"side": None}), ("the same side", {"side": "front"}), ("another VM", {"machine": "vm-other", "vm_token": None}), ("another member", {"member": "pia"})):
+        doc = json.loads(kept)
+        doc["keys"][BACK] = {k: v for k, v in {**doc["keys"][BACK], **change}.items() if v is not None}
+        store.write_text(json.dumps(doc))
+        error, text = call(FRONT, "message", {"to": BACK, "text": "hello", "sender": FRONT})
+        check(f"pair: refused where the other's key records {name}", error and "reaches no session" in text, text[:400])
+    store.write_text(kept)
+    sessions.write_text(json.dumps(elsewhere))
+    shutil.rmtree(shop / "fleet/b")
 
     # ---------------------------------------------------------------- a record that says nothing is no end of the token
     clients = shop / "secrets/clients.json"
@@ -249,6 +297,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
         key, opened = keys_live(what)
         r = client(line)
         check(f"{what} by hand", r.returncode == 0, r.stderr[-400:])
+        check(f"{what} leaves no record of the agents", "agents" not in records().get("vm-one", {}), records())
         for a in (FRONT, BACK):
             check(f"key of {a}: refused after {what}", connect("shop", key[a])[0] == 401)
             _, session_id, identity = opened[a]
@@ -293,6 +342,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
     whose(BACK, "zed")
     rc, new, err = reissue(BACK)
     check("control: a new key for the member's own agent keeps the member", rc == 0 and new and entry(BACK)["member"] == "zed" and entry(BACK)["sha256"] != before["sha256"], (rc, err))
+    check("a new key from agent_keys.py records no side, and says so", "side" not in entry(BACK) and "no longer write to each other" in err, (entry(BACK).get("side"), err))
     check("revoke again", keys("revoke", "--machine", "vm-one")[0] == 0 and not key_holders(), key_holders())
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

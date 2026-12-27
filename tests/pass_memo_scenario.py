@@ -88,8 +88,7 @@ def _cold_stub(msg):
     return {"status": "ok", "text": "no json at all here", "duration_s": 0.1, "usage": {}, "note": "stub"}
 hcold_svc.COLD_RUNNER = _cold_stub
 PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, who, note, tag="wake"):
