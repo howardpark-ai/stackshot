@@ -69,7 +69,6 @@ CLOSED_NO_OUTCOME = "closed_no_outcome"
 STATE_FIELDS = frozenset({"needs", "hold", "wake", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "cap_ok", "wait_basis", "waits", "wait_mode"})
 WAIT_SETTING = STATE_FIELDS - {"mover", "then", "cap_ok"}      # the fields that make or restate a wait: an update that sets none of them leaves an old ask_by with no kind standing as the wait's end (no_end)
 FIELD_GUARDS = frozenset({"subject", "goal", "next", "ask", "wait_event", "description"})       # the fields a text guard reads
-_STATE_GUARDS = frozenset({"mover", "wait_input", "post_wake", "snooze", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover"})
 
 
 @dataclass(frozen=True)
