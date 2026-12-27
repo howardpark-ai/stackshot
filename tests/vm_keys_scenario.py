@@ -354,7 +354,8 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- the token is live, and a proxy on the way changed the header: no end of it
     for what, sent in (("dropped the header", {}), ("put its own sign-in in its place", {"authorization": "Basic " + "x" * 44}),
-                       ("sent the token without Bearer", {"authorization": token}), ("cut the token short", {"authorization": f"Bearer {token[:31]}"})):
+                       ("sent the token without Bearer", {"authorization": token}), ("cut the token short", {"authorization": f"Bearer {token[:31]}"}),
+                       ("cut the token by one character", {"authorization": f"Bearer {token[:-1]}"}), ("appended a second value", bearer(f"{token}, Basic {'x' * 8}"))):
         def proxied(url, secret, read, sent=sent):
             r = http("shop", "GET", f"/client/{read}", sent)
             return r.status_code, r.text
