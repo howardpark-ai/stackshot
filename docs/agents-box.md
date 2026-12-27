@@ -114,7 +114,7 @@ The settings file names what may be read. Every key is optional; an unknown key,
 | `lane_names` | `"~/.local/state/salamander/lane-names.json"` | the lane-names file |
 | `lanes_file` | `""` | the lane record and `lane-default` beside it; the same path as `[client] lanes_file` |
 | `session_links` | `""` | the fleet tool's store; the same path as `[client] session_links` |
-| `transcripts` | `["~/.claude/projects"]` | finding a session's transcript and reading its lines, under these folders |
+| `transcripts` | `["~/.claude/projects"]` | finding and reading the lines of `<folder>/<project>/<session id>.jsonl` under these folders, links followed, and no other file |
 | `checkouts` | `[]` | the three git reads of the released-live check in these `[released.repos]` checkouts |
 | `runners_state_dir` | `"~/.config/build-pool"` | the runners page's status read; the same path as `[runners] state_dir` |
 
@@ -122,7 +122,7 @@ The released-live check and the runners page start plain `ssh`, not `[agents_box
 
 The command `stackshot-reader-ping` prints the one line `stackshot-agents-reader 1` and exits 0: what a sign-in check asks to learn that a key reaches the reader and not a shell.
 
-Everything else ends with status 127 and one line on standard error, and runs nothing: a session with no command, a shell, a copy of a file, any other command. That includes three calls of the table above that are not reads: the model call, `op spawn` and the Slack command, and the runners page's Disable and Enable. A server limited to this key makes none of them on that box. The key does read every line of any transcript under `transcripts`, so it is as private as those files. Each request and each refusal goes to the box's syslog under `stackshot-agents-reader`.
+Everything else ends with status 127 and one line on standard error, and runs nothing: a session with no command, a shell, a copy of a file, any other command. That includes three calls of the table above that are not reads: the model call, `op spawn` and the Slack command, and the runners page's Disable and Enable. A server limited to this key makes none of them on that box. The key does read every line of any session's transcript under `transcripts`, stored prompts and tool output included, so it is as private as those files. A subagent's transcript, and any other `.jsonl` there, is refused. Each request and each refusal goes to the box's syslog under `stackshot-agents-reader`.
 
 Two more limits hold inside the reads. A copy of files leaves out a file that a link (the file itself, or a folder on the way to it) takes outside the folder that was asked for; a listed folder that is itself a link is read. The released-live script holds at most four git reads and has 10 seconds for all of them together, the time the server asks for; past it the answer is status 124.
 

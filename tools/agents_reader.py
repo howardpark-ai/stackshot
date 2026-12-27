@@ -28,6 +28,7 @@ MAX_LINE_BYTES = 64 << 20
 MAX_REQUEST = 1 << 20
 PING = "stackshot-reader-ping"          # the question "is this key the reader's?", asked before a key is relied on
 PONG = "stackshot-agents-reader 1"      # its whole answer; the number is that of this contract
+TRANSCRIPT = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl", re.I)
 FETCH = "import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())"      # core/agentbox.py's file reader; the program that comes with it is never run
 
 DEFAULTS = {
@@ -69,6 +70,17 @@ def same(a: str, b: str) -> bool:
 
 def inside(path: str, root: str) -> bool:
     return os.path.realpath(path).startswith(os.path.realpath(os.path.expanduser(root)).rstrip("/") + "/")
+
+
+def session_transcript(conf: dict, path: str) -> "str | None":
+    """`path` with its links followed, when that is <transcript folder>/<one folder>/<session id>.jsonl: the one file the server looks a transcript up as. None for a subagent's transcript, a deeper
+    file, another .jsonl and a link that leads to any of them. The caller reads the answer, not `path`."""
+    real = os.path.realpath(path)
+    for root in conf["transcripts"]:
+        parts = os.path.relpath(real, os.path.realpath(os.path.expanduser(root))).split(os.sep)
+        if len(parts) == 2 and parts[0] != ".." and TRANSCRIPT.fullmatch(parts[1]):
+            return real
+    return None
 
 
 def environment() -> dict:
@@ -140,8 +152,11 @@ def find(conf: dict, spec: dict) -> None:
         raise Refused(f"this is not a transcript lookup: {ascii(pattern)[:160]}")
     out = []
     for f in sorted(glob.glob(os.path.expanduser(pattern))):
+        real = session_transcript(conf, f)
+        if real is None:
+            continue
         try:
-            out.append([f, os.stat(f).st_mtime])
+            out.append([f, os.stat(real).st_mtime])
         except OSError:
             continue
     json.dump(out, sys.stdout)
@@ -149,11 +164,12 @@ def find(conf: dict, spec: dict) -> None:
 
 def lines(conf: dict, spec: dict) -> int:
     path, all_of, any_of, ci = spec["path"], spec["all"], spec["any"], spec["ci"]
-    if not (path.endswith(".jsonl") and any(inside(path, r) for r in conf["transcripts"])):
-        raise Refused(f"this file is no transcript: {ascii(path)[:160]}")
+    real = session_transcript(conf, path)
+    if real is None:
+        raise Refused(f"this file is no session's transcript: {ascii(path)[:160]}")
     cap, total = min(int(spec["cap"]), MAX_LINE_BYTES), 0
     try:
-        fh = open(path, "rb")
+        fh = open(real, "rb")
     except OSError as e:
         sys.stderr.write("cannot open the file: %s\n" % e.__class__.__name__)
         return 3
