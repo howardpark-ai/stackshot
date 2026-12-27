@@ -489,7 +489,7 @@ class PanelMixin:
                 cards.append(f'<a class="pc rc" href="{_view("/runners")}" target="_blank" rel="noopener"><b class="rn">{esc(c["box"])}</b>'
                              f'<span class="rv {t["cls"]}">{esc(t["text"])}</span><span class="go" aria-hidden="true">↗</span></a>')
             route = "".join(f'<p class="mnote">{esc(_t("panel.runners.route", repo=repo, where=_t("runners.route.local" if r["local"] else "runners.route.hosted")))}</p>'
-                            for repo, r in (snap.get("route") or {}).items() if r.get("ok"))      # where each repo's heavy jobs run now (runners.py _read_route; the /runners page has the rest)
+                            for repo, r in (snap.get("route") or {}).items() if r.get("ok"))      # where each repo's heavy jobs run now (runners.py route_view; the /runners page has the rest)
             return _top_fold("runners", head, f'{note}<div class="rlist">{"".join(cards)}</div>{route}', is_open=True)
         def audit_html():
             return _top_fold("audit-panel", f'<h2 class="hdr">{esc(panel_label("audit-panel"))}</h2>', self.audit_line() + self.gh_calls_card(), is_open=True)
