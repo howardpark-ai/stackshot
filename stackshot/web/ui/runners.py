@@ -22,6 +22,7 @@ from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACT
 from stackshot.web import live as _live
 from stackshot.web.ui import explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
+from stackshot.web.ui import slots as _slots        # the test hosts' slots, their own table under the runners' (ui/slots.py)
 from stackshot.web.ui.hosted import _ref_name
 
 # ----------------------------------------------------------------------------- the page
@@ -391,6 +392,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
         body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{_buttons(b, sw, token)}</th><td>{cell}</td></tr>')
     body.append(_hosted.hosted_rows(snap, now))
     out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
+    out.append(_slots.panel_html())
     return "".join(out)
 
 
