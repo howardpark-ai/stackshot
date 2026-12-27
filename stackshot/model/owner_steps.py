@@ -62,14 +62,6 @@ def same_line(a: Any, b: Any) -> bool:
     return _steps.owner_key(a) == _steps.owner_key(b)
 
 
-def decide_of(ask: Any) -> str:
-    """The Decide part of an ask line (`Decide: … · Recommend: … · Stakes: … · By: …`), else the ask itself without a leading `Decide:` and cut at its first ` · ` (a watcher's ask has another shape)."""
-    t = _steps.clean(ask)
-    if t.lower().startswith("decide:"):
-        t = t[len("decide:"):].strip()
-    return t.split(" · ", 1)[0].strip()
-
-
 def answer_words(choice: Any, text: Any) -> str:
     """What the step shows after the arrow for his answer: the option's label, else his words, cut (quoted)."""
     c, t = _steps.clean(choice), _steps.clean(text)

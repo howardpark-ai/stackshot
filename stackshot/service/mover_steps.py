@@ -21,6 +21,7 @@ from stackshot.core import call_log as _calls
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import line_forms as _forms
 from stackshot.model import holders as _holders
 from stackshot.model import model as _model
 from stackshot.model import owner_steps as _hs
@@ -308,7 +309,7 @@ def _owner_steps_on_save(item: dict[str, Any], before: dict[str, Any] | None, wr
                                        _model.stood_his(item, after), writer not in ("", NAME), now)
         if _model.stood_his(item, after):
             want = _holders._owner_want(meta)
-            _hs.ensure(meta, want, keeper, NAME, now, NAME, summary=want == _states.clean(meta.get("step")) and _hs.decide_of(meta.get("ask")) != want)
+            _hs.ensure(meta, want, keeper, NAME, now, NAME, summary=want == _states.clean(meta.get("step")) and _forms.decide_of(meta.get("ask")) != want)
         elif not held and (_model.stood_his(before, after) or _hs.recorded(meta)) and not (author and author[1] == "board"):    # it stood on him before this write, or the server's step is still recorded open (the item stopped waiting on him by a wait earlier, and the step stayed): either way no ask or step of his stands now
             route = _hs.route_line(meta, keeper)      # read first: a line that leaves next loses its writer
             gone = _hs.drop_open(meta, keeper, _sr._session_label(writer) or writer or NAME, now, also=_holders._owner_want((before or {}).get("metadata") or {}) if _model.stood_his(before, after) else "")

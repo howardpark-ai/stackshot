@@ -14,9 +14,9 @@ from typing import Any, Callable
 from stackshot.waits import event_waits as _ew
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
+from stackshot.model import line_forms as _forms
 from stackshot.model import step_commands as _sc
 from stackshot.model import model as _model
-from stackshot.model import model_guards as _mg
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _wat
@@ -160,8 +160,8 @@ def is_fence(text: str) -> bool:
 
 
 def _fenced_lines(text: str) -> list[tuple[str, bool]]:
-    """[(line, inside a fenced block)] by the write guards' fence rules (model_guards._FENCE_RX): a fence line and what it holds are code."""
-    spans = [(m.start(), m.end()) for m in _mg._FENCE_RX.finditer(text)]
+    """[(line, inside a fenced block)] by the write guards' fence rules (line_forms.BLOCK_RX): a fence line and what it holds are code."""
+    spans = [(m.start(), m.end()) for m in _forms.BLOCK_RX.finditer(text)]
     out, pos = [], 0
     for raw in text.splitlines(keepends=True):
         out.append((raw.rstrip("\r\n"), any(a <= pos < b for a, b in spans)))
@@ -194,7 +194,7 @@ def next_lines(text: Any, mover: str) -> list[NextLine]:
         s = raw.strip()
         marked = bool(_MARKER.match(raw))
         body = _MARKER.sub("", s, count=1) if marked else s
-        named = bool(_mg._NAME_RX.match(_mg._MARK_RX.sub("", body.replace("**", ""))))
+        named = bool(_forms.NAME_RX.match(_forms.MARK_RX.sub("", body.replace("**", ""))))
         if out and (raw[:1] in (" ", "\t") or s.startswith("(") or (marked and not named)):
             out[-1].subs.append(body)
             continue
@@ -223,7 +223,7 @@ def step_block(item: dict[str, Any]) -> "StepBlock | None":
     raw = str((item.get("metadata") or {}).get("step") or "").strip()
     if not clean(raw):
         return None
-    if _sc.structured(raw):
+    if _forms.structured(raw):
         return StepBlock("", [], False, _sc.parse(raw))
     if raw.startswith("!"):
         return StepBlock("", [raw], True)
