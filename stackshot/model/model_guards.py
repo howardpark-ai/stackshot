@@ -6,7 +6,7 @@ only counts, so the owner and the audit can see what the guards would refuse on 
 waiting.py, and the session registry, the fleet heartbeats and the project registry through the same modules the server uses), so the server, tools/model_guard_report.py and
 the tests share one copy.
 
-The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers and work_wait, rows too, are not in GUARDS: the report does not count them):
+The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers, work_wait and the ASKED rows of the decision gates, rows too, are not in GUARDS: the report does not count them):
   mover          an alive item names a mover who is the owner, a live session or the project's background agent (model.derive's defaults fill an unnamed one)
   wait_input     a wait names its input: a time its wake, an anchor the anchor and the event, an item the items it waits after, a relay the event, an event wait the fleet event (event_waits.py)
   post_wake      …and a post-wake mover who passes the same test as a mover (defaults count)
@@ -54,6 +54,7 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.core import members as _members
 from stackshot.fleet import fleet as _fleet
+from stackshot.model import decision_gates as _dg
 from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.fleet import sessions_registry as _sr
@@ -1001,7 +1002,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # ---------------------------------------------------------------------------------------------------------------- the write rules: one table
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
-# item as the write leaves it. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# item as the write leaves it. Last the decision gates, which no `check` runs: decision_gates raises each when a create or an update calls it (asked_refusal). Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1045,9 +1046,23 @@ class Found(NamedTuple):
 
 class Rule(NamedTuple):
     key: str
-    find: "Callable[[Write], Iterator[Found]]"
+    find: "Callable[..., Any]"      # Write -> Found, one per thing broken; an ASKED row takes its gate's own arguments and returns decision_gates.Refused or None
     say: "str | dict[str, str]"      # the refusal, a str.format template; a dict holds one per Found.variant
-    on: str = ""                     # "" a text rule; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
+    on: str = ""                     # "" a text rule; ASKED a decision gate; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
+
+
+ASKED = "asked"
+
+
+def _sentence(rule: Rule, slots: dict[str, Any], variant: str) -> str:
+    return (rule.say[variant] if variant else rule.say).format(**slots)
+
+
+def asked_refusal(key: str, *args: Any) -> str:
+    """The refusal of the ASKED row `key` for its gate's arguments, "" when it refuses nothing."""
+    rule = next(r for r in rules() if r.key == key)
+    hit = rule.find(*args)
+    return "Refused: " + _sentence(rule, *hit) if hit else ""
 
 
 def _sets(w: Write, *names: str) -> bool:
@@ -1325,6 +1340,60 @@ _SNOOZE_FAR = (_SNOOZE + "With neither, a park has no reason: when the work itse
 _NO_END = "{what}'s wait on {wait} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
 
 
+# ---------------------------------------------------------------------------------------------------------------- the decision gates' sentences
+_SAY_ALTERNATIVES = (
+    "this needs=decision item names alternatives (\u201c{hit}\u201d) in its ask or description but lists no options. "
+    "Put each alternative in as one option so {H} reads them on the item and the page draws a card for each, not a bare Yes / No: {form}, and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: \u201cDecide: whether to \u2026\u201d). "
+    "A yes/no decision lists two options, \u201cApprove\u201d and \u201cDecline\u201d (the one you recommend marked recommended), so {H} gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no.{relaunch}")
+_SAY_OPEN_QUESTION = (
+    "this ask lists no options and its Decide part is an open question (\u201c{decide}\u201d). "
+    "The item page would show Yes / No under it, which cannot answer it. "
+    "Give {least}\u2013{most} options, each an answer {H} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {form}. "
+    "Or reword the Decide part as a yes/no (pass ask=\u201cDecide: whether to \u2026 \u00b7 Recommend: yes or no \u00b7 Stakes: \u2026 \u00b7 By: \u2026\u201d on the update) with a Recommend part that answers yes or no.{relaunch}")
+_SAY_RECOMMEND_STANCE = (
+    "this ask lists no options and its Recommend part (\u201c{rec}\u201d) is not a yes or a no. "
+    "With no options the item page draws only Yes / No under the ask, which cannot answer a question whose answer is a person, a topic, a date or anything else than a yes or no. "
+    "Put the choices as options, {form}, each an answer {H} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. "
+    "Or rephrase the Decide part as a yes/no question (\u201cDecide: whether to \u2026\u201d) with a Recommend part of yes or no.{relaunch}")
+_SAY_MOCKUP = {
+    "canvas_link": "this needs=decision item links canvas {num} in its {where}. Pass canvas={num} (the board draws it on its own line right under the question) and keep the link out of the ask.",
+    "link": ("this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
+             "Put {mockup} in the ask's Decide part, so {H} opens the design from the question he answers: "
+             "ask=\"Decide: <what to decide> {mockup} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {most} chars; the link's address counts toward that limit, so keep the words short)."),
+    "canvas_words": "this needs=decision item names canvas {num} in its {where} in words. Pass canvas={num} (the board draws \"Canvas {num} · <title>\" on its own line right under the question) and take the words out of the {where}.",
+    "words": ("this needs=decision item names {kind} {num} in its {where} in words, with no link in its ask. {Who} cannot open a number: "
+              "put the link itself in the ask's Decide part ({form}), {mockup}, so he opens the design from the question he answers: "
+              "ask=\"Decide: <what to decide> {mockup} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {most} chars; the link's address counts toward that limit, so keep the words short)."),
+}
+_LONG_LINK_PAGE = ("a short decision page made for this decision: an artifact, a document, or a mockup page from the web UI, with the decision, its choices and what is at stake on it. "
+                   "The long page stays on the project page, not in the ask or its options.")
+_LONG_LINK = "{where} links a long page ({hit}), not a decision page. {H} decides from the page the ask links, so "
+_SAY_LONG_LINK = {
+    "ask": _LONG_LINK + "link " + _LONG_LINK_PAGE,
+    "option": _LONG_LINK + ("take the link out of the option and put the link to a short decision page in the ask's Decide part: an artifact, a document, or a mockup page from the web UI, made for this decision, "
+                            "with the decision, its choices and what is at stake on it. The long page stays on the project page, not in the ask or its options. The option's line says in words what it is."),
+}
+_SAY_ONE_DECISION = {
+    "second": ("this ask{src} {why}. A decision asks one question, and its answers are the options, so that {H} can decide from the item page alone: ask the first one now "
+               "and put the other on its own item (or fold it into the options, one option per combined answer)."),
+    "many": ("this ask{src} {why}. One decision per item, so that {H} can decide from the item page alone: split it into one item "
+             "per decision, and write each option out in words in the ask or the description (or list them with options=[…])."),
+    "code": ("this ask{src} {why}. {H} must be able to decide from the item page alone: write each option out in words in the ask or the "
+             "description (or list them with options=[…]), or define each code in the ask or description, e.g. ‘A: …’ or ‘2b = …’."),
+}
+_SAY_DESIGN_LINK = (
+    "this ask names {art} {noun} to approve or pick but carries no link to it. Link the {noun} in the ask: a page {H} can open, not a path on a machine or a summary "
+    "(a page in the project's brain or a doc; a link only in the description does not count). Put {shape} in the Decide part, with a short link text so the whole ask stays "
+    "within {most} characters: ask=\"Decide: whether to approve the {noun} {shape} · Recommend: … · Stakes: … · By: …\".")
+_OWN_STEP = "this needs=decision item {why}. That is his step, not a decision: his Yes would be read as consent, not as the step done. For something {H} does, "
+_OWN_STEP_END = ("; the board ticks the step when he says it is done. "
+                 "A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.")
+_SAY_OWN_ACTION = {
+    "create": _OWN_STEP + "create the item without needs=decision, then set step=\"<his action>\" on it by update (a create has no step)" + _OWN_STEP_END,
+    "update": _OWN_STEP + "use step=\"<his action>\" instead, and take decision out of needs" + _OWN_STEP_END,
+}
+
+
 def rules() -> tuple[Rule, ...]:
     """The table. A function and not a constant, so that the mutation run (tests/_refusal_mutants.py) follows the call from `check` into each rule."""
     return (
@@ -1383,6 +1452,14 @@ def rules() -> tuple[Rule, ...]:
         Rule("no_end", _wait_without_end, {
             "relay": _NO_END + ".{drop}",
             "other": _NO_END + " (a backstop date does the same).{drop}"}, on=_model.WAITING),
+        Rule("alternatives", _dg._unlisted_alternatives, _SAY_ALTERNATIVES, on=ASKED),
+        Rule("open_question", _dg._optionless_question, _SAY_OPEN_QUESTION, on=ASKED),
+        Rule("recommend_stance", _dg._optionless_recommend, _SAY_RECOMMEND_STANCE, on=ASKED),
+        Rule("mockup", _dg._mockup_off_the_ask, _SAY_MOCKUP, on=ASKED),
+        Rule("long_link", _dg._long_page_link, _SAY_LONG_LINK, on=ASKED),
+        Rule("one_decision", _dg._packed_decision, _SAY_ONE_DECISION, on=ASKED),
+        Rule("design_link", _dg._design_without_link, _SAY_DESIGN_LINK, on=ASKED),
+        Rule("own_action", _dg._own_step_asked, _SAY_OWN_ACTION, on=ASKED),
     )
 
 
@@ -1447,8 +1524,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
         if rule.on and rule.on not in judged:
             continue
         for found in rule.find(write):
-            say = rule.say[found.variant] if found.variant else rule.say
-            out.append(Problem(rule.key, say.format(**found.slots), found.field))
+            out.append(Problem(rule.key, _sentence(rule, found.slots, found.variant), found.field))
     return out, write.flags
 
 
