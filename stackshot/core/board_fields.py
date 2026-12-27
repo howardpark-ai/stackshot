@@ -233,6 +233,15 @@ def get(name: str) -> str:
         return ""
 
 
+def pair() -> "tuple[str, str]":
+    """(front, back): the board's own two agents, members of the board and of no project; "" for one not stored."""
+    try:
+        got = fields()      # one read for both names
+    except Exception:  # noqa: BLE001 — a config without a store path leaves every field unset
+        return "", ""
+    return got.get(FRONT, ""), got.get(BACK, "")
+
+
 def laid(ents: Mapping[str, Any]) -> Mapping[str, Any]:
     """`ents` with this board's stored front_agent laid (lay_front_agent); `ents` itself when the board stores none or its fields cannot be read."""
     try:
