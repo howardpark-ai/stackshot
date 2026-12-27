@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from stackshot.core import config as _cfg
+from stackshot.core import text as _textlib
 
 TABLE = "sessions_proxy"
 DEFAULT_KEY_FILE = "~/.config/stackshot/sala-proxy.key"
@@ -39,10 +40,6 @@ class Settings:
         return bool(self.url and self.host)
 
 
-def _text(v: Any) -> str:
-    return v.strip() if isinstance(v, str) else ""
-
-
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     """(the settings, the problems) of the config `cfg` (the running one when None). Never raises. No table: (Settings(present=False), [])."""
     t = _cfg.get(TABLE, cfg=cfg)
@@ -57,7 +54,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         out.append(f"[{TABLE}] has no url, so nothing is served under /sessions/: write url = \"https://192.0.2.10:8445\"")
     else:
         try:
-            u = urlsplit(_text(raw))
+            u = urlsplit(_textlib.text_or_empty(raw))
             ok = (u.scheme == "https" and bool(u.hostname) and not u.username and not u.password and u.path in ("", "/") and not u.query and not u.fragment
                   and (u.port is None or u.port > 0))
         except ValueError:
@@ -66,13 +63,13 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
             out.append(f"[{TABLE}] url is not an https address with a host and an optional port (no user name, password, path, query or fragment), so nothing is served under /sessions/")
         else:
             url = f"https://{u.netloc}"
-            host = _text(t.get("host")) or (u.hostname or "")
+            host = _textlib.text_or_empty(t.get("host")) or (u.hostname or "")
             if not _NAME.fullmatch(host) or re.fullmatch(r"[0-9.]+", host) or ":" in host:
                 out.append(f"[{TABLE}] host is not a name: the certificate of the listener is checked against it, so give the certificate's name (an address does not do), "
                            f"and nothing is served under /sessions/ until then")
                 host = ""
     kf = t.get("key_file", DEFAULT_KEY_FILE)
-    if not _text(kf):
+    if not _textlib.text_or_empty(kf):
         out.append(f"[{TABLE}] key_file is not a path, so {DEFAULT_KEY_FILE} is used")
         kf = DEFAULT_KEY_FILE
     secs = t.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
@@ -86,7 +83,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     for k in t:
         if k not in ("url", "host", "key_file", "timeout_seconds", "chat_at_root"):
             out.append(f"[{TABLE}] {str(k)[:40]} is not a key of this table and is not read")
-    return Settings(True, url, host if url else "", _text(kf), float(secs), root), out
+    return Settings(True, url, host if url else "", _textlib.text_or_empty(kf), float(secs), root), out
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings:

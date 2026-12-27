@@ -7,10 +7,12 @@
 # Disk is capped, and the run refuses to start (exit 77) unless the cap is in force and there is room for it:
 #   the guest's disk is 20 GiB virtual, so nothing the guest does (inner guests and their images included) grows past that;
 #   no file the run writes may pass 21 GiB (ulimit -f), and the guest's console log stops at 8 MiB;
-#   the run's folder may hold 24 GiB at most, watched every 5 seconds together with the free space, and the VM is killed past either;
+#   the run's folder may hold 24 GiB at most, watched every 5 seconds together with the free space, and the VM is killed past either
+#   (under WSL also when the mount table stops listing the drive);
 #   24 GiB for this run and for each one already running, plus a 40 GiB reserve, must be free where the folder is, where an export goes
 #   and on every drive behind them. Under WSL the Linux disk is a file on a Windows drive that can be full while df shows hundreds of
-#   GiB free inside Linux, so /mnt/c is checked too; set TESTVM_BACKING to the drive's mount point if the disk file lives elsewhere.
+#   GiB free inside Linux, so the C: drive is checked too, found in the mount table: the drive itself or, with no such mount, a folder of
+#   it. /mnt/c need not be one. If the disk file lives on another drive, set TESTVM_BACKING to that drive's mount point.
 #
 # No sudo and nothing installed on the machine that runs it: QEMU is unpacked from Debian packages into a temporary folder. The guest
 # gets 4 vCPU, 4 GB and a 20 GB disk, the files git tracks in this checkout in /var/tmp/repo and the cloud image in /var/tmp/image.img.
@@ -53,6 +55,13 @@ RESERVE_GIB=${TESTVM_RESERVE_GIB:-40}
 refuse() { echo "testvm: refused: $1" >&2; exit 77; }
 free_kib() { df -Pk "$1" 2>/dev/null | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}'; }
 absolute() { [ -z "$1" ] || realpath -m -- "$1"; }
+# "SOURCE MOUNTPOINT" of each mount of a Windows drive or a folder of one, the drive itself before its folders. A later mount on the
+# same point hides an earlier one. findmnt -r writes a space or a backslash as \xNN
+drive_mounts() {
+    findmnt -rn -o TARGET,FSTYPE,SOURCE \
+        | awk '{from[$1] = ($2 == "9p" || $2 == "drvfs") && $3 ~ /^[A-Za-z]:/ ? $3 : ""} END {for (at in from) if (from[at] != "") print from[at], at}' \
+        | LC_ALL=C sort
+}
 KEY=$(absolute "${TESTVM_KEY:-}")
 HOLD=$(absolute "${TESTVM_HOLD:-}")
 EXPORT=$(absolute "${TESTVM_EXPORT:-}")
@@ -91,7 +100,23 @@ done
 [ "$RUNNING" -lt "$MAX" ] || { echo "testvm: $RUNNING test VM run(s) up on this machine, TESTVM_MAX is $MAX" >&2; exit 75; }
 
 BACKING=${TESTVM_BACKING:-}
-if [ -z "$BACKING" ] && grep -qi microsoft /proc/sys/kernel/osrelease; then BACKING=/mnt/c; fi
+DRIVE=    # under WSL, the mount table's line for the drive at BACKING
+if uname -r | grep -qi microsoft; then
+    drives=$(drive_mounts) || refuse "cannot read the mount table"
+    want=
+    [ -z "$BACKING" ] || want=$(absolute "$BACKING")
+    found=
+    while read -r from raw; do
+        at=$(printf '%b' "$raw")
+        if [ -n "$want" ]; then [ "$at" != "$want" ] || { found=$at; DRIVE="$from $raw"; }
+        elif [[ "$from" == [Cc]:* ]] && [ -z "$found" ]; then found=$at; DRIVE="$from $raw"
+        fi
+    done <<<"$drives"
+    why="no mount of the C: drive is in the mount table"
+    [ -z "$want" ] || why="$BACKING is not the mount point of a Windows drive"
+    [ -n "$found" ] || refuse "$why: set TESTVM_BACKING to the mount point of the drive that holds the Linux disk"
+    BACKING=$found
+fi
 ROOMS=("$ROOT")
 [ -z "$BACKING" ] || ROOMS+=("$BACKING")
 [ -z "$EXPORT" ] || ROOMS+=("$(dirname "$EXPORT")")
@@ -201,6 +226,10 @@ QPID=$!
             free=$(free_kib "$place") || free=
             [ -n "$free" ] && [ "$free" -ge $((RESERVE_GIB * 1048576)) ] || over="less than $RESERVE_GIB GiB free on $place"
         done
+        # with the drive gone and its folder left, df answers for the Linux disk instead
+        if [ -n "$DRIVE" ]; then
+            drives=$(drive_mounts) && grep -qxF -- "$DRIVE" <<<"$drives" || over="the mount table no longer lists $BACKING as the Windows drive it was"
+        fi
         [ -z "$over" ] && continue
         echo "testvm: DISK LIMIT: $over; killing the VM" >&2
         if ours; then kill "$QPID"; fi

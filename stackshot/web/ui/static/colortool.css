@@ -1,0 +1,14 @@
+/* the solid fills read --orange-solid while an override is on (the label --on-solid); a lighter label hovers and presses toward black */
+html.ct-on .b.main,html.ct-on .adot,html.ct-on #panel-drop{--acc:var(--orange-solid);--on-acc:var(--on-solid)}
+html.ct-on ul.hist li.ev-answer::before{--call:var(--orange-solid)}
+html.ct-wl .b.main{--fg:#000}
+/* the small labels (the orange badges and the "Your move" tag) and the disabled buttons are drawn by the dark rules of the stylesheet (ui/render.py) from --lab-bg --lab-fg --lab-bd and --dis-bg --dis-fg: the tool only sets those five inline */
+/* the mount: the last thing in the side panel, outside the sections that move. While the tool has drawn its button (the dark theme) the panel is a flex column that gives up its own bottom padding, so that the mount, a band
+   with the button at its left, sits at the very bottom of a short panel and sticks there while a tall one scrolls; the gap before it keeps what the padding kept, the last section clear of the reload and Back to top buttons
+   (126px in all, while the panel is pinned) */
+#panel-colors-gap,#panel-colors{display:none}
+#panel:has(#panel-colors>.ct:not([hidden])){display:flex;flex-direction:column;padding-bottom:0}
+#panel:has(#panel-colors>.ct:not([hidden]))>*{flex:none}
+#panel:has(#panel-colors>.ct:not([hidden])) #panel-colors{display:block;position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+#panel:has(#panel-colors>.ct:not([hidden])) #panel-colors-gap{display:block;height:0}
+@media(min-width:800px){body.panel-pin #panel:has(#panel-colors>.ct:not([hidden])) #panel-colors-gap{height:76px}}
