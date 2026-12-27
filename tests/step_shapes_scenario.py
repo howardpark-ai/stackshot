@@ -1335,7 +1335,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/model/owner_steps.py:refuse_done": (5, "indexes the list by the numbers `done` gave, in the order the call gave them, and prints the number the call used"),
         "stackshot/service/wait_fixes.py:_wait_end_fix": (1, "the step at the number the plan holds (its slot), checked against the hash of its text"),
         # not a checklist
-            "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
+        "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),
         "stackshot/fleet/retired_recipient.py:_sender_session": (1, "`view` there is the session index, not a checklist"),
         "stackshot/projects/pages.py:agent_listed": (2, "`view` there is a project's registry record, not a checklist"),

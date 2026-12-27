@@ -521,7 +521,7 @@ def gate_needs(needs: Any, project: str, owner: str, also: str = "", current: An
         needs = [x for x in re.split(r"[,\n]", needs) if x.strip()]
     if not isinstance(needs, list):
         raise ToolError("Refused: needs is a list of decision, external and session names (or one comma-separated string)")
-    kinds = [str(x).lower() for x in (((meta_of(_cfg.CFG)).get("needs") or {}).get("enum") or _NEEDS_KINDS)]
+    kinds = [str(x).lower() for x in (((_cfg.CFG.get("metadata") or {}).get("needs") or {}).get("enum") or _NEEDS_KINDS)]
     out = []
     for x in needs:
         x = str(x).strip()
