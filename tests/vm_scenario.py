@@ -65,23 +65,30 @@ def listed(kind, active):
 
 
 def virsh(verb, *rest):
-    if verb == "list": return listed("dom", "running")
+    if verb == "list": return listed("saved" if "--with-managed-save" in args else "dom", "running")
     if verb == "net-list": return listed("net", "active")
     if verb == "net-define": return (state / ("net-" + pathlib.Path(rest[0]).read_text().split("<name>")[1].split("<")[0])).write_text("inactive") * 0
     f = state / (("net-" if verb.startswith("net-") else "dom-") + rest[0])
     if not f.exists(): return 1
-    was, on = f.read_text(), "active" if verb.startswith("net-") else "running"
-    if verb in ("start", "net-start"): f.write_text(on)
+    was, on, saved = f.read_text(), "active" if verb.startswith("net-") else "running", state / ("saved-" + rest[0])
+    if verb in ("start", "net-start"):
+        f.write_text(on)
+        if verb == "start": saved.unlink(missing_ok=True)
     elif verb in ("destroy", "net-destroy"):
         if was != on: return 1
         f.write_text("shut off" if on == "running" else "inactive")
     elif verb == "shutdown" and not os.environ.get("FAKE_DEAF"):
         f.write_text("shut off")
+        if os.environ.get("FAKE_SAVED"): saved.write_text("")
         if os.environ.get("FAKE_UNIT_STOPS"):
             for unit in state.glob("unit-*"): unit.write_text("stopped")
         if os.environ.get("FAKE_FLUSHED"):
             for table in state.glob("table-*"): table.unlink()
-    elif verb in ("undefine", "net-undefine") and was != on: f.unlink()      # what is running stays, as libvirt keeps it
+    elif verb in ("undefine", "net-undefine") and was != on:      # what is running stays, as libvirt keeps it
+        if verb == "undefine" and saved.exists():
+            if "--managed-save" not in rest: return 1
+            saved.unlink()
+        f.unlink()
 
 
 def systemctl(verb, *rest):
@@ -89,7 +96,7 @@ def systemctl(verb, *rest):
     on = state / ("unit-" + unit)
     if verb == "daemon-reload": (state / "required").write_text(" ".join(sorted({f.stem for f in units.glob("*.service.d/*.conf")})))
     elif verb == "show":      # a unit marked "stopped" is enabled and not active, as `systemctl stop nftables.service` leaves it
-        active = on.exists() and on.read_text() != "stopped"
+        active = unit == "libvirtd.service" or on.exists() and on.read_text() != "stopped"      # libvirt runs: virsh has just asked it something
         print("ActiveState=" + ("active" if active else "inactive") + "\nUnitFileState=" + ("enabled" if on.exists() else ""))
     elif verb == "enable":
         if not (units / unit).is_file(): return 1
@@ -155,7 +162,7 @@ if hit and mode in SIGNALS:
 if hit: fault()
 sys.exit(code or 0)
 '''
-TOOLS = ("virsh", "virt-install", "qemu-img", "mkfs.ext4", "genisoimage", "systemctl", "nft", "ip", *REAL)
+TOOLS = ("virsh", "virt-install", "qemu-img", "mkfs.ext4", "genisoimage", "systemctl", "nft", "ip", "chown", *REAL)      # chown needs root: it is only logged
 for tool in TOOLS:
     p = tmp / "bin" / tool
     p.write_text(FAKE); p.chmod(0o755)
@@ -166,7 +173,8 @@ pub = tmp / "key.pub"; pub.write_text("ssh-ed25519 AAAAexample operator\n")
 
 def host(name, mark=True):
     root = tmp / name; (tmp / f"{name}-fake").mkdir()
-    for d in ("etc/stackshot-vm", "etc/systemd/system", "var/lib"): (root / d).mkdir(parents=True)     # what every Linux host has, and the mark's folder
+    # what every Linux host with libvirt has, and the mark's folder
+    for d in ("etc/stackshot-vm", "etc/systemd/system", "etc/tmpfiles.d", "etc/libvirt/hooks", "var/lib"): (root / d).mkdir(parents=True)
     if mark: (root / "etc/stackshot-vm/host").write_text("")
     return root
 
@@ -186,7 +194,7 @@ def tree(root):
 
 def known(root):
     """what libvirt and systemd hold: the VMs, the networks and the units that are on"""
-    return {f.name: f.read_text() for f in (tmp / f"{root.name}-fake").iterdir() if f.name.split("-")[0] in ("dom", "net", "unit", "table")}
+    return {f.name: f.read_text() for f in (tmp / f"{root.name}-fake").iterdir() if f.name.split("-")[0] in ("dom", "saved", "net", "unit", "table")}
 
 
 def mode(path):
@@ -368,7 +376,7 @@ check("remove leaves the host as before", tree(h) == before and not known(h), (t
 # The command runs with its syncs, renames and started commands logged, in order; FAIL_SYNC names a file whose sync fails
 SYNC_PROBE = r'''
 import os, runpy, subprocess, sys
-log, fsync, replace, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, subprocess.run
+log, fsync, replace, fchmod, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, os.fchmod, subprocess.run
 def say(*words): print(*words, sep="\t", file=log, flush=True)
 def synced(fd):
     path = os.readlink(f"/proc/self/fd/{fd}")
@@ -378,10 +386,13 @@ def synced(fd):
 def renamed(a, b):
     say("rename", a, b)
     replace(a, b)
+def moded(fd, mode):
+    say("mode", os.readlink(f"/proc/self/fd/{fd}"), os.fstat(fd).st_size, oct(mode))
+    fchmod(fd, mode)
 def started(argv, **how):
-    say("run", argv[0])
+    say("run", argv[0], *argv[1:])
     return start(argv, **how)
-os.fsync, os.replace, subprocess.run = synced, renamed, started
+os.fsync, os.replace, os.fchmod, subprocess.run = synced, renamed, moded, started
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
@@ -402,13 +413,19 @@ guest_at = next((i for i, e in enumerate(events) if e[:2] == ["run", "virt-insta
 folders = lambda since: [e[1] for e in events[since:guest_at] if e[0] == "sync"]
 vm = h / "var/lib/stackshot-vm/alice"
 units = h / "etc/systemd/system"
-for path in (vm / "vm.json", vm / "firewall.nft", units / "stackshot-vm-alice-firewall.service",
+hook, boot_rule = h / "etc/libvirt/hooks/qemu.d/stackshot-vm-alice", h / "etc/tmpfiles.d/stackshot-vm-alice.conf"
+for path in (vm / "vm.json", vm / "firewall.nft", units / "stackshot-vm-alice-firewall.service", hook, boot_rule,
              *(units / f"{d}.service.d/stackshot-vm-alice-firewall.conf" for d in ("libvirtd", "virtqemud"))):
     at = next((i for i, e in enumerate(events) if e[0] == "rename" and e[2] == str(path)), None)
     whole = at is not None and ["sync", events[at][1], str(path.stat().st_size)] in events[:at] and os.path.dirname(events[at][1]) == str(path.parent)
     check(f"{path.relative_to(h)} is synced, renamed into place and its folder synced before the guest is defined",
           rc == 0 and at is not None and at < guest_at and whole and str(path.parent) in folders(at), (rc, out, events))
-for folder in (vm, vm.parent, units / "libvirtd.service.d"):
+at = {what: next((i for i, e in enumerate(events) if e[:1] == [what[0]] and what[1] in e), None) for what in (("rename", str(hook)), ("run", "try-reload-or-restart"))}
+check("libvirt is told of the hook once it is there, and before the guest is started", None not in at.values() and list(at.values()) == sorted(at.values())
+      and ["run", "systemctl", "try-reload-or-restart", "libvirtd.service"] in events[:guest_at] and "virtqemud.service" not in calls(h).split("try-reload-or-restart", 1)[1].split("\n")[0], events)
+# libvirt runs every file of that folder that may be run, whatever its name
+check("a hook may be run only once all of it is written", mode(hook) == 0o755 and ["mode", f"{hook.parent}/.{hook.name}.new", str(hook.stat().st_size), "0o755"] in events, events)
+for folder in (vm, vm.parent, units / "libvirtd.service.d", hook.parent):
     check(f"the new folder {folder.relative_to(h)} is synced into its parent before the guest is defined", str(folder.parent) in folders(0), events)
 (vm / "meta-data").write_text("as it was")
 rc, out, events = logged(h, "rebuild", "alice", "--image", str(image), FAIL_SYNC="meta-data")
@@ -519,6 +536,8 @@ for f in vm.iterdir(): f.chmod(0o644)      # an archive unpacked any which way
 for what, disk, said in (("a system disk with a backing file", "OS", '{"format": "qcow2", "backing-filename": "/etc/shadow"}'),
                          ("a data disk with a data file", "DATA", '{"format": "qcow2", "format-specific": {"type": "qcow2", "data": {"data-file": "/dev/sda"}}}'),
                          ("a seed that is a qcow2 disk", "SEED", '{"format": "qcow2", "backing-filename": "/etc/shadow"}'),
+                         ("a system disk that is a raw one", "OS", '{"format": "raw"}'),
+                         ("a seed that is a qcow2 disk and stands alone", "SEED", '{"format": "qcow2"}'),
                          ("a disk qemu-img says nothing readable about", "OS", "nothing")):
     before = tree(dst)
     rc, out = run(dst, "adopt", "alice", "--apply", **{"FAKE_DISK_" + disk: said})
@@ -532,8 +551,106 @@ rules = (vm / "firewall.nft").read_text()
 check("the rules block the new host's networks, not the old one's", "11.88.0.0/24" in rules and "11.77.0.0/24" not in rules, rules)
 check("adopt leaves the disks, the keys and the record as they came",
       kept == sorted((p.name, p.read_bytes()) for p in vm.iterdir() if p.name not in ("firewall.nft", "network.xml")))
+seen = calls(dst).splitlines()
+own = next((i for i, c in enumerate(seen) if c == f"chown -hR root:root {vm}"), None)
+check("adopt makes the folder and all in it root's, and the folder one the hypervisor walks, before the guest is started",
+      own is not None and f"chmod 711 {vm}" in seen and own < next(i for i, c in enumerate(seen) if c.startswith("virt-install") and "alice" in c and i > own) and mode(vm) == 0o711, seen)
 rc, out = run(dst, "adopt", "alice")
 check("a VM this host has already is refused", rc == 1 and "already" in out, out)
+
+
+def not_adopted(what, says, change):
+    """a folder that came with something wrong about it"""
+    h = host(f"odd-{len(ran)}")
+    shutil.copytree(src / "var/lib/stackshot-vm", h / "var/lib/stackshot-vm")
+    change(h / "var/lib/stackshot-vm/alice")
+    before = tree(h), [oct(mode(p)) for p in sorted(h.rglob("*")) if not p.is_symlink()]
+    rc, out = run(h, "adopt", "alice", "--apply")
+    check(f"adopt refuses {what}, with nothing changed", rc == 1 and says in out and before == (tree(h), [oct(mode(p)) for p in sorted(h.rglob("*")) if not p.is_symlink() and p.name != "lock"])
+          and not known(h) and "chown" not in calls(h), out)
+
+
+def linked(name):
+    def change(vm):
+        (vm / name).unlink(missing_ok=True)
+        (vm / name).symlink_to(pub)
+    return change
+
+
+not_adopted("a folder that others can write", "is not a folder that root owns", lambda vm: vm.chmod(0o777))
+not_adopted("a folder in one that others can write", "is not a folder that root owns", lambda vm: vm.parent.chmod(0o775))
+not_adopted("a disk that is a link", "not a plain file: seed.iso", linked("seed.iso"))
+not_adopted("a link where a file would be made", "not a plain file: .firewall.nft.new", linked(".firewall.nft.new"))
+not_adopted("a folder within the folder", "not a plain file: more", lambda vm: (vm / "more").mkdir())
+
+# libvirt's hook folder and tmpfiles.d are other software's too: what is there stays, and a file under this VM's name is never written over
+for verb in ("create", "adopt"):
+    for mine in ("etc/libvirt/hooks/qemu.d/stackshot-vm-alice", "etc/tmpfiles.d/stackshot-vm-alice.conf"):
+        h = host(f"taken-{len(ran)}")
+        if verb == "adopt": shutil.copytree(src / "var/lib/stackshot-vm", h / "var/lib/stackshot-vm")
+        (h / mine).parent.mkdir(exist_ok=True)
+        (h / mine).write_text("someone else's")
+        before = tree(h)
+        rc, out = run(h, *(create("alice") if verb == "create" else ["adopt", "alice"]), "--apply")
+        check(f"{verb} does not write over {mine}", rc == 1 and "would be written over" in out and (h / mine).read_text() == "someone else's" and tree(h) == before and not known(h), out)
+h = host("hooked")
+(h / "etc/libvirt/hooks/qemu.d").mkdir()
+theirs = {h / f: text for f, text in (("etc/libvirt/hooks/qemu", "a hook of the host's own"), ("etc/libvirt/hooks/qemu.d/10-other", "another"), ("etc/tmpfiles.d/other.conf", "a rule"))}
+for f, text in theirs.items(): f.write_text(text); f.chmod(0o755)
+before = tree(h)
+rc, out = run(h, *create("alice"), "--apply")
+check("a host with hooks of its own keeps them beside the VM's", rc == 0 and {f: f.read_text() for f in theirs} == theirs and (h / "etc/libvirt/hooks/qemu.d/stackshot-vm-alice").is_file(), out)
+rc, out = run(h, "remove", "alice", "--apply")
+check("... and after the VM is removed", rc == 0 and tree(h) == before and {f: f.read_text() for f in theirs} == theirs, (tree(h), out))
+
+# the hook libvirt runs at each change of any guest, and the rule systemd reads at boot. chown and logger are stand-ins that say what they
+# were given: the owner itself is checked in the VM, by host-job.sh
+h = host("release")
+run(h, *create("alice"), "--apply")
+vm, hook, said = h / "var/lib/stackshot-vm/alice", h / "etc/libvirt/hooks/qemu.d/stackshot-vm-alice", tmp / "hook-said"
+(tmp / "hookbin").mkdir()
+for tool, end in (("chown", 'echo "$REFUSED" >&2; [ -z "$REFUSED" ]'), ("logger", ":"), ("virsh", ":")):
+    (tmp / "hookbin" / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"$SAID"\n{end}\n'); (tmp / "hookbin" / tool).chmod(0o755)
+
+
+def hook_runs(*args, refused=""):
+    said.write_text("")
+    r = subprocess.run([str(hook), *args], env={"PATH": f"{tmp / 'hookbin'}{os.pathsep}{os.environ['PATH']}", "SAID": str(said), "REFUSED": refused}, cwd="/",
+                       input="<domain/>", capture_output=True, text=True, timeout=60)
+    return r.returncode, said.read_text().splitlines()
+
+
+rc, did = hook_runs("alice", "release", "end", "shutdown")
+check("once the guest is off, the hook makes its three disks root's, follows no link, and leaves one line",
+      rc == 0 and did[0] == f"chown -h root:root {vm / 'os.qcow2'} {vm / 'data.qcow2'} {vm / 'seed.iso'}" and len(did) == 2 and did[1].startswith("logger -t stackshot-vm alice is off"), (rc, did))
+for args in (("alice", "started", "begin", "-"), ("alice", "stopped", "end", "-"), ("alice", "prepare", "begin", "-"), ("bob", "release", "end", "-"), ("alice release", "release", "end", "-"),
+             ("alice2", "release", "end", "-"), ("../alice", "release", "end", "-"), ()):
+    rc, did = hook_runs(*args)
+    check(f"the hook lets {args} pass and does nothing", rc == 0 and did == [], (rc, did))
+rc, did = hook_runs("alice", "release", "end", "-", refused="cannot change seed.iso")
+check("a disk that cannot be made root's is said, as an error", rc == 1 and len(did) == 2 and "daemon.err" in did[1] and "NOT" in did[1] and "cannot change seed.iso" in did[1], (rc, did))
+rules = [line.split() for line in (h / "etc/tmpfiles.d/stackshot-vm-alice.conf").read_text().splitlines() if not line.startswith("#")]
+check("at boot alone, the three disks are made root's", rules == [["z!", str(vm / f), "0600", "root", "root", "-"] for f in ("os.qcow2", "data.qcow2", "seed.iso")], rules)
+
+# a guest that `virsh managedsave` has put away is not listed as running, and goes on from its memory at its next start
+h = host("saved"); fake = tmp / "saved-fake"
+run(h, *create("alice"), "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+(vm / "os.qcow2").write_text("used"); (fake / "dom-alice").write_text("shut off"); (fake / "saved-alice").write_text("")
+seen = len(calls(h))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("a guest saved with its memory is not rebuilt", rc == 1 and "saved with its memory" in out and "is off" not in out and (vm / "os.qcow2").read_text() == "used"
+      and (fake / "saved-alice").exists() and not re.search(r" (shutdown|start) alice", calls(h)[seen:]), out)
+(fake / "dom-alice").write_text("running"); (fake / "saved-alice").unlink()
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("... and is once it has been started again", rc == 0 and (vm / "os.qcow2").read_text() == "disk", out)
+(vm / "os.qcow2").write_text("used"); seen = len(calls(h))
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply", FAKE_SAVED="1")
+check("a guest that is saved while a rebuild waits for it to stop is not rebuilt", rc == 1 and "saved with its memory" in out and (vm / "os.qcow2").read_text() == "used"
+      and (fake / "saved-alice").exists() and " start alice" not in calls(h)[seen:], out)
+(fake / "dom-alice").write_text("shut off"); (fake / "saved-alice").write_text("")
+rc, out = run(h, "remove", "alice", "--apply")
+check("a guest saved with its memory is removed, that memory with it", rc == 0 and not known(h) and not vm.exists(), (known(h), out))
 
 # a record says which VM it is, and has to say its folder's name: every path and every virsh call is made from it
 h = host("renamed")
@@ -562,6 +679,7 @@ if os.geteuid() != 0:              # root deletes from a locked folder too
 # before the start; create and adopt ask before virt-install
 UNIT = "stackshot-vm-alice-firewall.service"
 VM = "var/lib/stackshot-vm/alice"
+HOOK, BOOT_RULE = "etc/libvirt/hooks/qemu.d/stackshot-vm-alice", "etc/tmpfiles.d/stackshot-vm-alice.conf"
 h = host("ruled")
 run(h, *create("alice"), "--apply")
 vm, marker = h / VM, tmp / "ruled-fake" / f"unit-{UNIT}"
@@ -664,7 +782,7 @@ check("a command started with SIGHUP ignored keeps going", rc == 0 and (tmp / "n
 
 # 10. every command vm/create.py starts fails, hangs or is not installed, one at a time and from each point of a run on. Whatever happens:
 # no command hangs or ends in a traceback; a question without an answer changes nothing; as long as libvirt has the guest, its rules,
-# their unit, what makes libvirt require them, its record and its disks are all there; a failed create or adopt is undone, and where the host stops answering
+# their unit, what makes libvirt require them, what makes its disks root's again, its record and its disks are all there; a failed create or adopt is undone, and where the host stops answering
 # half way, what is left can be removed later
 fresh, made, moved = host("fresh"), host("made"), host("moved")
 rc, out = run(made, *create("alice"), "--apply")
@@ -698,7 +816,7 @@ def unguarded(root):
     need = []
     if (fake / "net-ssvm-alice").exists(): need = [vm / "vm.json"]
     if (fake / "dom-alice").exists():
-        need = [fake / f"unit-{UNIT}", fake / "table-ssvm_alice", units / UNIT, *(units / f"{d}.service.d/{UNIT.removesuffix('.service')}.conf" for d in ("libvirtd", "virtqemud")),
+        need = [root / HOOK, root / BOOT_RULE, fake / f"unit-{UNIT}", fake / "table-ssvm_alice", units / UNIT, *(units / f"{d}.service.d/{UNIT.removesuffix('.service')}.conf" for d in ("libvirtd", "virtqemud")),
                 *(vm / f for f in ("firewall.nft", "vm.json", "os.qcow2", "data.qcow2"))]
     return [p.name for p in need if not p.exists()] + ["a running libvirt"] * (fake / "libvirt-stopped").exists()
 

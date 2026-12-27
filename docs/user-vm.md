@@ -19,9 +19,11 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 
 - Two disks. The system disk is made from the image and can be made again (`rebuild`). The data disk is mounted at `/home` and
   holds the user's state; `rebuild` never writes it and refuses to run without it. `remove` deletes both.
-- The disks and the keys are readable by root alone on the host (mode 600; libvirt hands a running VM's disks to its own account).
+- The disks and the keys are root's alone on the host (mode 600). While the VM runs, libvirt hands the disks to the hypervisor's account;
+  once it is off, however it stopped, they are root's again ("A stopped VM's disks" below).
 - `rebuild` asks a running guest to shut down and waits (180 seconds, `--shutdown-wait`). A guest that does not stop is left
   running and nothing is rebuilt; `virsh destroy` cuts it off, losing what it has not written yet, and is yours to run.
+  A guest that `virsh managedsave` has put away with its memory is not rebuilt either: it would go on from that memory over a new disk.
 - No command starts a guest unless the unit with its rules is active and their table is loaded (`nft list tables`; the unit stays
   active after a flush of the ruleset, below). `create` and `adopt` ask before the guest is first started; `rebuild` asks before it
   touches the guest and again before it starts it. The check reads that the table is there, not what is in it, and a flush after the
@@ -37,6 +39,24 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
+
+## A stopped VM's disks
+
+libvirt gives a guest's disks to the hypervisor's account when it starts, and back when it stops. It gives back only what it noted: it notes
+nothing for a read-only disk (the seed, which holds the keys), and it drops notes made before the host's last boot. Two files that `create`
+and `adopt` write, and `remove` deletes, close both gaps:
+
+| File | Read by | What it does |
+|---|---|---|
+| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | after this VM is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
+| `/etc/tmpfiles.d/stackshot-vm-NAME.conf` | systemd, at boot, before libvirt starts | makes them root's after a power cut, for a VM that is not started again |
+
+Both name the three files in full and follow no symlink. A hook of the host's own, `/etc/libvirt/hooks/qemu` or another file in `qemu.d`, stays as
+it is and still runs. `create` and `adopt` refuse if a file is there already under the VM's name. They reload libvirt once, because it
+looks for hooks only when it starts or reloads; the reload touches no running guest, and starts a network that is set to autostart and was
+stopped by hand.
+
+If the hook fails, the VM still counts as off: the journal line then says which disk is not root's, at priority `err`.
 
 ## What the guest may reach
 
@@ -107,7 +127,8 @@ loaded the rules.
 - `systemctl reload nftables.service` flushes the whole ruleset (`/etc/nftables.conf` begins with a flush) before the unit reloads its
   rules. In between, the bridge is up **without rules**.
 - `systemctl stop nftables.service` stops the unit too, and libvirt, which requires it. A running guest keeps running, cut off, until
-  `systemctl start stackshot-vm-NAME-firewall.service`.
+  `systemctl start stackshot-vm-NAME-firewall.service`. Start libvirt again too (`systemctl start libvirtd.service`): while it is stopped, a
+  shutdown of the host does not shut the guests down but cuts them off.
 - Any other command that flushes the whole ruleset leaves the bridge up **without rules** until `systemctl restart
   stackshot-vm-NAME-firewall.service`: `nft flush ruleset` by hand, and the first `systemctl start nftables.service` on a host where it
   was not running, because Ubuntu's `/etc/nftables.conf` begins with a flush.
@@ -126,7 +147,8 @@ is never taken for "it is gone".
 
 A command that is ended by SIGTERM or SIGHUP (a dropped SSH session) or by Ctrl-C counts as failed: a `create` or an `adopt` removes
 what it made, as in the table. Further SIGTERM and SIGHUP are ignored while it does. SIGKILL or a power cut leaves no chance to:
-after a `create`, `remove` clears what is there; after an `adopt`, `remove` would delete the disks too, so clear it by hand.
+after a `create`, `remove` clears what is there; after an `adopt`, `remove` would delete the disks too, so clear it by hand
+(the VM, its network, its unit with the two drop-ins, and the two files of "A stopped VM's disks").
 
 ## The firewall rules
 
@@ -193,7 +215,7 @@ On the old host, stop the VM and keep it from starting again, so that two copies
 
 ```
 sudo virsh -c qemu:///system shutdown NAME
-sudo virsh -c qemu:///system domstate NAME          # wait for: shut off
+sudo virsh -c qemu:///system domstate NAME --reason # wait for: shut off (shutdown). "(saved)" is a VM put away with its memory: start it, shut it down
 sudo virsh -c qemu:///system autostart --disable NAME
 sudo sh -c 'umask 077 && tar --sparse -C /var/lib/stackshot-vm -cpf NAME.tar NAME'     # readable by root alone
 ```
@@ -208,8 +230,10 @@ sudo stackshot-vm adopt NAME                        # the plan
 sudo stackshot-vm adopt NAME --apply
 ```
 
-`adopt` refuses a VM whose subnet or forwarded port is taken there, or with a disk that refers to another file, and a failed one leaves the folder as it was. Remove the old
-one with `remove` only after the new one answers: `remove` deletes both disks.
+`adopt` refuses a VM whose subnet or forwarded port is taken there, a disk that refers to another file, a folder that root does not own or that
+others can write, and one that holds anything but plain files. It makes the folder and all in it root's, with the modes `create` sets, whatever the
+copy made of them. A failed one leaves the files' content as it was. Remove the old one with `remove` only after the new one answers: `remove`
+deletes both disks.
 
 Under WSL the host also needs systemd, nested virtualization and nftables in its kernel, and Windows has to pass the forwarded port
 on if the server is to reach it from outside. No move has been run yet, in either direction.
@@ -230,7 +254,7 @@ No account needs the `libvirt` group and no session needs sudo.
 `tests/run-suite vm` checks the plan, the refusals and the clean-up without a VM, and runs each command once for every way a command it
 starts can fail, hang or be missing. `vm/test/testvm.sh JOB.sh` starts a throwaway
 VM (4 CPUs, 4 GB, 20 GB, no sudo on the machine that runs it), runs one job inside and removes it. `vm/test/host-job.sh` is the
-job that plays the host: two guests, what they reach, a reboot, a rebuild and the removal.
+job that plays the host: two guests, what they reach, a reboot and a power cut, who owns a stopped guest's disks, a rebuild, a move and the removal.
 
 The test VM's disk is capped: a 20 GiB guest disk, at most 21 GiB a file, at most 24 GiB for the whole run, an 8 MiB console log. It
 refuses to start (exit 77) unless 64 GiB is free in `/var/tmp` (24 GiB more for each run already up) and, under WSL, on the Windows drive that holds the Linux disk

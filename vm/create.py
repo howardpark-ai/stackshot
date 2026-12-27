@@ -7,7 +7,7 @@
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach."""
-import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, signal, subprocess, sys, time
+import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -21,6 +21,7 @@ RESERVED = frozenset("""default root maint daemon bin sys sync games man lp mail
 ACCOUNT_UID, MAINT_UID = 2000, 2001        # fixed, so the files on the data disk keep their owner across a rebuilt system disk
 DATA_SERIAL, DATA_LABEL = "stackshot-data", "stackshot-home"
 GUEST_DIR = "/etc/stackshot-vm"
+DISKS = ("os.qcow2", "data.qcow2", "seed.iso")      # what libvirt hands to the hypervisor's user while the guest runs
 LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one thing forwarded to it
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
@@ -123,9 +124,12 @@ class Host:
         self.mark = self.root / "etc/stackshot-vm/host"
         self.units = self.root / "etc/systemd/system"
         self.logs = self.root / "var/log/libvirt/qemu"
+        self.owner = 0 if self.root == Path("/") else os.geteuid()      # who the VMs' folders belong to
 
     def vm(self, name): return self.state / name
     def record(self, name): return self.vm(name) / "vm.json"
+    def hook(self, name): return self.root / f"etc/libvirt/hooks/qemu.d/stackshot-vm-{name}"
+    def boot_rule(self, name): return self.root / f"etc/tmpfiles.d/stackshot-vm-{name}.conf"
     def dropins(self, unit): return [self.units / f"{daemon}.service.d/{unit.removesuffix('.service')}.conf" for daemon in ("libvirtd", "virtqemud")]
 
 
@@ -186,6 +190,7 @@ def unit_on(unit):
 QUESTIONS = {
     "the VM {} is defined": lambda n: n in listed("list", "--all"),
     "the VM {} is running": lambda n: n in listed("list"),
+    "the VM {} is saved with its memory": lambda n: n in listed("list", "--all", "--with-managed-save"),
     "the network {} is defined": lambda n: n in listed("net-list", "--all"),
     "the network {} is up": lambda n: n in listed("net-list"),
     "the unit {} is on": unit_on,
@@ -341,6 +346,31 @@ def dropin(spec):
     return f"[Unit]\nRequires={spec.unit}\nAfter={spec.unit}\n"
 
 
+# While a guest runs, libvirt gives its disks to the hypervisor's user. When it stops, libvirt gives back only what it noted, and it notes no
+# read-only disk (the seed) and drops every note a reboot of the host is older than. So the disks are made root's again by the two files below,
+# each in the folder its reader documents for it: libvirt's hooks (release: the guest is off and libvirt has done what it does to its
+# disks), and systemd's tmpfiles.d, for a guest that was cut off with the host and has not been started since
+
+def release_hook(spec, folder):
+    """libvirt runs it for every guest of the host, and waits for it: it calls nothing of libvirt's, and its paths are written here, not given to it"""
+    return f"""#!/bin/sh
+# vm/create.py made this for the VM {spec.name}, and removes it with the VM
+[ "$1" = {spec.name} ] && [ "$2" = release ] || exit 0
+if said=$(chown -h root:root {' '.join(str(folder / disk) for disk in DISKS)} 2>&1); then
+    logger -t stackshot-vm "{spec.name} is off: its disks are root's"
+else
+    logger -t stackshot-vm -p daemon.err "{spec.name} is off: its disks are NOT all root's: $said"
+    exit 1
+fi
+"""
+
+
+def boot_rule(spec, folder):
+    # z: only what is there, and no symlink followed; !: at boot alone, never under a guest that runs
+    return (f"# vm/create.py made this for the VM {spec.name}, and removes it with the VM\n"
+            + "".join(f"z! {folder / disk} 0600 root root -\n" for disk in DISKS))
+
+
 # ---- steps: what a plan is made of -----------------------------------------------------------------------------------
 
 @dataclass
@@ -370,6 +400,13 @@ class Step:
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
                 "prune": f"delete {self.what}   [if empty]"}[self.kind]
         return "\n".join([head, *("    | " + line for line in self.content.splitlines())])
+
+
+def not_saved(spec):
+    """libvirt does not list a saved guest as running, and its next start goes on from that memory, over whatever system disk it then finds"""
+    if holds(("the VM {} is saved with its memory", spec.name)):
+        raise Refused(f"{spec.name} was not shut down but saved with its memory (`virsh managedsave`), so nothing was rebuilt. "
+                      f"`virsh -c qemu:///system start {spec.name}`, then run rebuild again")
 
 
 def run_step(step, spec):
@@ -406,19 +443,20 @@ def run_step(step, spec):
         running = ("the VM {} is running", spec.name)
         if not holds(("the VM {} is defined", spec.name)):
             raise Refused(f"libvirt has no VM {spec.name} here, so nothing was rebuilt")
-        if not holds(running):
-            return
-        try:
-            act(step.what)
-        except Refused as e:
-            if holds(running):
-                raise Refused(f"{spec.name} was not shut down, so nothing was rebuilt: {e}") from None
+        not_saved(spec)
+        if holds(running):
+            try:
+                act(step.what)
+            except Refused as e:
+                if holds(running):
+                    raise Refused(f"{spec.name} was not shut down, so nothing was rebuilt: {e}") from None
         end = time.monotonic() + int(step.content)
         while holds(running):
             if time.monotonic() >= end:
                 raise Refused(f"{spec.name} did not stop in {step.content} s, so nothing was rebuilt. Stop it from inside, or, accepting the loss "
                               f"of what it has not written yet, `virsh -c qemu:///system destroy {spec.name}`; then run rebuild again")
             time.sleep(1)
+        not_saved(spec)                      # again: it may have been saved while this waited for it to stop
         return
     path = Path(step.what)
     if step.kind == "dir":
@@ -481,11 +519,11 @@ def write(path, content, mode):
     """all of `content`, or the file as it was, after a power cut too: an empty rules file loads without an error and filters nothing"""
     new = unfinished(path)
     try:
-        fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
-            os.fchmod(fd, mode)
             f.write(content)
             f.flush()
+            os.fchmod(fd, mode)              # last: libvirt runs whatever in its hook folder may be run, and never half of a hook
             os.fsync(fd)
         os.replace(new, path)
     except BaseException:
@@ -569,6 +607,11 @@ def host_plan(host, spec, linked):
         Step("run", [*VIRSH, "net-define", d / "network.xml"]),
         Step("run", [*VIRSH, "net-autostart", spec.network]),
         Step("run", [*VIRSH, "net-start", spec.network]),
+        Step("dir", host.hook(spec.name).parent, mode=0o755),
+        Step("write", host.hook(spec.name), release_hook(spec, d), 0o755),
+        # libvirt looks for hooks when it starts and when it is reloaded; one that is not running has nothing to be told
+        *(Step("run", ["systemctl", "try-reload-or-restart", daemon], when=("the unit {} is active", daemon)) for daemon in ("libvirtd.service", "virtqemud.service")),
+        Step("write", host.boot_rule(spec.name), boot_rule(spec, d)),
         *ruled(spec),
         Step("run", ["virt-install", "--connect", "qemu:///system", "--name", spec.name, "--memory", spec.memory, "--vcpus", spec.cpus,
                      "--import", "--osinfo", "detect=on,require=off",
@@ -604,11 +647,12 @@ def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl")):
     up, network, on = ("the network {} is up", spec.network), ("the network {} is defined", spec.network), ("the unit {} is on", spec.unit)
     guest, systemd = [], "systemctl" in reached
     if "virt-install" in reached:
-        guest += [Step("end", [*VIRSH, "destroy", spec.name], when=running), Step("end", [*VIRSH, "undefine", spec.name, "--nvram"], when=defined)]
+        guest += [Step("end", [*VIRSH, "destroy", spec.name], when=running), Step("end", [*VIRSH, "undefine", spec.name, "--nvram", "--managed-save"], when=defined)]
     if "virsh" in reached:
         guest += [Step("end", [*VIRSH, "net-destroy", spec.network], when=up), Step("end", [*VIRSH, "net-undefine", spec.network], when=network)]
     asked = [s.when for s in guest] + [on] * systemd
     steps = [Step("ask", asked)] * bool(asked) + guest
+    steps += [Step("delete", host.hook(spec.name)), Step("prune", host.hook(spec.name).parent), Step("delete", host.boot_rule(spec.name))]
     # the drop-ins go first: while libvirt requires the unit, stopping the unit would stop libvirt
     for f in host.dropins(spec.unit):
         steps += [Step("delete", f), Step("prune", f.parent)]
@@ -660,11 +704,19 @@ def lock_host(host):
     return f
 
 
+def not_written_over(host, name):
+    """the two files that libvirt and systemd read for a VM of this name: with no such VM here, one that is there is someone else's"""
+    there = [str(p) for p in (host.hook(name), host.boot_rule(name)) if os.path.lexists(p)]
+    if there:
+        raise Refused(f"{' and '.join(there)} would be written over: see what made it, and remove it if nothing here needs it")
+
+
 def new_spec(host, a):
     account_name(a.account)
     here = f"{host.vm(a.name)} exists" if host.vm(a.name).exists() else here_already(a.name)
     if here:                                 # a unit that is on would not be started again, so it would not load the new rules
         raise Refused(f"the name {a.name} is in use: {here}")
+    not_written_over(host, a.name)
     others = [load(host, p.name) for p in sorted(host.state.glob("*")) if (p / "vm.json").is_file()]
     taken = {s.index for s in others}
     index = a.index if a.index is not None else next((i for i in range(1, 255) if i not in taken), None)
@@ -712,12 +764,28 @@ def stands_alone(disk, kind):
         raise Refused(f"{disk} is not a {kind} file that stands alone ({'it refers to another file' if other else f'it is {found}'})")
 
 
+def roots_folder(host, folder):
+    """a folder from elsewhere that no one but root can change while it is taken in, and that leads nowhere else: root sets the owner and
+    the mode of what is in it"""
+    for path in (host.state, folder):
+        said = path.lstat()
+        if not stat.S_ISDIR(said.st_mode) or said.st_uid != host.owner or said.st_mode & 0o022:
+            raise Refused(f"{path} is not a folder that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
+                          f"`chown root:root {path} && chmod go-w {path}`, then run this again")
+    other = sorted(p.name for p in folder.iterdir() if p.is_symlink() or not p.is_file())
+    if other:
+        raise Refused(f"{folder} holds something that is not a plain file: {', '.join(other)}")
+
+
 def moved_spec(host, name):
     """the record of a folder copied from another host, checked against what this host holds already"""
+    if host.vm(name).exists():
+        roots_folder(host, host.vm(name))
     spec = load(host, name)
     here = here_already(name)
     if here:
         raise Refused(f"{name} is on this host already: {here}")
+    not_written_over(host, name)
     missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.crt", "tls.key", "relay.key") if not (host.vm(name) / f).is_file()]
     if missing:
         raise Refused(f"not in {host.vm(name)}: {', '.join(missing)}")
@@ -820,9 +888,11 @@ def command(host, a):
     elif a.verb == "adopt":
         spec, linked = moved_spec(host, a.name)
         d = host.vm(spec.name)
-        steps = [private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data") if (d / f).is_file())),
+        # as create makes them, whatever the copy made of their owners and modes
+        steps = [Step("run", ["chown", "-hR", "root:root", d]), Step("run", ["chmod", "711", d]),
+                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data") if (d / f).is_file())),
                  *host_plan(host, spec, linked)]
-        tools += ["virt-install", "nft"]
+        tools += ["virt-install", "nft", "chown"]
     else:
         spec = load(host, a.name)
         steps = remove_plan(host, spec)

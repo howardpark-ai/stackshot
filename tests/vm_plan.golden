@@ -207,6 +207,24 @@ write  <root>/var/lib/stackshot-vm/alice/network.xml (644)
 run    virsh -c qemu:///system net-define <root>/var/lib/stackshot-vm/alice/network.xml
 run    virsh -c qemu:///system net-autostart ssvm-alice
 run    virsh -c qemu:///system net-start ssvm-alice
+mkdir  <root>/etc/libvirt/hooks/qemu.d (755)
+write  <root>/etc/libvirt/hooks/qemu.d/stackshot-vm-alice (755)
+    | #!/bin/sh
+    | # vm/create.py made this for the VM alice, and removes it with the VM
+    | [ "$1" = alice ] && [ "$2" = release ] || exit 0
+    | if said=$(chown -h root:root <root>/var/lib/stackshot-vm/alice/os.qcow2 <root>/var/lib/stackshot-vm/alice/data.qcow2 <root>/var/lib/stackshot-vm/alice/seed.iso 2>&1); then
+    |     logger -t stackshot-vm "alice is off: its disks are root's"
+    | else
+    |     logger -t stackshot-vm -p daemon.err "alice is off: its disks are NOT all root's: $said"
+    |     exit 1
+    | fi
+run    systemctl try-reload-or-restart libvirtd.service   [if the unit libvirtd.service is active]
+run    systemctl try-reload-or-restart virtqemud.service   [if the unit virtqemud.service is active]
+write  <root>/etc/tmpfiles.d/stackshot-vm-alice.conf (644)
+    | # vm/create.py made this for the VM alice, and removes it with the VM
+    | z! <root>/var/lib/stackshot-vm/alice/os.qcow2 0600 root root -
+    | z! <root>/var/lib/stackshot-vm/alice/data.qcow2 0600 root root -
+    | z! <root>/var/lib/stackshot-vm/alice/seed.iso 0600 root root -
 need   the unit stackshot-vm-alice-firewall.service is active   [else refuse]
 need   the table ssvm_alice is loaded   [else refuse]
 run    virt-install --connect qemu:///system --name alice --memory 4096 --vcpus 2 --import --osinfo detect=on,require=off --disk path=<root>/var/lib/stackshot-vm/alice/os.qcow2,bus=virtio --disk path=<root>/var/lib/stackshot-vm/alice/data.qcow2,bus=virtio,serial=stackshot-data --disk path=<root>/var/lib/stackshot-vm/alice/seed.iso,device=cdrom --network network=ssvm-alice,model=virtio,mac=52:54:00:23:01:02 --graphics none --noautoconsole --autostart
