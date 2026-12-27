@@ -35,7 +35,7 @@ from stackshot.router import routing as _routing
 from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
-from stackshot.service.store import _legacy_hold, _load, _load_open
+from stackshot.service.store import _load, _load_open
 from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import parked_step as _parked_step
@@ -200,7 +200,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         if kind == _wl.LIST:                            # what arrived and what did not, from the record the wait's fields carry (read before they are dropped below)
             what = _watch.what_list(meta, cause, _gh.shown)
         elif cause == "time":
-            what = detail.get("what") or (_watch.what_until(_wt.stored_until(meta)) if _wt.stored_until(meta) else _watch.what_time(str(meta.get("wake"))) if meta.get("wake") else f"its end date {meta.get('end')} came")
+            what = detail.get("what") or (_watch.what_until(_wt.stored_until(meta)) if _wt.stored_until(meta) else _watch.what_time(str(meta.get("wake"))))
         elif cause == "item":
             what = detail.get("what") or f"every item it waited on has closed ({', '.join(_gh.shown(g) for g in _after_of(meta))})"
         elif cause == "anchor":

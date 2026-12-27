@@ -103,9 +103,9 @@ def list_watchers(mod: "_model.Model") -> list[str]:
     return list(dict.fromkeys(_WATCHERS.get(ln.kind, "the server") for ln in ls))
 
 
-def wait_what(w: "_model.Wait", *, shown: Callable[[str], str] = str, party: str = "", words: str = "", mode: str = "") -> str:
+def wait_what(w: "_model.Wait", *, shown: Callable[[str], str] = str, words: str = "", mode: str = "") -> str:
     """What a wait waits on, as the state line says it: a time → his words or the basis, else "a date"; an item → the close of board#N; an anchor → the anchor's event; a relay → the
-    party's news. `party` names who the relay waits on, `words` is the time wait's reason (the basis, or his recorded words)."""
+    event, else "outside news". `words` is the time wait's reason (the basis, or his recorded words)."""
     if w.kind == "time":
         return clean(words) or _t("wait.a_date")
     if w.kind == "list":
@@ -118,11 +118,7 @@ def wait_what(w: "_model.Wait", *, shown: Callable[[str], str] = str, party: str
         return clean(w.event) or _t("wait.what.anchor_event")
     if w.kind == "event":
         return _ew.words(w.event) if clean(w.event) else _t("wait.what.fleet_event")
-    ev = clean(w.event)
-    p = clean(party)
-    if not ev:
-        return _t("wait.what.news_from", party=p) if p else _t("wait.what.outside_news")
-    return _t("wait.what.event_from", event=ev, party=p) if p and p.lower() not in ev.lower() else ev
+    return clean(w.event) or _t("wait.what.outside_news")
 
 
 def wait_shows_end(w: "_model.Wait") -> bool:

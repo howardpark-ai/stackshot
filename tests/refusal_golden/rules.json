@@ -884,10 +884,11 @@
  "no_end: a list": [
   "accepted"
  ],
- "no_end: a state with no kind and a chase date": [
-  "accepted"
- ],
  "no_end: a state with no kind and no date": [
+  "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived."
+ ],
+ "no_end: a state with no kind and only the old party and chase fields": [
+  "wait_input",
   "no_end: <board item 700>'s wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived."
  ],
  "no_end: a time": [
@@ -1295,7 +1296,8 @@
   "accepted"
  ],
  "wait_input: relay: a state with no kind": [
-  "wait_input: <board item 700> waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>."
+  "wait_input: <board item 700> waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>.",
+  "no_end"
  ],
  "wait_input: relay: a state with no kind, on a stored date": [
   "accepted"

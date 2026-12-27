@@ -1032,11 +1032,11 @@ def owner_waiting(meta: Any) -> bool:
 
 
 def holds_end(meta: Any) -> bool:
-    """Does the item hold an end in any field (until, the working fields wake and ask_by, the old ask_by with no wait_kind included, and the date fields older writes left, states.DATE_FIELDS):
+    """Does the item hold an end in any field (until, and the working fields wake and ask_by, the old ask_by with no wait_kind included):
     any value there, a date past or ahead or one that is no date. While it does, the server makes no default end: it never replaces or pushes out an end the item holds (update.py reads
     it on the item as it stood, _wait_end_fill on the item as the write leaves it)."""
     m = meta if isinstance(meta, dict) else {}
-    return any(_model.clean(m.get(k)) for k in ("until", "wake", "ask_by", *_states.DATE_FIELDS))
+    return any(_model.clean(m.get(k)) for k in ("until", "wake", "ask_by"))
 
 
 def _default_wait_end(item: dict[str, Any], gid: str, creating: bool, before: dict[str, Any] | None = None) -> str:
@@ -1162,7 +1162,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
 
 # The server's state checks. They note, and refuse only where the design says so:
 #   3  next opens with the owner while the state (stored or derived) is an agent's: a note in get and on the write's reply
-#   4  a third re-park in a row (a move of a parked or verifying item's wake or end with nothing else changed) is refused; a verifying item's end date is its wait (the watchers end the wait that day)
+#   4  a third re-park in a row (a move of a parked item's wake with nothing else changed) is refused
 #   5  next may be stale: another session changed needs, state, hold, wake or after and not next (metadata.next_stale), or next names a date that has passed
 #   6  needs decision put back within an hour of the owner's last answer on the item with the ask line unchanged is refused; a question of his is no answer once the description has answered it
 #   7  (gone: an owner's item with no stored state was once told what storing it took; no call stores a state now)
@@ -1341,8 +1341,8 @@ def gate_decision_again(item: dict[str, Any], meta: dict[str, Any], was_needs: l
 
 
 def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, Any], gid: str, said_l: list[dict[str, Any]]) -> None:
-    """Re-parking forever: count the re-parks of an item that is parked or verifying (a write that moves its wake, or a verifying end, to a new date with nothing
-    else changed but the wake, the end and the hold) in metadata.repark; a change to a structured field (_substance: needs, after, state, mover, the wait's fields) resets it, an edit of next
+    """Re-parking forever: count the re-parks of a parked item (a write that moves its wake to a new date with nothing
+    else changed but the wake and the hold) in metadata.repark; a change to a structured field (_substance: needs, after, state, mover, the wait's fields) resets it, an edit of next
     or the description does not (the test compares the structured fields only). The third in a row is refused, unless the owner's words stand behind it (a checked
     said entry, or his answer on the item since it last moved), which resets it too."""
     h = _hooks()
@@ -1352,10 +1352,9 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
     if not same:
         meta.pop("repark", None)                           # something else changed: the count starts again
         return
-    if not (was_s in ("parked", "verifying") and now_s == was_s):
+    if not (was_s == "parked" and now_s == was_s):
         return
-    k = "end" if now_s == "verifying" else "wake"
-    old_d, new_d = str(m0.get(k) or "")[:10], str(meta.get(k) or "")[:10]
+    old_d, new_d = str(m0.get("wake") or "")[:10], str(meta.get("wake") or "")[:10]
     if not (old_d and new_d > old_d):                      # only a move to a later day is a re-park: a pull-in, a time of day on the same day, or no move at all neither counts nor resets
         return
     n = (int(m0.get("repark") or 0) if isinstance(m0.get("repark"), int) else 0) + 1
@@ -1363,10 +1362,8 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
         if h.owner_words_on(item_was, said_l, _wt.cap_days()):
             meta.pop("repark", None)
             return
-        what = "end date" if now_s == "verifying" else "wake"
-        old = m0.get("end") if now_s == "verifying" else m0.get("wake")
-        raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its {what} ({old} → "
-                        f"{meta.get('end') if now_s == 'verifying' else meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_model.item_name(meta)} instead with needs=decision and an ask "
+        raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its wake ({m0.get('wake')} → "
+                        f"{meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_model.item_name(meta)} instead with needs=decision and an ask "
                         "(keep it parked, drop it, or change the plan), or change something real on the item first ("
                         + ("only a change to hold, wake, needs, after or the wait resets the count: an edit of next, the description or the basis text does not). " if h.model_guards_on() else "next, state, what it waits on). ")
                         + f"When {_members.first_name()} has just said to park it again, his words lift this: pass said=[…] with them, or ask him to answer on the item")
@@ -1596,7 +1593,7 @@ _SELF_WAIT_STATES_OUT = ("parked", "outside", "blocked", "verifying", "completed
 
 
 def reads_time_wait(item: dict[str, Any]) -> bool:
-    """The model reads the open item as a wait on a time with no hold flag: a verifying item (its end date is its wait), or any item the model reads as a time wait (wait_kind=time). The snooze guard
+    """The model reads the open item as a wait on a time with no hold flag: a verifying item, or any item the model reads as a time wait (wait_kind=time). The snooze guard
     (model_guards) asks such a wait for its reason like a hold's, so update takes a wait_basis for its wake at any length, as it does for a held item; a wake an alive item
     carries as a hand-off's backstop (no until) is not a wait and reads False."""
     if not is_open(item):
