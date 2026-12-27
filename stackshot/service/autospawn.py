@@ -27,6 +27,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import proc as _proc
 from stackshot.core import readonly as _ro
@@ -87,9 +88,7 @@ def log_line(now: float, event: str, gid: str, rec: dict[str, Any], why: str = "
         when = dt.datetime.fromtimestamp(now, _hooks().zone()).isoformat(timespec="seconds")
         line = {"at": now, "when": when, "event": event, "item": gid, "lead": rec.get("lead", ""), "project": rec.get("project", ""),
                 "name": rec.get("name", ""), "lane": rec.get("lane", ""), "code": rec.get("code"), "why": why}
-        p = log_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a", encoding="utf-8") as f:
-            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        append_record(log_path(), line)
     except Exception as e:  # noqa: BLE001
         print(f"autospawn: log line not written: {e}", file=sys.stderr, flush=True)
 

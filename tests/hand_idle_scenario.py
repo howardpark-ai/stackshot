@@ -978,12 +978,13 @@ def probe_exactly_hour():
 rule("12c exactly an hour is amber on the label, so it does not move either", probe_exactly_hour, [(LA, "BAND_BAD_S", 3599.0)])
 def probe_label_rule_same():
     busy_setup(); real = LA.age_band
-    LA.age_band = lambda rec, now: (0.0, LA.OK)
-    try: got = tick()
+    LA.age_band = lambda rec, now: (0.0, LA.OK)      # the one function patched: both the pass and the row must follow it
+    try:
+        got = tick()
+        from stackshot.web.ui import render as _ui
+        board = _ui.Board(str(T / "store")); row = board.act_parts(board.item("a1"))
     finally: LA.age_band = real
-    import inspect
-    from stackshot.web.ui import render_home as _rh
-    return got == [] and mover_of(1) == "home-peer" and "_lastact.age_band(" in inspect.getsource(_rh) and "_lastact.band(" not in inspect.getsource(_rh)
+    return got == [] and mover_of(1) == "home-peer" and row is not None and all(f'data-b="{LA.OK}"' in part and f'data-b="{LA.BAD}"' not in part for part in row) or (got, mover_of(1), row)
 check("12c the label and the moving rule read the same function: when it says not red, nothing moves, and the board row takes its band from it", probe_label_rule_same() is True)
 def probe_label_agree():
     for age in (44 * MIN, 45 * MIN, 59 * MIN + 59, 60 * MIN, 60 * MIN + 1, 90 * MIN):

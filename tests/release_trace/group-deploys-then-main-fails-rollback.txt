@@ -1,0 +1,83 @@
+exit 1
+## steps
+git remote
+python3 config.py
+say release of PRs #N #N starts in <path> (example-owner/stackshot): the merge queue (mode on) tests them as one group and merges it once
+gh api graphql mergeQueue
+call systemctl
+gh pr view
+gh pr view
+gh pr view
+python3 review_gate.py
+gh pr view
+python3 review_gate.py
+gh pr view
+gh pr view
+call salamander mq add
+say merge queue: PRs N N handed over in one call (mode on: tested groups are merged into main; driver started (mq-example-owner__stackshot)); waiting for each
+call salamander mq wait
+say merge queue: PR N merged: merged in group gN at <sha> [gN]
+call salamander mq wait
+say merge queue: PR N merged: merged in group gN at <sha> [gN]
+git fetch
+git rev-parse
+git rev-parse
+git rev-parse
+git merge-base
+git merge-base
+git merge-base
+git merge-base
+git merge-base
+say merged by the merge queue: #N #N at <sha> (main's tip <sha>); deploying them once
+say deploy lock taken
+git rev-parse
+git merge-base
+git rev-parse
+git merge-base
+git cat-file
+git merge-base
+git rev-parse
+say deploying <sha> at once: the merge queue tested exactly this tree (its group's run on the queue branch); main's full run follows; <sha> is the last good commit to go back to
+git rev-parse
+call deploy local
+git rev-parse
+say done: <sha>, restarted stackshot.service 
+say suitemap warm: no [release] suitemap_warm_cmd is set, nothing started
+say done: <sha>, restarted stackshot.service 
+say done: <sha>, restarted stackshot.service 
+gh api repos/example-owner/stackshot/pulls
+gh api repos/example-owner/stackshot/pulls
+say session pick: nothing (from server.py, server.py)
+gh pr view
+client message
+gh pr view
+client message
+say the release queue is empty: nothing more to start
+call salamander ci-runs
+git fetch
+git cat-file
+say deploy lock taken
+git rev-parse
+git cat-file
+git merge-base
+git merge-base
+git merge-base
+git log
+git log
+git diff
+call deploy local rollback
+git rev-parse
+git rev-parse
+say rolled back to <sha> (<sha>)
+say FAILED at main's tests: rolled back to <sha> · the run on main for <sha> failed (run every suite, measured=failure; https://github.com/example-owner/stackshot/actions/runs/N); the failing run covers N
+say FAILED at main's tests: rolled back to <sha> · the run on main for <sha> failed (run every suite, measured=failure; https://github.com/example-owner/stackshot/actions/runs/N); the failing run covers N
+say FAILED at main's tests: rolled back to <sha> · the run on main for <sha> failed (run every suite, measured=failure; https://github.com/example-owner/stackshot/actions/runs/N); the failing run covers N
+say release queue: paused (the group of PRs N N failed at main's tests after the merge): no new release starts; release.sh queue --resume once main is fixed
+client message
+## deployed
+b2b2b2b000000000000000000000000000000000
+rollback 600d0000000000000000000000000000000000d1
+## messages
+message | projects/example | [release] PR #23 merged and deployed — PR #23 — main at 0106c0d, restarted: stackshot.service , healthz ok; merged by the merge queue in one group with #23 #25; deployed at the merge (the merge queue tested exactly this tree (its group's run on the queue branch)): main's full run follows and rolls it back to 600d000 on a failure; sessions: nothing (from server.py, server.py) · log @D@/releases/pr-23.log | --sender | release | --release | green | --pr | https://github.com/example-owner/stackshot/pull/23
+message | projects/example | [release] PR #25 merged and deployed — PR #25 — main at 0106c0d, restarted: stackshot.service , healthz ok; merged by the merge queue in one group with #23 #25; deployed at the merge (the merge queue tested exactly this tree (its group's run on the queue branch)): main's full run follows and rolls it back to 600d000 on a failure; sessions: nothing (from server.py, server.py) · log @D@/releases/pr-25.log | --sender | release | --release | green | --pr | https://github.com/example-owner/stackshot/pull/25
+message | projects/example | [release] PRs #23 #25 FAILED at main's tests: rolled back to 600d000 · the run on main for b2b2b2b failed (run every suite, measured=failure; https://github.com/example-owner/stackshot/actions/runs/7); the failing run covers 2 merges since the last good commit 600d000, the cause may be any of them: b2b2b2b Merge pull request #25 from agent/two; a1a1a1a Merge pull request #23 from agent/one; the rollback also takes out the other merges between 600d000 and the live checkout (releases deployed before it whose runs were still waiting, and on top of it): a1a1a1a Merge pull request #23 from agent/one; a rollback does not undo data or state changes the rolled-back commits made; main still holds the failing merge, fix forward or revert it · no recycle was flagged; the release queue is paused: release.sh queue --resume once main is fixed · log @D@/releases/group-23.log | --sender | release

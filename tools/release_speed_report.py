@@ -1,71 +1,10 @@
 #!/usr/bin/env python3
 """tools/release_speed_report.py - the weekly release-speed report: how long each stage of a pull request's way to live takes. Makes no model call.
 
-It reads what `release.sh` keeps of each release, its events (`<state>/releases/pr-<N>.events.jsonl`) and its log (`pr-<N>.log`, lines that start with an ISO UTC time), and, from GitHub, the
-merged pull requests and the pull-request check runs of the window. A milestone is read from the events; where a release wrote none of that kind (one released before there were events), from the log's words. Run it weekly from the machine that has the release logs:
-
     python3 tools/release_speed_report.py [--github OWNER/REPO] [--repo NAME] [--logs DIR] [--days N]
                                           [--config FILE] [--state-dir DIR] [--dry-run] [--json] [--no-open] [--client PROGRAM]
 
-The window is the last 7 days (`--days`), a rolling one: a pull request counts when its release reached `done:` (live) inside it. The stages, in
-minutes, each with its count (n), median, p90 and worst (a stage a log or GitHub cannot give for a pull request leaves that pull request out of
-that stage only; the worst pull request is named):
-
-  open -> final push       the PR's creation to the final head's push: that commit's committer time, else the first check run start on the
-                           head (a PR opened early and pushed to for hours shows here, not as slow CI)
-  final push -> checks green  the final head's push to the moment its last required check run turned green: GitHub's runs (one run of each
-                           workflow on the head, all green: the latest finish time), else the log's `checks pass`. This is the stage that
-                           says how fast CI is. A workflow that GitHub starts again on the same head (the body check runs again on every PR
-                           title or body edit) does not move it later: when a workflow's first run on the head was green, its later runs on
-                           that head are not read; when it was not, the latest run decides
-  open -> checks green     the two above in one: the PR's creation to the moment its last required check run turned green on the final head
-  checks green -> queued   to the log's `enqueued` line of the release that went live: the hand-off to the release and any failed earlier
-                           attempt of it are in this stage
-  queued -> merged         `enqueued` to `merged` (the merge queue's own tests)
-  merged -> live           `merged` to `done:` (the deploy and its health check)
-  live -> main's check     `done:` to the log's `main's tests passed|pass` line (it does not block the release)
-  open -> live             the PR's creation to `done:`: the number the first flag watches
-
-A value below zero (a clock or a log out of order) is dropped from its stage and counted in a note.
-
-Same-commit flakes, counted in the window, once each:
-  * merge queue   an entry removed because the merge group failed its checks, whose head was later merged by the queue unchanged (the log);
-  * PR runs       a workflow that failed on a head and later succeeded on the same head (GitHub's pull-request runs; a re-run of one run
-                  shows only its last attempt there and is not seen);
-  * main's run    a release whose log says the main run `failed only when measured, then passed plainly (flaky?)`, once per release.
-
-Flags. Two keys, read from a small TOML file, `--config FILE` or `${XDG_CONFIG_HOME:-~/.config}/stackshot/release-speed.toml`; keys at the top
-apply to every repository, a table named after the repository (`[stackshot]`) overrides them for it:
-
-    max_open_to_live_median_minutes   default 60: flagged when the open -> live median is above it
-    max_same_commit_flakes            default 4: flagged when the count is above it (5 or more)
-
-plus `item_project` and `item_mover`, strings, where a flag's item goes and, when pinned, who moves it (left out, the board takes the mover from the project's page); an optional `item_board`, read the same way, names the board
-the item is filed on and is passed to the client as `--board`; leave it out and the client takes the board from the project (the board roster), so no list of projects and boards is kept here. A mistyped key warns on stderr (`warning: unknown key`);
-a limit that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a negative), a file that is not UTF-8 text, a pipe or a device in place of
-a file and one nested too deep are config problems, exit 2. A flag is a `FLAG: <which>` line at the end of the report and in the state file, and it
-opens ONE item for the repository through the client's `post item-open` route (the same call, the same debt and the same rules as the test-trim
-report's: no flag, no call; the call is made once and never retried; a failed call is owed again to the next weekly run, `open_pending`). The marker
-is `release_speed:<repo>/<median|flakes>`: the same flags give the same marker, so an item still open is answered, not filed again. `--no-open` (and
-`--dry-run`) prints what would be sent and calls nothing; `--client PROGRAM` names another client program.
-
-After the stages, the report prints the decision-to-live figure per repository (tools/decision_time_report.py, over the server's last 14 days): the item store is on the server's machine, so the
-report reads the server's record (`client.py get decision-time`) and computes none of it. The token must be a site admin's or an operations token: where `~/.config/stackshot/jobs/stackshot.toml`
-exists, the read runs with it (STACKSHOT_CONFIG), so with that folder's jobs-only sign-in, else with this machine's token. A read that fails is a `note:` line.
-
-State file: `${XDG_STATE_HOME:-~/.local/state}/stackshot/release-speed/<repo>.json` (--state-dir replaces the folder), written atomically; it is
-what the next run compares with (the open -> live median and the flake count of the previous run). A previous record that cannot be used is started
-over from with a one-line note. A window with no release in it leaves the previous record as it was, with one exception: an owed item that is paid in
-such a run is removed from it (`open_pending`). --dry-run prints the report and writes nothing; --json prints the record instead of the text.
-`--now ISO` sets the clock, for tests.
-
-GitHub is asked for: the merged pull requests of the window, in day-long slices of 40 a call (GitHub refuses a bigger page with the commits nested in it; a slice
-that fills its page is halved) and the pull-request runs of the window in day-long slices of 100 a
-page (about 10 to 40 calls for a week; a slice GitHub cuts at 1000 is halved). With no `gh`, no login or an answer that cannot be read, the stages
-that need GitHub are left out with a note, the flake count is the log's alone, and the status is 4. A run's stages are only what that run measured.
-When the pull request list itself cannot be read, the last measured open -> live median is kept apart in the record, `open_to_live_kept`
-({"median", "generated": when it was measured}): only a later "since the previous run" line uses it, saying it is from an earlier run and when; it
-raises no flag and goes into no item. When the list is read and only the runs cannot be, the run's own numbers stand and nothing is kept.
+The stages, the flakes, the flags, the state file and what GitHub is asked for: docs/report-tools.md.
 
 Exit status: 0 the report was made (a flag included, and its item opened or answered, or not sent for --no-open), 1 the state folder or file cannot
 be written, 2 a usage, config or logs-folder problem, 3 the report was made but the item was not opened, 4 the report was made but there was

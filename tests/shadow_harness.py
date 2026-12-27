@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.router import router
+from stackshot.core import lines as _jl
 from stackshot.router import routing as _routing
 
 _LOCK = threading.Lock()
@@ -25,7 +26,7 @@ def shadow_path() -> Path:
 
 def read_shadow() -> dict[str, dict[str, Any]]:
     """The shadow log by notice id (the last line of an id wins)."""
-    return {str(d.get("id")): d for d in router._read(shadow_path()) if d.get("id")}
+    return {str(d.get("id")): d for d in _jl.records(shadow_path()) if d.get("id")}
 
 
 def tick(now: float | None = None, runner: Callable[[str], dict[str, Any]] | None = None) -> dict[str, int]:
@@ -61,7 +62,7 @@ def tick(now: float | None = None, runner: Callable[[str], dict[str, Any]] | Non
                 if ln is None:
                     todo.append((key, n))
                 else:
-                    router._append(shadow_path(), ln)
+                    _jl.append_record(shadow_path(), ln)
                     out["coded"] += 1
             if not todo:
                 continue
@@ -69,8 +70,8 @@ def tick(now: float | None = None, runner: Callable[[str], dict[str, Any]] | Non
             before = dict(attempts)
             lines, rec = router.call_project(root, batch, cx, runner, attempts)
             for ln in lines:
-                router._append(shadow_path(), ln)
-            router._append(router.calls_path(), rec)
+                _jl.append_record(shadow_path(), ln)
+            _jl.append_record(router.calls_path(), rec)
             if attempts != before:
                 router._save_attempts(attempts)
             out["called"] += len(batch)

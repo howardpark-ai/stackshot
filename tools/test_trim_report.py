@@ -1,72 +1,10 @@
 #!/usr/bin/env python3
 """tools/test_trim_report.py - the weekly size report of a repository's test suites. Read-only, standard library only.
 
-Run it from a checkout (or pass --root). It prints a short plain-text report, keeps the run as one JSON record in a state file, and
-compares it with the previous run's record:
-
     python3 tools/test_trim_report.py [--root DIR] [--repo NAME] [--map FILE | --fetch [--github OWNER/REPO]]
                                       [--config FILE] [--state-dir DIR] [--dry-run] [--json] [--no-open] [--client PROGRAM]
 
-What it measures, per run:
-  * suites       the files tests/<name>_scenario.py (what `tests/suitemap.py list` lists).
-  * test lines   the lines of those files that start (after indentation) with `check(`, `ck(`, `assert ` or `self.assert...(`: the
-                 suites' own check helper and plain asserts, one count per statement line. A comment, a `def check(` and a call that
-                 starts with anything else are not counted. It is a size measure, not a coverage measure: stable between runs, cheap.
-  * serial minutes, slowest suites   from the suite map's plain seconds per suite (`suites.<name>.plain_seconds`, the time of a run without
-                 strace and coverage; the file tests/suitemap.py writes to .suitemap/map.json on main and CI keeps as the `suitemap`
-                 artifact): no second store of durations. A map written before plain times were kept has only `suites.<name>.seconds`
-                 (the traced run, two to four times as long), which is used for a suite with no plain time. A suite the map has no time for
-                 is counted as untimed, and a time that is negative, not a finite number or above a year (31,622,400 seconds) is
-                 ignored with a note naming the suite; a suite whose plain time is ignored takes its `seconds` when that is usable, and
-                 is untimed when it is not. Where the map comes from, first that applies:
-                   --fetch         the `suitemap` artifact of the newest finished run of suitemap-refresh.yml (the scheduled map refresh) on main
-                                   that holds one, red or green, among the newest 20, downloaded with
-                                   `gh` into a temporary folder that is removed again (--github names the
-                                   repository, default: the origin remote; with no GH_TOKEN or GITHUB_TOKEN set, the token in the
-                                   file STACKSHOT_GH_TOKEN_FILE names, default ~/.cache/stackshot/gh-token, is passed to gh as GH_TOKEN). CI keeps that artifact for 14 days, so two weeks of
-                                   failed refreshes leave nothing to fetch. It wins over --map;
-                   --map FILE      this file;
-                   otherwise       <root>/.suitemap/map.json.
-                 With no readable map, one that lists no suites, or one with no usable time for any suite of the checkout, the minutes
-                 are reported as n/a (or 0.0 with every suite untimed), the report says why, and the status is 4 (one line on stderr; also
-                 with --dry-run and --json), so a scheduled run that could not get its data fails instead of looking like a quiet week.
-                 The one exception: when --fetch finds that none of those runs holds the artifact, the report says so, the thresholds
-                 on times are not checked, everything else is reported and the status is not 4.
-  * since the previous run   suites added and deleted by name, test lines added and deleted (per suite, the rise or fall of its
-                 count; a new suite adds all its lines, a deleted one deletes all).
-
-Thresholds. Four keys, read from a small TOML file, `--config FILE` or `${XDG_CONFIG_HOME:-~/.config}/stackshot/test-trim.toml`; keys at
-the top of the file apply to every repository, and a table named after the repository (`[stackshot]`) overrides them for it:
-
-    max_suites            number of suites
-    max_serial_minutes    the suites' times added up
-    max_suite_minutes     the slowest single suite
-    max_test_line_growth  test lines gained since the previous run, scaled down to a week when the gap is longer than a week
-
-A key the file names that is none of these four (a mistyped `max_suite`) is not used: a `warning: unknown key <name> in <file>` line
-goes to stderr for each, and the exit status is unchanged. A value that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a
-negative or a huge one), a file that is not UTF-8 text, a pipe in place of a file (also one with a writer: `--config /dev/stdin` is refused; a config is a file) and one nested too deep are config problems, exit 2.
-
-The defaults are placeholders that never trigger: set the real values from the measured medians. When a value is above its limit the
-report ends with `TRIGGER: <which>` lines (one per threshold, in the order above) and the same lines are kept in the state file. This
-tool cleans nothing up; a trigger is the cue for a cleanup pass (a deep scan for duplicate or obsolete suites), which is not part of this
-report, and the report asks for it by opening ONE builder item for the repository, through the client's `post item-open` route (the mover and
-project are the config keys `item_project` and `item_mover` (optional: left out, the board takes the mover from the project's page), strings at the top of the config file or in the repository's table; an optional `item_board`, read the same way, names the board the item is filed on and is passed to the client as `--board`, for a project that is not on the client's default board; the description names the repository, each threshold passed with its value and limit, and the
-state file). No trigger, no call. The item's marker is `test_trim:<repo>/<short name of each trigger, in the order above, joined by />`
-(`test_trim:stackshot/suites/growth`): the same triggers give the same marker, so a weekly run that finds the item still open files nothing new
-(the route answers the open item), and a trigger that was not in the set before gives another marker, so another item. `--no-open` (and
-`--dry-run`, which writes nothing) prints what would be sent and calls nothing. The call is made once, never retried: a refusal or a client
-that cannot be run prints its text on stderr and the status is 3, after the report was printed. The state file is written after the call; when
-the item was not opened it records the triggers as owed (`open_pending`) and the next run asks for them again together with its own, so a growth
-trigger does not vanish because its baseline moved on. A debt is cleared by the call that opens (or answers) the item; a `--no-open` run sends nothing, so it records its own triggers as owed together with any earlier debt.
-`--client PROGRAM` names the client program (default: stackshot/fleet/client.py of the checkout this tool is in, run with
-`uv run --locked --extra server`, or with this Python where there is no uv).
-
-State file: `${XDG_STATE_HOME:-~/.local/state}/stackshot/test-trim/<repo>.json` (--state-dir replaces the folder), written
-atomically (a temporary file in the same folder, then a rename). A previous record that cannot be used (not JSON, another format or
-repository, a missing or wrong-typed field, a time without a UTC offset, a count that is not a non-negative whole number) is started
-over from with a one-line note, and this run's record replaces it. --dry-run prints the report and writes nothing; --json prints the
-record instead of the text. `--now ISO` sets the clock, for tests.
+What it measures, the thresholds, the item it opens and the state file: docs/report-tools.md.
 
 Exit status: 0 the report was made (triggers included, and their item opened or answered, or not sent for --no-open), 1 the state folder or
 file cannot be written, 2 a usage, config or checkout problem, 3 the report was made but the item was not opened, 4 the report was made

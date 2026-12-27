@@ -53,7 +53,6 @@ from stackshot.service import checks as _checks
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import messaging as _messaging
 from stackshot.service import proofs as _proofs
-from stackshot.service import released as _relsvc
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
@@ -233,7 +232,7 @@ def _evwait_preread(kind: Any, phrase: Any) -> None:
         if sp.kind == _ew.PR_MERGED:
             with _gb.tag("event_wait"):
                 _checks.pr_merged(sp.key, time.time(), _evwaits.EVW_GH)
-        elif sp.kind == _ew.PR_RELEASED and sp.key.rpartition("#")[0] != _cfg.canon_repo(_relsvc._own_repo()):
+        elif sp.kind == _ew.PR_RELEASED and sp.key.rpartition("#")[0] != _cfg.canon_repo(_rlive._own_repo()):
             _rlive.foreign_prs(sp.key.rpartition("#")[0])      # a [released.repos] repository: its checkout's merges
         elif sp.kind == _ew.PR_RELEASED:
             good, head = _rlive.released_live_base()
@@ -309,9 +308,9 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
     n = _ew.pr_number(sp)
     if sp.kind == _ew.PR_RELEASED:
         repo = sp.key.rpartition("#")[0]
-        foreign = repo != _cfg.canon_repo(_relsvc._own_repo())
+        foreign = repo != _cfg.canon_repo(_rlive._own_repo())
         if foreign and _rlive.released_foreign(repo) is None:
-            raise ToolError(f"Refused: pr_released is release.sh's event and release.sh releases only {_relsvc._own_repo() or 'this repository'}'s pull requests and those of [released.repos] ({_rlive.released_foreign_why()}); wait for {repo}#{n} with pr_merged {repo}#{n}")
+            raise ToolError(f"Refused: pr_released is release.sh's event and release.sh releases only {_rlive._own_repo() or 'this repository'}'s pull requests and those of [released.repos] ({_rlive.released_foreign_why()}); wait for {repo}#{n} with pr_merged {repo}#{n}")
         try:
             if foreign:
                 good, head = "", ""
