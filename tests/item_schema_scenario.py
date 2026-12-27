@@ -1,7 +1,7 @@
 """Scenario test for the one description of an item's fields (stackshot/model/schema.py and item.py) — made-up items in a temp store, no live store, no network.
 
   1  stored items of every shape read as stored: the same keys, absent staying absent and empty staying empty, unknown keys kept, the file not rewritten; the two older forms the store already
-     reads through (the retired status on_hold, the one-word needs and the `agent` key) read as they did
+     reads through (the one-word needs and the `agent` key) read as they did
   2  meta_of, is_open and is_completed on every shape of an item
   3  every metadata key that model/ and service/ read or write by name is declared in Metadata
   4  every field has a generation and a description, the table in docs/item-model.md is the schema's, and the pair of needs kinds is written once in the package
@@ -42,7 +42,6 @@ AS_STORED = {
     "closed": {**base, "status": "completed", "metadata": {"outcome": "done", "needs": ["decision"]}},
 }
 READ_AS = {
-    "on hold status": ({**base, "status": "on_hold", "metadata": {"wake": "2099-01-02"}}, {**base, "metadata": {"wake": "2099-01-02", "hold": True}}),
     "needs as one word": ({**base, "metadata": {"needs": "decision"}}, {**base, "metadata": {"needs": ["decision"]}}),
     "linked agent": ({**base, "metadata": {"needs": ["external"], "agent": "kid"}}, {**base, "metadata": {"needs": ["external", "kid"]}}),
 }

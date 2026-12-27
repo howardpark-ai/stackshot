@@ -553,7 +553,7 @@ try:
     # `run` with the threads faked: what it starts and what it does not
     starts = []
     spied = []
-    for mod, name in ((_migrations, "migrate_holds"), (_migrations, "migrate_needs"), (_migrations, "_session_ids_pass"), (_migrations, "_mover_backfill_pass"), (_migrations, "_close_marks_pass"), (_migrations, "_retire_rank_pass"),
+    for mod, name in ((_migrations, "_session_ids_pass"), (_migrations, "_mover_backfill_pass"), (_migrations, "_close_marks_pass"), (_migrations, "_retire_rank_pass"),
                         (_wakes, "wake_pass"), (_stamp_svc, "_phase_tick"), (_pubmod, "_publish"), (runner_svc, "record_server_start")):
         spied.append((mod, name, getattr(mod, name))); setattr(mod, name, (lambda n: lambda *a, **k: starts.append(n))(name))
     real_wait = M.wait_ready
