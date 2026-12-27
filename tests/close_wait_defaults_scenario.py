@@ -909,12 +909,12 @@ H1_STATES = {
     "a relay wait": dict(needs=["external"], wait_kind="relay", wait_event="the vendor's reply", until=day(6)),
     "a server-dated park": dict(needs=[BACK], hold=True, until=day(3), until_server=day(3)),
     "an old ask_by": dict(needs=["external"], wait_event="the vendor's reply", ask_by=day(3)),
-    "a verifying item with its old end": dict(needs=[BACK], state="verifying", end=day(5)),
-    "an anchor wait with an old chase date": dict(needs=["external"], state="outside", wait_anchor=ANC7, wait_event="merged", chase=day(5)),
-    "a relay wait with an old chase date": dict(needs=["external"], state="outside", party="the vendor", chase=day(5)),
+    "a verifying item with a wake": dict(needs=[BACK], state="verifying", wake=day(5)),
+    "an outside-state anchor wait with an ask_by": dict(needs=["external"], state="outside", wait_anchor=ANC7, wait_event="merged", ask_by=day(5)),
+    "an outside-state relay wait with an ask_by": dict(needs=["external"], state="outside", wait_event="the vendor", ask_by=day(5)),
 }
 H1_CALLS = (dict(clear_wake=True), dict(until="none"), dict(wake="none"), dict(clear_wait=True), dict(ask_by="none"), dict(hold=True), dict(clear_hold=True), dict(wait_kind="none"))
-ends_ = lambda m: {v for v in (m.get("until"), m.get("wake"), m.get("ask_by"), m.get("chase"), m.get("end")) if v}      # noqa: E731
+ends_ = lambda m: {v for v in (m.get("until"), m.get("wake"), m.get("ask_by")) if v}      # noqa: E731
 def no_push(label, i, f):
     """The write (accepted or refused) makes no default end: no fix line of one, the server's day nowhere in the item, no mark but the one it held."""
     try:
@@ -932,8 +932,8 @@ for lab_, st_ in H1_STATES.items():
 # five repeated writes: none moves the end the item holds out to the server's day
 for lab_, kw_ in (("an old-style hold", dict(clear_wake=True)), ("a server-dated park", dict(until="none")), ("an item wait", dict(hold=True)), ("a relay wait", dict(ask_by="none")),
                   ("an old ask_by", dict(needs=["external"])), ("an anchor wait stored the old way", dict(hold=True)),
-                  ("an anchor wait with an old chase date", dict(hold=True)), ("a verifying item with its old end", dict(wait_kind="relay", wait_event="the vendor's reply")),
-                  ("a relay wait with an old chase date", dict(hold=True, wait_kind="relay", wait_event="the vendor's reply"))):
+                  ("an outside-state anchor wait with an ask_by", dict(hold=True)), ("a verifying item with a wake", dict(wait_kind="relay", wait_event="the vendor's reply")),
+                  ("an outside-state relay wait with an ask_by", dict(hold=True, wait_kind="relay", wait_event="the vendor's reply"))):
     n_ += 1
     item(n_, subject=f"[home] {lab_}, five writes", **H1_STATES[lab_])
     seen_ = []
@@ -945,9 +945,9 @@ for lab_, kw_ in (("an old-style hold", dict(clear_wake=True)), ("a server-dated
         seen_.append((sorted(ends_(mt(n_))), mt(n_).get("until_server")))
     check(f"H1: five repeated writes ({', '.join(kw_)}) on {lab_}: none stores the server's day or a new mark", all(EXP14 not in e_ and s_ in (None, day(3)) for e_, s_ in seen_), (seen_, mt(n_)))
 
-# an old date field an older write left (states.DATE_FIELDS: a verifying item's end, an outside item's chase) is an end the item holds too: no default beside it, judged as on main
+# a stored state an older write left, with the wake or ask_by it holds, on more writes: that end is held too: no default beside it, judged as on main
 n_ = 3000
-for lab_ in ("a verifying item with its old end", "an anchor wait with an old chase date", "a relay wait with an old chase date"):
+for lab_ in ("a verifying item with a wake", "an outside-state anchor wait with an ask_by", "an outside-state relay wait with an ask_by"):
     for kw_ in (dict(wait_kind="relay", wait_event="x reply"), dict(hold=True, wait_kind="relay", wait_event="x reply"), dict(needs=["external"]), dict(after=["a70"]), dict(hold=True)):
         n_ += 1
         item(n_, subject=f"[home] {lab_}, {kw_}", **H1_STATES[lab_])

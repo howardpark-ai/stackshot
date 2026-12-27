@@ -31,16 +31,13 @@ import asyncio, dataclasses, datetime as dt, io, json, os, pathlib, re, sys, tom
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="agentkeysshadow-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(tmp, toml, rulebook=False, rules=False, sessions="sala")
+for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_AUTH"): os.environ.pop(k, None)
 from fastmcp.exceptions import ToolError
 from stackshot.core import config as _cfg, config_notes as _notes, access_log as _access
 from stackshot.service import agent_keys as ak

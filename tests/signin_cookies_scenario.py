@@ -31,18 +31,16 @@ Covers:
 
     tmp =_scratch.mkdtemp(prefix="rendercookietest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+    for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
     toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    toml = _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
     toml2, n = re.subn(r"(?m)^\[server\]\n", "[server]\nbox = false\n", toml); assert n == 1
     (T / "elsewhere.toml").write_text(toml2, encoding="utf-8")
     HOME = T / "home"; HOME.mkdir()
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", HOME=str(HOME), STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+    os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret", HOME=str(HOME))
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH", "STACKSHOT_READ_ONLY"): os.environ.pop(k, None)
     for d in ("store/a", "state/site", "secrets"): (T / d).mkdir(parents=True)
     (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
@@ -292,15 +290,13 @@ Covers:
     import _page_files, _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="uisessiontest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+    for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
     toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+    _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
+    os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
     for d in ("store/a", "state/site", "secrets"): (T / d).mkdir(parents=True)          # the rest is made where it is first written
     (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
