@@ -380,7 +380,7 @@ except pv.VerbError as e: print(json.dumps(e.status))
 
     # ---- 8. the audit: an agent of this board that another board lists too is one finding, for the builder
     import types
-    from stackshot.tools import page_agent_report as PAR
+    from stackshot.audit import page_agents as PAR
     from stackshot.audit import audit_run as AR
     def dup_findings(): return [f for f in PAR.two_boards()]
     dev_text = (dev / "stackshot.toml").read_text(encoding="utf-8")
