@@ -374,6 +374,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.github import ghsync as _gh
     from stackshot.core import config as _cfg
     from stackshot.audit import stale_waits as sw
+    from stackshot.audit import stale_waits_judge as swj
     from stackshot.audit import stale_waits_boards as swb
     from stackshot.service import stale_wait_close as swc
     _env.no_publish()
@@ -448,8 +449,8 @@ The records are copies of real shapes with generic names: a calendar wait to del
         sent = []; r = sw.run(env(Judge(ok("DEFUNCT", "The snapshot was deleted last week by hand", "done")), sent))
         row = log()[0]
         check("2 a DEFUNCT with a quote that is not in the evidence is UNCLEAR", row["verdict"] == "UNCLEAR" and "downgraded from DEFUNCT" in row["reason"] and r["verdicts"] == {"UNCLEAR": 1}, row)
-        check("2 whitespace and case do not matter for the quote", sw.quote_in("DELETE the cloud  snapshot AFTER", "step (open): home-front: Delete the cloud snapshot after the retention date"))
-        check("2 a short or empty quote never counts", not sw.quote_in("the", "the the the the") and not sw.quote_in("", "x"))
+        check("2 whitespace and case do not matter for the quote", swj.quote_in("DELETE the cloud  snapshot AFTER", "step (open): home-front: Delete the cloud snapshot after the retention date"))
+        check("2 a short or empty quote never counts", not swj.quote_in("the", "the the the the") and not swj.quote_in("", "x"))
 
         # ---- 3. a wait citing a closed item is judged first; DEFUNCT twice, 12 hours apart, closes once
         clear(); closed(30)

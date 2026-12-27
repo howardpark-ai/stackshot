@@ -70,11 +70,10 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
@@ -330,13 +329,12 @@ is proved with a normal item beside it (the normal item is present, and unchange
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, render as rmod
     from stackshot.web.ui import render as uirender
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, update as _wt_update, complete as _wt_complete, brief as _wt_brief, get as _wt_get
-    from stackshot.service import telling
     from stackshot.anchors import anchors as _anc
     from stackshot.audit import wait_loops as _wl
     from stackshot.tools import next_report as _nr
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     jobs = []                                                   # the GitHub mirror's jobs: recorded, never queued
     class _MirrorOn:
         """The save's view of the GitHub module with the mirror on: every call goes to the real module, except that a change is recorded instead of queued."""
@@ -546,7 +544,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", **k: SENT.append((gid, owner, note, tag)))
     telling.front_sender = lambda who: False
     rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None

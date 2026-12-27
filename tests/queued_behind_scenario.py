@@ -167,6 +167,8 @@ check("1 a front agent's items are never queued (the answer for the project of e
 check("1 a front test that raises leaves the items as they were", q(c("a1", ago=5), c("a2", ago=200), is_front=lambda w, p: 1 / 0) == {})
 check("1 a record dated ahead of now is read as now, not as newer than every other", q(("a1", "m", "p", now0 + 10 * H), ("a2", "m", "p", now0 - 5 * MIN), ("a3", "m", "p", now0 - 2 * H)) == {"a3": "a1"} and Q.candidate("a1", {"metadata": {"last_activity": {"at": now0 - 5, "kind": "step_done", "what": "x"}}}, "m", now0)[3] == now0 - 5)
 check("1 candidate: the record's time, 0 with no record or a torn one", Q.candidate("a1", {"metadata": {}}, "m", now0)[3] == 0.0 and Q.candidate("a1", {"metadata": {"last_activity": {"at": "soon", "kind": "step_done", "what": "x"}}}, "m", now0)[3] == 0.0)
+check("1 candidate: the project is the stored one; no metadata, or metadata that is no dict, is no project and no time",
+      Q.candidate("a1", {"metadata": {"project": "projects/p"}}, "m", now0) == ("a1", "m", "projects/p", 0.0) and all(Q.candidate("a1", it, "m", now0) == ("a1", "m", "", 0.0) for it in ({}, {"metadata": None}, {"metadata": "torn"}, {"metadata": ["project"]}, {"metadata": 7})))
 
 # ================================================================ 2. the gate
 check("2 the example config documents `queued_behind = false` in [model], and the config as loaded has it off", re.search(r"(?m)^queued_behind = false\b", EXAMPLE) is not None and Q.enabled() is False)
