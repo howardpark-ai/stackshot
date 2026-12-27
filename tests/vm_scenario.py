@@ -12,7 +12,7 @@ missing, one at a time and from each point of a run on (section 8); no guest is 
 SIGTERM or SIGHUP, at each command it starts, undoes what a failed one would; the test-VM scripts refuse on a question that got no answer.
 
     tests/run-suite vm   → exit 0 / 1"""
-import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, signal, subprocess, sys, time
+import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -360,6 +360,57 @@ check("remove without --apply removes nothing", rc == 0 and vm.is_dir(), out)
 rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
 check("remove leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
+
+# a power cut leaves each file the command writes whole, or not there: an empty rules file loads without an error and filters nothing.
+# The command runs with its syncs, renames and started commands logged, in order; FAIL_SYNC names a file whose sync fails
+SYNC_PROBE = r'''
+import os, runpy, subprocess, sys
+log, fsync, replace, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, subprocess.run
+def say(*words): print(*words, sep="\t", file=log, flush=True)
+def synced(fd):
+    path = os.readlink(f"/proc/self/fd/{fd}")
+    if os.environ.get("FAIL_SYNC", "/") in os.path.basename(path): raise OSError(5, "no sync")
+    say("sync", path, os.fstat(fd).st_size)
+    fsync(fd)
+def renamed(a, b):
+    say("rename", a, b)
+    replace(a, b)
+def started(argv, **how):
+    say("run", argv[0])
+    return start(argv, **how)
+os.fsync, os.replace, subprocess.run = synced, renamed, started
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
+
+def logged(root, *args, **extra):
+    log = tmp / f"{root.name}-sync"
+    log.unlink(missing_ok=True)
+    env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp / f"{root.name}-fake"), "FAKE_ROOT": str(root),
+           "SYNC_LOG": str(log), **extra}
+    r = subprocess.run([sys.executable, "-c", SYNC_PROBE, CREATE, *args, "--apply", "--host-root", str(root)], env=env, capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout + r.stderr, [line.split("\t") for line in log.read_text().splitlines()] if log.is_file() else []
+
+
+h = host("synced")
+rc, out, events = logged(h, *create("alice"))
+guest_at = next((i for i, e in enumerate(events) if e[:2] == ["run", "virt-install"]), 0)
+folders = lambda since: [e[1] for e in events[since:guest_at] if e[0] == "sync"]
+vm = h / "var/lib/stackshot-vm/alice"
+units = h / "etc/systemd/system"
+for path in (vm / "vm.json", vm / "firewall.nft", units / "stackshot-vm-alice-firewall.service",
+             *(units / f"{d}.service.d/stackshot-vm-alice-firewall.conf" for d in ("libvirtd", "virtqemud"))):
+    at = next((i for i, e in enumerate(events) if e[0] == "rename" and e[2] == str(path)), None)
+    whole = at is not None and ["sync", events[at][1], str(path.stat().st_size)] in events[:at] and os.path.dirname(events[at][1]) == str(path.parent)
+    check(f"{path.relative_to(h)} is synced, renamed into place and its folder synced before the guest is defined",
+          rc == 0 and at is not None and at < guest_at and whole and str(path.parent) in folders(at), (rc, out, events))
+for folder in (vm, vm.parent, units / "libvirtd.service.d"):
+    check(f"the new folder {folder.relative_to(h)} is synced into its parent before the guest is defined", str(folder.parent) in folders(0), events)
+(vm / "meta-data").write_text("as it was")
+rc, out, events = logged(h, "rebuild", "alice", "--image", str(image), FAIL_SYNC="meta-data")
+left = sorted(p.name for p in vm.iterdir() if "meta-data" in p.name)
+check("a file that cannot be synced leaves the old one, and nothing beside it", rc == 1 and (vm / "meta-data").read_text() == "as it was" and left == ["meta-data"], (rc, left, out))
 
 # the lock is held for as long as the command changes the host: asked from inside every command it starts, an undo's included
 def never_unlocked(what, root, *args, **extra):
@@ -713,6 +764,34 @@ for f, text in (("apt-get", "exit 0"), ("ssh", "exit 255"), ("qemu-system-x86_64
 rc, out = preflight("500", "500", check=False, **imported)
 check("test VM: an imported disk that cannot be read is refused, and no guest starts", rc == 77 and "cannot read" in out and not (tmp / "guest-started").exists(), (rc, out))
 check("... and the run's folder is gone", not list(RUNS.glob("stackshot-testvm.*/disk.qcow2")), list(RUNS.iterdir()))
+
+# what goes into the guest: the files git tracks. A made-up checkout holds the script, a job, and two files that must stay here; a
+# stand-in ssh answers for the guest and keeps the archive it is sent
+checkout = tmp / "checkout"; (checkout / "vm/test").mkdir(parents=True)
+shutil.copy(TESTVM, checkout / "vm/test/testvm.sh")
+(checkout / "job.sh").write_text("true\n"); (checkout / ".gitignore").write_text("*.env\n")
+for argv in (["init", "-q"], ["add", "."]): subprocess.run(["git", "-C", str(checkout), *argv], check=True, capture_output=True, timeout=60)
+(checkout / "made-up.env").write_text("ignored"); (checkout / "vm/notes.txt").write_text("untracked")
+(tmp / "dfbin" / "ssh").write_text(f"#!/bin/sh\nfor last; do :; done\ncase $last in 'tar '*) cat >'{tmp / 'sent.tar'}';; esac\n")
+
+
+def from_checkout(job):
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith(("TESTVM_", "GIT_"))},
+           "PATH": f"{tmp / 'dfbin'}{os.pathsep}{os.environ['PATH']}", "TESTVM_BACKING": "/srv/drive", "TESTVM_ROOT": str(RUNS),
+           "FAKE_FREE_TMP": "500", "FAKE_FREE_BACKING": "500", **imported}
+    r = subprocess.run(["bash", str(checkout / "vm/test/testvm.sh"), str(checkout / job)], env=env, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr
+
+
+(export / "vm.def").write_text("cpus=2\nmem=2G\ndisk_gib=20\n"); sums()
+rc, out = from_checkout("job.sh")
+sent = []
+if (tmp / "sent.tar").is_file():
+    with tarfile.open(tmp / "sent.tar") as archive: sent = sorted(archive.getnames())
+check("test VM: the guest gets the tracked files and nothing else", rc == 0 and sent == [".gitignore", "job.sh", "vm/test/testvm.sh"], (rc, sent, out))
+(checkout / "new-job.sh").write_text("true\n")
+rc, out = from_checkout("new-job.sh")
+check("test VM: a job script git does not track is refused", rc == 77 and "not a file git tracks" in out, (rc, out))
 
 # host-job.sh compares two lists of what the host holds: two that could not be read would be equal
 hostjob = pathlib.Path(STACK, "vm/test/host-job.sh").read_text()
