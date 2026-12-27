@@ -1434,7 +1434,7 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     CFG.update(guards=False, watchers=True, pause=False)
     def reset(): SENT.clear(); HINTS.clear()
     R = _gh.shown
-    def anchors(**kw): return _wt_anchors._anchors("projects/alpha", who=BACK, **kw)
+    def anchors(**kw): return _wt_anchors._anchors("projects/alpha", **kw)      # sign-in off: no caller name, so nothing is held from it
     def tick(): return evwaits_svc.evwait_poll(time.time())
     def mstore(): return json.loads((T / "store/machine-anchors.json").read_text()) if (T / "store/machine-anchors.json").exists() else {}
     def notices(): return [x for x in SENT if x[3] == "watch"]
@@ -1481,7 +1481,7 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     check("tool: a machine that is online now is accepted (an anchor stays, unlike a wait) and listed online", "machine:box-a" in out and "online now" in out, out)
     refused("tool: an unknown machine is refused naming the machines the fleet knows", lambda: anchors(add=["machine:box-zz"], items=["a30"]), "names no machine of the fleet", "box-a, box-b, box-c, box-d")
     refused("tool: an empty name is refused with the form", lambda: anchors(add=["machine:"]), "machine:<name>")
-    refused("tool: an item of another project is refused as for a URL", lambda: _wt_anchors._anchors("projects/beta", add=["machine:box-b"], items=["a30"], who=BACK), "belongs to")
+    refused("tool: an item of another project is refused as for a URL", lambda: _wt_anchors._anchors("projects/beta", add=["machine:box-b"], items=["a30"]), "belongs to")
     refused("tool: a completed item is refused as for a URL", lambda: anchors(add=["machine:box-b"], items=["a35"]), "completed")
     check("tool: nothing was stored by the refusals", len(mstore()["projects/alpha"]) == 3, mstore())
     out = anchors(add=["https://github.com/acme/widgets/pull/12", "machine:box-b"], items=["a32"])
