@@ -202,7 +202,7 @@ def old_items(key):
             continue
         m = it.get("metadata") or {}
         linked = any({ag, _anc.canonical(ag, nm)} & me for ag in _needs_sessions(m))
-        mv_, alive_ = _item_mover_model(dict(it, gid=gid))
+        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
         is_mover = bool(alive_ and mv_ and not _members.is_member(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
         th_ = _then_label_raw(dict(it, gid=gid))
         is_then = bool(th_ and ({th_, _anc.canonical(th_, nm)} & me))

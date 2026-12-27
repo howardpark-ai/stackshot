@@ -508,21 +508,19 @@ def part_gates():
     finally: gates._hooks_ = saved
     check("4 a gate that needs the hooks and finds none is refused with a message that names the install", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
     fields = [f.name for f in dataclasses.fields(gates.Hooks)]
-    check("4 the table the server installed has every hook of the dataclass", gates._hooks_ is not None and [f for f in fields if not hasattr(gates._hooks_, f)] == [] and len(fields) >= 37, fields)
+    check("4 the table the server installed has every hook of the dataclass", gates._hooks_ is not None and [f for f in fields if not hasattr(gates._hooks_, f)] == [] and len(fields) == 9, fields)
     try: gates.Hooks(**{f: None for f in fields[:-1]}); built = True
     except TypeError: built = False
     check("4 a table with a hook missing cannot be built", not built)
     _first = gates._hooks_
     try:
-        _other = dataclasses.replace(_first, relaunch="a later table")
+        _other = dataclasses.replace(_first, model_page="a later table")
         gates.install(_other)
-        replaced = gates._hooks_ is _other and gates._hooks().relaunch == "a later table"
+        replaced = gates._hooks_ is _other and gates._hooks().model_page == "a later table"
     finally: gates.install(_first)
     check("4 install replaces the table (the last one installed is the one the gates read), and the first can be put back", replaced and gates._hooks_ is _first, replaced)
-    with srv(_model_guards_on=lambda: False):
-        check("4 a hook that is a function is looked up on the server when the gate runs: a patched _model_guards_on reaches gate_draft", gates._hooks().model_guards_on() is False)
     check("4 the hand-off functions the gates use are the hand-off module's own, not hooks (a patched one is set on service/handoff.py)", not hasattr(gates._hooks(), "handoff_pane") and not hasattr(gates._hooks(), "ho_same") and gates._handoff is handoff_svc)
-    check("4 a value hook is the server's own value (the sentence a refused close ends with, the close rule, the outcomes)", gates._hooks().relaunch == _owner_words._RELAUNCH and gates._hooks().close_refusal == _wt_text._CLOSE_REFUSAL and gates._hooks().outcomes == _owner_words.OUTCOMES)
+    check("4 a value hook is the server's own value (the close rule)", gates._hooks().close_refusal == _wt_text._CLOSE_REFUSAL)
 
     # ---------------------------------------------------------------- 5. shape
     GATES_SRC = pathlib.Path(STACK, "stackshot/service/gates.py").read_text(encoding="utf-8")

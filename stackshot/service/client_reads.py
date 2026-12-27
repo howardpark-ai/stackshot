@@ -2,8 +2,8 @@
 
 What a machine's hooks read: the page registry, the brief, the rulebook, a page's freshness, the open items a session moves (`items?key=`), the open items it is the contact of or an observer on (`involved?key=`), the owner's whole Your move group (`your-move`), the open asks a message named to a session this turn (`asks-named?key=&since=`, service/ask_named.py) and what the end-of-turn check needs about the items a reply names
 (`item-facts`), served to a machine that proves itself with its own token, so a client needs no checkout of the repository. `_client_get` is the one entry of the read calls (web/routes/client_api.py is the thin
-surface that serves it); `_client_items`, `_client_involved` and `_client_item_facts` read the store once per call; `_wait_fields`, `_then_label_raw`, `_item_mover_model`, `_item_mover`, `_item_mover_label`, `_basis_wait_of` and
-`_item_list` are the readers of an item's mover, its `then`, its wait and its list that those two (and the wake passes, the update's hand-over and the tools that probe an item) share.
+surface that serves it); `_client_items`, `_client_involved` and `_client_item_facts` read the store once per call; `_wait_fields`, `_then_label_raw`, `_item_mover_label`, `_basis_wait_of` and
+`_item_list` are the readers of an item's mover (read by service/item_read.py's `_item_mover`), its `then`, its wait and its list that those two (and the wake passes, the update's hand-over and the tools that probe an item) share.
 
 A read that looks at every open item can ask for the session roles once per item (`involved`: its contact lookup; `your-move`: the queue rule's front-agent test, while the rule is on), so `_client_get` runs those two inside a pass
 memo (core/passmemo.py): the roles are worked out once for the request and dropped when it ends.
@@ -536,7 +536,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
         if e is not None and e < edge:
             edge = e
         linked_ids = frozenset().union(*[ids(ag) for ag in _needs_sessions(m)])      # named in its needs
-        mv_, alive_ = _item_mover_model(dict(it, gid=gid))
+        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
         mover_ids = ids(mv_) if (alive_ and mv_ and not _members.is_member(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
         th_ = _then_label_raw(dict(it, gid=gid))
         then_ids = ids(th_) if th_ else frozenset()
@@ -696,16 +696,6 @@ def _then_label_raw(item: dict[str, Any]) -> str:
     return "" if (not who or _members.is_member(who)) else who
 
 
-def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
-    """(who moves the item now as _item_mover reads it, whether the item is alive): "" and False when the reading fails or the item is closed."""
-    try:
-        mod = _item_read._model_of(dict(item, gid=str(item.get("gid") or item.get("id") or "")))
-        alive = mod.state == _model.ALIVE
-        return (mod.mover if alive else (mod.wait.mover if mod.wait else "")), alive
-    except Exception:  # noqa: BLE001
-        return "", False
-
-
 def _basis_wait_of(item: dict[str, Any]) -> bool:
     """Is the open item a doing item the board lists as waiting for a wake that states its reason (dated_wait.basis_wait)? The end-of-turn board question skips it like a held one."""
     try:
@@ -726,15 +716,10 @@ def _item_list(item: dict[str, Any], queue: dict[str, str] | None = None) -> str
     return which or _hooks().home_agents()
 
 
-def _item_mover(item: dict[str, Any]) -> str:
-    """Who moves the item now, as stored or derived (the model's mover, else for a waiting item who takes it when the wait ends); "" for a closed item or when the reading fails."""
-    return _item_mover_model(item)[0]
-
-
 def _item_mover_label(item: dict[str, Any], names: dict[str, str], who: str | None = None) -> str:
     """The mover as a person reads it; "" for a closed item or when the reading fails. `who` = the mover when the caller has read it already (_item_mover)."""
     try:
-        who = _item_mover(item) if who is None else who
+        who = _item_read._item_mover(item) if who is None else who
         if not who or _members.is_member(who):
             return who
         return names.get(_anc.canonical(who, names), "") or _sr._session_label(who)
@@ -772,7 +757,7 @@ def _client_item_facts(key: str, ids: str) -> tuple[int, str, str]:
             continue
         _legacy_needs(it)
         m = it.get("metadata") or {}
-        mover = _item_mover(it)
+        mover = _item_read._item_mover(it)
         th_ = _then_label_raw(dict(it, gid=g))
         row = {"status": str(it.get("status") or ""), "shown": _gh.shown(g),
                "mover": _item_mover_label(it, nm, mover), "mover_me": bool(mover and ({mover, _anc.canonical(mover, nm)} & me)),

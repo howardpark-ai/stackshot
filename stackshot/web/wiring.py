@@ -72,7 +72,7 @@ from stackshot.service import contacts as _contacts
 from stackshot.service import pane_recovery as _pane_recovery
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
-from stackshot.service.owner_words import _BASIS_WORDS, _RELAUNCH, OUTCOMES
+from stackshot.service.owner_words import _BASIS_WORDS, OUTCOMES
 from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import messaging as _messaging
@@ -295,7 +295,7 @@ def install_late() -> None:
         follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
         hold_flag=_late_in(_holders, "_hold_flag"),
         is_held=_late_in(_holders, "_is_held"),
-        item_mover_model=_late_in(_client_reads, "_item_mover_model"),
+        item_mover_model=_late_in(_item_read, "_item_mover_model"),
         load_or_none=_late_in(_item_read, "_load_or_none"),
         merge_progress_tick=_late_in(_merge_progress, "_merge_progress_tick"),
         merge_tied=_late_in(_merge_progress, "_merge_tied"),
@@ -491,45 +491,16 @@ def install_late() -> None:
         ask_none=_ASK_NONE,
     ))
 
-    # What the write gates still reach on this module (service/gates.py holds them): the helpers of the areas still here (the hand-off machinery, the roster and the contact lookups, the effective state, the wake parser,
-    # the anchors scoped to an item), the checks that sit in web/ and the per-write flags. A hook leaves this table when the area that holds it moves under service/.
+    # What the write gates reach above the service layer (service/gates.py holds them and calls what sits lower itself): the renderer's answers and words for a time, two texts of the tools, the model page, the front agent
+    # of a refused step (audit/, imported when the hook runs), the session ids, the board's ids as shown and the time zone.
     _gates.install(_gates.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        after_reaches=_late_in(_mover_steps, "_after_reaches"),
         answers_of=lambda *a, **k: _rmod.answers_of(*a, **k),
         ask_none=_ASK_NONE,
-        ask_stands=_late_in(_asks, "_ask_stands"),
-        basis_words=_BASIS_WORDS,
         close_refusal=_CLOSE_REFUSAL,
-        contact_alive=_late_in(_contacts, "_contact_alive"),
-        contact_fronts=_late_in(_contacts, "_contact_fronts"),
-        contact_same=_late_in(_contacts, "_contact_same"),
-        eff_state=_late_in(_mover_steps, "_eff_state"),
-        follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
         front_held=lambda *a, **k: _front_held(*a, **k),      # this module's own function, looked up at each call (it was the server's, looked up on it at each call)
-        front_handover_ok=_late_in(_holders, "_front_handover_ok"),
-        handoffs_in=_late_in(_agents, "_handoffs_in"),
-        handover_kind=lambda *a, **k: _proofs.handover_kind(*a, **k),
-        hub_sessions=_late_in(_item_read, "_hub_sessions"),
-        item_mover=_late_in(_client_reads, "_item_mover"),
-        contact_main=_late_in(_agents, "_contact_main"),
-        model_guards_on=_late_in(_item_read, "_model_guards_on"),
         model_page=_MODEL_PAGE,
-        open_item_named=_late_in(_item_read, "_open_item_named"),
-        outcomes=OUTCOMES,
-        own_repo=_late_in(_rlive, "_own_repo"),
-        owner_quote_on=_late_in(_owner_words, "_owner_quote_on"),
-        owner_words_on=_late_in(_owner_words, "_owner_words_on"),
-        parse_wake=lambda *a, **k: _wakes.parse_wake(*a, **k),
-        relaunch=_RELAUNCH,
-        role_of=_late_in(_holders, "_role_of"),
-        same_sess=_late_in(_sr, "_same_sess"),
-        scoped_anchors=_late_in(_item_read, "_scoped_anchors"),
         session_id=_late_in(_pdebts, "_session_id"),
-        session_roster=_late_in(_agents, "_session_roster"),
         shown_ref=_late_in(_pdebts, "_shown_ref"),
-        store_ref=_late_in(_sr, "_store_ref"),
-        wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
         when_words=lambda *a, **k: _rmod.when_words(*a, **k),
         zone=lambda: _wttext.ZONE,
     ))

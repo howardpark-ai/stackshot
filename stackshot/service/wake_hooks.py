@@ -22,7 +22,7 @@ class Hooks:
     follow_superseded: Callable[..., Any]  # mover_steps._follow_superseded
     hold_flag: Callable[..., Any]  # holders._hold_flag
     is_held: Callable[..., Any]  # holders._is_held
-    item_mover_model: Callable[..., Any]  # service/client_reads._item_mover_model
+    item_mover_model: Callable[..., Any]  # service/item_read._item_mover_model
     load_or_none: Callable[..., Any]  # item_read._load_or_none
     merge_progress_tick: Callable[..., Any]  # service/merge_progress._merge_progress_tick
     merge_tied: Callable[..., Any]  # service/merge_progress._merge_tied
