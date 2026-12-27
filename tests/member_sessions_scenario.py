@@ -295,16 +295,45 @@ for who in (MEMBER, AGENT, "agent:kit-worker"):
     check(f"{who}: the brief has no Machines section", ok and "## Machines" not in text and "testbox" not in text, text)
     ok, text, _sent = tool(who, "sessions")
     check(f"{who}: sessions names no machine", ok and "Machines:" not in text and "testbox" not in text and "1.0.0" not in text, text)
-    ok, text, _sent = tool(who, "update", item_id="a1", sender=SAM if who == MEMBER else who.split(":")[1], wait_kind="event", wait_event="box_online nobox", ask_by=(datetime.date.today() + datetime.timedelta(days=5)).isoformat())
-    check(f"{who}: a wait on an unknown machine lists none", not ok and "not one" in text and "testbox" not in text, text)
     item(1, mover=BUILDER)
 ok, text, _sent = tool(OWNER, "anchors", project="projects/alpha", add=["machine:testbox"])
 check("admin: a machine anchor is stored and listed with its state", ok and ("online now" in text or "offline now" in text), text)
 for who in (MEMBER, AGENT, "agent:kit-worker"):
     ok, text, _sent = tool(who, "anchors", project="projects/alpha")
-    check(f"{who}: the anchor list says nothing of the machine's state", ok and "online now" not in text and "offline now" not in text, text)
-    ok, text, _sent = tool(who, "anchors", project="projects/alpha", add=["machine:nobox"])
-    check(f"{who}: an anchor on an unknown machine lists none", not ok and "names no machine" in text and "testbox" not in text, text)
+    check(f"{who}: the anchor list names no machine and no state", ok and "testbox" not in text and "online now" not in text and "offline now" not in text, text)
+    said = [tool(who, "anchors", project="projects/alpha", add=[f"machine:{m}"])[:2] for m in ("testbox", "nobox")]
+    check(f"{who}: a machine anchor is refused alike for a known and an unknown name", not said[0][0] and said[0] == said[1] and "testbox" not in said[0][1], said)
+
+# a wait on a machine coming online: one answer whatever the machine and its state, on an update and on a create
+import contextlib, io, time
+from stackshot.service import member_scope as _scope, wait_gates as _wait_gates
+later = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+for who in (MEMBER, AGENT, "agent:kit-worker"):
+    sender = SAM if who == MEMBER else who.split(":")[1]
+    updates, creates, log = [], [], io.StringIO()
+    for seen in (time.time(), time.time() - 86400):      # online, then offline
+        _fleet_state.checkin("testbox", [], now=seen)
+        for m in ("testbox", "nobox"):
+            with contextlib.redirect_stderr(log):
+                updates.append(tool(who, "update", item_id="a1", sender=sender, wait_kind="event", wait_event=f"box_online {m}", ask_by=later)[:2])
+                creates.append(tool(who, "create", subject="[home] a fixture wait", description="- Goal: x\n- It lives here\n- Done when done", project="projects/alpha", sender=sender,
+                                    wait_kind="event", wait_event=f"box_online {m}", ask_by=later)[:2])
+            item(1, mover=BUILDER)
+    for label, got in (("update", updates), ("create", creates)):
+        check(f"{who}: {label}: a box_online wait is answered alike whatever the machine and its state", len(set(got)) == 1 and not got[0][0] and "runs the instance" in got[0][1] and "checked in" not in got[0][1] and "online now" not in got[0][1], got)
+    check(f"{who}: the refused wait leaves a log line", "box_online refused" in log.getvalue(), log.getvalue()[-600:])
+
+# the reply note on a step that names an offline machine
+_fleet_state.checkin("testbox", [], now=time.time() - 86400)
+noted = {"status": "open", "metadata": {"project": "projects/beta", "next": "home-commons-main: run it on testbox"}}
+for who, told in ((OWNER, True), (MEMBER, False), (AGENT, False), ("agent:kit-worker", False)):
+    token = _scope.CALLER.set(who)
+    try:
+        note = _wait_gates._machine_note("a1", noted)
+    finally:
+        _scope.CALLER.reset(token)
+    check(f"{who}: the offline-machine note is {'given' if told else 'withheld'}", ("testbox" in note) == told, note)
+
 for who in (OWNER, "agent:helper"):
     ok, text, _sent = tool(who, "brief")
     check(f"{who}: the brief keeps the Machines section", ok and "## Machines" in text, text)

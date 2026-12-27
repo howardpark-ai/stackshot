@@ -271,6 +271,21 @@ try:
         check("/frontdoor/search: a member gets this board's rows, links without the board's address, limited", d.get("total") == mine_total and len(d.get("results", [])) == 3 and all(x["href"].startswith(("/items/", "/projects/")) for x in d["results"] if x["kind"] != "session") and "board" not in d["results"][0], (r.status_code, d))
         from stackshot.web import search_json as _sj
         check("... and its answer passes the asking server's own check", _sj.checked(d) is not None, d)
+
+        # ------------------------------------------------------------ a session's machine is for who runs the instance
+        def session_rows(data):
+            return [(x["id"], x["line"]) for x in data.get("results", []) if x["kind"] == "session" and x.get("board", "main") == "main"]
+
+        for label, ask, told in (("admin", lambda q: found(q, ADA), True), ("member", lambda q: found(q, DEE), False),
+                                 ("admin through the front door", lambda q: get("/frontdoor/search?q=" + q, headers=head("ada")).json(), True),
+                                 ("member through the front door", lambda q: get("/frontdoor/search?q=" + q, headers=head("dee")).json(), False)):
+            by_name, by_machine = session_rows(ask("quokka-build")), session_rows(ask("box-a"))
+            want = "box-a" if told else ""
+            check(f"{label}: a session is found by its name{', with its machine' if told else ' and shows no machine'}", by_name == [("quokka-build", want)], by_name)
+            check(f"{label}: a search by the machine's name {'finds' if told else 'does not find'} the session", bool(by_machine) == told, by_machine)
+        for who, told in ((ADA, True), (DEE, False)):
+            r = get("/main/search?q=quokka-build&f=1&when=all&kind=session", who)
+            check(f"the /search page of {who}: the session row {'names' if told else 'does not name'} its machine", r.status_code == 200 and "quokka-build" in r.text and ("box-a" in r.text) == told, (r.status_code, "box-a" in r.text))
 finally:
     for s in stands:
         s.stop()
