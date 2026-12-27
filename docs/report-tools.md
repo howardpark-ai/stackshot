@@ -46,7 +46,7 @@ Exit status: 0 the report was made (triggers included, and their item opened or 
 
 tools/release_speed_report.py - the weekly release-speed report: how long each stage of a pull request's way to live takes. Makes no model call.
 
-It reads what `release.sh` keeps of each release, its events (`<state>/releases/pr-<N>.events.jsonl`) and its log (`pr-<N>.log`, lines that start with an ISO UTC time), and, from GitHub, the merged pull requests and the pull-request check runs of the window. A milestone is read from the events; where a release wrote none at that moment (one released before there were events), from the log's words. Run it weekly from the machine that has the release logs:
+It reads what `release.sh` keeps of each release, its events (`<state>/releases/pr-<N>.events.jsonl`) and its log (`pr-<N>.log`, lines that start with an ISO UTC time), and, from GitHub, the merged pull requests and the pull-request check runs of the window. A milestone is read from the events; where a release wrote none at that moment (one released before there were events), from the log's words. An events file that cannot be read, or is no regular file, is a note in the report and the log's words are used; of a very long one the last 4 MB are read. Run it weekly from the machine that has the release logs:
 
 ```text
 python3 tools/release_speed_report.py [--github OWNER/REPO] [--repo NAME] [--logs DIR] [--days N]

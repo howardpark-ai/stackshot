@@ -14,10 +14,12 @@ from __future__ import annotations
 import argparse
 import bisect
 import datetime as dt
+import errno
 import json
 import math
 import os
 import re
+import stat
 import statistics
 import subprocess
 import sys
@@ -47,6 +49,7 @@ FAILED = re.compile(r"(PR #\d+ )?FAILED at ")
 QUEUE_FAIL = re.compile(r"FAILED at merge queue: removed from the merge queue: the merge group failed")
 ENQ_HEAD = re.compile(r"enqueued: the merge queue accepted the head ([0-9a-f]+)")
 MAIN_FLAKY = re.compile(r"main's run: .*failed only when measured, then passed plainly")
+EVENTS_MAX = 4 * 1024 * 1024      # bytes read at most of an events file, from its end: about a thousand releases of one pull request
 SAME_START_S = 5       # the start line of the log and the start event are written one after the other
 RUNS_PAGE = 100
 RUNS_CAP = 1000            # GitHub returns at most this many results of one query
@@ -103,21 +106,32 @@ def log_lines(path: str, notes: list[str]):
         notes.append(f"the log {path} cannot be read: {e.strerror or e}")
 
 
+def events_text(path: str) -> str:
+    """the end of the events file; the open does not wait and only a regular file is read, so neither a FIFO nor a device there holds the report"""
+    with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NONBLOCK)) as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, "not a regular file")
+        f.seek(max(0, st.st_size - EVENTS_MAX))
+        return (f.read(EVENTS_MAX) or b"").decode("utf-8", errors="replace")
+
+
 def event_lines(path: str, notes: list[str]):
     """as log_lines, of the events file; none when there is no file, and a line that does not read is passed over"""
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    e = json.loads(line)
-                    ts, event, sha, detail = parse_stamp(e["ts"]), str(e["event"]), str(e["sha"]), str(e["detail"])
-                except (ValueError, TypeError, KeyError):
-                    continue
-                yield ts, (detail or None) if event == "start" else False, event_kinds(event, sha, detail)
+        text = events_text(path)
     except FileNotFoundError:
         return
     except OSError as e:
         notes.append(f"the events {path} cannot be read: {e.strerror or e}")
+        return
+    for line in text.split("\n"):
+        try:
+            e = json.loads(line)
+            ts, event, sha, detail = parse_stamp(e["ts"]), str(e["event"]), str(e["sha"]), str(e["detail"])
+        except (ValueError, TypeError, KeyError, RecursionError):
+            continue
+        yield ts, (detail or None) if event == "start" else False, event_kinds(event, sha, detail)
 
 
 def segments(lines) -> list[dict]:

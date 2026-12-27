@@ -3049,7 +3049,7 @@ run() {
                 done
                 [ "$state" = OPEN ] || fail "pr state" "${why}the PR is $state"
                 say "mergeable: after the regeneration GitHub says $mergeable (head $(view_head | cut -c1-7))"
-                stage_event regenerated pr_tests "$(view_head)"
+                stage_event regenerated pr_tests
             fi
         fi
         case "$mergeable" in

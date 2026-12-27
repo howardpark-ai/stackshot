@@ -21,7 +21,6 @@ fakes. Stdlib plus the repo's modules."""
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
@@ -104,13 +103,7 @@ def release_log(n: int) -> "tuple[float, str] | None":
         told = _told.running().get(int(n))
         if told:
             return told
-        p = Path(_cfg.state("releases", f"pr-{int(n)}.log"))
-        with open(p, "rb") as f:
-            size = f.seek(0, 2)
-            f.seek(max(0, size - LOG_TAIL_BYTES))
-            tail = f.read().decode("utf-8", errors="replace")
-            mtime = p.stat().st_mtime
-        return mtime, tail
+        return _told.tail_of(_cfg.state("releases", f"pr-{int(n)}.log"), LOG_TAIL_BYTES)
     except Exception:  # noqa: BLE001  — a log that cannot be read is unknown
         return None
 
@@ -121,9 +114,8 @@ def release_events(n: int) -> str:
         told = _told.events(int(n))
         if told is not None:
             return told
-        with open(_cfg.state("releases", f"pr-{int(n)}.events.jsonl"), "rb") as f:
-            f.seek(max(0, f.seek(0, 2) - LOG_TAIL_BYTES))
-            return f.read().decode("utf-8", errors="replace")
+        got = _told.tail_of(_cfg.state("releases", f"pr-{int(n)}.events.jsonl"), LOG_TAIL_BYTES)
+        return got[1] if got else ""
     except Exception:  # noqa: BLE001  — events that cannot be read: the log is read instead
         return ""
 

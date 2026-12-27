@@ -69,7 +69,7 @@ def _event_entries(events: str) -> "list[tuple[float, str | None]]":
         try:
             e = json.loads(line)
             ts, key = e["ts"], e["stage"]
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             continue
         when = _epoch(ts.removesuffix("Z")) if isinstance(ts, str) else None
         if when is not None and (key is None or key == "" or key in STAGES):
