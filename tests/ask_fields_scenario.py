@@ -70,11 +70,10 @@ def part_only_decision():
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.web import render as _rmod
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     ask_of = lambda decide, rec="approve", stakes="a day either way": f"Decide: {decide} · Recommend: {rec} · Stakes: {stakes} · By: no date"
 
@@ -711,14 +710,13 @@ unless the same call writes a fresh ask. The take-down is the author's-word path
 
     from stackshot.service import gates; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import update as _wt_update
     from stackshot.model import ask_leaves as AL; from stackshot.model import needs as _model_needs
-    from stackshot.service import telling
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.audit import audit_checks as AC; from stackshot.audit import audit_run as AR
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     upd = lambda i, sender="home-agent", **kw: _wt_update.stackshot_update(i, **{"sender": sender, **kw})
     meta = lambda i: rd(i)["metadata"]
     stood = lambda i: bool(meta(i).get("ask")) and "decision" in _model_needs._needs_kinds(meta(i))
