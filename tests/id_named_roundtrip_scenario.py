@@ -231,7 +231,7 @@ ALLOWED = {
     ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/projects/pages.py", "_debt_item"): "the reminder's text: the board word is swapped for the board's own name where this machine knows it only from its address, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
-    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
+    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_read_board, ghsync.as_shown)",
 }
 
 def _fname(call):
