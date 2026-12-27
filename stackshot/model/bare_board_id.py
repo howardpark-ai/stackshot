@@ -76,7 +76,7 @@ ITEM_TEXTS = ("next", "ask", "goal", "brief", "reason", "wait_event", "wait_basi
 
 def item_texts(item: dict) -> list[tuple[str, str]]:
     """(field, text) of each text of an item that holds the old form: its subject, description, the metadata texts and the words of each step."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     out = [(k, str(item.get(k) or "")) for k in ("subject", "description")]
     out += [(k, str(meta.get(k) or "")) for k in ITEM_TEXTS]
     out += [(f"steps[{i}]", str(st.get("text") or "")) for i, st in enumerate(meta.get("steps") or []) if isinstance(st, dict)]
@@ -86,7 +86,7 @@ def item_texts(item: dict) -> list[tuple[str, str]]:
 def item_fixed(item: dict, own: str) -> tuple[dict, int, int]:
     """(a copy of the item whose texts (`item_texts`) write the old form with a board's name, how many took a link's board, how many took `own`). The item itself is not changed."""
     new = {**item, "metadata": dict(item["metadata"])} if isinstance(item.get("metadata"), dict) else dict(item)
-    meta = new.get("metadata") if isinstance(new.get("metadata"), dict) else {}
+    meta = md if isinstance(md := new.get("metadata"), dict) else {}
     a = b = 0
     for k, t in item_texts(item):
         fixed, x, y = fix(t, own)

@@ -894,7 +894,14 @@ try:
     except Exception: raised = True
     check("republish: with no hook set (a test, an import) nothing is asked and nothing breaks", not raised and R._CACHE["snap"]["ts"] == T0 + 800)
     # the server wires it to the debounced publish, in __main__ only
-    check("republish: server.py sets ON_CHANGE to its wrapper of the debounced publish in __main__ only", re.search(r"(?m)^    _runners\.ON_CHANGE = _publish_if_idle\b", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None and R.ON_CHANGE is None)
+    import _start_order
+    from stackshot.web import server
+    WIRED = {}
+    def at_thread(name):
+        if name == "runners-schedule": WIRED.update(on_change=R.ON_CHANGE, autostart=R.AUTOSTART)
+    at_import = (R.ON_CHANGE, R.AUTOSTART)
+    _start_order.start_order(server, at_thread=at_thread)
+    check("republish: the server's start wires ON_CHANGE to the debounced publish before the schedule thread, and an import sets none", at_import[0] is None and WIRED.get("on_change") is server._publish_if_idle and R.ON_CHANGE is None, (at_import, WIRED))
 finally:
     R.ON_CHANGE = None; RUNNERS.update(SAVE); fresh()
 
@@ -1028,9 +1035,8 @@ check("no [runners.ids] at all: every call is /repos/<owner>/<repo>/actions/…,
 check("the example config documents [runners.ids] (empty) and carries no ID", "[runners.ids]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
       and R._ids() == {} and not re.search(r"\b(9000023|9000024)\b", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")))
 
-check("the example config documents [runners.labels] (empty), and the server turns AUTOSTART on only in __main__",
-      "[runners.labels]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8") and R.AUTOSTART is False
-      and re.search(r"(?m)^    _runners\.AUTOSTART = True", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None)
+check("the example config documents [runners.labels] (empty), and the server's start turns AUTOSTART on, never an import",
+      "[runners.labels]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8") and at_import[1] is False and R.AUTOSTART is False and WIRED.get("autostart") is True, (at_import, WIRED))
 
 # ---- 10. the runners are found from the repo: the repo's owner is read from GitHub, an organization's shared runners are listed too, a runner's machine comes from its labels
 # A fake GitHub that answers the owner lookup, the repo-level and the org-level lists (paginated), and the runs and jobs of fake_get above.

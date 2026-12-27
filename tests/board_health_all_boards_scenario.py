@@ -118,7 +118,14 @@ _ro._reload_for_test(False); _handoff.handoff_paused, _stall.stall_on = real
 
 # ---- 6. the programs
 check("6 `health` is a server program of the command line", "health" in cli.PROGRAMS and "health" in cli.SERVER_PROGRAMS, None)
-check("6 the dispatcher has boards, run and forget", all(w in open(HD.__file__, encoding="utf-8").read() for w in ("boards", "run", "forget")), None)
+_sent = []; _real = AB.main, RUN.main
+AB.main = lambda argv: _sent.append(("boards", list(argv))) or 0
+RUN.main = lambda argv: _sent.append(("run", list(argv))) or 0
+try:
+    HD.main(["boards", "--x"]); HD.main(["run", "--y"]); HD.main(["forget", "a7"])
+finally:
+    AB.main, RUN.main = _real
+check("6 the dispatcher has boards, run and forget", _sent == [("boards", ["--x"]), ("run", ["--y"]), ("run", ["--forget", "a7"])], _sent)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

@@ -98,7 +98,7 @@ def unlistable(store: Path) -> list[Path]:
     return bad
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="The text of the open items, one line each, or only their /mockup/<n> and /canvas/<n> links (read only). Exit 2: no store folder; 3: some item file could not be read.")
     ap.add_argument("--links", action="store_true", help="print only the distinct /mockup/<n> and /canvas/<n> links found anywhere in an open item, sorted by number")
     ap.add_argument("--store", help="read the items from this folder (a copy of the store) instead of [paths] store")
@@ -128,4 +128,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

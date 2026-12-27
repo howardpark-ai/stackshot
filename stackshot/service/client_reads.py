@@ -35,6 +35,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _store
+from stackshot.fleet import clients as _clients
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
@@ -63,6 +64,7 @@ from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
 from stackshot.service.items import open_items as _open_items
 from stackshot.service import member_scope as _scope
+from stackshot.service import outside_reads as _outside
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
 from stackshot.service.store import _legacy_needs, _path
@@ -117,6 +119,12 @@ def _archived_without_page(key: str) -> dict | None:
         return None
     return {"id": v["id"], "key": v["page"], "title": v["title"], "name": v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"], "agents": {}, "status": "archived", "retired": True,
             "listed": False, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), **(_live_on(v["page"]) if v["page"] else {"live_on": []})}
+
+
+def _no_such_read() -> str:
+    """The 404 of GET /client/{what} for a `what` that is no read: it names every read with what each takes, those the route answers itself and `outside_reads.READS` among them."""
+    forms = ("registry", "rules", "brief", "requests[?done_hours=<n>][&locale=<en|ko>]", "project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread)", "projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + ">[&q=<text>]", "agent-name?key=<project>&names=<a,b,c>", "page-ts?key=<page key or project id>", "items?key=<session>[&locale=<en|ko>]", "involved?key=<session>[&locale=<en|ko>]", "item-facts?key=<session>&ids=<id,…>", "asks-named?key=<session>&since=<epoch>", "item-record?key=<item id>", "search?q=<words>[&limit=<n>][&locale=<en|ko>]", "open-records?key=<session>", "anchors-record", "projects-record", "project-fields?key=<project>|all=1", "agent-listed?key=<name>", "roster", "answer?key=<item id>[&locale=<en|ko>]", "notice?key=<notice id>", "holds[?locale=<en|ko>]", "inbox-holds[?key=<key>]", "inbox-waiting?key=<name[,id]>", "for-you[?locale=<en|ko>]", "your-move[?locale=<en|ko>]", "test-items", "jobs[?machine=<host>]", "whoami", "owners", "config", "roles", "state-files", "consents[?member=<name>]", "decision-time", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", *_outside.READS)
+    return NO_SUCH_READ + ": " + " | ".join(forms)
 
 
 def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
@@ -242,7 +250,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | project-fields?key=<project>|all=1 | agent-listed?key=<name> | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | jobs[?machine=<host>] | whoami | owners | config | roles | state-files"
+    return 404, "text/plain", _no_such_read()
 
 
 def _json_file(path: Any) -> Any:
@@ -277,8 +285,15 @@ def _own_roster(doc: dict) -> dict:
 _HELD_MACHINE = ("letter", "fleet", "online", "master", "master_session")      # what of a machine.json a held caller's box mirrors: which machine, and whether it is up
 
 
+_NO_HOST = "-"      # the `host` a member's box is answered: no hostname, and not empty (the puller takes an answer that names no host for a failed read)
+
+
 def _own_fleet(fleet: dict) -> dict:
-    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them."""
+    """The fleet view with this board's own sessions alone: a machine that runs none of them is left out, and a machine's master is named only when it is one of them. For a member who is no admin
+    of the instance, a machine that is not the one asking is its letter alone."""
+    who = _scope.CALLER.get()
+    member = _scope.held_member(who)
+    mine_letter = ((_clients.load().get("machines") or {}).get(who.removeprefix(_scope.MACHINE)) or {}).get("letter") if member and who.startswith(_scope.MACHINE) else None
     out = {}
     for letter, v in fleet.items():
         rows = _sr._Index(v["sessions"] or {})
@@ -289,6 +304,8 @@ def _own_fleet(fleet: dict) -> dict:
         for field in ("master", "master_session"):
             if machine.get(field) and not _scope.own(machine[field]):
                 machine[field] = ""
+        if member and letter != mine_letter:
+            machine = {"letter": letter}
         out[letter] = {"machine": machine, "sessions": {sid: {**row, "url": ""} for sid, row in mine.items()}}
     return out
 
@@ -334,7 +351,8 @@ def _state_files() -> tuple[int, str, str]:
     state folder. `projects` is projects.json, `fleet` is {letter: {machine, sessions}} (clients/fleet/<letter>/machine.json and sessions.json, a letter only when both read), `versions` is
     site/versions.json and `advertised_commit` the text of clients/advertised-commit; one that is not there is null (or "" for the commit), never an empty stand-in. `host` is the server's
     own hostname: the puller writes nothing on the box that carries it. roles.json is `get roles`. Read only; the machine token the route checks is the gate. A held caller
-    gets this board's own projects and sessions alone, no `versions` (the instance's machine list, the admin's in the web panel too) and of a machine its name and whether it is online alone."""
+    gets this board's own projects and sessions alone and no `versions` (the instance's machine list, the admin's in the web panel too). A member who is no admin of the instance gets no hostname in `host`,
+    the name and online state of the asking machine alone, and of any other machine its letter."""
     broken = set(_fleet.sessions_unreadable())
     fleet = {L: {"machine": _fleet.read(L, "machine"), "sessions": _fleet.read(L, "sessions")} for L in _fleet.letters() if L not in broken}
     held = _held()
@@ -345,7 +363,7 @@ def _state_files() -> tuple[int, str, str]:
         sha = _cfg.state("clients", "advertised-commit").read_text(encoding="utf-8").strip()
     except OSError:
         sha = ""
-    out = {"host": socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    out = {"host": _NO_HOST if _scope.held_member(_scope.CALLER.get()) else socket.gethostname(), "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "projects": _projects_record(), "fleet": {L: v for L, v in fleet.items() if v["machine"]},
            "versions": None if held else _json_file(_cfg.state("site", "versions.json")), "advertised_commit": sha}
     return 200, "application/json", json.dumps(out, ensure_ascii=False)

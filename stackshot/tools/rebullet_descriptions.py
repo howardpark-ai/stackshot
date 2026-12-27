@@ -156,7 +156,7 @@ def render_sample(rows: list[dict[str, Any]], total: int, open_n: int, model: st
     return "\n".join(out).rstrip() + "\n"
 
 
-def main(argv: list[str], runner: Callable[[str, str], dict[str, Any]] | None = None, poster: Callable[[str, dict, float], tuple[int, Any]] | None = None) -> int:
+def main(argv: list[str] | None = None, runner: Callable[[str, str], dict[str, Any]] | None = None, poster: Callable[[str, dict, float], tuple[int, Any]] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Re-bullet the open items whose description the write gate refuses (bullet_text.judge; with require_bullets = false, the thick-block test). Dry run by default.")
     ap.add_argument("--store", default="", help="the item store to read (a COPY for --sample); default: the configured store, read only")
     ap.add_argument("--sample", type=int, default=0, metavar="N", help="run the N longest candidates through the model and print before and after as markdown; writes nothing")
@@ -296,4 +296,4 @@ def main(argv: list[str], runner: Callable[[str, str], dict[str, Any]] | None = 
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

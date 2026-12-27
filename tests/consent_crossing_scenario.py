@@ -110,7 +110,7 @@ folder, the route through Starlette's test client and the client script in proce
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)
+    _env.notices(lambda gid, owner, note, tag="wake": told.append(gid))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: told.append(gid)
     telling.gate_result = lambda: ("", "")

@@ -14,7 +14,7 @@ The first run on a board only records when it ran (`_pass.since`): no clock star
 Gates, as the stall pass has them: `[health] mode` (off | shadow | on; shadow journals what it would do and sends and writes nothing), the stall pass switched on and not paused, the board not paused, the instance not a read-only copy.
 
 Journal lines (stderr): `health: <gid> trigger A: no progress <m> min, mover <x>, pane <p>` · `health: <gid> woke <to> (rung <r>)` · `health: <gid> rerouted <from> -> <to> (rung <r>)` ·
-`health: <gid> raised: <m> min with no move` · `health: <gid> not raised: already raised at <t>` · `health: <gid> parked with nothing behind it: <why>`; the last line of stdout is the board's summary `<n> items, A=<a> B=<b> calls=<c>` (and `, parked <n>` when the third look listed some)."""
+`health: <gid> raised: <m> min with no move` · `health: <gid> not raised: already raised at <t>` · `health: <gid> parked, check its wait: <why>`; the last line of stdout is the board's summary `<n> items, A=<a> B=<b> calls=<c>` (and `, parked <n>` when the third look listed some)."""
 from __future__ import annotations
 
 import argparse
@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
+from stackshot.core import store as _cstore
 from stackshot.health import parked as _parked
 from stackshot.health import route as _route
 from stackshot.health import seams as _seams
@@ -125,24 +126,6 @@ def _history(meta: dict[str, Any]) -> list[str]:
         return [str(e.get("text") or "") for e in _stall.log_of(meta)]
     except Exception:  # noqa: BLE001
         return []
-
-
-def _load_with_tests() -> dict[str, dict[str, Any]]:
-    """Every item of the store, test items included (the board's own loader leaves them out); for `--include-test`."""
-    import json  # noqa: PLC0415
-    import re  # noqa: PLC0415
-    out: dict[str, dict[str, Any]] = {}
-    for p in sorted(_cfg.path("paths", "store").glob("*/*.json")):
-        gid = p.parent.name + p.stem
-        if not re.fullmatch(r"[a-z]\d+", gid):
-            continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
-            out[gid] = d
-    return out
 
 
 def _note_item(gid: str, now: float, line: str, mutate: Callable[[dict[str, Any], dict[str, Any]], None] | None = None) -> bool:
@@ -435,7 +418,7 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
                 _save(st)
             out.update(first=True, skipped="first run: the check's clock starts now")
             return out
-        items = items if items is not None else (_hooks().next_report_all(None) if opts.skip_test else _load_with_tests())
+        items = items if items is not None else (_hooks().next_report_all(None) if opts.skip_test else _cstore.read_items(_cfg.path("paths", "store"), test=True))
         out["items"] = sum(1 for i in items.values() if i.get("status") == "open")
         env = _audit_ticks._silence_env()
         queue = _silence.queued(items, now, env)
@@ -455,7 +438,7 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
             if opts.item and gid != opts.item:
                 continue
             out["parked"].append([gid, why])
-            line = f"{gid} parked with nothing behind it: {why}"
+            line = f"{gid} parked, check its wait: {why}"
             _say(f"health: {line}")
             if opts.dry_run:
                 opts.plan.append(line)

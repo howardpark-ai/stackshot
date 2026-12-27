@@ -1,0 +1,14 @@
+html{scrollbar-gutter:auto}
+body.aframe{margin:0;padding:0;display:flow-root}
+body.aframe::before,body.aframe::after{display:none}
+#aframe{display:flow-root;max-width:none;min-width:0;margin:0;padding:6px;overflow-wrap:anywhere}
+#aframe .ir-det{margin-top:0}
+#aframe .abox textarea{max-height:none;overflow:hidden}
+@media(pointer:coarse){#aframe form.hanswer textarea{font-size:16px}}
+.afline{margin:0 0 6px}.aflink{margin:0}.aflink a{display:inline-block;padding:6px 0;font-weight:500}
+.afwho{margin:8px 0 6px;font-size:13px;color:var(--mut)}
+#aframe .acards .afpick{border:2px solid var(--acc);background:var(--selbg);padding:9px 11px;cursor:default}
+.afpick .adot{border-color:var(--acc)}.afpick .adot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.afpick .adesc{white-space:pre-line}
+.aftext{margin:8px 0 0;white-space:pre-wrap}
+#afmsg .isent{margin:8px 0 0}

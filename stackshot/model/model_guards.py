@@ -6,7 +6,7 @@ only counts, so the owner and the audit can see what the guards would refuse on 
 waiting.py, and the session registry, the fleet heartbeats and the project registry through the same modules the server uses), so the server, tools/model_guard_report.py and
 the tests share one copy.
 
-The guards, each a key of GUARDS:
+The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers and work_wait, rows too, are not in GUARDS: the report does not count them):
   mover          an alive item names a mover who is the owner, a live session or the project's background agent (model.derive's defaults fill an unnamed one)
   wait_input     a wait names its input: a time its wake, an anchor the anchor and the event, an item the items it waits after, a relay the event, an event wait the fleet event (event_waits.py)
   post_wake      …and a post-wake mover who passes the same test as a mover (defaults count)
@@ -45,7 +45,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterator, NamedTuple
 
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item: from every project's page
@@ -70,7 +70,6 @@ CLOSED_NO_OUTCOME = "closed_no_outcome"
 STATE_FIELDS = frozenset({"needs", "hold", "wake", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "cap_ok", "wait_basis", "waits", "wait_mode"})
 WAIT_SETTING = STATE_FIELDS - {"mover", "then", "cap_ok"}      # the fields that make or restate a wait: an update that sets none of them leaves an old ask_by with no kind standing as the wait's end (no_end)
 FIELD_GUARDS = frozenset({"subject", "goal", "next", "ask", "wait_event", "description"})       # the fields a text guard reads
-_STATE_GUARDS = frozenset({"mover", "wait_input", "post_wake", "snooze", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover"})
 
 
 @dataclass(frozen=True)
@@ -728,22 +727,28 @@ def description_units(text: Any) -> tuple[list[str], bool]:
     return [u for u, _ in prose if u], any(b for _, b in prose)
 
 
-def description_problem(text: Any, meta: "dict[str, Any] | None" = None) -> str:
-    """"" when the description reads as short bullets (or is short); else the guidance: what is thick, and how to write it. A paragraph or a bullet over DESC_PARA_MAX
-    characters, or more than DESC_BLOCK_MAX characters in all with no bullet, is a thick block."""
+_SAY_DESCRIPTION = ("description {why}: {H} reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. "
+                    "A fenced code block or a `>` quote is not counted.")
+
+
+def _description_fault(text: Any) -> str:
+    """What is thick about a description, "" when nothing is: a paragraph or a bullet over DESC_PARA_MAX characters, or more than DESC_BLOCK_MAX characters in all with no bullet."""
     units, bulleted = description_units(text)
     if not units:
         return ""
     longest = max(len(u) for u in units)
     total = sum(len(u) for u in units)
     if longest > DESC_PARA_MAX:
-        why = f"has a paragraph of {longest} characters"
-    elif total > DESC_BLOCK_MAX and not bulleted:
-        why = f"is {total} characters with no bullet"
-    else:
-        return ""
-    return (f"description {why}: {_owner_display(meta)} reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. "
-            "A fenced code block or a `>` quote is not counted.")
+        return f"has a paragraph of {longest} characters"
+    if total > DESC_BLOCK_MAX and not bulleted:
+        return f"is {total} characters with no bullet"
+    return ""
+
+
+def description_problem(text: Any, meta: "dict[str, Any] | None" = None) -> str:
+    """"" when the description reads as short bullets (or is short); else the guidance: what is thick, and how to write it (the `description` row of rules)."""
+    why = _description_fault(text)
+    return _SAY_DESCRIPTION.format(why=why, H=_owner_display(meta)) if why else ""
 
 
 def next_openers(text: Any) -> list[tuple[str, str]]:
@@ -994,6 +999,394 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
     return _model.member_word(meta)
 
 
+# ---------------------------------------------------------------------------------------------------------------- the write rules: one table
+# `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
+# names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
+# item as the write leaves it. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+@dataclass
+class Write:
+    """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
+    `what` (how a refusal names the item), `who` (the member it is for) and `model` (the item's reading, None when it failed); and what one rule leaves for a later one."""
+    item: dict[str, Any]
+    meta: dict[str, Any]
+    ctx: "Ctx"
+    gid: str
+    what: str
+    who: str
+    model: "_model.Model | None"
+    needs: list[str]
+    touched: "frozenset[str] | None"
+    next_: Any
+    windows_text: "str | None"
+    defers_text: "str | None"
+    work_text: str
+    creating: bool
+    named_open: "Callable[[str], str] | None"
+    canon: "Callable[[str], str] | None"
+    deferred: set[str] = field(default_factory=set)      # the lines next_defers refused: next_wait does not refuse them twice
+    flags: list[str] = field(default_factory=list)       # the broad wait words next_wait met where it refused nothing
+    held: bool = False
+    one_mover: bool = True
+    anchored: "Callable[[dict[str, Any]], Any] | None" = None
+    until_wait: bool = False
+    date_given: bool = False
+    hold_given: bool = False
+    basis_kept: bool = False
+    old_end_ok: bool = False
+    date_ends: bool = False
+    said_in: "list[dict[str, Any]] | None" = None
+
+
+class Found(NamedTuple):
+    """One thing a rule found: the values of its sentence's slots, the Problem's field, and which sentence of a rule that has several."""
+    slots: dict[str, Any]
+    field: str = ""
+    variant: str = ""
+
+
+class Rule(NamedTuple):
+    key: str
+    find: "Callable[[Write], Iterator[Found]]"
+    say: "str | dict[str, str]"      # the refusal, a str.format template; a dict holds one per Found.variant
+    on: str = ""                     # "" a text rule; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
+
+
+def _sets(w: Write, *names: str) -> bool:
+    """Does the write set one of these fields? A create and the report set every field."""
+    return w.touched is None or bool(w.touched & set(names))
+
+
+def _new_next(w: Write) -> Any:
+    """The lines of next the write is judged on, "" when it sets no next."""
+    return w.next_ if w.next_ and _sets(w, "next") else ""
+
+
+def _cut(line: str) -> str:
+    """A line as a refusal quotes it."""
+    return line if len(line) <= 90 else line[:87] + "..."
+
+
+def _alarm_words(w: Write) -> Iterator[Found]:
+    for fname, text in (("subject", w.item.get("subject")), ("ask", w.meta.get("ask")), ("next", w.next_)):
+        if text and _sets(w, fname):
+            word, repl = alarm_in(text)
+            if word:
+                yield Found({"field": fname, "word": word, "H": w.who, "repl": repl or "a plainer word"})
+
+
+def _thick_description(w: Write) -> Iterator[Found]:
+    if w.item.get("description") and _sets(w, "description"):
+        why = _description_fault(w.item.get("description"))
+        if why:
+            yield Found({"why": why, "H": w.who})
+
+
+def _placeholders(w: Write) -> Iterator[Found]:
+    for fname, text in (("goal", w.meta.get("goal")), ("next", w.next_), ("ask", w.meta.get("ask")), ("wait_event", w.meta.get("wait_event"))):
+        if text and _sets(w, fname):
+            held = filler_in(fname, text)
+            if held:
+                yield Found({"field": fname, "held": held}, field=fname)
+
+
+def _set_lines(w: Write) -> str:
+    """The lines of next the two rules on his lines read: those the write sets ("" when it sets none)."""
+    text = w.meta.get("next") if w.windows_text is None else w.windows_text
+    return text if text and _sets(w, "next") else ""
+
+
+def _his_command_lines(w: Write) -> Iterator[Found]:
+    """His lines that ask him to run something pass the step's Windows-command check: the same judgement, the same text, naming the next line. The first line that fails only."""
+    text = _set_lines(w)
+    if not text:
+        return
+    ctx = w.ctx
+    for _line, body in owner_next_lines(text, ctx.roster()):
+        scoped = ask_to_run(body, ctx.roster())
+        who = _model.item_name(w.meta)
+        why = _sc.pane_problem(body, "next line", who) or (_sc.command_problem(scoped, "next line", ctx.roster(), who) if scoped else "")      # a `! ` line is refused with no run cue needed
+        if why:
+            yield Found({"why": why})
+            return
+
+
+def _his_paste_lines(w: Write) -> Iterator[Found]:
+    """A value he is told to paste stands alone in backticks, where the board draws it in a copy box. The first line that fails only."""
+    text = _set_lines(w)
+    if not text:
+        return
+    ctx = w.ctx
+    for _line, body in owner_next_lines(text, ctx.roster()):
+        why = _sc.paste_problem(body, "next line", _model.item_name(w.meta))
+        if why:
+            yield Found({"why": why})
+            return
+
+
+def _unnamed_line(w: Write) -> Iterator[Found]:
+    stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
+    for line, name in next_openers(_new_next(w)):
+        if name and not not_actor(name):
+            stepped = True      # any `<name>:` opens a step: a session, the owner or an outside party (next_rules.unnamed, N1, is the rule on who may be named)
+            continue
+        if stepped and _BARE_RX.match(line):
+            continue
+        hint = line_hint(line)
+        yield Found({"line": _cut(line), "hint": f" ({hint})" if hint else "", "H": w.who})
+        return
+
+
+def _unwaited_line(w: Write) -> Iterator[Found]:
+    if not _new_next(w):
+        return
+    text = w.next_ if w.defers_text is None else w.defers_text
+    if w.named_open is None or not text:
+        return
+    bad = unwaited_deferrals(text, w.meta.get("after"), w.named_open, w.canon, w.gid)
+    if not bad:
+        return
+    w.deferred = {ln for ln, _r in bad}
+    ids = list(dict.fromkeys(r for _l, rs in bad for r in rs))
+    many = len(ids) > 1
+    variant = "his_call" if "decision" in [str(x).lower() for x in w.needs] else "create" if w.creating else "update"      # his call is what the item waits on: it never waits after another item
+    yield Found({"line": _cut(bad[0][0]), "ids": ", ".join(ids), "first": ids[0], "quoted": ", ".join(f'"{r}"' for r in ids), "what": w.what, "H": w.who,
+                 "it": "them" if many else "it", "they_close": "they close" if many else "it closes", "they_are": "they are" if many else "it is", "their": "their" if many else "its"}, variant=variant)
+
+
+def _next_wait_line(w: Write) -> Iterator[Found]:
+    text = _new_next(w)
+    if w.model is None or w.model.state != _model.ALIVE:
+        return
+    hits, broad = wait_lines(text, w.meta.get("owner_step"))
+    hits = [h for h in hits if h[0] not in w.deferred]      # a line the new guard refuses is not refused twice
+    if not hits:
+        w.flags = broad
+        return
+    line, why = hits[0]
+    yield Found({"line": _cut(line), "why": why, "owner": _cfg.owner()})
+
+
+def _work_wait_line(w: Write) -> Iterator[Found]:
+    """A step status line that says the item waits: the same refusal and the same way out as a line of next."""
+    if w.work_text and w.model is not None and w.model.state == _model.ALIVE and _sets(w, "work"):
+        line, why = work_wait(w.work_text)
+        if line:
+            yield Found({"line": _cut(line), "why": why, "owner": _cfg.owner()})
+
+
+def _his_call_in(needs: list[str]) -> bool:
+    return "decision" in [x.lower() for x in needs]
+
+
+def _two_movers(w: Write) -> Iterator[Found]:
+    project = clean(w.meta.get("project"))
+    if w.one_mover and second_mover_in(w.needs, project, w.ctx):
+        movers = counted_movers(w.needs, project, w.ctx)      # a background agent of the project is named into needs by the server itself: never a second mover
+        variant = "sessions" if not _his_call_in(w.needs) else "one_beside_decision" if len(movers) == 1 else "beside_decision"
+        yield Found({"who": ", ".join(w.ctx.label(x) for x in movers), "H": w.who}, variant=variant)
+
+
+def _parked_call(w: Write) -> Iterator[Found]:
+    if _his_call_in(w.needs) and w.held:
+        yield Found({"H": w.who})
+
+
+def _agent_on_his_state(w: Write) -> Iterator[Found]:
+    mod = w.model
+    clash = next((c for c in mod.conflicts if c.startswith("mover=")), "")
+    if clash and mod.mover_explicit and not _members.is_member(mod.mover) and _model.owner_state(w.meta, mod.today):
+        yield Found({"what": w.what, "clash": clash, "H": w.who, "who": w.ctx.label(mod.mover)})
+
+
+def _owner_with_nothing(w: Write) -> Iterator[Found]:
+    gap = owner_mover_gap(w.meta, w.model)
+    if gap:
+        variant = "create" if w.creating else "update"      # a create takes no state and no clear_mover: only his ask, or a session as mover
+        if w.until_wait or w.date_given or _wt.wake_value(w.meta):      # a date beside him as the mover: the call is parked only as a time wait
+            variant += "_dated"
+        yield Found({"what": w.what, "H": w.who, "gap": gap, "cap": _wt.cap_days()}, variant=variant)
+
+
+def _no_mover(w: Write) -> Iterator[Found]:
+    mod = w.model
+    why = w.ctx.mover_problem(mod.mover, clean(w.meta.get("project")))
+    if why:
+        named = {"label": w.ctx.label(mod.mover)} if mod.mover else {}
+        yield Found({"what": w.what, "why": why, "H": w.who, **named}, variant="named" if named else "unnamed")
+
+
+def _drop_hint(w: Write) -> str:
+    return WAIT_DROP_HINT if clean(w.meta.get("wait_kind")) else ""      # a wait the item stores can be dropped with clear_wait=true; one the fields only read as is changed by the state
+
+
+def _input_gap(w: Write, wait: "_model.Wait") -> "tuple[str, str]":
+    """(which input the wait lacks, what the event list says of a wrong event), ("", "") when none."""
+    m = w.meta
+    if wait.kind == "time":
+        return ("time" if not wait.until and not m.get("recycle") else ""), ""
+    if wait.kind in ("anchor", "relay") and not wait.kind_explicit and (w.until_wait or _wt.stored_until(m)):
+        return "", ""      # no stored kind beside a date: the saved item waits on that date alone (model.derive), though the working fields read as an anchor or relay wait
+    if wait.kind == "anchor":
+        no_anchor = not (wait.anchor or (w.anchored(w.item) if w.anchored else False))
+        if no_anchor:
+            return ("anchor_both" if not wait.event else "anchor"), ""
+        return ("anchor_event" if not wait.event else ""), ""
+    if wait.kind == "item":
+        return ("item" if not wait.after else ""), ""
+    if wait.kind == "event":
+        why = _ew.problem(wait.event)
+        return ("event" if why else ""), why
+    if wait.kind == "list":
+        return "", ""      # a list that does not hold is never read as one (model.derive), and one that does carries every input in its lines and its backstop day
+    return ("relay" if not wait.event and not delivered_hold(m) else ""), ""
+
+
+def _wait_without_input(w: Write) -> Iterator[Found]:
+    wait = w.model.wait
+    gap, why = _input_gap(w, wait)
+    if gap:
+        yield Found({"what": w.what, "wait": _wait_text(wait, w.meta), "why": why, "H": w.who, "drop": _drop_hint(w)}, variant=gap)
+
+
+def _no_post_wake_mover(w: Write) -> Iterator[Found]:
+    wait = w.model.wait
+    why = w.ctx.mover_problem(wait.mover, clean(w.meta.get("project")))
+    if why:
+        named = {"label": w.ctx.label(wait.mover)} if wait.mover else {}
+        yield Found({"what": w.what, "why": why, "H": w.who, "drop": _drop_hint(w), **named}, variant="named" if named else "unnamed")
+
+
+def _unreasoned_time_wait(w: Write) -> Iterator[Found]:
+    wait, m = w.model.wait, w.meta
+    on_until = w.until_wait or bool(_wt.stored_until(m))
+    stated_time = clean(m.get("wait_kind")).lower() == "time" or w.hold_given
+    wake = "" if on_until and not (stated_time and w.date_given) else clean(_wt.wake_value(m))      # a wait on a date alone carries its reason as a bare wake did: wait_reason (the self-wait gate). A time wait stated as one (wait_kind=time, or hold=true in this write) carries the basis or his words when this write gives its date, as a hold's wake does, written as wake or as until; a date the server chose (a kind with no date) or one stored earlier is not rejudged
+    if wait.kind != "time" or not wake:
+        return
+    quote = str(_wt.words_of(m).get("quote") or "")
+    if wait.basis or (quote and has_wait_words(quote)):
+        return
+    at = _wt.wake_epoch(wake)
+    days = None if at is None else (at - time.time()) / 86400.0
+    far_ok = days is None or days <= _wt.BASIS_MAX_WAKE_DAYS      # the basis gate takes no date further out than this: a call to send again with one would be refused
+    near = w.date_given and not w.hold_given and not w.basis_kept and days is not None and (not _wt.cap_needs_owner() or days <= _wt.cap_days())      # a park stated by wait_kind with a date this near, on an item that stores no time wait: the update tool drops a basis sent with it (gates.basis_unneeded), so only his words give it its reason (a hold's wake, the old form, and a stored time wait take the basis at any length)
+    yield Found({"what": w.what, "wake": wake, "day": wake[:10], "H": w.who, "cause": _no_words_cause(quote, w.said_in), "cap": _wt.cap_days(), "most": _wt.BASIS_MAX_WAKE_DAYS},
+                variant="near" if near else "far_ok" if far_ok else "too_far")
+
+
+def _wait_without_end(w: Write) -> Iterator[Found]:
+    wait, m = w.model.wait, w.meta
+    if wait.kind not in ("anchor", "item", "relay", "event"):
+        return
+    unread = bool(clean(m.get("ask_by"))) and not clean(m.get("wait_kind")) and not w.old_end_ok      # an ask_by with no wait_kind is read by no watcher and by no wake pass
+    relay_end = (_wt.stored_until(m) if unread else wait.until) or (clean(m.get("wake")) if w.date_ends else "")
+    end = ("" if unread else clean(m.get("ask_by"))) or (wait.backstop if wait.kind != "relay" else "") or (relay_end if wait.kind == "relay" else "")
+    if not end and not delivered_hold(m):
+        yield Found({"what": w.what, "wait": _wait_text(wait, m), "drop": _drop_hint(w)}, variant="relay" if wait.kind == "relay" else "other")
+
+
+_BACKTICKS = " Put file names, commands and code in backticks."
+_SET_THE_WAIT = ('Either set the wait itself (until=YYYY-MM-DD with wait_kind="time" and its reason: {owner}\'s words, or for a window the work itself needs wait_basis="<what the window collects> ends <YYYY-MM-DD>"; '
+                 'or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), ')
+_DEFERS = "next line {line!r} defers on {ids} in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but {what} does not wait after {it}, so nothing wakes its mover when {they_close}. "
+_SET_AFTER = ("Set the wait: after=[{quoted}] with until=YYYY-MM-DD, the day it comes back to someone if {they_are} still open "
+              "(the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes")
+_OR_A_DAY = ("). When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). "
+             'If the item does not wait on {it}, write the line without the deferring word ahead of the id ("see {first}").' + _BACKTICKS)
+
+
+_SECOND_MOVER = (": an item has one mover, and a second one in needs is a second mover. "
+                 "Keep needs to the one who moves it now and name who takes it after {H}'s answer or step in then=<session>.")
+_ASK_FORM = "ask=\"Decide: … · Recommend: … · Stakes: … · By: …\""
+_OWNER_GAP = "{what} would be left with {H} as its mover but nothing for him to do: {gap}, so his item page shows no Your step and no ask. "
+_OWNER_CREATE = (_OWNER_GAP + "Put it in his state: pass needs=[\"decision\"] with " + _ASK_FORM + ". "
+                 "Or give the item to a session: mover=<session> (or name it in needs) and write {H}'s part in a next line that starts `{H}:`.")
+_OWNER_UPDATE = (_OWNER_GAP + "Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with " + _ASK_FORM + ". "
+                 "Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write {H}'s part in a next line that starts `{H}:`.")
+_OWNER_DATE = (" A date beside {H} as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover={H}, with the session that waits in needs "
+               "(the ask and options stay on the item and come back as his call at the date; a park of {cap:g} days or less needs his recorded words).")
+_ALIVE_MOVER = (". An alive item's mover is {H}, a live session or the project's "
+                "background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait.")
+_INPUT = "{what} waits on {wait} but its input is missing: "
+_NO_ANCHOR = "an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool)"
+_NO_EVENT = "the event it expects: wait_event=<what you expect there>"
+_CHECK_BACK = " To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason."
+_PICKER = (". Set mover=<{H}, a live session or the project's background agent> "
+           "(when it is unset, the first session in needs, else the project's builder or fallback agent, takes it).{drop}")
+_SNOOZE = ("{what} waits on a time (until {wake}) with no reason: a time wait carries {H}'s words (his answer on the item, or said=[{{tag: Acked-by, quote, msg}}] with a quote that "
+           "parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). {cause}")
+_NO_DATE = "a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot)."
+_SNOOZE_NEAR = (_SNOOZE + "A park of {cap:g} days or less needs {H}'s recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. "
+                "Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"{day}\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; "
+                "(2) {H}'s sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; "
+                "(4) said=[{{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}}]. "
+                "Or set no date: " + _NO_DATE)
+_SNOOZE_FAR = (_SNOOZE + "With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), "
+               "add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: " + _NO_DATE + " ")
+_NO_END = "{what}'s wait on {wait} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
+
+
+def rules() -> tuple[Rule, ...]:
+    """The table. A function and not a constant, so that the mutation run (tests/_refusal_mutants.py) follows the call from `check` into each rule."""
+    return (
+        Rule("alarm", _alarm_words,
+             '{field} uses "{word}": {H} reads this, so say what happened in everyday words ({repl}), and write the line again.' + _BACKTICKS),
+        Rule("description", _thick_description, _SAY_DESCRIPTION),
+        Rule("filler", _placeholders,
+             "{field} holds a placeholder ({held!r}): write the real {field}, or leave it out until it is known."),
+        Rule("next_windows", _his_command_lines, "{why}"),      # the sentences are step_commands', which the step's own check gives too
+        Rule("paste_unboxed", _his_paste_lines, "{why}"),
+        Rule("next_unnamed", _unnamed_line,
+             "next line {line!r} does not say who takes it{hint}: start every line with `<name>: ` where name is {H}, a session, the project's background agent or the outside party who takes the step "
+             "(for example `{H}: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough." + _BACKTICKS),
+        Rule("next_defers", _unwaited_line, {
+            "his_call": _DEFERS + ("{what} is on {H}'s call (needs decision), and an item on his call does not wait after another item (after=… with until=… is not for it): write the line without the deferring word ahead of the id (\"see {first}\"), "
+                                   "or, when the other item carries the question, move the ask there.") + _BACKTICKS,
+            "create": _DEFERS + _SET_AFTER + _OR_A_DAY,
+            "update": _DEFERS + _SET_AFTER + "; add supplies=<one line: what {their} output gives this item> to say what it takes from {it}" + _OR_A_DAY}),
+        Rule("next_wait", _next_wait_line,
+             "next line {line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. " + _SET_THE_WAIT
+             + "or reword the line as the action someone takes now, or write the action; what happened goes on the page." + _BACKTICKS),
+        Rule("work_wait", _work_wait_line,
+             "work line {line!r} reads as a wait ({why}) on an alive item, and a work line says what is done now. " + _SET_THE_WAIT
+             + "or write the work line as what is done now; what happened goes on the page." + _BACKTICKS),
+        Rule("second_mover", _two_movers, {
+            "sessions": "needs names more than one mover ({who})" + _SECOND_MOVER,
+            "beside_decision": "needs names more than one mover (decision plus {who})" + _SECOND_MOVER,
+            "one_beside_decision": "needs names more than one mover (decision plus {who})" + _SECOND_MOVER + " Here that is the same call with needs=[\"decision\"] and then=\"{who}\"."}, on="any"),
+        Rule("decision_hold", _parked_call,
+             "needs holds decision together with a park: an item on {H}'s call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits "
+             "(needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover={H}: it shows as waiting until the date, "
+             "and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).", on="any"),
+        Rule("mover_state", _agent_on_his_state,
+             "{what} has {clash}. An item that is {H}'s makes him the mover: leave mover out, or set mover={H}, and name {who} in then={who} "
+             "(his answer or Done hands the item to them). To give the item to {who} now, take decision out of needs and name a session as mover instead.", on=_model.ALIVE),
+        Rule("owner_mover", _owner_with_nothing,
+             {"create": _OWNER_CREATE, "create_dated": _OWNER_CREATE + _OWNER_DATE, "update": _OWNER_UPDATE, "update_dated": _OWNER_UPDATE + _OWNER_DATE}, on=_model.ALIVE),
+        Rule("mover", _no_mover, {
+            "named": "{what} is alive and its mover, {label}, {why}" + _ALIVE_MOVER,
+            "unnamed": "{what} is alive and it names no mover (no session in needs, and no project builder or fallback agent)" + _ALIVE_MOVER}, on=_model.ALIVE),
+        Rule("wait_input", _wait_without_input, {
+            "time": _INPUT + "a time wait needs its date: until=YYYY-MM-DD with wait_kind=\"time\" (a verifying state's end date is its until).{drop}",
+            "anchor": _INPUT + _NO_ANCHOR + "." + _CHECK_BACK + "{drop}",
+            "anchor_event": _INPUT + _NO_EVENT + "." + _CHECK_BACK + "{drop}",
+            "anchor_both": _INPUT + _NO_ANCHOR + " and " + _NO_EVENT + "." + _CHECK_BACK + "{drop}",
+            "item": _INPUT + "an item wait names the items it waits after: after=[\"board#N\"].{drop}",
+            "event": _INPUT + "{why} (wait_event=<the event>).{drop}",
+            "relay": _INPUT + "a relay wait names the party or event {H} relays: wait_event=<who or what>.{drop}"}, on=_model.WAITING),
+        Rule("post_wake", _no_post_wake_mover, {
+            "named": "{what}'s wait: the mover who takes it then, {label}, {why}" + _PICKER,
+            "unnamed": "{what}'s wait: it names no mover to take it then (no session in needs, and no project builder or fallback agent)" + _PICKER}, on=_model.WAITING),
+        Rule("snooze", _unreasoned_time_wait, {
+            "near": _SNOOZE_NEAR,
+            "far_ok": _SNOOZE_FAR + "To keep the park, send the same call again with wait_basis=\"<what the window collects> ends {day}\".",
+            "too_far": _SNOOZE_FAR + "A basis stands for a date at most {most} days out, and this date ({day}) is further: set a nearer one."}, on=_model.WAITING),
+        Rule("no_end", _wait_without_end, {
+            "relay": _NO_END + ".{drop}",
+            "other": _NO_END + " (a backstop date does the same).{drop}"}, on=_model.WAITING),
+    )
+
+
 # ---------------------------------------------------------------------------------------------------------------- the judgement
 WAIT_DROP_HINT = " If the item should not wait, drop the wait with update clear_wait=true (wait_kind, wait_anchor, wait_event and until go together)."
 
@@ -1030,209 +1423,34 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
     m = meta_of(item)
     full = touched is None
     tch = frozenset(touched or ())
-    runs = (lambda *names: full or bool(tch & set(names)))
     state_run = full or bool(tch & STATE_FIELDS)
     what = ctx.shown(gid) if gid else "this item"
     H = _owner_display(m)
-    out: list[Problem] = []
-    flags: list[str] = []
-    add = lambda key, text, field="": out.append(Problem(key, text, field))
     nds = _wt.needs_of(m) if needs is None else list(needs)
     held = bool(m.get("hold")) if hold is None else hold
-    nxt = m.get("next") if next_text is None else next_text
-    # ---- the text guards, on the fields the write sets
-    for fname, text in (("subject", item.get("subject")), ("ask", m.get("ask")), ("next", nxt)):
-        if text and runs(fname):
-            w, repl = alarm_in(text)
-            if w:
-                add("alarm", f"{fname} uses \"{w}\": {H} reads this, so say what happened in everyday words ({repl or 'a plainer word'}), and write the line again. Put file names, commands and code in backticks.")
-    if item.get("description") and runs("description"):
-        why_ = description_problem(item.get("description"), m)
-        if why_:
-            add("description", why_)
-    for fname, text in (("goal", m.get("goal")), ("next", nxt), ("ask", m.get("ask")), ("wait_event", m.get("wait_event"))):
-        if text and runs(fname):
-            f_ = filler_in(fname, text)
-            if f_:
-                add("filler", f"{fname} holds a placeholder ({f_!r}): write the real {fname}, or leave it out until it is known.", fname)
     mod = None
     try:
         mod = _model.derive(item, ctx.now, after_open, anchored)
     except Exception:  # noqa: BLE001  — a reading that fails judges nothing
         mod = None
-    wtext = m.get("next") if windows_text is None else windows_text
-    if wtext and runs("next"):      # his lines that ask him to run something pass the step's Windows-command check: the same judgement, the same text, naming the next line; only the lines this write sets
-        for _line, body in owner_next_lines(wtext, ctx.roster()):
-            scoped = ask_to_run(body, ctx.roster())
-            who_ = _model.item_name(m)
-            why_ = _sc.pane_problem(body, "next line", who_) or (_sc.command_problem(scoped, "next line", ctx.roster(), who_) if scoped else "")      # a `! ` line is refused with no run cue needed
-            if why_:
-                add("next_windows", why_)
-                break
-        for _line, body in owner_next_lines(wtext, ctx.roster()):      # …and a value he is told to paste stands alone in backticks, where the board draws it in a copy box
-            why_ = _sc.paste_problem(body, "next line", _model.item_name(m))
-            if why_:
-                add("paste_unboxed", why_)
-                break
-    if nxt and runs("next"):
-        stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
-        for line, name in next_openers(nxt):
-            if name and not not_actor(name):
-                stepped = True      # any `<name>:` opens a step: a session, the owner or an outside party (next_rules.unnamed, N1, is the rule on who may be named)
-                continue
-            if stepped and _BARE_RX.match(line):
-                continue
-            shown_line = line if len(line) <= 90 else line[:87] + "..."
-            hint = line_hint(line)
-            add("next_unnamed", f"next line {shown_line!r} does not say who takes it" + (f" ({hint})" if hint else "") + f": start every line with `<name>: ` where name is {H}, a session, the project's background agent or the outside party who takes the step "
-                                f"(for example `{H}: run …`, `<session>: …` or `Kim: …`); a name in the line's body is not enough. Put file names, commands and code in backticks.")
-            break
-        defer_lines: set[str] = set()
-        dtxt = nxt if defers_text is None else defers_text
-        if named_open is not None and dtxt:
-            bad = unwaited_deferrals(dtxt, m.get("after"), named_open, canon, gid)
-            if bad:
-                defer_lines = {ln for ln, _r in bad}
-                ids = list(dict.fromkeys(r for _l, rs in bad for r in rs))
-                dl = bad[0][0]
-                shown_dl = dl if len(dl) <= 90 else dl[:87] + "..."
-                many = len(ids) > 1
-                quoted = ", ".join(f'"{r}"' for r in ids)
-                it_ = "them" if many else "it"
-                head = f"next line {shown_dl!r} defers on {', '.join(ids)} in words (once, after, when, until or before, or the instance's own defer_after_id phrases after the id), but {what} does not wait after {it_}, so nothing wakes its mover when {'they close' if many else 'it closes'}. "
-                plain_ = f"If the item does not wait on {it_}, write the line without the deferring word ahead of the id (\"see {ids[0]}\"). Put file names, commands and code in backticks."
-                if "decision" in [str(x).lower() for x in nds]:      # his call is what the item waits on: it never waits after another item
-                    add("next_defers", head + f"{what} is on {H}'s call (needs decision), and an item on his call does not wait after another item (after=… with until=… is not for it): write the line without the deferring word ahead of the id (\"see {ids[0]}\"), "
-                                       f"or, when the other item carries the question, move the ask there. Put file names, commands and code in backticks.")
-                else:
-                    add("next_defers", head + f"Set the wait: after=[{quoted}] with until=YYYY-MM-DD, the day it comes back to someone if {'they are' if many else 'it is'} still open "
-                                       f"(the item then waits for it and its mover, mover=<session> or else the one it has, is told when the last one closes"
-                                       + ("" if creating else f"; add supplies=<one line: what {'their' if many else 'its'} output gives this item> to say what it takes from {it_}") + "). "
-                                       f"When it only needs a look on a day and not another item's close, until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item, and the board lists it as waiting). " + plain_)
-        if mod is not None and mod.state == _model.ALIVE:
-            hits, broad = wait_lines(nxt, m.get("owner_step"))
-            hits = [h for h in hits if h[0] not in defer_lines]      # a line the new guard refuses is not refused twice
-            if hits:
-                line, why = hits[0]
-                shown_line = line if len(line) <= 90 else line[:87] + "..."
-                add("next_wait", f"next line {shown_line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. Either set the wait itself "
-                                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
-            else:
-                flags = broad
-    if work_text and mod is not None and mod.state == _model.ALIVE and runs("work"):      # a step status line that says the item waits: the same refusal and the same way out as a line of next
-        wline, wwhy = work_wait(work_text)
-        if wline:
-            shown_w = wline if len(wline) <= 90 else wline[:87] + "..."
-            add("work_wait", f"work line {shown_w!r} reads as a wait ({wwhy}) on an alive item, and a work line says what is done now. Either set the wait itself "
-                             f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), "
-                             f"or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks.")
-    if not state_run or mod is None:
-        return out, flags
-    # ---- the state invariants
-    kinds = [x.lower() for x in nds if x.lower() in _states._KINDS]
-    project = clean(m.get("project"))
-    movers = counted_movers(nds, project, ctx)      # a background agent of the project is named into needs by the server itself: never a second mover
-    if one_mover and second_mover_in(nds, project, ctx):
-        who = ", ".join(ctx.label(x) for x in movers)
-        again = f" Here that is the same call with needs=[\"decision\"] and then=\"{who}\"." if "decision" in kinds and len(movers) == 1 else ""
-        add("second_mover", f"needs names more than one mover ({'decision plus ' if 'decision' in kinds else ''}{who}): an item has one mover, and a second one in needs is a second mover. "
-                            f"Keep needs to the one who moves it now and name who takes it after {H}'s answer or step in then=<session>.{again}")
-    if "decision" in kinds and held:
-        add("decision_hold", f"needs holds decision together with a park: an item on {H}'s call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits "
-                             f"(needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover={H}: it shows as waiting until the date, "
-                             f"and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).")
-    if mod.state == _model.ALIVE:
-        clash = next((c for c in mod.conflicts if c.startswith("mover=")), "")
-        if clash and mod.mover_explicit and not _members.is_member(mod.mover) and _model.owner_state(m, mod.today):
-            who_ = ctx.label(mod.mover)
-            add("mover_state", f"{what} has {clash}. An item that is {H}'s makes him the mover: leave mover out, or set mover={H}, and name {who_} in then={who_} "
-                               f"(his answer or Done hands the item to them). To give the item to {who_} now, take decision out of needs and name a session as mover instead.")
-        gap = owner_mover_gap(m, mod)
-        if gap:
-            ask_form = "ask=\"Decide: … · Recommend: … · Stakes: … · By: …\""
-            if creating:      # a create takes no state and no clear_mover: only his ask, or a session as mover
-                fix = (f"Put it in his state: pass needs=[\"decision\"] with {ask_form}. "
-                       f"Or give the item to a session: mover=<session> (or name it in needs) and write {H}'s part in a next line that starts `{H}:`.")
-            else:
-                fix = (f"Put it in his state: pass step=<one line, the single thing only he does>, or needs=[\"decision\"] with {ask_form}. "
-                       f"Or give the item to a session: mover=<session> (clear_mover=true, when the session in needs or the project's builder should move it) and write {H}'s part in a next line that starts `{H}:`.")
-            if until_wait or date_given or _wt.wake_value(m):      # a date beside him as the mover: the call is parked only as a time wait
-                fix += (f" A date beside {H} as the mover parks his call only as a time wait: until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover={H}, with the session that waits in needs "
-                        f"(the ask and options stay on the item and come back as his call at the date; a park of {_wt.cap_days():g} days or less needs his recorded words).")
-            add("owner_mover", f"{what} would be left with {H} as its mover but nothing for him to do: {gap}, so his item page shows no Your step and no ask. " + fix)
-        why = ctx.mover_problem(mod.mover, project)
-        if why:
-            who = f"its mover, {ctx.label(mod.mover)}, {why}" if mod.mover else "it names no mover (no session in needs, and no project builder or fallback agent)"
-            add("mover", f"{what} is alive and {who}. An alive item's mover is {H}, a live session or the project's "
-                         f"background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait.")
-    elif mod.state == _model.WAITING and mod.wait is not None:
-        w = mod.wait
-        recycle = bool(m.get("recycle"))
-        drop_hint = WAIT_DROP_HINT if clean(m.get("wait_kind")) else ""      # a wait the item stores can be dropped with clear_wait=true; one the fields only read as is changed by the state
-        miss: list[str] = []
-        if w.kind == "time":
-            if not w.until and not recycle:
-                miss.append("a time wait needs its date: until=YYYY-MM-DD with wait_kind=\"time\" (a verifying state's end date is its until)")
-        elif w.kind in ("anchor", "relay") and not w.kind_explicit and (until_wait or _wt.stored_until(m)):
-            pass            # no stored kind beside a date: the saved item waits on that date alone (model.derive), though the working fields read as an anchor or relay wait
-        elif w.kind == "anchor":
-            if not (w.anchor or (anchored(item) if anchored else False)):
-                miss.append("an anchor wait names its anchor: wait_anchor=<url>, or an anchor scoped to the item (anchors tool)")
-            if not w.event:
-                miss.append(("and " if miss else "") + "the event it expects: wait_event=<what you expect there>")
-        elif w.kind == "item":
-            if not w.after:
-                miss.append("an item wait names the items it waits after: after=[\"board#N\"]")
-        elif w.kind == "event":
-            why_ = _ew.problem(w.event)
-            if why_:
-                miss.append(why_ + " (wait_event=<the event>)")
-        elif w.kind == "list":
-            pass            # a list that does not hold is never read as one (model.derive), and one that does carries every input in its lines and its backstop day
-        else:
-            if not w.event and not delivered_hold(m):
-                miss.append(f"a relay wait names the party or event {H} relays: wait_event=<who or what>")
-        if miss:
-            instead = " To check back on a date instead, send wait_kind=\"none\" with until=<YYYY-MM-DD> and wait_reason." if w.kind == "anchor" else ""
-            add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + instead + drop_hint)
-        why = ctx.mover_problem(w.mover, project)
-        if why:
-            who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or fallback agent)"
-            add("post_wake", f"{what}'s wait: {who}. Set mover=<{H}, a live session or the project's background agent> "
-                             f"(when it is unset, the first session in needs, else the project's builder or fallback agent, takes it)." + drop_hint)
-        on_until = until_wait or bool(_wt.stored_until(m))
-        stated_time = clean(m.get("wait_kind")).lower() == "time" or hold_given
-        wake = "" if on_until and not (stated_time and date_given) else clean(_wt.wake_value(m))      # a wait on a date alone carries its reason as a bare wake did: wait_reason (the self-wait gate). A time wait stated as one (wait_kind=time, or hold=true in this write) carries the basis or his words when this write gives its date, as a hold's wake does, written as wake or as until; a date the server chose (a kind with no date) or one stored earlier is not rejudged
-        if w.kind == "time" and wake:
-            quote = str(_wt.words_of(m).get("quote") or "")
-            if not (w.basis or (quote and has_wait_words(quote))):
-                at_ = _wt.wake_epoch(wake)
-                days_ = None if at_ is None else (at_ - time.time()) / 86400.0
-                far_ok = days_ is None or days_ <= _wt.BASIS_MAX_WAKE_DAYS      # the basis gate takes no date further out than this: a call to send again with one would be refused
-                near_ = date_given and not hold_given and not basis_kept and days_ is not None and (not _wt.cap_needs_owner() or days_ <= _wt.cap_days())      # a park stated by wait_kind with a date this near, on an item that stores no time wait: the update tool drops a basis sent with it (gates.basis_unneeded), so only his words give it its reason (a hold's wake, the old form, and a stored time wait take the basis at any length)
-                head_ = (f"{what} waits on a time (until {wake}) with no reason: a time wait carries {H}'s words (his answer on the item, or said=[{{tag: Acked-by, quote, msg}}] with a quote that "
-                         "parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). ")
-                cause_ = _no_words_cause(quote, said_in)
-                tail_ = ("a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot).")
-                if near_:
-                    add("snooze", head_ + cause_ + f"A park of {_wt.cap_days():g} days or less needs {H}'s recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. "
-                                  f"Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"{wake[:10]}\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; "
-                                  f"(2) {H}'s sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; "
-                                  f"(4) said=[{{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}}]. "
-                                  "Or set no date: " + tail_)
-                else:
-                    add("snooze", head_ + cause_ + "With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), "
-                                  "add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: " + tail_ + " "
-                                  + (f"To keep the park, send the same call again with wait_basis=\"<what the window collects> ends {wake[:10]}\"." if far_ok
-                                     else f"A basis stands for a date at most {_wt.BASIS_MAX_WAKE_DAYS} days out, and this date ({wake[:10]}) is further: set a nearer one."))
-        if w.kind in ("anchor", "item", "relay", "event"):
-            unread = bool(clean(m.get("ask_by"))) and not clean(m.get("wait_kind")) and not old_end_ok      # an ask_by with no wait_kind is read by no watcher and by no wake pass
-            relay_end = (_wt.stored_until(m) if unread else w.until) or (clean(m.get("wake")) if date_ends else "")
-            end = ("" if unread else clean(m.get("ask_by"))) or (w.backstop if w.kind != "relay" else "") or (relay_end if w.kind == "relay" else "")
-            if not end and not delivered_hold(m):
-                add("no_end", f"{what}'s wait on {_wait_text(w, m)} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
-                              + (" (a backstop date does the same)" if w.kind != "relay" else "") + "." + drop_hint)
-    return out, flags
+    write = Write(item=item, meta=m, ctx=ctx, gid=gid, what=what, who=H, model=mod, needs=nds, touched=None if full else tch, next_=m.get("next") if next_text is None else next_text,
+                  windows_text=windows_text, defers_text=defers_text, work_text=work_text, creating=creating, named_open=named_open, canon=canon, held=held, one_mover=one_mover,
+                  anchored=anchored, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in)
+    judged: set[str] = set()      # the Rule.on of the state rules that run
+    if state_run and mod is not None:
+        judged.add("any")
+        if mod.state == _model.ALIVE:
+            judged.add(_model.ALIVE)
+        elif mod.state == _model.WAITING and mod.wait is not None:
+            judged.add(_model.WAITING)
+    out: list[Problem] = []
+    for rule in rules():
+        if rule.on and rule.on not in judged:
+            continue
+        for found in rule.find(write):
+            say = rule.say[found.variant] if found.variant else rule.say
+            out.append(Problem(rule.key, say.format(**found.slots), found.field))
+    return out, write.flags
 
 
 def delivered_hold(m: dict[str, Any]) -> bool:

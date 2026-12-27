@@ -24,7 +24,7 @@ from pathlib import Path
 from stackshot.github import ghsync as _gh  # noqa: E402
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="move a board store's open items onto GitHub Issues")
     ap.add_argument("--store", required=True, help="the store directory (<letter>/<n>.json files)")
     ap.add_argument("--repo", required=True, help="owner/name of the board repo")
@@ -33,7 +33,7 @@ def main() -> int:
     ap.add_argument("--pace", type=float, default=None, help="seconds between two writes (default [github] min_interval_seconds)")
     ap.add_argument("--token-file", default="", help="a file with the token (default [github] token_file, else `gh auth token`)")
     ap.add_argument("--api", default="", help="the API base (default [github] api_url, else https://api.github.com)")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     store = Path(a.store).expanduser().resolve()
     if not store.is_dir():
         return f"no such store: {store}"

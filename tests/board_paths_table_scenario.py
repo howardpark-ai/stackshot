@@ -42,7 +42,7 @@ def make_board(root, extra="", puller=False):
     os.utime(root / "state/roles-own.json", (now, now)); os.utime(root / "state/projects-own.json", (now, now))
 
 
-make_board(T / "main", f'secrets = "{T}/secrets"\n\n[board_create]\nboards_dir = "{BD}"\n')
+make_board(T / "main", f'secrets = "{T}/secrets"\nrepo = "{T}/repo"\nbrain = "{T}/brain"\nproject_touch = "{T}/touch"\n\n[board_create]\nboards_dir = "{BD}"\n')
 for n in ("beta", "gamma"): make_board(BD / n, puller=True)
 make_board(BD / "fresh", puller=True)          # the board made after the others: no path may need a change of code to cover it
 OTHERS = {"beta", "gamma", "fresh"}
@@ -93,6 +93,12 @@ def p_projects():
     got = {e["id"][3:] for e in _boards.other_projects()}
     held = {n for n in OTHERS if _boards.live_holder([f"k-{n}"])}
     return got & held
+
+
+def p_page_clear():
+    """The owed lists a clear rewrites, each named by the board folder it sits in."""
+    from stackshot.projects import pages
+    return {pathlib.Path(owed).parent.parent.name for owed, _lock in pages._owed_lists()[0]} & OTHERS
 
 
 def p_decision():
@@ -147,6 +153,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "translation-names-report": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "decision-time": p_decision,
+    "page-debt-clear": p_page_clear,
     "brain-mark": lambda: set(brain_marks._kinds()[0]) - {_boards.MAIN},
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }
