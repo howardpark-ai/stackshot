@@ -39,7 +39,7 @@ What the pass verifies, from data the server already holds, and says in the line
     by a person in the last hour (a verdict whose outcome is FAIL is no verified work: the line is idle and names it, `verdict FAIL on PR n, not verified`; a newer event of any kind takes its place), as `metadata.last_pr_event` keeps it (model/last_activity.py `pr_event`): the mover's later update, step or state change takes `last_activity` over and does not hide it.
 
   - a pull request tied to the item sits in the merge queue the server holds (the `merging` reader, service/audit_ticks.py: the marker the queueing writes and the release queue, service/green_tick.py `queued`): a live state, "its
-    pull request owner/repo#n is queued to merge". A pull request that is green and not queued is not verified (it is what the green tick tells its mover about), and a GitHub auto-merge or merge-queue entry is not read here (no network).
+    pull request owner/repo#n is queued to merge"; one the release feeder lists as its to queue (core/release_running.py `waiting`) reads "… waits for the release feeder to queue it", and one in the queue the release box told reads "… is in the release queue". A pull request that is green and not queued is not verified (it is what the green tick tells its mover about), and a GitHub auto-merge or merge-queue entry is not read here (no network).
 
 The first, second and this fourth are live states; the third is a recorded event, one the activity record already counts. A line that rests on live states alone says so in its words
 (`… (live state only, nothing recorded on the item)`). A line that verified something is the hourly update the item promises, so it is stamped as the item's `last_activity` (kind `audit`, the words

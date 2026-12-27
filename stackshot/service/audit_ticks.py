@@ -28,6 +28,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import readonly as _ro
+from stackshot.core import release_running as _relrun
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -409,13 +410,18 @@ def _queued_fresh(gt: Any, repo: str, n: int, now: float) -> bool:
 
 def _queued_phrase(prs: Any, now: float) -> str:
     """"its pull request owner/repo#n is queued to merge" for the first of `prs` ("owner/repo#n", the pull requests anchored to an item) that the server holds in a merge queue (the marker its queueing
-    writes, touched within the marker's hours; release.sh's queue file has no time per entry and is not read, and GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), "" when none is."""
+    writes, touched within the marker's hours; release.sh's queue file has no time per entry and is not read; the queue another box's release.sh told within the last minutes is, "… is in the release queue"; and GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), or
+    "… waits for the release feeder to queue it" for one the feeder lists (core/release_running.py `waiting`), "" when neither is."""
     from stackshot.service import green_tick as _gt  # noqa: PLC0415  (a service the runner owns: read here only when an item is idle)
     for key in sorted(str(k) for k in (prs or ())):
         repo, _sep, n = key.rpartition("#")
         try:
             if repo and n.isdigit() and _queued_fresh(_gt, repo, int(n), now):
                 return f"its pull request {key} is queued to merge"
+            if repo and n.isdigit() and int(n) in _relrun.queue_told() and _cfg.canon_repo(repo) == _gt._own_repo():
+                return f"its pull request {key} is in the release queue"
+            if repo and n.isdigit() and int(n) in _relrun.waiting(repo, now):
+                return f"its pull request {key} waits for the release feeder to queue it"
         except Exception:  # noqa: BLE001  (a queue that cannot be read verifies nothing)
             continue
     return ""
