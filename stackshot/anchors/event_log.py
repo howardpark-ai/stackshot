@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from collections.abc import Iterable
 from datetime import datetime
@@ -50,7 +51,6 @@ from typing import Any
 
 from stackshot.anchors import merge_log as _ml
 from stackshot.core import config as _cfg
-from stackshot.core import atomic as _atomic
 
 # The hub's event types (core.GH_TYPES) that are activity, and the kind each is filed as.
 KIND_OF = {"ci_failed": "ci_failed", "ci_passed": "ci_passed", "comment": "comment", "review": "review", "review_comment": "review", "pr_merged": "merged", "pr_opened": "opened", "pr_commit": "commit", "pr_verdict": "verdict", "pr_verdict_fail": "verdict_fail"}
@@ -239,7 +239,8 @@ def save_offset(offset: int) -> bool:
         p = offset_path()
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        _atomic.write_text(p, json.dumps({"offset": int(offset)}) + "\n", tmp=tmp)
+        tmp.write_text(json.dumps({"offset": int(offset)}) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
         return True
     except Exception:  # noqa: BLE001
         return False
