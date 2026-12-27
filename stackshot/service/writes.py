@@ -53,6 +53,7 @@ from stackshot.service import foryou_events as _fyev
 from stackshot.service import measure_stamps as _measures
 from stackshot.service import recheck as _recheck
 from stackshot.service.store import _path
+from stackshot.model.item import is_completed, is_open, meta_of
 
 ITEM_LOCK = _xlock.XLock("item")      # a session's update and a failed delivery's record read, change and save an item under it
 
@@ -230,7 +231,7 @@ def record_mover_write(item: dict[str, Any], before: dict[str, Any] | None, send
                 movers = [_model.raw_mover(x) for x in (before, item) if x]
                 own = any(_handoff.ho_same(sender, m) for m in movers)
                 if not own and any(_members.is_member(m) for m in movers):
-                    project = str((item.get("metadata") or {}).get("project") or "")
+                    project = str((meta_of(item)).get("project") or "")
                     own = _handoff.ho_same(sender, _anc.fallback_main(project) or _cfg.audit_main())
         if own:
             item["mover_wrote_at"] = time.time()
@@ -322,7 +323,7 @@ def _stamp_last_activity(item: dict[str, Any], before: dict[str, Any] | None, wr
         k = _activity.kind_of(writer, author, kind)
         real = _activity.counts(k, who, audit_writer_names())
         now = time.time()
-        extra = _update_signals(item, before, writer, now) if real and k == _activity.WRITE and item.get("status") == "open" else []
+        extra = _update_signals(item, before, writer, now) if real and k == _activity.WRITE and is_open(item) else []
         _lastact.stamp(item, before, now, real, extra)
     except Exception as e:  # noqa: BLE001  — groundwork for a later part; a write is never refused for it
         print(f"last activity: {item.get('id')} not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -331,7 +332,7 @@ def _stamp_last_activity(item: dict[str, Any], before: dict[str, Any] | None, wr
 def _settle_members(gid: str, item: dict[str, Any], before: dict[str, Any] | None, written: str) -> None:
     """steps.settle_members for an open item's save. A failure here never fails the write."""
     meta = item.get("metadata")
-    if item.get("status") != "open" or not isinstance(meta, dict):
+    if not is_open(item) or not isinstance(meta, dict):
         return
     try:
         _checklist.settle_members(meta, (before or {}).get("metadata"), written)
@@ -350,7 +351,7 @@ def _settle_stored(gid: str, item: dict[str, Any], before: dict[str, Any] | None
         steps.owner_steps(item, before, writer, author)      # an update that names the mover leaves the mover as written, but his step still follows the stored fields (a step= with a named mover in one call must leave a step of his for his note to tick); only a write that merely files or confirms (QUIET) leaves the checklist alone
     _settle_members(gid, item, before, written)      # once the checklist is final: whose each bare step is, on a board of several members
     if isinstance(item.get("metadata"), dict):
-        _cfield.settle(item["metadata"], None if before is None else before.get("metadata") or {})      # whether the kept canvas is still this question's: every save, the server's own included
+        _cfield.settle(item["metadata"], None if before is None else meta_of(before))      # whether the kept canvas is still this question's: every save, the server's own included
     _draft.settle(item, before)      # …and whether this write closed the last step of his the draft could serve: every save, the server's own included
 
 
@@ -362,10 +363,10 @@ JOB_STAGE_RECOVERED = "Stage 2 of 3, the job's run succeeded: the item stays ope
 
 def _job_stage(item: dict[str, Any]) -> None:
     """That line follows the item's status on every save, so it is true however the item was closed or opened again. A closed item filed before there were stages has its `To do:` line replaced; every other line is left as it is."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if not meta.get("job_alert"):
         return
-    closed = item.get("status") == "completed"
+    closed = is_completed(item)
     if closed:
         meta.pop("job_alert_recovered", None)
     stage = JOB_STAGE_CLOSED if closed else JOB_STAGE_RECOVERED if meta.get("job_alert_recovered") else JOB_STAGE_FIXING
@@ -440,7 +441,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     test = _cstore.is_test(item)      # a test item is in no search result, and has no issue on GitHub
     if not test:
         steps.search_touch(gid)                       # step 3: the search index takes the item a moment later, in its own thread (never in this write's time)
-    if item.get("status") == "completed":
+    if is_completed(item):
         try:
             steps.handback_drop(gid, "the item closed")      # the keeper hears the close alone
         except Exception as e:  # noqa: BLE001  — never fails a write
