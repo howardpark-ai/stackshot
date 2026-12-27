@@ -94,6 +94,20 @@ def read_items(store: "Path | None" = None, *, test: bool = False, open_only: bo
     return out
 
 
+def load_dir(d: "str | os.PathLike[str]", test: bool = False, skip_status: str = "") -> "dict[str, dict[str, Any]]":
+    """Every item file of one letter folder by the id it holds, each with `_path`, through the cached reader; a file that fails or holds no item is left out. A test item (metadata.test) is left out unless `test` is True, so no
+    board list, count or page of the board reads it. `skip_status`: items of that status are left out too."""
+    out = {}
+    for p, t in _filecache.read_json_dir(d, skip_status):     # parsed once per written file; each call gets its own dicts, which the renderers write into
+        if not isinstance(t, dict) or "id" not in t:
+            continue
+        if not test and is_test(t):
+            continue
+        t["_path"] = p
+        out[str(t.get("id"))] = t
+    return out
+
+
 def _next_id() -> str:
     """Allocate the next global id. The file is the single counter; seeded from the highest id in the store."""
     import fcntl
