@@ -172,7 +172,7 @@ def asgi(method, raw_path, headers=(), body=b"", client="203.0.113.9", host=BOAR
         async def receive():
             nonlocal sent
             if sent:
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(30)      # the client stays until the answer ends (which cancels this): one that left after 50 ms cut the update file short when the machine was busy
                 return {"type": "http.disconnect"}
             sent = True
             return {"type": "http.request", "body": body, "more_body": False}
