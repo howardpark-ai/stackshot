@@ -1296,10 +1296,10 @@ with contextlib.redirect_stderr(jr):
     n_pass = handoff_svc.handoff_repair_pass()
 check("15 repair: the start-time pass ends the stale records (here two or more), logs one count line, and a second run finds none (idempotent)",
       n_pass >= 2 and jr.getvalue().count("migrate: hand-off records:") == 1 and "handoff" not in mt(128) and "handoff" not in mt(129) and handoff_svc.handoff_repair_pass() == 0, (n_pass, jr.getvalue(), mt(128)))
-import inspect
-src_start = inspect.getsource(server._start_background)
+import _start_order
+started = _start_order.start_order(server)
 check("15 repair: the pass runs at start, after the mover migrations and before the wake pass and the threads",
-      src_start.index("_migrations.migrate_owner_mover()") < src_start.index("_mover_backfill_pass()") < src_start.index("_handoff.handoff_repair_pass()") < src_start.index("wake_pass()") < src_start.index("_runner.start()"), None)
+      _start_order.in_order(started, "migrate_owner_mover", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "start"), started)
 set_cfg(handoff=False); item(130, mover="team-back", handoff=rec("home-peer")); n_off = handoff_svc.handoff_repair_pass(); set_cfg()
 check("15 repair: …and not while [model] handoff is false", n_off == 0 and ho(130).get("to") == "home-peer", ho(130))
 handoff_svc.handoff_repair_pass()
