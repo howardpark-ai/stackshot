@@ -189,10 +189,13 @@ def run(root, *args, limit=120, **extra):
 
 
 def in_kept(root, p):
-    """what `remove` leaves on purpose: the data disks it set aside (vm_data_scenario.py reads them), and the folders that hold them"""
+    """what `remove` leaves on purpose: the data disks it set aside (vm_data_scenario.py reads them), and the folders that hold them.
+    A state folder the command did not make is never one of those: it was there before"""
     state = root / "var/lib/stackshot-vm"
     aside = state / ".kept"
-    return aside == p or aside in p.parents or p == state and aside.is_dir() and list(state.iterdir()) == [aside]
+    if aside == p or aside in p.parents:
+        return True
+    return p == state and aside.is_dir() and list(state.iterdir()) == [aside] and "user.stackshot-vm.made" in os.listxattr(state)
 
 
 def tree(root):
