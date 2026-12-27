@@ -20,6 +20,7 @@ names no machine (no fallback to the bash_host or PowerShell), and its link stil
   8  link counts: three numbered steps with a command each -> 3 links; one step with two top-level fenced blocks and prose between -> 1; a text part then a fenced part -> 1; the same on the home row
   9  a shell_url with an owner_shell other than sala-shell: exactly one config note says it only applies with sala-shell
   10 another address for the Shell in a write's text is rewritten to shell_url, with a note and a log line; a session's own page and a member's words stand
+  11 the line that names the place is in the reader's language
 
     tests/run-suite shell_link        → exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, time
@@ -86,6 +87,7 @@ from stackshot.service import create as CS, shell_links as SL, update as US
 from stackshot.service.store import _path
 from stackshot.core import config as C
 from stackshot.model import step_commands as SC
+from stackshot.web import i18n as I18N
 
 STEPS = C.CFG["steps"]; WAS = dict(STEPS)         # the setting is read where it is used: a section flips it in the running config and the end puts it back
 def conf(owner_shell, bash_host="example-host", shell_url=None):
@@ -388,6 +390,21 @@ try:
     check("10 create saves no other address, says so in the reply and logs it", bad not in stored and SHELL in stored and "Shell link:" in reply and "shell link: create_item (new item): brief:" in err.getvalue(), (reply, err.getvalue()))
     stored = json.dumps(store(gid))
     check("10 update saves no other address, says so in the reply and logs it", f"type it at {SHELL}" in stored and bad not in stored and "Shell link:" in upd and f"shell link: update_unlocked {gid}: next:" in err.getvalue(), (upd, err.getvalue()))
+
+    # ---- 11: the line is in the reader's language (the test language: an ASCII wrap of the English)
+    loc = T / "locales"; loc.mkdir()
+    (loc / "ko.json").write_text(json.dumps({"home.place_type_at": "[x:type {host}]", "home.place_runs_on": "[x:runs {host}]", "home.place_powershell": "[x:powershell]"}), encoding="utf-8")
+    had_ui = C.CFG.get("ui")
+    C.CFG["ui"] = {**(had_ui or {}), "locale_dir": str(loc)}
+    try:
+        for mode, cmd, context, want in (("sala-shell", "uptime -p", "", "[x:runs example-host]"), ("sala-shell", "uptime -p", "Type at host-a: then", "[x:type host-a]"),
+                                         ("powershell", "uptime -p", "", "[x:powershell]"), ("powershell", "ssh host-a uptime", "", "[x:runs host-a]")):
+            conf(mode)
+            with I18N.use("ko"):
+                box = ui_render._cmd_block(cmd, context=context)
+            check(f"11 {mode} {cmd!r} {context!r}: the line is in the reader's language", f"<span>{want}</span>" in box, box[:200])
+    finally:
+        C.CFG.pop("ui", None) if had_ui is None else C.CFG.__setitem__("ui", had_ui)
 finally:
     STEPS.clear(); STEPS.update(WAS)
 

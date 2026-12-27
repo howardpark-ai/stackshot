@@ -27,7 +27,6 @@ import argparse
 import contextlib
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -35,6 +34,7 @@ from typing import Any
 from stackshot import paths as _paths
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import proc as _proc
 from stackshot.registry import agents as _agents
 from stackshot.registry.agents import Mark, Plan, Row, Source, add, agents_of, has_projects, has_table, marks_in, marks_of, name_of, overlay, plan, projects_of, remove, rows_of, write
 from stackshot.registry import connect as _connect
@@ -100,8 +100,8 @@ def view_of(source: Source, rows: dict[str, str] | None, marks: dict[str, Mark] 
     """`view` in a process of its own under the board's config, whose paths are read at import. It runs with STACKSHOT_READ_ONLY=1, which refuses only a write that calls readonly.guard()."""
     env = {**os.environ, "STACKSHOT_CONFIG": source.config, "STACKSHOT_READ_ONLY": "1", "PYTHONDONTWRITEBYTECODE": "1",
            "PYTHONPATH": os.pathsep.join([str(_paths.ROOT), *filter(None, [os.environ.get("PYTHONPATH")])])}
-    done = subprocess.run([sys.executable, "-m", "stackshot.tools.registry_agents_backfill", "--view"], input=json.dumps([rows, marks]), capture_output=True,
-                          text=True, env=env, cwd=str(_paths.ROOT), timeout=VIEW_SECONDS)
+    done = _proc.run([sys.executable, "-m", "stackshot.tools.registry_agents_backfill", "--view"], input=json.dumps([rows, marks]),
+                     text=True, env=env, cwd=str(_paths.ROOT), timeout=VIEW_SECONDS)
     if done.returncode != 0:
         raise Refused(f"the roster and roles of board {source.board!r} cannot be built: {done.stderr.strip()[-500:]}")
     return json.loads(done.stdout.splitlines()[-1])

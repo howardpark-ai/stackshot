@@ -140,8 +140,7 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     try:
         with _ITEMSYNC_LOCK, contextlib.ExitStack() as held:      # one call of the route at a time: the look for an open item and the create that follows are one step, so two opens of one marker file one item
             held.enter_context(_writes.ITEM_LOCK)      # the board's item lock too, from the look to the write, for the calls that change an item that exists (a session's close cannot land between them)
-            _writes.TERMINAL_ROW.on = True      # a script's row: it owes no page and tells no session (create_item, _update, the tell_* notices)
-            try:
+            with _writes.row_write():      # a script's row: it owes no page and tells no session (create_item, _update, the tell_* notices)
                 open_here = _itemsync_open_items()
                 found = [(g, p_) for g, m_, p_ in open_here if m_ == marker]
                 if action == "open":
@@ -155,8 +154,6 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
                     _update_svc._update(gid, description=desc, sender=by)
                     return 200, _itemsync_answer(gid, marker, "refreshed", True)
                 return _itemsync_close(gid, marker, texts["reason"], sender, by)
-            finally:
-                _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
 

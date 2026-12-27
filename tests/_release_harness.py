@@ -585,6 +585,7 @@ DEPLOY = ('#!/bin/sh\n[ "${1:-}" != --restarts-for ] || exec bash ' + shlex.quot
           'echo "${DEPLOY_ROLLBACK:+rollback }${DEPLOY_TO:-}" >> "$RT_DIR/deploys"\necho "deploy:${DEPLOY_TO:-}" >> "$RT_DIR/order.log"\n'   # every deploy, in order (a rollback is marked)
           '[ -z "${DEPLOY_ROLLBACK:-}" ] || { [ -f "$RT_DIR/releases/queue.paused" ] && echo present || echo absent; } > "$RT_DIR/paused_at_rollback"\n'   # the pause must be on disk before the lock is let go
           '[ -z "${RT_CLOBBER:-}" ] || echo \'touch "$RT_DIR/stale-read"\' >> "$(dirname "$0")/release.sh"\n'   # a deploy replaces release.sh itself: what is appended must never be read
+          '[ -z "${RT_REWRITE:-}" ] || sh -c "$RT_REWRITE"\n'   # a deploy that replaces the checkout's release code with the release still running (the shell the scenario gives it)
           '[ -z "${RT_DEPLOYED_MARK:-}" ] || touch "$RT_DEPLOYED_MARK"\n'   # what the lock looks like from inside a deploy: held by the release, and not inherited through fd 9
           'if flock -n "${DEPLOY_LOCK_FILE:-$RT_DIR/releases/deploy.lock}" true; then echo free > "$RT_DIR/lock_during"; else echo held > "$RT_DIR/lock_during"; fi\n'
           'cat "$RT_DIR/lock_during" >> "$RT_DIR/locks"\n'
@@ -601,8 +602,8 @@ DEPLOY = ('#!/bin/sh\n[ "${1:-}" != --restarts-for ] || exec bash ' + shlex.quot
 
 # tools/deploy_unit.py as release.sh uses it with [release] deploy_request: `write` logs the request to unit.log and prints an id (RT_UNIT_NOWRITE: it fails); `result <id>` prints RT_UNIT_OUT (default: a restart) and ends with RT_UNIT_RC
 # for a forward request, 0 for one that goes back (target == rollback).
-DEPLOY_UNIT = ('import os, sys\nlog = os.environ["RT_DIR"] + "/unit.log"\nopen(log, "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
-               'if sys.argv[1] == "write":\n if os.environ.get("RT_UNIT_NOWRITE"): sys.exit("deploy unit: git push failed")\n print("ab" * 20); sys.exit(0)\n'
+DEPLOY_UNIT = ('import os, sys\nlog = os.environ["RT_DIR"] + "/unit.log"\nopen(log, "a").write(" ".join(sys.argv[1:4]) + "\\n")\n'
+               'if sys.argv[1] == "write":\n open(os.environ["RT_DIR"] + "/unit.checkout", "a").write(" ".join(sys.argv[4:]) + "\\n")\n if os.environ.get("RT_UNIT_NOWRITE"): sys.exit("deploy unit: git push failed")\n print("ab" * 20); sys.exit(0)\n'
                'w = [l.split() for l in open(log).read().splitlines() if l.startswith("write ")][-1]\nrc = 0 if w[1] == w[2] else int(os.environ.get("RT_UNIT_RC") or 0)\n'
                'print(os.environ.get("RT_UNIT_OUT") or "  restarted stackshot.service")\nif rc and not os.environ.get("RT_UNIT_OUT"): print("deploy failed: healthz did not answer; rolled back")\nsys.exit(rc)\n')
 
@@ -624,7 +625,7 @@ SSH = ('#!/bin/sh\nprintf "%s\\n" "$*" >> "$RT_DIR/ssh.log"\n[ -z "${RT_SSH_FAIL
        '  [ $n -gt "${RT_RECORD_FAILS:-0}" ] || { echo "ssh: connect to host failed: Connection timed out" >&2; exit 255; } ;;\n'
        'esac\n'
        'exec env -u DEPLOY_LOCK_FILE HOME="$RT_DIR/login" RT_REMOTE=1 sh -c "$cmd"\n')
-REAL_CONFIG_FILES = ("stackshot/paths.py", "stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/config_health.py", "stackshot/core/agentbox.py", "stackshot/core/passmemo.py", "stackshot/core/xlock.py", "stackshot/core/readonly.py", "stackshot/core/readonly_backstop.py", "stackshot/core/readonly_standby.py", "stackshot/core/lines.py", "stackshot/core/members.py")   # real_config=True: copied into the scenario's checkout (a scenario's stand-ins replaced)
+REAL_CONFIG_FILES = ("stackshot/paths.py", "stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/config_health.py", "stackshot/core/agentbox.py", "stackshot/core/passmemo.py", "stackshot/core/xlock.py", "stackshot/core/readonly.py", "stackshot/core/readonly_backstop.py", "stackshot/core/readonly_standby.py", "stackshot/core/lines.py", "stackshot/core/members.py", "stackshot/core/proc.py")   # real_config=True: copied into the scenario's checkout (a scenario's stand-ins replaced)
 POLLS = []   # (scenario, sleeps): checked at the end, see MAX_POLLS
 MAX_POLLS = 200   # a scenario that waits main's run out to the default RELEASE_CAP_MAIN (3 h) polls 540 times: 40 s plainly, past
                   # its 100 s under coverage (a slow run on a busy box). lock-outside-checks' 150 are its point

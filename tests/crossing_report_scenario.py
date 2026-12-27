@@ -102,6 +102,8 @@ at(DAY, 11)
 access_log.event("cross_board_request", "ok", actor="visitor", board="main", tool="message", detail={"to": "mine", "mover": "mine", "from_board": "beta", "item": "main#10"})
 access_log.event("cross_board_request", "refused", actor="visitor", board="main", reason="skipped-front", tool="message", detail={"to": "other", "front": "mine", "from_board": "beta"})
 access_log.event("cross_board_request", "observed", actor="early", board="main", reason="skipped-front", tool="message", detail={"to": "other", "front": "mine", "from_board": "beta", "refused_from": "2026-12-30"})
+at(DAY, 12)
+access_log.event("cross_board_request", "error", actor="visitor", board="main", reason="not-filed", tool="message", detail={"to": "mine", "from_board": "beta"})
 for quiet_day in (DAY, QUIET):
     at(quiet_day, 13)
     access_log.event("agent_key_shadow", "observed", actor="visitor", board="main", reason="cross-board-message", tool="message")      # a note
@@ -127,7 +129,7 @@ def report(day, **kw):
 res = report(DAY)
 check("a day with crossings sends exactly one message of one line", res["sent"] and len(sent) == 1 and "\n" not in sent[0][1], (res, sent))
 line = sent[0][1] if sent else ""
-want = ["Cross-board, 2026-03-01 (KST): 2 requests, 3 refusals, 1 write let through", "request: visitor of beta to mine on main", "request: early of beta to other on main, not through the front", "refused: visitor on main (other-board)",
+want = ["Cross-board, 2026-03-01 (KST): 2 requests, 1 request not filed, 3 refusals, 1 write let through", "not filed: visitor of beta to mine on main", "request: visitor of beta to mine on main", "request: early of beta to other on main, not through the front", "refused: visitor on main (other-board)",
         "refused: visitor on main (other-board-project)", "refused: visitor of beta on main (skipped-front)", "let through: mine on beta"]
 check("the line matches the day's crossings exactly", sorted(line.split("; ")) == sorted(want), line)
 check("the line goes to [audit] summary_to", sent and sent[0][0] == _cfg.audit_summary_to() and sent[0][2] == "stackshot crossing report", sent)
@@ -136,6 +138,14 @@ check("a day is sent once", report(DAY)["why"] == "already sent" and len(sent) =
 sent.clear()
 res = report(QUIET)
 check("a quiet day sends nothing", not res["sent"] and res["why"] == "nothing crossed" and not sent and not res["text"], (res, sent))
+
+FAILED_ONLY = dt.date(2026, 3, 5)
+at(FAILED_ONLY)
+for _ in range(2):
+    access_log.event("cross_board_request", "error", actor="visitor", board="main", reason="not-filed", tool="message", detail={"to": "mine", "from_board": "beta"})
+sent.clear()
+res = report(FAILED_ONLY)
+check("a day with only requests not filed still sends its line", res["sent"] and sent and sent[0][1] == "Cross-board, 2026-03-05 (KST): 2 requests not filed; not filed: visitor of beta to mine on main x2", (res, sent))
 
 res = report(DAY, force=True, deliver=lambda *a: (False, "[503] down"))
 check("a delivery that fails is not a success", not res["sent"] and res["why"] == "[503] down", res)

@@ -22,6 +22,8 @@ import shutil
 import subprocess
 import sys
 
+from stackshot.core import proc as _proc
+
 try:
     import fcntl
 except ModuleNotFoundError:      # Windows: no flock, and the server does not run there
@@ -53,7 +55,7 @@ def git(checkout: str, *args: str, ok: tuple[int, ...] = (0,)) -> str:
     """`git -C <checkout> <args>`: its standard output; a status not in `ok`, a time-out or no git raises Refused with git's own text."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
     try:
-        r = subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, timeout=GIT_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
+        r = _proc.git(checkout, *args, text=True, timeout=GIT_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise Refused(f"git {args[0]} did not end within {GIT_TIMEOUT} seconds")
     except OSError as e:

@@ -1,15 +1,15 @@
-"""ui/render_item.py — the item page: its History and log, the answer, files, For you and Sent blocks, the owner and mover rows, the page itself and its wait and more blocks. ItemMixin is one of the mixins of Board (render.py): its methods are moved here unchanged and read the module-level helpers this module imports."""
+"""ui/render_item.py — the item page: its History and log, the answer, files, Sent blocks, the owner and mover rows, the page itself and its wait and more blocks. ItemMixin is one of the mixins of Board (render.py): its methods are moved here unchanged and read the module-level helpers this module imports."""
 import datetime
 import json
 import os
 import re
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _top_fold, _view
+from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _view
 from stackshot.anchors import anchor_scope as _ascope
-from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl, under
+from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
-from stackshot.service import client_words as _client_words, foryou as _fy, memo_files as _memo_files, watching as _watching
+from stackshot.service import memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
@@ -417,25 +417,6 @@ class ItemMixin:
             else:
                 out.append(f'<a class="mfile" href="{esc(href)}" download rel="noopener">{esc(_t("page.file_download", name=name, size=_memo_files.size_words(int(f.get("size") or 0))))}</a>')
         return f'<div class="mfiles"><span class="dim">{_t("page.files")}</span> {" ".join(out)}</div>' if out else ""
-    def for_you_html(self) -> str:
-        """The board's For you section: what he should see, newest first, one row each: the item (linked), what
-        happened, when (the board's zone) and a "seen" button that clears it (POST /for-you/seen; the page script sends it as a fetch
-        and drops the row, the form itself works without script). Always drawn, so the block set of the page stays the same."""
-        rows = _fy.rows(); e = esc
-        words = _client_words.Words(_i18n.current())      # a Korean page gives the item's own words inside a row's line in the Korean stored for them (English: the line as stored)
-        def row(r):
-            gid = str(r.get("gid") or "")
-            who = (f'<a class="fy-id" href="{e(id_href(gid))}" target="_blank" rel="noopener">{e(shown(gid))}</a>' if gid else f'<span class="fy-id dim">{e(str(r.get("kind") or "").replace("_", " "))}</span>')
-            urgent = f' <span class="badge due">{_t("foryou.urgent")}</span>' if r.get("urgent") else ""
-            return (f'<li class="fy-row{" urgent" if r.get("urgent") else ""}" id="fy-{int(r["id"])}"><span class="fy-main">{who}'
-                    f'<span class="fy-what">{e(str(words.within(gid, str(r.get("what") or ""))))}{urgent}</span></span>'
-                    f'<span class="fy-when" title="{e(str(r.get("kind") or ""))}">{e(self.when(float(r.get("ts") or 0)))}</span>'
-                    f'<form class="fy-seen" method="post" action="{under("/for-you/seen")}"><input type="hidden" name="id" value="{int(r["id"])}">'
-                    f'<button type="submit" class="b" title="{esc(_t("foryou.seen_tip"))}">{_t("foryou.seen_btn")}</button></form></li>')
-        allb = (f'<form class="fy-seen fy-all" method="post" action="{under("/for-you/seen")}"><input type="hidden" name="id" value="all">'
-                f'<button type="submit" class="b">{_t("foryou.all_seen")}</button></form>') if len(rows) > 1 else ""
-        body = (f'<ul class="fy-list">{"".join(row(r) for r in rows)}</ul>{allb}' if rows else f'<p class="empty fy-empty">{_t("foryou.empty")}</p>')
-        return _top_fold("for-you", f'<h2>{_t("watch.for_you")} <span class="count">{len(rows)}</span></h2>', body)
     def sent_html(self, answer, taken_by="") -> str:
         """The short notice after a POST (?sent=<code>): sent, or why nothing was. After Done or a note on the step `taken_by` is who moves the item now."""
         k = str((answer or {}).get("sent") or "")

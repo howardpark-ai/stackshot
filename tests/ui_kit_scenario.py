@@ -1207,7 +1207,7 @@ check("answer box: the item page's box and a home row's are one composer (one ro
       and AJ in ip13 and AJ in home and ".rsz" not in css and "row-resize" not in css, ip13[ip13.find('class="abox"'):][:400])
 check("answer box: one row at the bottom edge: the box is a flex row aligned to the bottom, the textarea takes the middle (flex 1, 22 px lines with 4 px above and below, one line at rest), the module's host is flattened into the row, the paperclip first and Send last",
       "display:flex;align-items:flex-end;gap:8px" in AC and "flex:1;min-width:0;width:auto;min-height:0;margin:0;padding:4px 0;line-height:22px" in AC and "field-sizing:content" in AC and "resize:none" in AC
-      and "{display:contents}" in AC and ".abox .attach-btn{order:-1}" in AC and ".abox .sendbtn{order:1;" in AC and "width:30px;height:30px" in AC and ".abox .sendbtn::after{content:\"\";position:absolute;inset:-7px}" in AC, AC)
+      and "{display:contents}" in AC and ".abox .attach-btn{order:-1}" in AC and ".abox .sendbtn{order:1;" in AC and "width:30px;height:30px" in AC and ".abox .sendbtn::after{content:\"\";position:absolute;inset:-8px}" in AC, AC)
 check("answer box: the text grows to a cap of 40% of the viewport's height (dvh, vh before it for an older browser) and then scrolls inside, on every pointer",
       "max-height:40vh;max-height:40dvh;overflow-y:auto" in AC and r2._ABOX_MAX_VH == 40 and "pointer:coarse" not in AC and "innerWidth" not in AJ, AC)
 check("answer box: the script is the fit for a browser with no field-sizing, nothing more: no drag, no handle key, no kept height",

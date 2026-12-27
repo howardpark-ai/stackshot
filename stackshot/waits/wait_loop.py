@@ -30,6 +30,7 @@ import hashlib
 import re
 from typing import Any, Callable, NamedTuple
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import model_guards as _mg
 from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
@@ -69,9 +70,9 @@ _END = re.compile(r"[.;!?\n]")
 def _clauses(text: Any) -> list[str]:
     """The lines of a step's text that can be read as prose: a fenced block, a code span and a link target blanked, a line the server appends in parentheses left out (the way wait_end.py reads a step)."""
     out: list[str] = []
-    for raw in _mg._FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+    for raw in _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
         line = _mg.clean(raw)
-        if line and not line.startswith("(") and not _mg._MARK_RX.sub("", line).startswith("("):
+        if line and not line.startswith("(") and not _forms.MARK_RX.sub("", line).startswith("("):
             out.append(_mg._plain(line))
     return out
 

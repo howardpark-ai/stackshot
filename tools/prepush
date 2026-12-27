@@ -8,7 +8,8 @@
 Every check is an existing tool or suite run as a command; none of their logic is here. Quick checks: the branch name, commit
 messages and PR text (tools/clean_text.py); retired wording (tools/retired_terms.py); tool code changed without the tool-text
 snapshot or the PR body's line (tools/tool_text.py touched); a generated file edited by hand (tools/single_writer.py, CI's
-single-writer job); the suite pick (tests/suitemap.py select). The output ends with what
+single-writer job); no new ruff finding (tools/lint_ratchet.py through `uv run`, as CI's step "no new lint finding" runs it, with the
+ruff version uv.lock pins: without `uv` on PATH it fails and says where to get it); the suite pick (tests/suitemap.py select). The output ends with what
 ran and what is left to you. A --title with no Conventional prefix also prints one `warn title:` line (tools/title_check.py); it is
 advice, not a check, and does not change the exit code. Exit 0: every check that ran passed. Exit 1: one failed or could not run. Exit 2: wrong usage.
 
@@ -77,6 +78,20 @@ class Report:
             return
         rc, out, err = call([sys.executable, ROOT / path, *args])
         self.result(name, rc == 0, out + err if rc is not None else f"could not run: {err}")
+
+
+def lint_ratchet(report, ref):
+    """CI's step "no new lint finding", by its own command: `uv run` brings the ruff version uv.lock pins. CI passes HEAD^1, the main
+    tip its merge commit sits on; here `ref` is what the branch is compared with, and the tool takes the merge base of it and HEAD."""
+    name = "lint ratchet"
+    if not (ROOT / "tools/lint_ratchet.py").is_file():
+        report.result(name, False, "could not run: tools/lint_ratchet.py is not in this checkout")
+    elif not shutil.which("uv"):
+        report.result(name, False, "could not run: uv is not on PATH, and it is what brings the ruff version uv.lock pins; "
+                      "install it (https://docs.astral.sh/uv/getting-started/installation/) and rerun")
+    else:
+        rc, out, err = call(["uv", "run", "--locked", "--only-group", "tests", "python", "tools/lint_ratchet.py", "check", "--base", ref])
+        report.result(name, rc == 0, out if rc == 0 else out + err if rc is not None else f"could not run: {err}")
 
 
 def advise_title(title):
@@ -208,6 +223,7 @@ def main(argv=None):
     report.script("tool text", "tools/tool_text.py", "touched", "--base", base, "--head", "HEAD", "--repo", ROOT,
                 *(["--body-file", body] if body else []))
     report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT)
+    lint_ratchet(report, base)
     if a.title is not None:
         advise_title(a.title)
     picked = pick_suites(report, base)

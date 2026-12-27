@@ -844,9 +844,9 @@ a pointer page nobody stubbed is skipped by copy, verify and stub.
     class RR:
         returncode = 1; stdout = ""; stderr = "echo of thin-secret-value-0123456789 in an error"
     def fake_run2(cmd, **kw): seen["env"] = kw["env"]; seen["cmd"] = cmd; return RR()
-    mp.gb = REAL_GB; mp.subprocess.run = fake_run2
+    mp.gb = REAL_GB; subprocess.run = fake_run2
     try: rc, out = mp.gb(mp.Side("source", "/h/src", ""), ["list"])
-    finally: mp.subprocess.run = real; mp.gb = fake_gb
+    finally: subprocess.run = real; mp.gb = fake_gb
     check("thin source: the client secret from the secret_file reaches the CLI's environment with the brain's home, and is blanked from the output", seen["env"].get(mp._brains.SECRET_ENV) == "thin-secret-value-0123456789" and seen["env"].get("GBRAIN_HOME") == "/h/src" and "thin-secret-value" not in out and "[redacted]" in out, out)
     mp._rp.ENV[mp._brains.SECRET_ENV] = "parent-secret-value-xyz"
     try: pe = mp.side_env(mp.Side("target", "/h/dst", ""))[0]
@@ -883,9 +883,9 @@ a pointer page nobody stubbed is skipped by copy, verify and stub.
         returncode = 0; stdout = "connected to postgres://u:secretvalue123@h/db"; stderr = ""
     seen = {}
     def fake_run(cmd, **kw): seen["env"] = kw["env"]; return R()
-    mp.gb = REAL_GB; mp.subprocess.run = fake_run
+    mp.gb = REAL_GB; subprocess.run = fake_run
     try: rc, out = mp.gb(mp.Side("t", "/h/x", str(envf)), ["x"])
-    finally: mp.subprocess.run = real; mp.gb = fake_gb
+    finally: subprocess.run = real; mp.gb = fake_gb
     check("env file: the CLI gets GBRAIN_HOME and the settings; the output has the values blanked", seen["env"].get("GBRAIN_HOME") == "/h/x" and seen["env"].get("OTHER") == "plainvalue9" and "secretvalue123" not in out and "***" in out, (seen.get("env", {}).get("GBRAIN_HOME"), out))
 
     # ---- the brain's own normalization is no difference (trailing newlines, its frontmatter stamps); a pointer page nobody stubbed is skipped

@@ -6,7 +6,8 @@ File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary fi
 
     {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>"}}}
 
-`member` is on a key issued for a member's agent (vm/keys.py): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions. An issue that names no member keeps it; only `revoke` drops it.
+`member` marks the key as that member's own agent (vm/keys.py, or `tools/agent_keys.py issue AGENT --member`): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions, and at the front door
+it also reaches the personal brain of its board whose one member that is, while the agent is still theirs (agent_keys `sign_in`). An issue that names no member keeps it; only `revoke` drops it.
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
@@ -216,7 +217,8 @@ def _stopped(entry: dict[str, Any]) -> bool:
 
 
 def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. Raises StoreError."""
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `member` marks the key as that
+    member's own agent (None: the mark the earlier key had is kept); whether the board's personal brain is that member's is checked by the front door at each call. Raises StoreError."""
     name = _check_name(agent)
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}

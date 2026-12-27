@@ -72,7 +72,7 @@ from stackshot.github import ghsync as _gh
 
 _env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False

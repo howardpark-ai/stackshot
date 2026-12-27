@@ -244,6 +244,45 @@ upd(g2c, description="- Goal: Done when it is done\n- A write of a session", sen
 check("2 …and without the flag the same write charges the page", "owed_mark" in names() or "writer_charge" in names() or "pilot_relay" in names(), names())
 RET.pop("pilot_charge")
 
+def marked():
+    """The script and re-bullet flags that are on."""
+    return [n for n in ("question", "terminal_row", "reformat") if getattr(writes, n)()]
+for manager, want in (("script_write", ["question", "terminal_row"]), ("question_write", ["question"]), ("row_write", ["terminal_row"]), ("reformat_write", ["reformat"])):
+    seen = []
+    try:
+        with getattr(writes, manager)():
+            seen.append(marked())
+            with getattr(writes, manager)(): pass
+            seen.append(marked())      # a write inside a write leaves the outer one's flags on
+            raise ToolError("Refused: x")
+    except ToolError: pass
+    check(f"2 {manager} turns on its flags alone, keeps them through a nested block and puts them back on a refusal", seen == [want, want] and marked() == [], (seen, marked()))
+
+# ---------------------------------------------------------------- 2b. the notes about a saved write
+# Which notes a saved write's reply carries and in what order. Each name is patched where either layout reads it (update's own name and the module that defines it).
+from stackshot.service import anchor_offers as offers_mod, cue_note as cue_mod
+from stackshot.model import field_gates as fg_mod
+def both(mod, name, fn):
+    return [(m, name, getattr(m, name), setattr(m, name, fn)) for m in (update, mod) if hasattr(m, name)]
+kept = both(update_waits_mod, "_stale_wait_notes", lambda *a: "<stale>") + both(update_notes_mod, "_dropped_lines_note", lambda *a: "<dropped>") + both(update_notes_mod, "_goal_moved_note", lambda *a: "<goal>")
+for mod, name, mark in ((cue_mod, "note", "<cue>"), (offers_mod, "item_line", "<offer>"), (fg_mod, "subject_form_note", "<title>"), (fg_mod, "language_note", "<language>")):
+    kept.append((mod, name, getattr(mod, name), setattr(mod, name, lambda *a, _m=mark, **k: _m)))
+RET.update(machine_note="<machine>", pr_anchor_note="<pr>")
+g12 = put(160)
+def marks_of(session):
+    FLAGS.update(session_next=session)
+    try: return re.findall(r"<(?!item>)\w+>", upd(g12, description=f"- Goal: Done when it is done\n- Written {session}", sender=OWNER))
+    finally: FLAGS.update(session_next=False)
+try:
+    seen12 = marks_of(True)
+    check("2b a session's description write is told every note about what it saved, in this order", seen12 == ["<stale>", "<cue>", "<dropped>", "<goal>", "<title>", "<language>", "<machine>", "<pr>", "<offer>"], seen12)
+    check("2b …and the pull-request anchor is looked for before the machine note and the offer", [n for n in names() if n in ("pr_anchor_note", "machine_note")] == ["pr_anchor_note", "machine_note"], names())
+    seen12 = marks_of(False)
+    check("2b a write that is no session's gets no goal, title or language note", seen12 == ["<stale>", "<cue>", "<dropped>", "<machine>", "<pr>", "<offer>"], seen12)
+finally:
+    for mod, name, was, _ in kept: setattr(mod, name, was)
+    RET.pop("machine_note"); RET.pop("pr_anchor_note")
+
 # ---------------------------------------------------------------- 3. context
 g3 = put(6)
 upd(g3, description="- Goal: Done when it is done\n- Plain", sender=OWNER)
@@ -387,7 +426,7 @@ check("9 a write is bookkeeping when every argument it passes files the item", {
 update.install(make_hooks(handoffs_in=lambda text, roster: [l.split(":", 1)[0] for l in text.splitlines() if ":" in l], session_roster=lambda: []))
 check("9 a line of next that starts with the session's name is a hand-off line, any other is not", update_notes_mod._next_names_session(f"{MOVER}: begin", MOVER) and not update_notes_mod._next_names_session(f"{MOVER}: begin", "other") and not update_notes_mod._next_names_session("", MOVER), None)
 update.install(make_hooks())
-check("9 an item waiting on nothing has no wait notes", update._stale_wait_notes({"metadata": {}}, {"metadata": {}}) == "", update._stale_wait_notes({"metadata": {}}, {"metadata": {}}))
+check("9 an item waiting on nothing has no wait notes", update_waits_mod._stale_wait_notes({"metadata": {}}, {"metadata": {}}) == "", update_waits_mod._stale_wait_notes({"metadata": {}}, {"metadata": {}}))
 
 # ---------------------------------------------------------------- 10. the table the server builds
 update.install(None)
@@ -550,9 +589,9 @@ src = pathlib.Path(STACK, "stackshot/service/update.py").read_text(encoding="utf
 tree = ast.parse(src)
 check("11 the hooks are installed through update.py, and their holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks"))
       and update._hooks_ is update_hooks_mod._hooks_ and "_hooks_" not in vars(update), None)
-WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_stale_wait_notes", "_STALE_WAIT_NOTE_MAX",
+WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_STALE_WAIT_NOTE_MAX",
                "_doing_wait_note", "_wait_tells", "_fix_loose_reason", "_reads_time_wait", "_basis_frame", "_basis_end_day")
-NOTES_MOVED = ("RETIRED_NOTE", "_retired_note", "_dropped_line_shown", "_dropped_lines_note", "_DROPPED_NOTE_MAX", "_DROPPED_NOTE_LINE_MAX", "_DROPPED_NOTE_LINK_MAX", "_goal_moved_note", "_answered_since_note", "_draft_note",
+NOTES_MOVED = ("RETIRED_NOTE", "_retired_note", "_dropped_line_shown", "_DROPPED_NOTE_MAX", "_DROPPED_NOTE_LINE_MAX", "_DROPPED_NOTE_LINK_MAX", "_answered_since_note", "_draft_note",
                "_handover_by_hand", "_contact_after_move", "_next_names_session", "_mark_next_stale", "_server_step_reworded", "_left_out", "_with_lines", "_handoff_to")
 _read = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
 for _mod, _mod_names in ((update_waits_mod, WAITS_MOVED), (update_notes_mod, NOTES_MOVED)):

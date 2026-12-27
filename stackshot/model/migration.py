@@ -35,6 +35,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope
+from stackshot.model import line_forms as _forms
 from stackshot.model import cold_call as _cold
 from stackshot.core import config as _cfg
 from stackshot.router import routing as _routing
@@ -287,16 +288,16 @@ def next_lines(text: Any) -> list[tuple[int, str, str]]:
     """[(line index in text.splitlines(), the raw line, the name before its colon or "")] for the top-level lines of next, as model_guards.next_openers reads them (a fenced block, a
     server note in parentheses, an indented continuation and a blank line are no lines of the item's own next)."""
     raw_all = str(text or "")
-    masked = _mg._FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw_all).splitlines()
+    masked = _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw_all).splitlines()
     out: list[tuple[int, str, str]] = []
     for i, raw in enumerate(raw_all.splitlines()):
         mk = masked[i] if i < len(masked) else raw
         if not mk.strip() or mk[:1] in (" ", "\t"):
             continue
-        c = _mg._MARK_RX.sub("", mk.strip().replace("**", ""))
+        c = _forms.MARK_RX.sub("", mk.strip().replace("**", ""))
         if not c or c.startswith("("):
             continue
-        m = _mg._NAME_RX.match(c)
+        m = _forms.NAME_RX.match(c)
         out.append((i, raw, m.group("name") if m else ""))
     return out
 
@@ -320,12 +321,12 @@ def name_next(text: Any, mover_label: str, roster: set[str]) -> tuple[str, list[
     for i, raw, name in next_lines(text):
         if name and (known(name) or not roster):
             continue
-        marker = _mg._MARK_RX.match(raw).group(0)
+        marker = _forms.MARK_RX.match(raw).group(0)
         body = raw[len(marker):]
         plain = body.replace("**", "")
         lead = _owner_lead()
         m = lead.match(plain) if lead else None
-        if m and not _mg._NAME_RX.match(plain):
+        if m and not _forms.NAME_RX.match(plain):
             new = f"{marker}{_members.first().name}: {m.group('rest')}"
         else:
             if not known(mover_label) and roster:

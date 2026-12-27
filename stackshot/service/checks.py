@@ -28,6 +28,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
 from stackshot.core import lanes as _lanes
 from stackshot.core import members as _members
+from stackshot.core import proc as _proc
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
@@ -209,7 +210,7 @@ def check_shown(check: str) -> str:
 
 def unit_run(argv: list[str]) -> str:
     """Run `argv` (systemctl's), its stdout: no shell. Replaced by a test with a stub that records the argv."""
-    r = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+    r = _proc.run(argv, text=True, timeout=20)
     return r.stdout
 
 

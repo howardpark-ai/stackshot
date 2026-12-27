@@ -11,8 +11,11 @@ The boards' agents have the same names on every board (and on the box), so anyth
 and then asks every path that reads or runs something on the box, and the reads of an `ssh` entry of [released.repos] (the instance config's, which den and barn inherit). Pass: barn makes no ssh call and gets nothing of the box
 or of that checkout; the three others call both as before and get their answers.
 
+Message delivery does not go through the box: it uses the server's own registry of panes (a live one here, with a real socket) and the sign-in of the CLI and its token on the server (a fake `claude`, a fake lookup).
+Pass: from barn no line reaches that pane, no `claude` is started and the token is sent nowhere; the three others deliver as before.
+
     tests/run-suite member_agents_box        -> exit 0 / 1"""
-import json, os, pathlib, re, statistics, subprocess, sys, threading, time
+import io, json, os, pathlib, re, socket, statistics, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -25,6 +28,8 @@ BOARDS = {"main": "ada", "den": "ada", "barn": "pia", "solo": "ada"}      # boar
 MEMBERS = {"ada": ["main", "den"], "pia": ["den", "barn"]}
 ROUNDS = 5
 LOCAL, REPO, DEPLOY = "acme/local", "acme/widgets", "deploy.example.invalid"      # a [released.repos] repository whose live checkout is on another machine
+PANE, NOBODY = "heron-ops", "wren-docs"      # a pane in the server's own registry that no board's fleet view lists, and a name nothing lists at all
+CSE = "cse_" + "0b" * 12
 
 fails = []
 
@@ -98,6 +103,63 @@ def make_box(home):
     for args in (["init", "-q", "-b", "main", str(home / "widgets")], [*git[1:], "commit", "-q", "--allow-empty", "-m", "base"], [*git[1:], "checkout", "-q", "-b", "topic"],
                  [*git[1:], "commit", "-q", "--allow-empty", "-m", "work"], [*git[1:], "checkout", "-q", "main"], [*git[1:], "merge", "-q", "--no-ff", "topic", "-m", "Merge pull request #7 from acme/topic"]):
         subprocess.run(["git", *args], check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+
+
+def make_server(home, short):
+    """What the server's own box holds of the owner's: a live pane in the CLI's registry (its socket is listened on here), the CLI and its sign-in token. → (lines the pane got, the CLI's call log)."""
+    got, path, calls = [], str(short / "pane.sock"), short / "claude.log"
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(path); sock.listen(8)
+
+    def serve():
+        while True:
+            conn, _ = sock.accept()
+            with conn, conn.makefile("r", encoding="utf-8") as f:
+                got.append(f.read())
+
+    threading.Thread(target=serve, daemon=True).start()
+    for rel, text in {".claude/sessions/2.json": json.dumps({"pid": os.getpid(), "name": PANE, "sessionId": "00000000-0000-4000-8000-000000000002", "messagingSocketPath": path}),
+                      ".claude/.credentials.json": json.dumps({"claudeAiOauth": {"accessToken": "fixture-token"}}),
+                      ".local/bin/claude": f'#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> {calls}\necho >> {calls}\necho "Sent to cloud session"\n'}.items():
+        p = home / rel
+        p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+    (home / ".local/bin/claude").chmod(0o755)
+    return got, calls
+
+
+def message_probes():
+    """Each way a line of this board could leave through the server's own registry or sign-in, asked as the server asks it (push.py as a program of its own)."""
+    import urllib.request
+    from stackshot import paths as _paths
+    from stackshot.core import cloud
+    from stackshot.fleet import push
+    from stackshot.service import messaging
+
+    def run(*args, src="msg"):
+        p = subprocess.run([sys.executable, _paths.program("fleet", "push"), *args], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "ANCHOR_PUSH_SOURCE": src, "ANCHOR_PUSH_MODE": "local", "PUSH_INBOX_WAIT": "0"})
+        return [p.returncode, p.stdout.strip()]
+
+    def flush(name):
+        push.Q = str(pathlib.Path(push.A) / "queue-msg")
+        push.enqueue(name, "a queued line", "pia")
+        return run("--flush", name)[0]
+
+    out = {"pane": run("--from", "pia", PANE, "a line for the pane"), "hub pane": run("--from", "anchor-hub", PANE, "a notice", src="hub")[0],
+           "nobody": run("--from", "pia", NOBODY, "a line for no one"), "cloud": run("--from", "pia", CSE, "a line for a cloud session"),
+           "flush pane": flush(PANE), "flush cloud": flush(CSE), "list": PANE in run("--list")[1], "reply to cloud": messaging._reachable(CSE, {})}
+    asked = []
+
+    def fake(req, timeout=0):
+        asked.append(req.full_url)
+        return io.BytesIO(json.dumps({"response_shape": {"title": "owner title"}}).encode())
+
+    keep, urllib.request.urlopen = urllib.request.urlopen, fake
+    try:
+        out["cloud title"] = [cloud.info(CSE)["title"], len(asked)]
+    finally:
+        urllib.request.urlopen = keep
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ one board, in a process of its own
@@ -213,6 +275,8 @@ def board(name, d, log):
         settle()
         out["probes"][label] = {"got": got, "calls": logged() - before}
 
+    out["message"] = message_probes()
+
     if name == "barn":
         from stackshot.core import members
         keep = _cfg.CFG["agents_box"]
@@ -243,17 +307,21 @@ link = pathlib.Path(os.path.expanduser("~/.config/stackshot/stackshot.toml"))
 link.parent.mkdir(parents=True, exist_ok=True)
 ssh = _fake_ssh.FakeSsh(root / "box")
 make_box(ssh.home)
-results, calls = {}, {}
+received, cli_log = make_server(pathlib.Path.home(), pathlib.Path(_scratch.mkdtemp(prefix="mbs-", short=True)))
+results, calls, lines, started = {}, {}, {}, {}
 try:
     link.symlink_to(root / "main/stackshot.toml")
     with ssh:
         for n in BOARDS:
             ssh.clear()
+            received.clear(); cli_log.unlink(missing_ok=True)
             p = subprocess.run([sys.executable, os.path.abspath(__file__), "--board", n, str(root / n), str(ssh.log)], capture_output=True, text=True, timeout=600)
             line = next((ln for ln in reversed(p.stdout.splitlines()) if ln.startswith("RESULT ")), "")
             if not line:
                 raise SystemExit(f"board {n} did not finish (exit {p.returncode}): {(p.stdout + p.stderr)[-3000:]}")
             results[n], calls[n] = json.loads(line[7:]), ssh.calls()
+            time.sleep(0.5)      # the listener's thread has read what the last send wrote
+            lines[n], started[n] = list(received), cli_log.read_text().splitlines() if cli_log.exists() else []
 finally:
     link.unlink(missing_ok=True)
 
@@ -293,6 +361,21 @@ for n, r in results.items():
 check("a member board with no agents' box set is as before", barn["no_box"] == [False, ["sala"]], barn["no_box"])
 check("the owner joining the board opens the box to it", barn["joined"] is False, barn["joined"])
 check("an unreadable members file keeps it closed", barn["unreadable"] is True, barn["unreadable"])
+
+m = barn["message"]
+check("a member board's lines reach no pane of the server", not lines["barn"], lines["barn"])
+check("a member board starts no claude of the server", not started["barn"], started["barn"])
+check("member board, pane line: not delivered", m["pane"][0] == 4 and m["pane"][1].startswith("not delivered"), m["pane"])
+check("member board, unlisted name: not queued for the server's panes", m["nobody"][0] == 4 and m["nobody"][1].startswith("not delivered"), m["nobody"])
+check("member board, cloud line: not delivered", m["cloud"][0] == 4 and m["cloud"][1].startswith("not delivered"), m["cloud"])
+check("member board, queued lines: not flushed", (m["flush pane"], m["flush cloud"]) == (3, 4), m)
+check("member board: no pane listed, no reply to a cloud sender", not m["list"] and not m["reply to cloud"], m)
+check("member board: no lookup with the server's token", m["cloud title"] == ["", 0], m["cloud title"])
+for n in ("main", "den", "solo"):
+    m = results[n]["message"]
+    check(f"{n}: the server's pane gets its lines", len(lines[n]) == 3 and m["pane"][0] == 0 and m["hub pane"] == 0 and m["flush pane"] == 0, (lines[n], m))
+    check(f"{n}: cloud lines go out", len(started[n]) == 2 and m["cloud"][0] == 0 and m["flush cloud"] == 0, (started[n], m))
+    check(f"{n}: the rest is as before", m["nobody"][1].startswith("queued") and m["list"] and m["reply to cloud"] and m["cloud title"] == ["owner title", 1], m)
 
 print(f"{len(fails)} failures" if fails else "PASS", flush=True)
 sys.exit(1 if fails else 0)

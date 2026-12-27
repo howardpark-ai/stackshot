@@ -105,7 +105,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def get(path):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, cookie)
         return c.get(path, follow_redirects=False)
-    mode = _signin._auth_mode; _signin._auth_mode = lambda: "oauth"
+    restore_mode = _env.sign_in("oauth")
     home = ms(lambda: get("/"), N_HOME)      # first, so the first run is the page built from the store as the server finds it
     shown = rng.sample(decisions, N_PANEL)
     if ui_brief is None:
@@ -118,7 +118,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     b = ui_render.Board(str(STORE))
     draw = sorted(ms(lambda g=g: ui_brief.article(b, g, None), 1)[0] for g in shown)
     files = opened(lambda: ui_brief.article(b, shown[0], None))
-    _signin._auth_mode = mode
+    restore_mode()
 p95 = panel[min(len(panel) - 1, int(len(panel) * 0.95))]
 print(f"items {N_ITEMS}, decisions {len(decisions)}, with a brief {N_BRIEF}; panels drawn {N_PANEL}, of them with a brief block {with_brief}")
 print(f"panel route (GET /items/<key>/brief): median {statistics.median(panel):.1f} ms, p95 {p95:.1f} ms")

@@ -23,6 +23,7 @@ from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.waits import handoff as _ho
+from stackshot.model import line_forms as _forms
 from stackshot.model import actor_names as _actors
 from stackshot.model import consent_step as _consent_step
 from stackshot.model import member_gates as _mgates
@@ -103,7 +104,7 @@ def first_next(text: Any, known: tuple = (), fleet: "Callable[[], frozenset[str]
         return "", _mg._line_content(line)
     if name and is_mover_name(name, known, fleet):
         return name, _mg._line_content(line)
-    return "", _mg._MARK_RX.sub("", line.strip().replace("**", "")).strip()
+    return "", _forms.MARK_RX.sub("", line.strip().replace("**", "")).strip()
 
 
 def watched_by(kind: str) -> str:

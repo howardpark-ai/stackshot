@@ -14,9 +14,9 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.fleet.sessions_registry import _role_name
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
-from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
@@ -149,4 +149,4 @@ def _owner_want(meta: dict[str, Any]) -> str:
     step, ask = _states.clean(meta.get("step")), _states.clean(meta.get("ask"))
     if meta.get("state") == "your-step" and step:
         return step
-    return _hs.decide_of(ask) or step or _OWNER_STEP_NONE
+    return _forms.decide_of(ask) or step or _OWNER_STEP_NONE

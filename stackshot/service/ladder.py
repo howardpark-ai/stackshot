@@ -42,16 +42,12 @@ from stackshot.waits import stall as _stall
 
 def ladder_on() -> bool:
     """`[ladder] enabled` (default false): the hand-off ladder and the stall ladder are one. True only for a TOML true. Read at use, so a reload turns it on or off."""
-    return _cfg.get("ladder", "enabled", default=False) is True
+    return _cfg.LADDER_ENABLED.value()
 
 
 def ladder_look() -> float:
     """`[ladder] look_minutes` (30): how long after the ask the mover's pane is looked at."""
-    try:
-        v = float(_cfg.get("ladder", "look_minutes", default=_ladder.LOOK))
-        return v if v > 0 else _ladder.LOOK
-    except (TypeError, ValueError):
-        return _ladder.LOOK
+    return _cfg.LADDER_LOOK_MINUTES.value()
 
 
 def ladder_enter_quiet(gid: str, who: str, now: float, detail: str = "") -> bool:

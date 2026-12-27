@@ -14,7 +14,6 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -23,6 +22,7 @@ from typing import Any
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import interp as _interp
+from stackshot.core import proc as _proc
 from stackshot.core import runner_files as _files
 from stackshot.core.instance import NAME
 from stackshot.fleet import clients as _clients
@@ -85,8 +85,8 @@ def inbox_flag_send(to: str, text: str) -> "threading.Thread":
     """One flag line to a session through push.py in the background (as the wake pass sends); a failure is a stderr line. → the thread (a test joins it)."""
     def run() -> None:
         try:
-            r = subprocess.run([*_interp.resilient(_telling.PUSH), "--from", NAME, to, text], capture_output=True, text=True, timeout=110,
-                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+            r = _proc.run([*_interp.resilient(_telling.PUSH), "--from", NAME, to, text], text=True, timeout=110,
+                          env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
             out = (r.stdout.strip().splitlines() or [""])[-1]
             if not out.startswith(("delivered", "queued", "inbox")):
                 print(f"inbox: flag to {to} not delivered: {out or 'no result'}{(' — ' + r.stderr.strip().splitlines()[-1]) if r.stderr.strip() else ''}", file=sys.stderr, flush=True)

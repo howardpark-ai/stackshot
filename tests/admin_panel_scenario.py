@@ -60,7 +60,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for (the environment's "off" is for the server's own OAuth, which this suite never starts)
+_env.sign_in("google")      # the sign-in is asked for (the environment's "off" is for the server's own OAuth, which this suite never starts)
 cued = []
 _audit_mod.cue = lambda reason: (cued.append(reason), (202, "audit cued"))[1]
 with _writes.ITEM_LOCK:
@@ -230,7 +230,7 @@ if True:
         COOKIE[zed] = _signin._ui_sign(json.dumps({"email": zed, "exp": time.time() + 3600}))
         for how in ("left to the edge", "off"):
             _cfg.CFG["auth"]["ui_open"] = how != "off"
-            _signin._auth_mode = lambda: "off" if how == "off" else "google"
+            _env.sign_in("off" if how == "off" else "google")
             r = req("GET", "/audit/status", zed)
             check(f"sign-in {how}, one member: a signed-in non-member is refused the admin's routes", r.status_code == 403 and r.text == _admin.REFUSED, (r.status_code, r.text[:80]))
             before = list(cued)
@@ -241,7 +241,7 @@ if True:
             for who, label in ((None, "nobody signed in"), (ADA, "the signed-in sole member")):
                 r = req("GET", "/audit/status", who)
                 check(f"sign-in {how}, one member: {label} is let in", r.status_code == 200, r.status_code)
-        _signin._auth_mode = lambda: "google"
+        _env.sign_in("google")
         _cfg.CFG["auth"]["ui_open"] = False
         r = req("GET", "/audit/status", ADA)
         check("sign-in on, one member with no admin written: the member who signs in is let in", r.status_code == 200, r.status_code)
@@ -296,7 +296,7 @@ finally:
         t.pop("agents", None)
 both = _cfg.CFG["members"]
 try:
-    _signin._auth_mode = lambda: "off"
+    _env.sign_in("off")
     got = brief()
     check("brief: auth off on a board of several is nobody the board can name, as on the web", filtered(got), got[:600])
     _cfg.CFG["members"] = both[:1]
@@ -304,7 +304,7 @@ try:
     check("brief: auth off on a one-member board reads the head whole", whole(got), got[:600])
 finally:
     _cfg.CFG["members"] = both
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
 addresses = [t["emails"] for t in both]
 try:
     for t in both:

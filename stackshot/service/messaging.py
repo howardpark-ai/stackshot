@@ -233,9 +233,11 @@ _CSE_ID = re.compile(r"cse_[0-9A-Za-z]{20,}")
 
 
 def _reachable(who: str, idx: dict[str, Any]) -> bool:
-    """Could a message addressed to this sender be delivered: a real cse_ id, or a pane the fleet view holds by id or by
+    """Could a message addressed to this sender be delivered: a real cse_ id (not on a board the agents' box is withheld from, where no sign-in reaches it), or a pane the fleet view holds by id or by
     name and still expects (running, or gone for less than the grace; a retired session's identity record is not a pane)."""
-    return bool(_CSE_ID.fullmatch(who) or (who in idx and _lv.present(idx[who]))
+    if _CSE_ID.fullmatch(who):
+        return not _ab.withheld()
+    return bool((who in idx and _lv.present(idx[who]))
                 or any(r.get("name") == who and _lv.present(r) for r in idx.values()))
 
 
@@ -984,7 +986,7 @@ def _file_cross(cross: dict[str, Any]) -> None:
 
 
 def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bool, question: bool, reply_to: str) -> tuple["dict[str, Any] | None", str, str]:
-    """A hand-off (no fyi, question, reply, done or no-action note, report, and no open item of this board named) from another board's agent: to this board's front desk it is to be filed as an item (`_file_cross`; nothing is filed here) ->
+    """A hand-off (no fyi, question, reply, done or no-action note, report, and no open item of this board named) from another board's agent: to this board's front desk (or the front agent whose back session is that desk) it is to be filed as an item (`_file_cross`; nothing is filed here) ->
     (what to file, "", the front agent whose turn it starts, "" when none, when its back session takes it or when the request is already recorded); to any other agent or page of this board it raises Refused, or before `request_item.REFUSED_FROM` returns only a reply line that warns of it. (None, "", "") for every
     other message. A check that cannot be made lets the message through, with one log line."""
     none = (None, "", "")
@@ -1004,14 +1006,17 @@ def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bo
         refused = bool(desk) and _request_item_svc.refusing()
         if desk:
             _request_item_svc.note_skipped(sender, board, target, desk, refused)
-        elif page or target != _request_item_svc.front_desk():
-            return none
+        else:
+            door = _request_item_svc.front_desk()
+            if page or not door or not _anc.same_session(_anc.past_door(target), _anc.past_door(door)):
+                return none
+            target = door      # a request to the front agent behind a back session is that session's: filed for it, and the door (_gate_front) moves the message there
     except Exception as e:  # noqa: BLE001  — a check that cannot be made never costs a message
         print(f"request item: another board's request not checked, sent as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return none
     if desk:
         here = _agent_keys.load_world().board
-        why = f"this hands work to {target} on the {here} board from the {board} board, and another board's request goes through this board's front agent"
+        why = f"this hands work to {target} on the {here} board from the {board} board, and another board's request goes to one agent of this board, {desk}"
         how = (f"Send it to {desk} (message(to={desk!r}, board={here!r}, …)), which files the item there. A note that asks nothing takes fyi=true, and an answer takes reply_to, "
                "the id of the message it answers.")
         if refused:

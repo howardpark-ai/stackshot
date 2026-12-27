@@ -9,7 +9,7 @@ close without his words on an item he does not watch makes no row (the old quiet
 on an item with no words), which goes when he answers on the board (his own answer makes no row); a reopen and a failed check
 make a row; a due date within 24 h makes one row per due date, urgent and posted once to Slack (stubbed) only while the item is his move (needs=decision), a row without the post for an item an agent moves, one parked on a date, one waiting on an outside party and one held, which a later pass raises to urgent and posts once when the item turns to him (never twice, never after he marked it seen), and a due date
 long past, an unwatched item makes none; a failed release message makes NO row but is still delivered as a message to the project; a
-for-you.json from before this (a release_failed row) loads without the stale row and the next write removes it; the board's For you section (newest first, link, time in the instance timezone, a seen form) is built but the board page hides it behind ui_render._SHOW_FOR_YOU (Sun Oct 25th 2026), an item
+for-you.json from before this (a release_failed row) loads without the stale row and the next write removes it; the board page draws no For you section (no heading, seen form or block fingerprint) while the list holds rows, an item
 page the Watch / Mute control; the watch and seen routes refuse a visitor who is not signed in, a wrong token and a foreign
 origin; seen clears a row, "all" clears every one; `client.py get for-you` returns the rows as JSON.
 
@@ -379,32 +379,16 @@ fy.seen("all")
 for k, (g, w, ts) in enumerate((("a50", "older row", now0 - 7200), ("a51", "newer row <b>&", now0 - 60))):
     fy.add(key=f"page:{k}", kind="closed", gid=g, item=g, project="projects/alpha", what=w, url=f"{BOARD}/items/{g[1:]}", urgent=(k == 1), ts=ts)
 B_ = ui_render.Board(str(T / "store"))
-html_ = B_.for_you_html()
-check("the board's For you section is always drawn, with a count", '<section id="for-you"' in html_ and "For you" in html_ and ">2<" in html_, html_[:300])
-check("…newest first: the newer row comes before the older", 0 < html_.index("newer row") < html_.index("older row"), html_)
-check("…each row has the item link, what happened (escaped), the time in the instance timezone and a seen form",
-      'class="fy-id" href="/items/a51"' in html_ and 'class="fy-seen"' in html_ and "newer row" in html_, html_[:600])
-check("…text from a row is escaped", "newer row &lt;b&gt;&amp;" in html_ and "<b>&" not in html_)
-local_when = dt.datetime.fromtimestamp(now0 - 60, ZONE).strftime("%H:%M")
-check("…the time shown is in the instance timezone", local_when in html_, (local_when, html_))
-check("…an urgent row is marked; each row has a seen form posting to /for-you/seen; a mark-all form when there are several",
-      "urgent" in html_ and html_.count('action="/for-you/seen"') >= 3 and 'value="all"' in html_, html_)
-fy.seen("all"); empty = B_.for_you_html()
-check("an empty list says so and keeps the section (the live page swaps blocks in place, so the block set must not change)", 'id="for-you"' in empty and "nothing new for you" in empty, empty)
-fy.add(key="page:hid", kind="closed", gid="a52", item="a52", project="projects/alpha", what="row behind the hidden section", url=f"{BOARD}/items/52", ts=now0)
+fy.seen("all")
+fy.add(key="page:hid", kind="closed", gid="a52", item="a52", project="projects/alpha", what="row the board page does not draw", url=f"{BOARD}/items/52", ts=now0)
 full = B_.html()
 _blocks = re.search(r'<meta name="stackshot-blocks" content="([^"]*)">', full).group(1)
-_body = full.split("<body", 1)[1]       # the style sheet in the head keeps its unused For you rules; the body is what is shown
-check("the full board page does not show the For you section while _SHOW_FOR_YOU in ui/render.py is off: no section, heading, seen form, seen script, jump link or block fingerprint",
-      ui_render._SHOW_FOR_YOU is False and 'id="for-you"' not in _body and "For you" not in _body and not re.search(r'class="[^"]*\bfy-', _body) and "for-you" not in _body
-      and ui_render._FORYOU_JS not in full and "for-you" not in [p.split("=")[0] for p in _blocks.split()], _blocks)
-check("…the row is still recorded (display only): the list holds it", any(r["what"] == "row behind the hidden section" for r in fy.rows()), fy.rows())
-ui_render._SHOW_FOR_YOU = True
-try: full_on = B_.html()
-finally: ui_render._SHOW_FOR_YOU = False
-check("…the one switch brings the section back after the status block and before Your move, with its seen script and its block fingerprint", 'id="for-you"' in full_on and full_on.index('id="status"') < full_on.index('id="for-you"') < full_on.index('id="your-move"') and ui_render._FORYOU_JS in full_on
-      and "for-you" in [p.split("=")[0] for p in re.search(r'<meta name="stackshot-blocks" content="([^"]*)">', full_on).group(1).split()])
-fy.seen(str(next(r["id"] for r in fy.rows() if r["what"] == "row behind the hidden section")))
+_body = full.split("<body", 1)[1]
+check("the full board page draws no For you section: no section, heading, seen form, seen script, jump link or block fingerprint",
+      'id="for-you"' not in _body and "For you" not in _body and not re.search(r'class="[^"]*\bfy-', full) and "for-you" not in _body
+      and not re.search(r"\bfy-", full) and "for-you" not in [p.split("=")[0] for p in _blocks.split()], _blocks)
+check("…the row is still recorded: the list holds it", any(r["what"] == "row the board page does not draw" for r in fy.rows()), fy.rows())
+fy.seen(str(next(r["id"] for r in fy.rows() if r["what"] == "row the board page does not draw")))
 
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 SAME = {"Origin": BOARD}
@@ -639,7 +623,7 @@ check("a file that is not text: moved aside too, no crash", rs == [] and len(sor
 fp.write_text("[1, 2]", encoding="utf-8"); rs = fy.rows()
 check("valid JSON of the wrong shape: moved aside too", rs == [] and len(sorted(fp.parent.glob("for-you.json.bad-*"))) == 4)
 fp.write_text("{", encoding="utf-8")
-check("the surfaces survive a corrupt file: the board section, the client read and a new row", "nothing new for you" in ui_render.Board(str(T / "store")).for_you_html() and client_reads_svc._client_get("for-you", {})[0] == 200
+check("the surfaces survive a corrupt file: the client read and a new row", client_reads_svc._client_get("for-you", {})[0] == 200
       and fy.add(key="c:3", kind="closed", what="still works") is not None)
 
 # ---- 12. a close with his words whose row could not be written still reaches the owner, the old way, and the reply says so
@@ -676,8 +660,8 @@ fp.write_text(json.dumps({"rows": [
 rs14 = fy.rows(); pl14 = fy.payload()
 check("an old file with a release_failed row: the row is not in rows() or the payload, the other row is",
       [r["id"] for r in rs14] == [40] and [r["id"] for r in pl14["rows"]] == [40] and pl14["rows"][0]["what"] == "closed by x: old row", (rs14, pl14))
-html14 = ui_render.Board(str(T / "store")).for_you_html()
-check("…the board's section draws the old row and not the stale one, and the client read serves it", "old row" in html14 and "PR #27" not in html14 and client_reads_svc._client_get("for-you", {})[0] == 200, html14)
+got14 = client_reads_svc._client_get("for-you", {})
+check("…the client read serves the old row and not the stale one", got14[0] == 200 and "old row" in got14[2] and "PR #27" not in got14[2], got14)
 check("…the keys are untouched by the drop", fy.has_key("release:abc:1") and fy.has_key("a1:closed:1"))
 r14 = fy.add(key="n:1", kind="closed", gid="a1", item="a1", project="p", what="new")
 on_disk = json.loads(fp.read_text())

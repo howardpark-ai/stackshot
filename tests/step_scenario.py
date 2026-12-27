@@ -81,6 +81,7 @@ telling.tell_woken = lambda *a, **k: None
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 get = lambda i: _wt_get.stackshot_get(f"a{i}")
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import step_commands as SC; from stackshot.model import states
 GUARDS = _cfg.CFG.setdefault("model", {})
 HOW = dict(mover="Oliver", then="team-back", needs=["team-back"], state="your-step", next="team-back: check it")
@@ -133,7 +134,7 @@ t, c = SC.split_spans("Run `ssh -t box-a 'a b'` then `Get-Date -Format o` and `l
 check("2 parts: commands leave the line for 'command 1 below' placeholders, a lone word stays inline", c == ["ssh -t box-a 'a b'", "Get-Date -Format o"] and t == "Run command 1 below then command 2 below and `lone` word", (t, c))
 check("2 parts: one command is 'the command below'; a span after a colon at the line's end is dropped; a line of commands only has no text",
       SC.split_spans("Run `git a b` now")[0] == "Run the command below now" and SC.split_spans("In PowerShell: `git a b`") == ("In PowerShell:", ["git a b"]) and SC.split_spans("`git a` and `git c`") == ("", ["git a", "git c"]), None)
-check("2 parts: structured() is true for a numbered line or a fence, not for prose with a number in it", SC.structured("1. a") and SC.structured("x\n2) b") and SC.structured("```\nx y\n```") and not SC.structured("Step 1. do it") and not SC.structured("run 3. times"), None)
+check("2 parts: structured() is true for a numbered line or a fence, not for prose with a number in it", _forms.structured("1. a") and _forms.structured("x\n2) b") and _forms.structured("```\nx y\n```") and not _forms.structured("Step 1. do it") and not _forms.structured("run 3. times"), None)
 check("2 parts: an unclosed fence runs to the end; an empty one is dropped", SC.parse("```\nssh -t box-a 'a'")[0].text == "ssh -t box-a 'a'" and SC.parse("```\n```\n1. x")[0].kind == "ol", None)
 
 SUBTXT = "Do these in order:\n1. open the console\n  - press `ssh -t box-a 'uptime'` in the shell\n  - read the output\n2. then say done"

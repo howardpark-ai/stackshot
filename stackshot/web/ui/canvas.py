@@ -58,8 +58,8 @@ def address(number: int, version: str | None = None) -> str:
 
 def link(number: int, version: str | None = None) -> str:
     """Where a canvas is opened from a page of the board: its view in the `/` shell (`/?board=<board>&canvas=<n>`, `&v=<id>`) on a server that offers the shell, else its own page `address`."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    return _mb.canvas_at(number, version) if _mb.enabled() else address(number, version)
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    return _mbl.canvas_at(number, version) if _mbl.enabled() else address(number, version)
 
 
 def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> str:
@@ -70,8 +70,8 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
     name = t("canvas.name", n=number)
     title = name + (f" · {rec['title']}" if rec["title"] else "")
     if in_shell:
-        from stackshot.web.routes import my_boards as _mb      # at the call, as `link` does
-        where, home, item = _mb.canvas_at, _mb.own_home(), _mb.item_at(_gh.href_id(rec["item"])) if rec["item"] else ""
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call, as `link` does
+        where, home, item = _mbl.canvas_at, _mbl.own_home(), _mbl.item_at(_gh.href_id(rec["item"])) if rec["item"] else ""
     else:
         where, home, item = address, under("/"), under(_gh.item_path(rec["item"])) if rec["item"] else ""
     bar = [f'<a href="{_esc(home)}">&#8249; {_esc(t("canvas.board"))}</a><span class="cv-name">{_esc(title)}</span>']

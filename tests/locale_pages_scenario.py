@@ -1,11 +1,11 @@
 """Scenario test for the second language on the pages that came after the home page and the string table: the search page, the CI runners page and the colour tool (stage 4 of the Korean UI:
 stackshot/web/ui/search.py, ui/runners.py, web/runners.py's words, ui/colortool.py), then the Audits page and the side panel's audit card, the routing page (a project's details), Projects, Closed
-(the Completed section's pager and the landed page's script), For you, the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py and its render_*.py modules, with the audit module's English
+(the Completed section's pager and the landed page's script), the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py and its render_*.py modules, with the audit module's English
 words in stackshot/audit/audit_overview.py), and their keys in i18n_catalog.json. Fixture data, the pages through Starlette's test client and straight from their builders, a fake GitHub, no live
 store, no network. People and addresses are made up. The repository holds no text in another language, so the second language here is an ASCII TEST locale written into a temporary folder: every
 value is the English text wrapped as `[x:...]`, and the date and age forms are ASCII templates. It proves the routing; it says nothing about any real translation. (tests/locale_scenario.py is the
 string table's own suite and the home page's; this one is the pages that came after it.) The suite runs in two parts on one scratch folder: the search, runners and colour-tool checks first, then
-the Audits, routing, Projects, Closed, For you, sent, said and sessions checks (its own fixture is added to the store when that part starts).
+the Audits, routing, Projects, Closed, sent, said and sessions checks (its own fixture is added to the store when that part starts).
 
 Covers:
   * the keys: every key the search, runners and colour-tool sources ask for by its literal name exists in English; every key they build ("search.when." + k, "runners.st." + word, ...) exists for each value the code can build it from;
@@ -20,7 +20,7 @@ Covers:
   * the second language: the search page and the runners page (cards, the machines' table, every state word, the Disable / Enable buttons, the as-of line, the placeholder, a GitHub error, the stale line) have
     every interface word in the test locale and none in English (every word left outside a marker is a fixture word: a runner, a branch, a repo, a title, a name), while item titles, project names, session
     names, runner names, branches and the reasons the data module gives stay as they are; the runners page's script reads its words with SST and holds no English message; the colour tool's snippet, run in node
-    with a table, puts the test locale's lines and strip words into the settings (escaped), and with no table puts nothing; on the Audits, routing, Projects and Closed pages, For you, the sent notices, the said
+    with a table, puts the test locale's lines and strip words into the settings (escaped), and with no table puts nothing; on the Audits, routing, Projects and Closed pages, the sent notices, the said
     tags and the sessions list each page's interface words carry the markers and none stays English, while item text (subjects, descriptions, asks, a quote a person said, a routing note's gist) stays as
     written; the closed page's script reads its words with SST, holds no English message and its relative words come from the age.* keys;
   * a duration is routed (dur) while the stored snapshot's text is not (the English-only _dur), so a snapshot built in one request's language never holds another's words;
@@ -373,7 +373,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     check("the English person's pages never see the test locale: a round trip back to English leaves no marker on either page", post_lang("en").status_code == 200 and "[x:" not in sp("lantern", MINA).text and "[x:" not in get("/runners", MINA).text, None)
 
 # ================================================================================================================================================================
-# Part two: the Audits page, routing, Projects, Closed, For you, the sent notices, the said tags and the sessions list (the stage 3b checks, run on the same scratch folder with their own fixture added).
+# Part two: the Audits page, routing, Projects, Closed, the sent notices, the said tags and the sessions list (the stage 3b checks, run on the same scratch folder with their own fixture added).
 # It is a function so its helpers and names (DATA, SRC, used, DYN, unmarked, words_left, ctx, ...) cannot clash with part one's.
 
 def locale_audits_part():
@@ -418,13 +418,13 @@ def locale_audits_part():
           all(w in r2._AUDIT_MODES for w in ("shadow", "off", "ask only", "report only")), r2._AUDIT_MODES)
     check("the sent notices' and the session flags' tables name keys the catalog has", all(x in EN for v in r2.Board._SENT_KEYS.values() for x in v[1:]) and all(x in EN for v in r2._AFLAG.values() for x in v), None)
     check("every English value is a plain template (named fields only)", all(i18n.fields_of(v) is not None for v in EN.values()), [k for k, v in EN.items() if i18n.fields_of(v) is None])
-    NEW = ("page.", "sessions.", "foryou.", "sent.", "said.", "routing.", "closed.", "js.closed.", "projects.", "audit.")
+    NEW = ("page.", "sessions.", "sent.", "said.", "routing.", "closed.", "js.closed.", "projects.", "audit.")
     quoted = set(re.findall(r'["\']((?:%s)[a-z0-9_.]+)["\']' % "|".join(re.escape(p) for p in NEW), SRC["stackshot/web/ui/render.py"] + SRC["stackshot/web/ui/render_text.py"] + SRC["stackshot/web/ui/render_state.py"] + SRC["stackshot/web/ui/render_chrome.py"] + SRC["stackshot/web/ui/render_parts.py"] + SRC["stackshot/web/ui/render_lookup.py"] + SRC["stackshot/web/ui/render_item.py"] + SRC["stackshot/web/ui/render_brief.py"] + SRC["stackshot/web/ui/render_home.py"] + SRC["stackshot/web/ui/render_panel.py"] + SRC["stackshot/web/ui/render_js.py"]))
     dyn_used = {p + k for p, ks in DYN.items() for k in ks} | {"audit.pace." + k for k in r2._AUDIT_PACES.values()} | {"audit.mode." + k for k in r2._AUDIT_MODES.values()}
     new_keys = [k for k in EN if k.startswith(NEW)]
     dead = [k for k in new_keys if k not in used and k not in quoted and k not in dyn_used]
     check("every new key of this stage is used by a page (none is dead text)", len(new_keys) >= 150 and not dead, dead)
-    check("the docstring of the catalog lists the new areas", all(a in SRC["stackshot/web/i18n_catalog.py"].split('"""')[1] for a in ("sessions.*", "foryou.*", "sent.*", "said.*", "routing.*", "closed.*", "projects.*", "audit.*")))
+    check("the docstring of the catalog lists the new areas", all(a in SRC["stackshot/web/i18n_catalog.py"].split('"""')[1] for a in ("sessions.*", "sent.*", "said.*", "routing.*", "closed.*", "projects.*", "audit.*")))
 
     # ---- 3. the audit module's English words are the catalog's English text
     check("the groups' names are the panel's group names and their descriptions are audit.desc.<group>", [EN["panel.audit.group." + g["key"]] for g in ov.GROUPS] == [g["name"] for g in ov.GROUPS]
@@ -540,13 +540,10 @@ def locale_audits_part():
         # ---- 7. the builders drawn straight, in the test locale
         bd = r2.Board(f"{tmp}/store")
         with i18n.use("ko"):
-            fy = bd.for_you_html(); sent = {k: bd.sent_html({"sent": k}, "alpha-x") for k in bd._SENT}; sess = bd.sessions_html("projects/alpha")
+            sent = {k: bd.sent_html({"sent": k}, "alpha-x") for k in bd._SENT}; sess = bd.sessions_html("projects/alpha")
             r = bd.item("a1"); r["metadata"] = {**r["metadata"], **SAID_META}
             s1, s2 = bd.said_tag(r, 1, "Acked-by"), bd.said_tag(r, 2, "Acked-by"); s9 = bd.said_tag(r, 9, "Acked-by")
             bd.COMPLETED_PAGE = 2; comp = bd.completed_html(1); comp2 = bd.completed_html(2); comp_n = r2.Board.completed_html
-        fyb, fyl = body(fy), words_left(fy, DATA | {"fy"})
-        check("For you: its heading, the urgent mark, the seen buttons and the empty line are the test locale's; the row's own words stay", MARK(EN["watch.for_you"]) in fyb and MARK(EN["foryou.urgent"]) in fyb
-              and MARK(EN["foryou.seen_btn"]) in fyb and MARK(EN["foryou.all_seen"]) in fyb and FY in fyb and not fyl, (fyl, ctx(fy, fyl)))
         check("sent notices: every code reads the test locale's text, one marker each, and a name in a notice is the name", all(h.count("[x:") >= 1 for h in sent.values() if h) and "alpha-x" in sent["done"] and len(sent) >= 10,
               {k: v[:80] for k, v in sent.items() if v and "[x:" not in v})
         check("sessions: the group heading, the flag and its hover and the owns line are the test locale's; names stay", MARK(EN["sessions.flag_nosession"]) in body(sess[1]) or MARK(EN["sessions.agents"]) in body(sess[1]) or MARK(EN["sessions.session"]) in body(sess[1]), sess[1][:500])
@@ -569,7 +566,8 @@ def locale_audits_part():
         def bare(h): return re.sub(r"<[^>]*>", " ", h)
         bx_en, bx_ko = box_page("en", BOX_STEPS), box_page("ko", BOX_STEPS)
         check("step boxes: an English sentence says the command / the value below, one or numbered, with no marker, on an English page", all(w in bx_en for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")) and "[x:" not in bx_en, bare(bx_en)[:500])
-        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(bx_ko).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(re.sub(r'<div class="cplace">.*?</div>', "", bx_ko)).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        check("step boxes: the line that says where a command runs is in the page's language, whatever the sentence around it", '<div class="cplace">' not in bx_ko or MARK(EN["home.place_powershell"]) in bx_ko, bx_ko[:600])
         for lang in ("ko", "en"):
             got = box_page(lang, KO_STEPS)
             check(f"step boxes: a Korean sentence reads the catalog's Korean box words (one, a value, a number n of several) on a page in {lang}", all(w in got for w in KO_WORDS) and not re.search(r"(?<!\[x:)\b(?:the (?:command|value)|(?:command|value) \d+) below", got), bare(got)[:700])
@@ -598,19 +596,7 @@ def locale_audits_part():
         alone, ko_line = step_field("ko", "`git a b`"), step_field("en", f"{KO} `git a b`")
         check("item page step field: a command alone on a test-locale page and a Korean sentence on an English page read the catalog's home.cmd_below", all(MARK(EN["home.cmd_below"]) in h for h in (alone, ko_line)), (alone[:300], ko_line[:300]))
 
-        # ---- 8. a translation with a double quote or an angle bracket in a hover text cannot break the attribute that holds it
-        from html.parser import HTMLParser
-        TIP = 'say "seen" <now> & done'
-        (LOC / "ko.json").write_text(json.dumps(test_locale(**{"foryou.seen_tip": TIP})), encoding="utf-8"); i18n._WARNED.clear(); i18n._LOADED.clear()
-        class _Titles(HTMLParser):
-            def __init__(self): super().__init__(); self.titles = []
-            def handle_starttag(self, tag, attrs):
-                if tag == "button" and ("class", "b") in attrs: self.titles.append(dict(attrs).get("title"))
-        with i18n.use("ko"): fyq = bd.for_you_html()
-        pt = _Titles(); pt.feed(fyq)
-        check("For you: a seen_tip translation with quotes, brackets and an ampersand stays whole in the button's title attribute", [tt for tt in pt.titles if tt] and all(tt == TIP for tt in pt.titles if tt) and "<now>" not in fyq.split("title=", 1)[1].split(">", 1)[0], (pt.titles, fyq[-300:]))
-
-        # ---- 9. the runs text names the button from the button's own key: a translation can put it anywhere in the sentence
+        # ---- 8. the runs text names the button from the button's own key: a translation can put it anywhere in the sentence
         (LOC / "ko.json").write_text(json.dumps(test_locale(**{"audit.runs_help": "<<{button}>> then {times}", "panel.audit.now": "GO-NOW"})), encoding="utf-8"); i18n._WARNED.clear(); i18n._LOADED.clear()
         kh = body(get("/audits", MINA).text)
         check("Audits: the runs text is the translation's template, its {button} is the button's own label (one source for both)", "<<GO-NOW>> then" in kh and kh.count("GO-NOW") >= 2 and "press Audit now" not in kh, kh[-400:])
