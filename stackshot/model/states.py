@@ -233,7 +233,7 @@ def problems(meta: dict[str, Any], state: str, today: dt.date, *, check_dates: b
         if not clean(meta.get("ask")):
             out.append("ask=<the ask line>")
     elif state == "your-step":
-        text("step", "one line, no command, of the single thing only the owner does; what he runs goes in lines of next that start with his name")
+        text("step", "one line, no command, of the single thing only the owner does; what he runs goes inside the line of next, starting with his name, of the step that runs it")
     elif state == "outside":
         if "external" not in kinds:
             out.append("needs including \"external\"")

@@ -274,7 +274,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
                 pv = m["step_proof"][_steps.key(s_["text"])]
                 isdead = f"dead {_sp.read_stored(pv)[1]}" in told_
                 dead_ = dead_ or isdead
-                sp_.append(f"{i}. {_steps.first_line(s_['text'])[:70]} ← {pv}" + (" (dead: that pull request was closed without being merged; reword or drop the step)" if isdead else ""))
+                sp_.append(f"{i}. {_steps.quoted(s_['text'])[:70]} ← {pv}" + (" (dead: that pull request was closed without being merged; reword or drop the step)" if isdead else ""))
         if sp_:
             out.append("step proof: " + "; ".join(sp_) + ("" if dead_ and all("(dead:" in x for x in sp_) else " (the server ticks the step when it happens)"))
     if item.get("status") == "open" and _GID.match(gid):   # a wait that can no longer end
@@ -293,13 +293,13 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         out.append("next:\n" + _steps.shown(m["next"]))
         if item.get("status") == "open" and not brief:
             out.extend(_next_names_lines(item))      # the live state of each item next names, so nobody relays a stale status
-    try:                                     # with a step done or dropped, the whole checklist with its positions (done=[…] and dropped=[…] take them)
+    try:                                     # the whole checklist with its positions (done=[…], dropped=[…] and reword={n: …} take them); the brief, which loads into every session, only once a step is done or dropped
         cl = _drawn_steps(m, closed=item.get("status") == "completed")
-        if any(x["status"] != _steps.OPEN for x in cl):
+        if cl and (not brief or any(x["status"] != _steps.OPEN for x in cl)):
             def _cl_line(i: int, x: dict[str, Any]) -> str:
                 who = f" · {_shown_ref(str(x['by']))}" if x.get("by") else ""
                 when = f" · {_rmod.when_words(dt.datetime.fromtimestamp(float(x['at']), _wttext.ZONE))}" if x.get("at") else ""
-                return f"{i}. [{x['status']}{who}{when}] {_clip_line(_steps.first_line(_steps.shown(x['text'])), 110)}"
+                return f"{i}. [{x['status']}{who}{when}] {_clip_line(_steps.quoted(x['text']), 110)}"
             out.append("checklist:\n" + "\n".join(_cl_line(x["n"], x) for x in cl))
     except Exception:  # noqa: BLE001  — a reading that fails never fails the get
         pass

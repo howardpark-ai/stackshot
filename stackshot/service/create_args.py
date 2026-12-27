@@ -13,7 +13,7 @@ from stackshot.service.call_args import CallArgs
 
 @dataclasses.dataclass(frozen=True)
 class CreateArgs(CallArgs):
-    """The create tool's parameters under its own names (but `sender`, which the tool turns into `owner`), and what only the server passes: `by`, `extra`, `fixes`, `told_by_caller`."""
+    """The create tool's parameters under its own names (but `sender`, which the tool turns into `owner`), and what only the server passes: `by`, `extra`, `fixes`, `told_by_caller`, `line_writer`."""
     subject: str
     description: str
     project: str
@@ -56,3 +56,4 @@ class CreateArgs(CallArgs):
     test: bool = False
     told_by_caller: bool = False
     wait_reason: str = ""
+    line_writer: str = ""

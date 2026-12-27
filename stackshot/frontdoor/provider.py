@@ -140,6 +140,7 @@ class Door:
         self.settings = settings
         self.backends = backends or Backends(settings)
         self.backends.may_read = self.may_read
+        self.backends.signed_as = self.signed_as
         self.skills = SkillsArea(settings)      # who writes the shared skills of a brain (skills_area.py); inert for a brain with no skills_owner or skills_editors
         self.backend: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_backend")
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
@@ -159,10 +160,32 @@ class Door:
         except Exception as e:      # noqa: BLE001  (a note that cannot even start is a log line, never a failed call)
             log.warning("page-written %s: %s: %s", tool, type(e).__name__, str(e)[:120])
 
-    def caller(self) -> str | None:
-        """The caller of the request in hand: the value of the identity header the reverse proxy set; None with no request, or no such header."""
+    def _identity_header(self) -> tuple[str, str]:
+        """(the app, the identity) the identity header of the request in hand holds (`frontdoor_identity.app_of`); ("", "") with no request, or no such header."""
         v = get_http_headers(include={self.settings.identity_header}).get(self.settings.identity_header, "")
-        return v.strip() or None
+        return _ident.app_of(v.strip())
+
+    def caller(self) -> str | None:
+        """The caller of the request in hand: the identity the reverse proxy set; None with no request, or no such header."""
+        return self._identity_header()[1] or None
+
+    def held_to(self, user: str | None) -> frozenset[str] | None:
+        """The backends the connection in hand is held to for the member `user` (`[frontdoor.members]` `only_backends`), None when it is not held. It is held unless the request says an app that
+        `full_access_apps` names: the host of the callback address the sign-in was made with, which the sign-in service writes from the board's record of the grant. No request, no app: held."""
+        rule = self.settings.members.get(user or "")
+        if rule is None or rule.only is None:
+            return None
+        app, who = self._identity_header()
+        return None if who == user and app in rule.full_apps else rule.only
+
+    def withheld(self, user: str | None) -> frozenset[str]:
+        """The tool names the member `user` is not offered."""
+        rule = self.settings.members.get(user or "")
+        return rule.withheld if rule else frozenset()
+
+    def signed_as(self, user: str) -> str:
+        """The identity signed to a board for `user`: a held connection is said so, and the board holds it to its own."""
+        return user if self.held_to(user) is None else _ident.own_only(user)
 
     def members(self) -> dict[str, list[str]]:
         """{member: [backend names]}, read now. A members file that cannot be read makes nobody a member (and is said in the log), never everybody."""
@@ -181,7 +204,8 @@ class Door:
             return [b.name for b in self.settings.backends if b.kind == "board" and want in {b.name.casefold(), self.name_of(b.name).casefold()}]
         members = self.members()
         mine = members.get(user, []) if user and not _ident.barred_of(user) else []
-        return [b.name for b in self.settings.backends if b.name in mine and (not b.personal or self._sole(b.name, user, members))]
+        only = self.held_to(user)
+        return [b.name for b in self.settings.backends if b.name in mine and (only is None or b.name in only) and (not b.personal or self._sole(b.name, user, members))]
 
     def _sole(self, brain: str, user: str | None, members: dict[str, list[str]]) -> bool:
         who = [m for m, names in members.items() if brain in names]
@@ -277,11 +301,13 @@ class Door:
         board goes where `board` says, like an id of no board."""
         board = args.pop("board", None)
         mine = self.boards_of(user)
+        item = args.get(_infer.ITEM_ARG)
+        word = _infer.split_id(item)[0] if isinstance(item, str) else ""
+        if word and self.held_to(user) is not None and self.pick(mine, word) is None and self.pick([b.name for b in self.settings.boards()], word) is not None:
+            raise ToolError(not_your_board(word[:60], [self.name_of(n) for n in mine]))      # a held connection reads and writes no id of a board outside its hold
         if board in (None, "") and len(mine) > 1:
             return await _infer.infer(self, user, mine, args)
         name = self.resolve(user, board)
-        item = args.get(_infer.ITEM_ARG)
-        word = _infer.split_id(item)[0] if isinstance(item, str) else ""
         right = self.pick(mine, word) if word else None
         if right is None or right == name:
             return name
@@ -397,7 +423,7 @@ class DoorProvider(Provider):
     def __init__(self, door: Door):
         super().__init__()
         self.door = door
-        self._cache: dict[str, tuple[float, dict[str, DoorTool]]] = {}
+        self._cache: dict[tuple[str, bool], tuple[float, dict[str, DoorTool]]] = {}      # keyed by (member, whether the connection is held)
 
     def _factory(self) -> Any:
         d = self.door
@@ -480,7 +506,10 @@ class DoorProvider(Provider):
                     continue
                 pt._door, pt._brain, pt._routed = d, brain, schema is not None
                 out[pt.name] = pt
-        self._cache[user] = (time.monotonic(), out)
+        for name in d.withheld(user):
+            out.pop(name, None)      # not listed, so a call of it finds no tool either
+        key = (user, d.held_to(user) is not None)
+        self._cache[key] = (time.monotonic(), out)
         if len(self._cache) > LIST_CACHE_MAX:
             for k, _ in sorted(self._cache.items(), key=lambda kv: kv[1][0])[:len(self._cache) - LIST_CACHE_MAX]:
                 del self._cache[k]
@@ -491,7 +520,7 @@ class DoorProvider(Provider):
 
     async def _get_tool(self, name: str, version: Any = None) -> DoorTool | None:
         user = self.door.caller()
-        have = self._cache.get(user or "")
+        have = self._cache.get((user or "", self.door.held_to(user) is not None))
         age = time.monotonic() - have[0] if have else LIST_CACHE_SECONDS + 1
         if have is None or age > LIST_CACHE_SECONDS or (name not in have[1] and age > MISS_RECHECK_SECONDS):
             tools = await self._tools(warn=False)
