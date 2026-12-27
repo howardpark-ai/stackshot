@@ -1459,5 +1459,41 @@ check("pair: a label is told what picking it does", f"what picking this choice d
 check("pair: ... and a line the choice it explains", f"the choice this line explains: {LABEL_EN}" in system_of(fake, LINE_EN), system_of(fake, LINE_EN)[-900:])
 check("form: the numbered form is asked for after everything else", "`1| ...`" in system_of(fake, AIM_EN).splitlines()[-1], system_of(fake, AIM_EN)[-300:])
 
+# ---------------------------------------------------------------- 32  a prohibition and a question keep their -seyo, protected text comes back exactly, a name is repeated only for a person's pronoun
+DONT, DO = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9C8\uC138\uC694", KO + " \uBCD1\uD569\uD558\uC138\uC694"      # "do not merge" / "merge"
+BACK = KO + " \uC5B8\uC81C \uB3CC\uC544\uC624\uC138\uC694"                                                 # "when do you come back", no mark at its end
+for role in ("title", "closed-title", "goal", "status"):
+    for source in ("Do not merge before the pick", "Never merge before the pick", "WARNING: don't merge before the pick"):
+        check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
+    check(f"prohibition: ... a statement turned into one is refused for a {role}", refusal("The merge waits for the pick", DONT, role), role)
+    check(f"prohibition: ... and one turned into a command is refused for a {role}", refusal("Do not merge before the pick", DO, role), role)
+    check(f"question: a polite question is taken for a {role}", not refusal("When do you come back?", BACK + "?", role), refusal("When do you come back?", BACK + "?", role))
+    check(f"question: ... a command for a question is refused for a {role}", refusal("When do you come back?", BACK + ".", role), role)
+    check(f"question: ... and a question for a statement is refused for a {role}", refusal("The team comes back next week", BACK + "?", role), role)
+told = tr.prepare("Do not merge before the pick"); told.role = "status"
+check("prohibition: the instructions ask for the form the check takes", "-\uC9C0 \uB9C8\uC138\uC694" in told.system(), told.system()[-700:])
+told = tr.prepare("Checks running before the release"); told.role = "status"
+check("prohibition: ... and only for a line that forbids", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
+
+for what, span in (("a doubled particle", "`\uC740(\uC740)`"), ("a particle after a word in rd", "`card\uC774`")):
+    p = tr.prepare(f"The label {span} stays as written for the whole team")
+    got = restored(p, f"1| {first_mark(p)} {KO}")
+    check(f"protected: {what} inside a code span comes back exactly", got == f"{span} {KO}", got)
+p = tr.prepare("The label `card` stays as written for the whole team")
+got = restored(p, f"1| {first_mark(p)}\uC774(\uAC00) {KO}")
+check("protected: ... and the particle after the span is still put right", got == f"`card`\uC774(\uAC00) {KO}", got)
+p = tr.prepare("The label `x` stays as written for the whole team")
+got = restored(p, f"1| {first_mark(p)}\uC740(\uC740) {KO}")
+check("protected: ... as is a doubled one", got == f"`x`\uC740 {KO}", got)
+
+for source, times, ok in (("Robin moves his branch to the new base", 2, True), ("Robin moves his branch to the new base", 3, False), ("Robin says he moves his branch", 3, True), ("Robin moves the branch and checks it", 2, False)):
+    p = tr.prepare(source, ["Robin"])
+    got = restored(p, "1| " + f"{first_mark(p)} {KO} " * times)
+    check(f"repeat: {source!r} with the name {times} times is {'taken' if ok else 'refused'}", got.startswith("rejected") != ok, got)
+p = tr.prepare("Robin asks Dana to move his branch", ["Robin", "Dana"])
+a, b = MARK.findall(p.request())
+got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
+check("repeat: one pronoun is not spent on two names", got.startswith("rejected"), got)
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
