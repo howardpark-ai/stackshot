@@ -163,7 +163,7 @@ finally:
     client.post = real_post
 check("client.py: post inbox-hold sends the keys, the kind and the minutes; inbox-release the keys", rc == 0 and rc2 == 0 and sent == [("inbox-hold", {"keys": [SID, NAME], "kinds": ["msg"], "minutes": "7"}), ("inbox-release", {"keys": [NAME]})], sent)
 check("client.py: the two reads are known reads", "inbox-holds" in client.READS and "inbox-waiting" in client.READS)
-check("client.py: the usage text names the four forms", all(x in pathlib.Path(client.__file__).read_text(encoding="utf-8") for x in ("post inbox-hold", "post inbox-release", "get inbox-holds", "get inbox-waiting")))
+check("client.py: the usage text names the four forms", all(x in client._usage() for x in ("post inbox-hold", "post inbox-release", "get inbox-holds", "get inbox-waiting")))
 
 # ================================================================= 7. push.py: where the line goes
 from stackshot.fleet import push

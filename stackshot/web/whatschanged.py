@@ -23,6 +23,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import atomic as _atomic
+from stackshot.core import datewords as _datewords
 from stackshot.web import snapshot_dir as _snapshot_dir
 
 HISTORY = "tool_text.history.json"
@@ -39,13 +40,9 @@ SEED = [
 ]
 
 
-def _ordinal(n: int) -> str:
-    return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
-
-
 def day_words(d: dt.date) -> str:
     """A date as people read it: Tue Mar 3rd."""
-    return f"{d:%a %b} {_ordinal(d.day)}"
+    return f"{d:%a %b} {d.day}{_datewords.ordinal(d.day)}"
 
 
 def history_path() -> Path:

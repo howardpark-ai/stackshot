@@ -28,6 +28,7 @@ from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import proc as _proc
+from stackshot.core import text as _textlib
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.projects import keeper as _kp
 from stackshot.projects import pages as _pg
@@ -614,7 +615,7 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
     any link to another knowledge base, or nothing (the default: the project has no page and none is made). With a page key and `make_page` the page is made from the template (the mirror
     creates it); without `make_page` the key is only the pointer, whether or not the page exists. `mark` also writes the listed-on-purpose mark (the form's window for a first agent). A page some
     project already points at, or a name some project has, is a 409; a sub-page (a key under another page, or a page with a `hub:` line) is a 400: only a top-level page can be a project's. → {project, key, changed, entry, mirror, created}."""
-    name = " ".join(str(name or "").split())
+    name = _textlib.one_line(name)
     scope = str(scope or "").strip().lower()
     page = str(page or "").strip()
     if not NAME_RE.fullmatch(name):
@@ -636,7 +637,7 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
             page = key
     elif make_page:
         raise VerbError(400, "make_page needs a page key")
-    title = " ".join(str(title or "").split()) or (prj.slug_title(key) if key else name)
+    title = _textlib.one_line(title) or (prj.slug_title(key) if key else name)
     if make_page and key:
         from stackshot.router import page_debt as _pd
         io = io if io is not None else _pd.page_io()
@@ -731,7 +732,7 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
     scope = str(scope or "").strip().lower()
     if scope and scope not in prj.scopes():
         raise VerbError(400, f"scope = {' | '.join(prj.scopes())}")
-    name = " ".join(str(name or "").split())
+    name = _textlib.one_line(name)
     if name and not NAME_RE.fullmatch(name):
         raise VerbError(400, "name = letters, digits, . _ - (at most 64), starting with a letter or digit: the prefix of the project's agents' names")
     if io is None:
@@ -806,7 +807,7 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
 def rename(project: str, new_name: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
     """Change the project's name: the id stays, the old name is appended to `former_names`, and the pending agents registered under the old name are dropped. The page's `display-name:` follows
     (mirror). → {project, key, changed, entry, mirror, old, new, dropped}."""
-    new_name = " ".join(str(new_name or "").split())
+    new_name = _textlib.one_line(new_name)
     if not NAME_RE.fullmatch(new_name):
         raise VerbError(400, "name = letters, digits, . _ - (at most 64), starting with a letter or digit")
 
@@ -1040,7 +1041,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
     `member`: the board member the agent belongs to (stored as `member`; `post project-agent` from that member's machine, service/member_scope.py); an entry that names none is the board owner's.
     `scoped`: the agent works its own item(s) only (stored as `scoped: true`; a mandate line that ends "(scoped to one item)" says the same, anchors.scoped_entry), so it takes no default role. → {project, key, changed, entry, mirror, name, front, mandate}."""
     name = str(name or "").strip()
-    mandate = " ".join(str(mandate or "").split())
+    mandate = _textlib.one_line(mandate)
     surface = str(surface or "").strip() or pr.DEFAULT_SURFACE
     bad = surface_refusal(name, front, surface)
     if bad:
@@ -1117,7 +1118,7 @@ def agent_mandate(project: str, name: str, mandate: str, *, by: str = "", io: An
     Refused: an empty line (400: the agent would have no mandate), a line with a backslash (400), a name that is not listed (404: list it with agent_add first; a pending entry only is not listed). → {project, key, changed, entry,
     mirror, name, front, mandate, previous}."""
     name = str(name or "").strip()
-    mandate = " ".join(str(mandate or "").split())
+    mandate = _textlib.one_line(mandate)
     if "\\" in mandate:
         raise VerbError(400, "a mandate line cannot contain a backslash; write it without")
     if not mandate:
@@ -2736,8 +2737,8 @@ def new_project_fields(machine: str, body: dict[str, Any], scopes: list[str], di
     mp = body.get("make_page")
     make_page = bool(legacy) if mp is None else bool(mp)          # the form's `key` makes its page, as it always did; a `page` pointer makes one only on request
     scope = str(body.get("scope") or "").strip().lower()
-    title = " ".join(str(body.get("title") or "").split())
-    name = " ".join(str(body.get("name") or "").split())
+    title = _textlib.one_line(body.get("title"))
+    name = _textlib.one_line(body.get("name"))
     sender = str(body.get("sender") or "").strip() or machine
     if not scope or not (page or name):
         return None, (400, {"error": "scope and a name or a page key (projects/<slug> or infra/<slug>) are required"})

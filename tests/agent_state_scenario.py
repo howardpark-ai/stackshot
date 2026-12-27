@@ -65,7 +65,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+_env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
 
 STATE = T / "state"; FILE = STATE / "agent-state.json"
 def good(agents=None, written=None, **over):
