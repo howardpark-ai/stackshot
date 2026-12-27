@@ -11,7 +11,7 @@ How the picture is made, in order:
   2. the locks: the publish lock, the project record's lock, the store locks (LOCKS, in the order of core/xlock.py), the push queue's and the item id counter's. No others: a writer with a lock of its own that is not taken here (the inbox, the client rows, the caller keys, the held list, the GitHub budget file and the like)
      writes each record whole, a temporary file renamed over the old one, so a copy of it is consistent without its lock;
   3. under them, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is appended to all the time, so it
-     is read again under the locks; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole. When PASSES passes all found something, or the hold reaches its longest, the locks are
+     is read again under the locks, a git object already copied (GIT_OBJECT) excepted: it is only listed; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole. When PASSES passes all found something, or the hold reaches its longest, the locks are
      let go and steps 1 to 3 are done again, TRIES times in all: the hosted boards in the settings folder have servers and locks of their own, so they go on writing meanwhile;
   4. the locks are let go; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
 
@@ -87,6 +87,8 @@ RACY_NS = 2_000_000_000           # a file written this shortly before the first
 LOG_WHOLE_BELOW = 1 << 20         # a log this small is copied whole again under the locks; a larger one gets the lines written since the first copy
 TAIL = 1 << 16                    # bytes compared before lines are added to the first copy of a log
 CHUNK = 1 << 20
+# A git object, loose or packed: named by the hash of its content and made under that name whole, so the name never gets other content.
+GIT_OBJECT = re.compile(r"(?:^|/)objects/(?:[0-9a-f]{2}/[0-9a-f]{38}(?:[0-9a-f]{24})?|pack/pack-[0-9a-f]{40}(?:[0-9a-f]{24})?\.(?:pack|idx|rev))\Z")
 SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT")
 STOP_AGAIN = 0.01       # seconds until a stop that Python dropped is sent again
 
@@ -182,9 +184,9 @@ def nothing_left_out(rel: str, name: str, is_dir: bool) -> bool:
 
 
 # ---------------------------------------------------------------------------- scanning and copying
-def scan(tree: Tree, check: Callable[[], None] | None = None) -> tuple[dict[str, tuple[Sig, int]], set[str]]:
+def scan(tree: Tree, check: Callable[[], None] | None = None, staged: dict[str, Entry] | None = None) -> tuple[dict[str, tuple[Sig, int]], set[str]]:
     """The folder as it is now: ({path: (signature, mode)} of its files, {its directories}); `tree.skipped` is set to what cannot be copied. `check` is called before each directory is read and for each entry,
-    so that a slow tree under the locks stops at the longest hold and not at the end of the scan."""
+    so that a slow tree under the locks stops at the longest hold and not at the end of the scan. A git object with a trusted copy in `staged` is listed and not looked at again: its name says what it holds."""
     files: dict[str, tuple[Sig, int]] = {}
     dirs: set[str] = set()
     skipped: dict[str, str] = {}
@@ -204,6 +206,10 @@ def scan(tree: Tree, check: Callable[[], None] | None = None) -> tuple[dict[str,
             if check is not None:
                 check()
             rel = f"{base}/{e.name}" if base else e.name
+            have = staged.get(rel) if staged else None
+            if have is not None and have.trusted and GIT_OBJECT.search(rel) and e.is_file(follow_symlinks=False):
+                files[rel] = (have.sig, 0)
+                continue
             link = e.is_symlink()
             try:
                 st = os.stat(e.path)
@@ -306,7 +312,7 @@ def _stands(have: Entry | None, sig: Sig, log: bool) -> bool:
 
 def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
     """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch."""
-    files, dirs = scan(tree, check)
+    files, dirs = scan(tree, check, tree.staged if locked else None)
     os.makedirs(tree.dst, mode=0o700, exist_ok=True)
     touched: list[str] = []
     for rel in [r for r in tree.staged if r not in files]:

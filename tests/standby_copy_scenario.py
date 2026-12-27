@@ -197,6 +197,27 @@ def child_hooked(hook, argv):
                     commit(pages, "three"); git("gc", "-q", "--prune=now", cwd=pages); os.replace(BOARD / "moving.json", beta / "moving.json")
             return real_sync(tree, **k)
         s.held_locks, s.sync = held, sync
+    elif hook == "boardobjects":              # git objects copied before the locks: freshened, removed and added before them
+        s.RACY_NS = 0                          # every file of the first copy counts as written long ago
+        real_settle, real_stat, pages = s.settle, os.stat, BOARD / "pages"
+        old = sorted(str(p) for p in (pages / ".git/objects").glob("??/*"))
+
+        def held(*a, **k):
+            os.utime(old[0]); os.remove(os.environ["SPARE_OBJECT"]); commit(pages, "with objects")
+            return real_held(*a, **k)
+
+        def stat(path, *args, **k):
+            if str(path) in old:
+                with open(T / "object-stats", "a", encoding="ascii") as f: f.write(f"{path}\n")
+            return real_stat(path, *args, **k)
+
+        def settle(trees, check):
+            os.stat = stat
+            try:
+                return real_settle(trees, check)
+            finally:
+                os.stat = real_stat
+        s.held_locks, s.settle = held, settle
     elif hook == "boardafter":                # once the locks are let go, an entry moves from a board to the server's own store: added there, then taken off the board
         @contextlib.contextmanager
         def held(*a, **k):
@@ -217,11 +238,11 @@ def child_hooked(hook, argv):
             def __del__(self):
                 hold_then("finalizer"); time.sleep(1)
 
-        def commit(*a, **k):
+        def dying_commit(*a, **k):
             if not (T / "held-finalizer").exists():
                 Dying()                       # dies here: its __del__ runs before the next line
             return real_commit(*a, **k)
-        s._commit = commit
+        s._commit = dying_commit
     elif hook == "slowonce":                  # one copy under the locks takes longer than the longest hold, once
         def copy(src, dst, **k):
             if k["locked"] and not seen["n"]:
@@ -945,6 +966,15 @@ def main():
         check("boards: it verifies after the moves", s.verify(str(d))[1] == [], s.verify(str(d))[1])
         text = (pages / "page.md").read_text()
         check("boards: a branch that was committed to and then packed is at its newest commit in the copy", text != "one" and repo_of(d) == ("", text, True), (text, repo_of(d)))
+    put(T / "spare", "an object nothing names")
+    blob = git("hash-object", "-w", str(T / "spare"), cwd=pages)
+    spare = pages / ".git/objects" / blob[:2] / blob[2:]
+    d = T / "boards-objects"
+    rc, _, err = standby("--out", str(d), env={**env, "SPARE_OBJECT": str(spare)}, hook="boardobjects")
+    looked = (T / "object-stats").read_text().split() if (T / "object-stats").exists() else []
+    check("boards: a git object already copied is not looked at again under the locks", rc == 0 and not looked, (rc, len(looked), err))
+    if rc == 0:
+        check("boards: an object added before the locks is in the copy, a removed one is not, and the repository is whole", not differs(d) and not (d / "settings/boards/alpha/pages/.git/objects" / blob[:2] / blob[2:]).exists() and repo_of(d) == ("", "with objects", True), (differs(d), repo_of(d)))
     d = T / "boards-after"
     rc, _, err = standby("--out", str(d), env=env, hook="boardafter")
     got = [k for k, v in tree_of(d).items() if v == b"an agent"] if rc == 0 else None
