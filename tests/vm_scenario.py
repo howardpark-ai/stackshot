@@ -9,10 +9,11 @@ root as it was; a create that fails half way leaves nothing; only create formats
 `cloud-init schema` reads too where cloud-init is installed; the disks' and keys' file modes; a rebuild shuts the guest down or refuses; one changing
 command at a time; a record that names another folder, and unreadable host networks, are refused; every command that is started fails, hangs or is
 missing, one at a time and from each point of a run on (section 8); no guest is started without the rules' unit active and their table loaded; a command that gets
-SIGTERM or SIGHUP, at each command it starts, undoes what a failed one would; the test-VM scripts refuse on a question that got no answer.
+SIGTERM or SIGHUP, at each command it starts, undoes what a failed one would; the test-VM scripts refuse on a question that got no answer;
+a VM's sign-ins are a member's own, reach the guest and no printed line, and it is neither removed nor rebuilt while the server takes the old ones (section 9).
 
     tests/run-suite vm   → exit 0 / 1"""
-import concurrent.futures, fcntl, hashlib, ipaddress, itertools, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, time
+import concurrent.futures, fcntl, hashlib, http.server, ipaddress, itertools, json, os, pathlib, re, secrets, shutil, signal, subprocess, sys, tarfile, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -978,6 +979,188 @@ for tool in ("", "virsh", "nft", "ip"):
     env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp / "listed-fake"), "FAKE_ROOT": str(h), "FAKE_FAILS": tool, "FAILED": str(failed)}
     r = subprocess.run(["bash", "-c", f"set -uo pipefail\n{listing}\nsnapshot '{tmp / 'list'}'"], env=env, capture_output=True, text=True, timeout=60)
     check(f"host job: a list of the host {f'that {tool} did not answer for fails the job' if tool else 'is taken'}", failed.is_file() == bool(tool), (r.returncode, r.stdout, r.stderr))
+
+# 9. the VM's sign-ins (--signins): the folder `vm/keys.py issue` makes, carried here. A stand-in for the board's server answers on loopback; what the real
+# one answers is held in tests/vm_keys_scenario.py
+BOARD = {}       # token -> (the machine it proves, is it held to a member's own)
+SEEN = []        # (path, Authorization) of every call the stand-in got
+ANSWER = {}      # "as": a status every call gets instead, with a page that is not the server's
+
+
+class Board(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        SEEN.append((self.path, self.headers.get("Authorization", "")))
+        token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        if "as" in ANSWER:
+            status, body = ANSWER["as"], "<html>sign in first</html>"
+        elif token not in BOARD:
+            status, body = 401, "unauthorized: a machine token is required"
+        elif self.path == "/client/whoami":
+            status, body = 200, json.dumps({"machine": BOARD[token][0]})
+        elif BOARD[token][1]:
+            status, body = 403, "Refused: this call is not open to a member who is no admin of the instance."
+        else:
+            status, body = 200, "{}"
+        self.send_response(status)
+        if status == 302: self.send_header("Location", f"{ELSEWHERE}{self.path}")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def log_message(self, *a): pass
+
+
+def serve():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Board)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}"
+
+
+URL, ELSEWHERE = serve(), serve()
+
+
+def made_up(prefix=""):
+    return prefix + secrets.token_urlsafe(32)
+
+
+def bundle(name, machine="alice", held=True, url=URL):
+    """a bundle as `vm/keys.py issue` makes it, its token live on the stand-in"""
+    folder = tmp / name
+    (folder / "agent-keys").mkdir(parents=True, mode=0o700); folder.chmod(0o700)
+    files = {"client.token": made_up(), "client.url": url,
+             "agent-keys/alice-front.key": made_up("ssk_"), "agent-keys/alice-back.key": made_up("ssk_")}
+    for f, line in files.items():
+        (folder / f).write_text(line + "\n"); (folder / f).chmod(0o600)
+    BOARD[files["client.token"]] = (machine, held)
+    return folder, files
+
+
+def secret_in(text, files):
+    return any(line in text for f, line in files.items() if f != "client.url")
+
+
+def seeded(vm):
+    data = json.loads((vm / "user-data").read_text().split("\n", 1)[1])
+    return {f["path"].removeprefix("/etc/stackshot-vm/signins/"): f for f in data["write_files"] if f["path"].startswith("/etc/stackshot-vm/signins/")}
+
+
+h = host("signins")
+empty = tree(h)
+
+
+def refused(what, folder, files, said):
+    rc, out = run(h, *create("alice"), "--signins", str(folder), "--apply")
+    check(f"sign-ins: {what} is refused, and nothing is made", rc == 1 and said in out and tree(h) == empty and not known(h), (rc, out, tree(h)))
+    check(f"sign-ins: {what}: the refusal shows no secret", not secret_in(out, files), out)
+
+
+refused("a folder that is not there", tmp / "no-bundle", {}, "--signins")
+for what, spoil, said in (
+        ("a folder others can read", lambda f: f.chmod(0o755), "owner's alone"),
+        ("a token others can read", lambda f: (f / "client.token").chmod(0o640), "owner's alone"),
+        ("a key others can read", lambda f: (f / "agent-keys/alice-back.key").chmod(0o604), "owner's alone"),
+        ("a file more than the bundle's", lambda f: (f / "owner.token").write_text("x"), "exactly"),
+        ("a missing address", lambda f: (f / "client.url").unlink(), "exactly"),
+        ("one key alone", lambda f: (f / "agent-keys/alice-back.key").unlink(), "exactly"),
+        ("a token that is a link", lambda f: ((f / "client.token").rename(f.parent / f"{f.name}.aside"), (f / "client.token").symlink_to(f.parent / f"{f.name}.aside")), "cannot read"),
+        ("a key that is no key", lambda f: (f / "agent-keys/alice-back.key").write_text("hello\n"), "is not what"),
+        ("an address with a login in it", lambda f: (f / "client.url").write_text("https://me:pw@board.example\n"), "is not what")):
+    folder, files = bundle(f"bundle-{len(ran)}")
+    spoil(folder)
+    refused(what, folder, files, said)
+
+for what, more, said in (("another machine's token", {"machine": "bob"}, "as the machine alice"), ("a token that reaches more than a member", {"held": False}, "one member's own"),
+                         ("a server that is not there", {"url": "http://127.0.0.1:9"}, "no answer")):
+    folder, files = bundle(f"bundle-{len(ran)}", **more)
+    refused(what, folder, files, said)
+    check(f"sign-ins: {what}: the bundle is left as it was", (folder / "client.token").is_file())
+folder, files = bundle(f"bundle-{len(ran)}")
+del BOARD[files["client.token"]]
+refused("an ended token", folder, files, "as the machine alice")
+folder, files = bundle(f"bundle-{len(ran)}")
+ANSWER["as"] = 302
+SEEN.clear()
+rc, out = run(h, *create("alice"), "--signins", str(folder), "--apply")
+check("sign-ins: a redirect is not followed with the token", rc == 1 and len(SEEN) == 1 and tree(h) == empty, (rc, out, [p for p, _ in SEEN]))
+ANSWER.clear()
+
+folder, files = bundle("first")
+SEEN.clear()
+rc, out = run(h, *create("alice"), "--signins", str(folder))
+check("sign-ins: the plan asks the server nothing, changes nothing and keeps the bundle", rc == 0 and not SEEN and tree(h) == empty and folder.is_dir(), (rc, out))
+check("sign-ins: the plan shows no secret", not secret_in(out, files), out)
+rc, out = run(h, *create("alice"), "--signins", str(folder), "--apply", FAKE_FAULT="fail:virt-install")
+check("sign-ins: a create that fails leaves no VM, keeps the bundle and says the sign-ins are live",
+      rc == 1 and tree(h) == empty and (folder / "client.token").is_file() and "still live" in out and "revoke --machine alice" in out, (rc, out))
+rc, out = run(h, *create("alice"), "--signins", str(folder), "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+check("sign-ins: create succeeds and deletes the bundle", rc == 0 and not folder.exists(), (rc, out))
+check("sign-ins: create shows no secret, and starts no command with one", not secret_in(out + calls(h), files), out)
+got = seeded(vm)
+check("sign-ins: the guest is given the token, the address and both keys, the account's own alone",
+      {f: (s["content"], s["owner"], s["permissions"], s["defer"]) for f, s in got.items()} == {f: (line + "\n", "member:member", "0600", True) for f, line in files.items()}, sorted(got))
+check("sign-ins: the host keeps the token and the address, root's alone",
+      [((vm / f).read_text().strip(), mode(vm / f)) for f in ("client.token", "client.url")] == [(files[f], 0o600) for f in ("client.token", "client.url")])
+check("sign-ins: the host keeps no key outside the seed", not list(vm.rglob("*.key")) or all(p.name in ("tls.key", "relay.key") for p in vm.rglob("*.key")))
+
+
+def held_back(what, *args, said="revoke --machine alice"):
+    was, running, seen = tree(h), known(h), len(calls(h))
+    rc, out = run(h, *args, "--apply")
+    check(f"sign-ins: {what} is refused, and the VM stays as it is",
+          rc == 1 and said in out and tree(h) == was and known(h) == running and not re.search(r"virsh .*(shutdown|destroy|undefine)", calls(h)[seen:]), (rc, out))
+    check(f"sign-ins: {what}: the refusal shows no secret", not secret_in(out, files), out)
+
+
+held_back("remove while the server takes them", "remove", "alice")
+held_back("rebuild while the server takes them", "rebuild", "alice", "--image", str(image))
+ANSWER["as"] = 401
+held_back("remove on a 401 that is not the server's", "remove", "alice")
+ANSWER["as"] = 500
+held_back("remove on a server that fails", "remove", "alice")
+ANSWER.clear()
+(vm / "client.url").write_text("http://127.0.0.1:9\n")
+held_back("remove with no server to ask", "remove", "alice", said="no answer")
+(vm / "client.url").write_text(URL + "\n")
+second, files_2 = bundle("second")
+held_back("rebuild with new sign-ins while the old are live", "rebuild", "alice", "--image", str(image), "--signins", str(second))
+rc, out = run(h, "remove", "alice")
+check("sign-ins: the plan of a remove says what it waits for", rc == 0 and "refuse" in out and vm.is_dir(), out)
+
+del BOARD[files["client.token"]]
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--signins", str(second), "--apply", FAKE_FAULT="fail:qemu-img convert")
+check("sign-ins: a rebuild that fails keeps the new bundle", rc == 1 and (second / "client.token").is_file(), (rc, out))
+held_back("remove after that failed rebuild, the new ones being live", "remove", "alice")
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--signins", str(second), "--apply")
+check("sign-ins: the same rebuild run again succeeds", rc == 0 and not second.exists(), (rc, out))
+got = seeded(vm)
+check("sign-ins: the rebuilt guest is given the new ones, and nothing of the old",
+      {f: s["content"].strip() for f, s in got.items()} == files_2 and not secret_in((vm / "user-data").read_text(), files), sorted(got))
+check("sign-ins: the host keeps the new token", (vm / "client.token").read_text().strip() == files_2["client.token"])
+del BOARD[files_2["client.token"]]
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("sign-ins: a rebuild without new ones, the old being ended, leaves none", rc == 0 and not seeded(vm) and not (vm / "client.token").exists() and not (vm / "client.url").exists(), (rc, out))
+
+third, files_3 = bundle("third")
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--signins", str(third), "--apply")
+check("sign-ins: a VM without them is given them by a rebuild", rc == 0 and seeded(vm) and not third.exists(), (rc, out))
+(vm / "client.token").chmod(0o644)
+gone = host("signins-moved")
+shutil.copytree(vm, gone / "var/lib/stackshot-vm/alice")
+(gone / "var/lib/stackshot-vm").chmod(0o755); (gone / "var/lib/stackshot-vm/alice").chmod(0o711)
+rc, out = run(gone, "adopt", "alice", "--apply")
+check("sign-ins: adopt makes the kept token root's alone again", rc == 0 and f"{gone / 'var/lib/stackshot-vm/alice/client.token'}" in calls(gone), (rc, out, calls(gone)))
+(vm / "client.token").chmod(0o600)
+SEEN.clear()
+rc, out = run(h, "remove", "alice", "--moved", "--apply")
+check("sign-ins: the copy left behind by a move is removed with them live", rc == 0 and not vm.exists() and not SEEN and "stay live" in out, (rc, out))
+
+folder, files = bundle("last")
+h = host("signins-removed")
+empty = tree(h)
+rc, out = run(h, *create("alice"), "--signins", str(folder), "--apply")
+del BOARD[files["client.token"]]
+rc2, out2 = run(h, "remove", "alice", "--apply")
+check("sign-ins: once they are ended the VM is removed, and the host is as before", (rc, rc2) == (0, 0) and tree(h) == empty, (out, out2, tree(h)))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 _scratch.cleanup()

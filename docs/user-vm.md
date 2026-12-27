@@ -5,9 +5,9 @@
 write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
-sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--apply]
-sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--apply]
-sudo vm/create.py remove  NAME [--apply]
+sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--signins DIR] [--apply]
+sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--signins DIR] [--apply]
+sudo vm/create.py remove  NAME [--moved] [--apply]
 sudo vm/create.py adopt   NAME [--apply]
 ```
 
@@ -40,10 +40,39 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
 
+## The VM's sign-ins
+
+A VM gets a machine token and two agent keys of its own, all held to one member (`vm/keys.py`). The board's host and the VM's host
+have no way into each other: whoever runs them carries one folder across.
+
+1. On the board's host, with that board's config (`STACKSHOT_CONFIG`). VM is the VM's name; `--url` is the board's address as the
+   guest and the VM's host both reach it.
+
+   ```
+   python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
+   ```
+
+2. Carry DIR to the VM's host as the secret it is, its modes kept (folders 700, files 600), and delete the copy on the board's host.
+3. `sudo vm/create.py create VM ... --signins DIR --apply` (or `rebuild`). Before anything is changed it asks the board whether the
+   token is live, is this VM's and is held to a member's own; a folder that holds anything else than the token, the address and two
+   keys is refused. The guest gets them in `/etc/stackshot-vm/signins/` (`client.token`, `client.url`, `agent-keys/AGENT.key`),
+   readable by the account that runs everything, and DIR is deleted. A command that fails leaves DIR: run it again, or end them.
+   Nothing in this repository installs them from there into the account yet.
+
+The VM's host keeps the token and the address beside `vm.json`, and the keys in the seed image, all root's alone. To end them, on
+the board's host: `python3 vm/keys.py revoke --machine VM` (not `client.py revoke`, which ends the token and leaves the keys).
+
+- `remove` and `rebuild` go on only once the board refuses the VM's token, so end the sign-ins first. A board that does not answer,
+  or answers anything else, is no refusal. If that board is gone for good, delete `client.token` in the VM's folder.
+- A rebuild keeps the data disk, and with it whatever copies of the old sign-ins the account holds: they are dead once ended. For new
+  ones, run `issue` again after `revoke` and give the folder to `rebuild --signins`.
+- A VM that moved to another host keeps its sign-ins: remove the copy left behind with `remove --moved`, which asks nothing.
+- A VM that was given sign-ins by hand is not checked: end them yourself when it goes.
+
 ## A stopped VM's disks
 
 libvirt gives a guest's disks to the hypervisor's account when it starts, and back when it stops. It gives back only what it noted: it notes
-nothing for a read-only disk (the seed, which holds the keys), and it drops notes made before the host's last boot. Two files that `create`
+nothing for a read-only disk (the seed, which holds the keys and sign-ins), and it drops notes made before the host's last boot. Two files that `create`
 and `adopt` write, and `remove` deletes, close both gaps:
 
 | File | Read by | What it does |
@@ -233,7 +262,7 @@ sudo stackshot-vm adopt NAME --apply
 `adopt` refuses a VM whose subnet or forwarded port is taken there, a disk that refers to another file, a folder that root does not own or that
 others can write, and one that holds anything but plain files. It makes the folder and all in it root's, with the modes `create` sets, whatever the
 copy made of them. A failed one leaves the files' content as it was. Remove the old one with `remove` only after the new one answers: `remove`
-deletes both disks.
+deletes both disks. Where the VM was given sign-ins, that is `remove --moved`: they go on with the copy.
 
 Under WSL the host also needs systemd, nested virtualization and nftables in its kernel, and Windows has to pass the forwarded port
 on if the server is to reach it from outside. No move has been run yet, in either direction.

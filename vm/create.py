@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it, or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--apply]
-    vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
-    vm/create.py remove  NAME [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--signins DIR] [--apply]
+    vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--signins DIR] [--apply]
+    vm/create.py remove  NAME [--moved] [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
 
-Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach."""
-import argparse, contextlib, fcntl, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time
+Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach.
+--signins DIR is the folder `vm/keys.py issue --machine NAME` made on the board's host: it goes into the guest and is deleted here."""
+import argparse, contextlib, fcntl, http.client, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time, urllib.error, urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -224,14 +225,128 @@ def linked_subnets(host_bridge=""):
     return found
 
 
+# ---- the VM's sign-ins -----------------------------------------------------------------------------------------------
+# What `vm/keys.py issue` makes on the board's host, carried here: the VM's machine token, the board's address and two agent keys, all the
+# member's own. The guest gets them all by cloud-init. The token and the address also stay beside vm.json, root's alone, so that a remove
+# or a rebuild can ask the server whether they were ended: this host has no way into the board's, and needs none. Nothing here prints a line
+# of them or puts one on a command line
+
+SIGNINS = "signins"                      # their folder in GUEST_DIR
+KEPT = ("client.url", "client.token")    # written in this order: a token on file always has its address
+SERVER_WAIT = 20
+SHAPES = {"client.token": r"[A-Za-z0-9_-]{43}", "client.url": r"https?://[^\s@?#]+", "agent-keys": r"ssk_[A-Za-z0-9_-]{43}"}
+
+
+def owners_alone(path, kind):
+    """`path`, itself and not what a link names, is the `kind` asked for and closed to everyone but its owner"""
+    try:
+        said = path.lstat()
+    except OSError as e:
+        raise Refused(f"cannot read {path}: {e.strerror}") from None
+    if stat.S_ISLNK(said.st_mode) or not kind(said.st_mode):
+        raise Refused(f"cannot read {path}: it is a link, or not the kind of thing `vm/keys.py issue` makes there")
+    if said.st_mode & 0o077:
+        raise Refused(f"{path} is not its owner's alone (a folder is mode 700, a file 600)")
+
+
+def line_of(path, shape):
+    """the one line of a secret's file, never shown"""
+    owners_alone(path, stat.S_ISREG)
+    try:
+        line = path.read_text(errors="replace").strip()
+    except OSError as e:
+        raise Refused(f"cannot read {path}: {e.strerror}") from None
+    if not re.fullmatch(shape, line):
+        raise Refused(f"{path} is not what `vm/keys.py issue` writes there")
+    return line
+
+
+def bundle_of(folder):
+    """{a file's path in the bundle: its line}, if `folder` holds exactly what `vm/keys.py issue` makes: nothing else goes into a guest"""
+    folder = Path(folder).absolute()
+    try:
+        for inside in (folder, folder / "agent-keys"):
+            owners_alone(inside, stat.S_ISDIR)
+        keys = sorted(p.name for p in (folder / "agent-keys").iterdir())
+        if sorted(p.name for p in folder.iterdir()) != ["agent-keys", "client.token", "client.url"] \
+                or len(keys) != 2 or not all(re.fullmatch(r"\w[\w.-]*\.key", k) for k in keys):
+            raise Refused(f"{folder} does not hold exactly client.token, client.url and two agent-keys/NAME.key")
+        found = {f: line_of(folder / f, SHAPES[f]) for f in KEPT}
+        found |= {f"agent-keys/{k}": line_of(folder / "agent-keys" / k, SHAPES["agent-keys"]) for k in keys}
+    except (Refused, OSError) as e:
+        raise Refused(f"--signins: {e}") from None
+    return found
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def server_says(url, token, read):
+    """(status, body) of GET <url>/client/<read> with the token, which goes to that address and nowhere else: no proxy, no redirect"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+    request = urllib.request.Request(f"{url.rstrip('/')}/client/{read}", headers={"Authorization": f"Bearer {token}"})
+    try:
+        try:
+            answer = opener.open(request, timeout=SERVER_WAIT)
+        except urllib.error.HTTPError as e:
+            answer = e
+        with answer:
+            return answer.code, answer.read(4096).decode("utf-8", "replace")
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise Refused(f"no answer from {url}: {getattr(e, 'reason', type(e).__name__)}") from None
+
+
+def takes_signins(name, bundle):
+    """the server takes the bundle's token as this VM's, and holds it to one member's own"""
+    url, token = bundle["client.url"], bundle["client.token"]
+    status, body = server_says(url, token, "whoami")
+    try:
+        machine = json.loads(body)["machine"] if status == 200 else None
+    except (ValueError, KeyError, TypeError):
+        machine = None
+    if machine != name:
+        raise Refused(f"--signins: {url} does not take this token as the machine {name} (it answered {status}): the bundle is made with `vm/keys.py issue --machine {name}`")
+    status, body = server_says(url, token, "owners")          # a read closed to every member who is no admin of the instance
+    if status != 403 or not body.startswith("Refused:"):
+        raise Refused(f"--signins: this token is not held to one member's own (a read closed to members answered {status}), so it goes into no VM")
+
+
+def kept_token(folder):
+    """the token on this host of the sign-ins the VM was given, None when this command gave it none"""
+    return line_of(folder / "client.token", SHAPES["client.token"]) if os.path.lexists(folder / "client.token") else None
+
+
+def signins_ended(name, folder, token):
+    """nothing is deleted or rebuilt while the server takes this token. Only its own refusal counts: a proxy's page, a failure and no answer do not"""
+    url = line_of(folder / "client.url", SHAPES["client.url"])
+    status, body = server_says(url, token, "whoami")
+    if status != 401 or not body.startswith("unauthorized:"):
+        raise Refused(f"{url} has not refused the sign-ins of {name} (it answered {status}). On the board's host run "
+                      f"`python3 vm/keys.py revoke --machine {name}`, then run this again. If that board is gone for good, delete {folder / 'client.token'}")
+
+
+def spent(bundle, folder):
+    """the bundle goes once its sign-ins are in the VM. Its own files alone, by name"""
+    try:
+        for f in bundle:
+            (folder / f).unlink()
+        (folder / "agent-keys").rmdir()
+        folder.rmdir()
+    except OSError as e:
+        say(f"the sign-ins are in the VM, but {folder} could not be deleted ({e.strerror}): delete it, it holds them")
+
+
 # ---- the files -------------------------------------------------------------------------------------------------------
 
-def user_data(spec, cert, key, relay_key):
+def user_data(spec, cert, key, relay_key, signins=None):
     """cloud-init user-data; written as JSON, which is YAML too"""
-    def secret(path, content, mode):
-        return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"root:{spec.account}", "permissions": mode, "defer": True}
+    def secret(path, content, mode, owner="root"):
+        return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"{owner}:{spec.account}", "permissions": mode, "defer": True}
 
     files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")]
+    files += [secret(f"{SIGNINS}/{f}", line + "\n", "0600", spec.account) for f, line in (signins or {}).items()]
     if spec.server_name:
         files.append({"path": "/etc/hosts", "content": f"{spec.server} {spec.server_name}\n", "append": True})
     data = {
@@ -375,12 +490,13 @@ def boot_rule(spec, folder):
 
 @dataclass
 class Step:
-    kind: str                 # ask | need | dir | write | run | end | stop | keys | seed | delete | prune
+    kind: str                 # ask | need | dir | write | run | end | stop | keys | keep | seed | delete | prune
     what: object              # a path, an argv, or for ask the questions
     content: str = ""
     mode: int = 0o644
     when: tuple = None        # a question: run only if it holds; end: what the command is to end
     may_fail: bool = False    # said, and gone on without: only for what leaves nothing behind
+    signins: dict = None      # keep, seed: the bundle's lines, which show() never prints
 
     def show(self):
         when = self.when and self.when[0].format(self.when[1])
@@ -397,6 +513,7 @@ class Step:
             return f"stop   {' '.join(self.what)}   [then wait up to {self.content} s for it to be off, else refuse]"
         head = {"dir": f"mkdir  {self.what} ({self.mode:o})", "write": f"write  {self.what} ({self.mode:o})",
                 "keys": f"keys   {self.what}: tls.crt, tls.key, relay.key (new, mode 600; kept if present)",
+                "keep": f"write  {self.what}: {', '.join(KEPT)} (600), from --signins" if self.signins else f"delete {self.what}: {', '.join(KEPT)}",
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
                 "prune": f"delete {self.what}   [if empty]"}[self.kind]
         return "\n".join([head, *("    | " + line for line in self.content.splitlines())])
@@ -473,9 +590,15 @@ def run_step(step, spec):
                  "-keyout", path / "tls.key", "-out", path / "tls.crt"], capture_output=True)
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
+    elif step.kind == "keep":
+        for f in KEPT:
+            if step.signins:
+                write(path / f, step.signins[f] + "\n", 0o600)
+            else:
+                (path / f).unlink(missing_ok=True)
     elif step.kind == "seed":
         read = lambda f: (path / f).read_text()
-        write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key")), 0o600)
+        write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key"), step.signins), 0o600)
     elif step.kind == "delete":
         if path.is_dir():
             remove_folder(path)
@@ -544,16 +667,16 @@ def ruled(spec):
     ]
 
 
-def disk_steps(spec, directory, image):
+def disk_steps(spec, directory, image, signins=None):
     """the system disk from the image, and the seed cloud-init reads on its first boot"""
     osdisk, seed = directory / "os.qcow2", directory / "seed.iso"
-    placeholder = user_data(spec, "<tls.crt>\n", "<tls.key>\n", "<relay.key>\n")
+    placeholder = user_data(spec, "<tls.crt>\n", "<tls.key>\n", "<relay.key>\n", {f: f"<{f}>" for f in signins or ()})
     return [
         Step("run", ["qemu-img", "convert", "-O", "qcow2", image, osdisk]),
         Step("run", ["qemu-img", "resize", "-q", osdisk, f"{spec.os_disk}G"]),
         Step("write", directory / "meta-data", meta_data(spec)),
         Step("write", directory / "network-config", network_config(spec)),
-        Step("seed", directory, placeholder),
+        Step("seed", directory, placeholder, signins=signins),
         Step("run", ["genisoimage", "-quiet", "-output", seed, "-volid", "cidata", "-joliet", "-rock",
                      directory / "user-data", directory / "meta-data", directory / "network-config"]),
         private(osdisk, seed),
@@ -577,14 +700,15 @@ def data_disk_steps(spec, directory):
     ]
 
 
-def create_plan(host, spec, image, linked):
+def create_plan(host, spec, image, linked, signins=None):
     d = host.vm(spec.name)
     return [
         Step("dir", host.state, mode=0o755),                        # set outright: a root shell's umask could shut the hypervisor out
         Step("dir", d, mode=0o711),                                  # the hypervisor's user walks through it, and lists nothing
         Step("write", host.record(spec.name), json.dumps(asdict(spec), indent=1) + "\n", 0o600),
         Step("keys", d),
-        *disk_steps(spec, d, image),
+        *([Step("keep", d, signins=signins)] if signins else []),
+        *disk_steps(spec, d, image, signins),
         *data_disk_steps(spec, d),
         *host_plan(host, spec, linked),
     ]
@@ -629,11 +753,14 @@ def undo_adopt_plan(host, spec, reached):
     return [s for s in remove_plan(host, spec, reached) if not (s.kind in ("delete", "prune") and s.what in (host.vm(spec.name), host.state))]
 
 
-def rebuild_plan(host, spec, image, wait):
+def rebuild_plan(host, spec, image, wait, signins=None, held=False):
+    """`held`: the host keeps the token of sign-ins that were ended, and no new ones come"""
     return [
         *ruled(spec),                                                # before the guest is touched, and again at the start, which may be long after
         Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
-        *disk_steps(spec, host.vm(spec.name), image),                # the data disk is in none of these
+        # before the seed holds them: from then on a remove asks about these
+        *([Step("keep", host.vm(spec.name), signins=signins)] if signins or held else []),
+        *disk_steps(spec, host.vm(spec.name), image, signins),       # the data disk is in none of these
         private(host.vm(spec.name) / "data.qcow2"),
         *ruled(spec),
         Step("run", [*VIRSH, "start", spec.name]),
@@ -816,6 +943,9 @@ def parser():
         s.add_argument("--host-root", default="/", help=argparse.SUPPRESS)     # the tests' stand-in for the host's file system
         if verb in ("create", "rebuild"):
             s.add_argument("--image", required=True, help="an Ubuntu cloud image (QCOW2), verified by you")
+            s.add_argument("--signins", metavar="DIR", help="the folder `vm/keys.py issue --machine NAME` made: put into the guest, then deleted here")
+        if verb == "remove":
+            s.add_argument("--moved", action="store_true", help="the VM goes on on another host: remove this copy and leave its sign-ins live")
         if verb == "rebuild":
             s.add_argument("--shutdown-wait", type=int, default=180, metavar="SECONDS", help="how long the guest gets to stop (180)")
     c = sub.choices["create"]
@@ -876,35 +1006,54 @@ def command(host, a):
         tools += ["qemu-img", "genisoimage"]
     if a.verb == "rebuild":
         tools += ["nft"]
+    signins = bundle_of(a.signins) if getattr(a, "signins", None) else None
+    needs, notes = [], []            # needs: (what the plan says, the check), all passed before anything is changed
     if a.verb == "create":
         spec, linked = new_spec(host, a)
-        steps = create_plan(host, spec, image_of(a), linked)
+        steps = create_plan(host, spec, image_of(a), linked, signins)
         tools += ["virt-install", "openssl", "nft", "mkfs.ext4"]
     elif a.verb == "rebuild":
         spec = load(host, a.name)
         if not (host.vm(a.name) / "data.qcow2").is_file():
             raise Refused(f"the data disk is missing ({host.vm(a.name) / 'data.qcow2'}); a rebuild would start the user on an empty /home")
-        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait)
+        old = kept_token(host.vm(a.name))
+        if old and old != (signins or {}).get("client.token"):      # the same token: a rebuild that was cut short, run again
+            needs.append((f"the server to refuse the sign-ins {a.name} holds now", lambda: signins_ended(a.name, host.vm(a.name), old)))
+        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=bool(old))
     elif a.verb == "adopt":
         spec, linked = moved_spec(host, a.name)
         d = host.vm(spec.name)
         # as create makes them, whatever the copy made of their owners and modes
         steps = [Step("run", ["chown", "-hR", "root:root", d]), Step("run", ["chmod", "711", d]),
-                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data") if (d / f).is_file())),
+                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data", *KEPT) if (d / f).is_file())),
                  *host_plan(host, spec, linked)]
         tools += ["virt-install", "nft", "chown"]
     else:
         spec = load(host, a.name)
         steps = remove_plan(host, spec)
+        if a.moved:
+            notes.append(f"the sign-ins of {a.name} stay live, for the copy that was moved")
+        elif old := kept_token(host.vm(a.name)):
+            needs.append((f"the server to refuse the sign-ins {a.name} was given", lambda: signins_ended(a.name, host.vm(a.name), old)))
+    if signins:
+        needs.append((f"the server to take --signins as the machine {a.name}'s, held to one member's own", lambda: takes_signins(a.name, signins)))
     print(f"plan: {a.verb} {a.name} (guest {spec.guest}, host port {spec.forward_port}, server {spec.server}:{spec.port})")
     if a.verb == "remove":
         print("this deletes both disks, the data disk included")
+    for line in notes:
+        print(line)
+    for what, _ in needs:
+        print(f"need   {what}   [else refuse]")
     for step in steps:
         print(step.show())
+    if signins:
+        print(f"delete {Path(a.signins).absolute()}   [when everything above is done]")
     if not a.apply:
         print("nothing was changed; --apply does it")
         return 0
     check_apply(tools)
+    for _, check in needs:
+        check()
     if a.verb in ("create", "adopt") and str(host.root) == "/" and Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
         raise Refused("IPv4 forwarding is off on this host (docs/user-vm.md)")
     sys.stdout.flush()
@@ -920,7 +1069,12 @@ def command(host, a):
             undo(a.verb, host, spec, {s.what[0] for s in started if s.kind == "run"})
         elif a.verb == "rebuild" and any(s.kind == "stop" for s in started[:-1]):
             say(f"{a.name} is off and was not rebuilt to the end; its data disk is as it was. Run the same rebuild again")
+        if signins:
+            say(f"the sign-ins in {a.signins} are still live: run this again with them, or end them on the board's host with "
+                f"`python3 vm/keys.py revoke --machine {a.name}`")
         raise
+    if signins:
+        spent(signins, Path(a.signins).absolute())
     say(f"done: {a.verb} {a.name}", to=sys.stdout)
     return 0
 

@@ -5,7 +5,8 @@
       makes DIR (which must not exist; folder 0700, files 0600) holding what the guest needs and nothing else:
         client.token, client.url      the VM's machine token, recorded with the member (`client mint --member`), and the address the guest calls
         agent-keys/<agent>.key        one key per agent (`stackshot/tools/agent_keys.py issue`), recorded with the member: it reaches that member's own sessions alone (service/member_scope.py)
-      Nothing copies DIR into the guest yet (`vm/create.py` does not): whoever runs this does it once and deletes DIR. The host then holds hashes only.
+      VM is the VM's name. Carry DIR to the VM's host as the secret it is: `vm/create.py create|rebuild VM --signins DIR` puts it into the guest and deletes it there.
+      This box then holds hashes only; delete any copy of DIR left here.
   python3 vm/keys.py revoke --machine VM
       ends the machine token and both keys. It works from the server's records, so it needs no bundle.
 

@@ -1,8 +1,9 @@
 """Scenario: the sign-ins of a user VM (vm/keys.py), against three real throwaway boards of one instance (tests/_member_boards.py): the owner's `main`, the member's own `shop`, and `barn`, shared, where the
 member has no seat. The keys are issued with the command the create step runs, on `shop`'s config, and every request below carries only what the bundle holds.
+What `vm/create.py` asks this server about a bundle (is it this VM's and one member's own; is it ended) is held here against the real answers.
 
     tests/run-suite vm_keys        -> exit 0 / 1"""
-import json, os, pathlib, shutil, socket, subprocess, sys, time
+import importlib.util, json, os, pathlib, shutil, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -131,6 +132,30 @@ with mb.Boards("vmkeys-", instance=True) as b:
     r = post({"to": THEIRS, "text": "hello", "sender": "zed"})
     check("token: refused writing to an owner session", r.status_code != 200 and "queued" not in r.text, (r.status_code, r.text[:300]))
 
+    # ---------------------------------------------------------------- what vm/create.py asks this server before it puts a bundle into a VM, and before it ends one
+    spec = importlib.util.spec_from_file_location("vm_create", os.path.join(STACK, "vm/create.py"))
+    vm = importlib.util.module_from_spec(spec); sys.modules["vm_create"] = vm; spec.loader.exec_module(vm)
+
+    def says(url, secret, read):      # its own transport is held in tests/vm_scenario.py
+        r = http("shop", "GET", f"/client/{read}", {"authorization": f"Bearer {secret}"})
+        return r.status_code, r.text
+    vm.server_says = says
+
+    def refusal(call, *a):
+        try: call(*a)
+        except vm.Refused as e: return str(e)
+        return ""
+    carried = vm.bundle_of(bundle)
+    check("create.py reads the bundle as it is made", sorted(carried) == files(bundle), sorted(carried))
+    check("create.py takes the VM's token: this machine's, and one member's own", not refusal(vm.takes_signins, "vm-one", carried), refusal(vm.takes_signins, "vm-one", carried))
+    check("create.py refuses it for another VM's name", "as the machine vm-two" in refusal(vm.takes_signins, "vm-two", carried))
+    check("create.py keeps the VM while the token is live", "has not refused" in refusal(vm.signins_ended, "vm-one", bundle, carried["client.token"]))
+    mint = "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; print(client.mint('vm-wide', ''))"
+    r = subprocess.run([sys.executable, "-c", mint, STACK], capture_output=True, text=True, env=env, timeout=120)
+    wide = {**carried, "client.token": pathlib.Path(r.stdout.strip()).read_text().strip()}
+    check("create.py refuses a token that is held to no member", "one member's own" in refusal(vm.takes_signins, "vm-wide", wide), (r.stderr[-400:], refusal(vm.takes_signins, "vm-wide", wide)))
+    subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.revoke('vm-wide')", STACK], check=True, capture_output=True, env=env, timeout=120)
+
     # ---------------------------------------------------------------- the agent keys
     def door(board, secret):
         """What the front door does with a bearer key (frontdoor/signin.py): it asks `board` whose it is and hands the board a signed identity, never the key. (status, identity)."""
@@ -198,6 +223,8 @@ with mb.Boards("vmkeys-", instance=True) as b:
     check("no token and no key is left", not records() and not key_holders(), (list(records()), key_holders()))
     check("revoke logs the token's end", logged()[-1:] == [("client_token_revoked", None)], logged())
     check("token: refused after revoke", read("shop").status_code == 401, read("shop").status_code)
+    check("create.py lets the VM go once the token is ended", not refusal(vm.signins_ended, "vm-one", bundle, carried["client.token"]), refusal(vm.signins_ended, "vm-one", bundle, carried["client.token"]))
+    check("create.py puts an ended bundle into no VM", "as the machine vm-one" in refusal(vm.takes_signins, "vm-one", carried))
     for a in (FRONT, BACK):
         check(f"key of {a}: refused after revoke, a new connection", connect("shop", key[a])[0] == 401)
         session_id, identity = session[a]
