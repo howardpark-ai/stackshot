@@ -486,7 +486,7 @@ check("repoint: the route's next step replaces its own and leaves the moved line
 clear()
 mine_back = {**sync, "marker": "chore:cos", "project": "projects/golf", "then": "home-cos-back"}
 s0, d0 = client_api._client_post("a", "item-sync", mine_back)
-check("item-sync: an agent no project lists is refused as then while the board records no back agent", s0 == 400 and "nor an agent listed" in d0["error"], (s0, d0))
+check("item-sync: an agent no project lists is refused as then while the board records no back agent", s0 == 400 and "is not an agent listed" in d0["error"], (s0, d0))
 was_table = _door.table()
 _door.store("home-cos-back")
 try:
