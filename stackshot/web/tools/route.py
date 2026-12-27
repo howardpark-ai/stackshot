@@ -15,6 +15,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _session_id
 from stackshot.web.publish import _publish
 from stackshot.web.tools.text import _lead, load_text, _CHANGES
+from stackshot.model.item import meta_of
 
 _T = load_text("route")
 
@@ -27,7 +28,7 @@ def _route_released(rel: list[str]) -> str:
     held, turned = [], []
     for g in rel:
         try:
-            w = (_load(g).get("metadata") or {}).get("woke")
+            w = meta_of(_load(g)).get("woke")
         except Exception:  # noqa: BLE001
             w = None
         if isinstance(w, dict) and time.time() - float(w.get("at") or 0) < 120:

@@ -33,6 +33,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.waits import handoff as _ho
 from stackshot.model import model as _model
 from stackshot.core import members as _members
+from stackshot.model.item import is_open, meta_of
 
 _BUILD = re.compile(r"\bbuild", re.I)
 _MAINTAIN = re.compile(r"\b(?:builds?|builder|building|maintain\w*|merg\w*|engineer\w*)\b", re.I)      # router._BUILDER's words: the mandate that makes a background agent a builder
@@ -131,9 +132,9 @@ def record_of(item: dict[str, Any], derive: Callable[[dict[str, Any]], Any]) -> 
     """(the item's state of record, the session it names) for an open item: ("alive", its effective mover) or ("waiting", the one who picks it up when the wait ends); ("", "") for a closed item, a HELD item (metadata.hold: it
     waits on a wake, and the server returns it then; a parked item, which waits with no hold flag, is not held and its gone post-wake mover is replaced) or one that cannot be read. The session may be "" (nobody
     can be named) or the owner."""
-    if not isinstance(item, dict) or item.get("status") != "open":
+    if not isinstance(item, dict) or not is_open(item):
         return "", ""
-    if (item.get("metadata") or {}).get("hold"):
+    if meta_of(item).get("hold"):
         return "", ""             # a held item waits on its wake (the server releases it then); whoever it is held for is judged when it comes back, not now
     try:
         mod = derive(item)
