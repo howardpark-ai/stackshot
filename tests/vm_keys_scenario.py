@@ -210,12 +210,56 @@ with mb.Boards("vmkeys-", instance=True) as b:
     error, text = call(FRONT, "update", {"item_id": "a1", "mover": MATE, "sender": FRONT})
     check("key: refused handing an item to a session that is not the member's", error, text[:400])
 
-    # a `client mint --rotate` of the VM's name by hand drops the token's record of its agents: the keys stay held, and revoke still finds them
-    r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.mint('vm-one', 'zed')", STACK], capture_output=True, text=True, env=env, timeout=120)
-    check("the token is made again by hand", r.returncode == 0 and "agents" not in records()["vm-one"], r.stderr[-400:])
-    error, text = call(FRONT, "message", {"to": THEIRS, "text": "hello again", "sender": FRONT})
-    check("key: still refused after the token's record was replaced", error and "queued" not in text, text[:400])
-    token = (shop / "secrets/client-tokens/vm-one.token").read_text().strip()
+    # ---------------------------------------------------------------- a record that says nothing is no end of the token
+    clients = shop / "secrets/clients.json"
+    good = clients.read_text()
+    for what, text in (("cannot be read", "not json"), ("is no object", "[]"), ("has an entry that is no record", '{"vm-one": 1}'), ("is gone", None)):
+        clients.unlink() if text is None else clients.write_text(text)
+        said = refusal(vm.signins_ended, "vm-one", bundle, carried["client.token"])
+        check(f"create.py keeps the VM while the token record {what}", "has not refused" in said, said)
+        check(f"key: refused while the token record {what}", connect("shop", key[FRONT])[0] == 401)
+    clients.write_text("not json")
+    rc, out = keys("revoke", "--machine", "vm-one")
+    check("revoke over a record that cannot be read says the token is not confirmed ended", rc == 1 and "not confirmed ended" in out and clients.read_text() == "not json", (rc, out))
+    clients.write_text(good)
+    check("... and the keys it was asked to end are ended", not key_holders(), key_holders())
+    rc, out = keys("revoke", "--machine", "vm-one")
+    check("... and run again over the record put right, it ends the token", rc == 0 and not records(), (rc, out, list(records())))
+
+    def client(line, *a):
+        return subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; {line}", STACK, *a], capture_output=True, text=True, env=env, timeout=120)
+
+    held_token = pathlib.Path(client("print(client.mint('vm-job', jobs_only=True))").stdout.strip()).read_text().strip()
+    said = refusal(vm.signins_ended, "vm-job", bundle, held_token)
+    check("create.py keeps the VM while the record still holds a token the board refuses", "has not refused" in said, said)
+    client("client.revoke('vm-job')")
+
+    # ---------------------------------------------------------------- the token ended or replaced by hand stops the keys too
+    def keys_live(what):
+        client("client.revoke('vm-one')")
+        keys("revoke", "--machine", "vm-one")
+        shutil.rmtree(bundle)
+        check(f"issue, before {what}", issue(bundle)[0] == 0)
+        new = {a: (bundle / f"agent-keys/{a}.key").read_text().strip() for a in (FRONT, BACK)}
+        opened = {a: connect("shop", new[a]) for a in (FRONT, BACK)}
+        check(f"both keys sign in, before {what}", all(v[0] == 200 for v in opened.values()), opened)
+        return new, opened
+
+    for what, line in (("a `client mint --rotate`", "client.mint('vm-one', 'zed')"), ("a `client revoke`", "client.command_revoke('vm-one')")):
+        key, opened = keys_live(what)
+        r = client(line)
+        check(f"{what} by hand", r.returncode == 0, r.stderr[-400:])
+        for a in (FRONT, BACK):
+            check(f"key of {a}: refused after {what}", connect("shop", key[a])[0] == 401)
+            _, session_id, identity = opened[a]
+            r, _ = rpc("shop", identity, "tools/call", {"name": "get", "arguments": {"item_id": "a1"}}, session_id)
+            check(f"key of {a}: refused after {what}, the identity the door already holds", "SHOPWORD" not in r.text, (r.status_code, r.text[:200]))
+        check(f"revoke after {what} finds the keys", keys("revoke", "--machine", "vm-one")[0] == 0 and not key_holders(), key_holders())
+
+    key, opened = keys_live("revoke")
+    session = {a: v[1:] for a, v in opened.items()}
+    token = (bundle / "client.token").read_text().strip()
+    carried = vm.bundle_of(bundle)
 
     # ---------------------------------------------------------------- remove
     rc, out = keys("revoke", "--machine", "vm-one")

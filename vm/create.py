@@ -232,7 +232,7 @@ def linked_subnets(host_bridge=""):
 # of them or puts one on a command line
 
 SIGNINS = "signins"                      # their folder in GUEST_DIR
-KEPT = ("client.url", "client.token")    # written in this order: a token on file always has its address
+KEPT = ("client.url", "client.token")    # written in this order and removed in the reverse one: a token on file always has its address
 SERVER_WAIT = 20
 SHAPES = {"client.token": r"[A-Za-z0-9_-]{43}", "client.url": r"https?://[^\s@?#]+", "agent-keys": r"ssk_[A-Za-z0-9_-]{43}"}
 
@@ -299,7 +299,8 @@ def server_says(url, token, read):
 
 
 def takes_signins(name, bundle):
-    """the server takes the bundle's token as this VM's, and holds it to one member's own"""
+    """the server takes the bundle's token as this VM's, and holds it to one member's own. The two agent keys are not asked about: a board takes a key
+    only at its MCP sign-in, which not every board serves, and no /client read takes one, so this host has nothing to ask"""
     url, token = bundle["client.url"], bundle["client.token"]
     status, body = server_says(url, token, "whoami")
     try:
@@ -324,18 +325,19 @@ def signins_ended(name, folder, token):
     status, body = server_says(url, token, "whoami")
     if status != 401 or not body.startswith("unauthorized:"):
         raise Refused(f"{url} has not refused the sign-ins of {name} (it answered {status}). On the board's host run "
-                      f"`python3 vm/keys.py revoke --machine {name}`, then run this again. If that board is gone for good, delete {folder / 'client.token'}")
+                      f"`python3 vm/keys.py revoke --machine {name}`, then run this again. If that board is gone for good, delete {folder / 'client.token'} and client.url")
 
 
 def spent(bundle, folder):
     """the bundle goes once its sign-ins are in the VM. Its own files alone, by name"""
-    try:
-        for f in bundle:
-            (folder / f).unlink()
-        (folder / "agent-keys").rmdir()
-        folder.rmdir()
-    except OSError as e:
-        say(f"the sign-ins are in the VM, but {folder} could not be deleted ({e.strerror}): delete it, it holds them")
+    left = None
+    for path in [*(folder / f for f in bundle), folder / "agent-keys", folder]:      # one that stays does not keep the others
+        try:
+            path.rmdir() if path.is_dir() else path.unlink()
+        except OSError as e:
+            left = left or e.strerror
+    if left:
+        say(f"the sign-ins are in the VM, but {folder} could not be deleted ({left}): delete it, it holds them")
 
 
 # ---- the files -------------------------------------------------------------------------------------------------------
@@ -591,11 +593,12 @@ def run_step(step, spec):
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
     elif step.kind == "keep":
-        for f in KEPT:
+        for f in KEPT if step.signins else reversed(KEPT):
             if step.signins:
                 write(path / f, step.signins[f] + "\n", 0o600)
             else:
                 (path / f).unlink(missing_ok=True)
+                unfinished(path / f).unlink(missing_ok=True)      # a write cut off with the host leaves the line there
     elif step.kind == "seed":
         read = lambda f: (path / f).read_text()
         write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key"), step.signins), 0o600)
@@ -614,7 +617,7 @@ def remove_folder(folder):
     """a VM's record goes after everything else in its folder: a removal that is cut short can be run again"""
     record = folder / "vm.json"
     if record.is_file():
-        for entry in folder.iterdir():
+        for entry in sorted(folder.iterdir(), key=lambda e: e.name != "client.token"):      # the token first (KEPT)
             if entry == record:
                 continue
             if entry.is_dir() and not entry.is_symlink():
@@ -754,7 +757,7 @@ def undo_adopt_plan(host, spec, reached):
 
 
 def rebuild_plan(host, spec, image, wait, signins=None, held=False):
-    """`held`: the host keeps the token of sign-ins that were ended, and no new ones come"""
+    """`held`: the host keeps a file of sign-ins that were ended, and no new ones come"""
     return [
         *ruled(spec),                                                # before the guest is touched, and again at the start, which may be long after
         Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
@@ -1019,7 +1022,7 @@ def command(host, a):
         old = kept_token(host.vm(a.name))
         if old and old != (signins or {}).get("client.token"):      # the same token: a rebuild that was cut short, run again
             needs.append((f"the server to refuse the sign-ins {a.name} holds now", lambda: signins_ended(a.name, host.vm(a.name), old)))
-        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=bool(old))
+        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=any(os.path.lexists(host.vm(a.name) / f) for f in KEPT))
     elif a.verb == "adopt":
         spec, linked = moved_spec(host, a.name)
         d = host.vm(spec.name)

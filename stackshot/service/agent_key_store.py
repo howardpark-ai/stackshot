@@ -196,9 +196,19 @@ def _mark(entry: dict[str, Any], change: dict[str, Any], drop: tuple[str, ...] =
         print(f"agent keys: the state of a key of {entry['agent']} is not written: {e}", file=sys.stderr, flush=True)
 
 
+def _vm_token_gone(entry: dict[str, Any]) -> bool:
+    """Whether the key is a VM's (`vm_token`, vm/keys.py) and the token it was issued beside is no longer the one on record for that machine: revoked, rotated, or in a record that cannot be read."""
+    if "vm_token" not in entry:
+        return False
+    try:
+        return json.loads(Path(_cfg.secrets("clients.json")).read_text(encoding="utf-8"))[entry["machine"]]["sha256"] != entry["vm_token"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def _stopped(entry: dict[str, Any]) -> bool:
     """Whether the key of the entry is refused. For good once it says `stopped`, or the name was taken from a session the registry has shown under it, which is then written into it; an entry still `waiting` for that is refused without it. A write that fails still answers the same."""
-    if "stopped" in entry:
+    if "stopped" in entry or _vm_token_gone(entry):
         return True
     if entry.get("waiting"):
         if _sr.carriers(entry["agent"]).get(entry.get("session")):
@@ -216,12 +226,14 @@ def _stopped(entry: dict[str, Any]) -> bool:
     return True
 
 
-def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `member` marks the key as that
+def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None, vm_token: str | None = None) -> str:
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `vm_token` (vm/keys.py) is the sha256 of the VM's machine token: the key works only while that token is on record. `member` marks the key as that
     member's own agent (None: the mark the earlier key had is kept); whether the board's personal brain is that member's is checked by the front door at each call. Raises StoreError."""
     name = _check_name(agent)
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
+    if vm_token:
+        entry["vm_token"] = vm_token
     sent = (session or "").strip().lower()
     if sid := sent if _SESSION.fullmatch(sent) else _sr.newest_live(name):
         entry["session"] = sid

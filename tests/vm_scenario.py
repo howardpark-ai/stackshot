@@ -1162,6 +1162,58 @@ del BOARD[files["client.token"]]
 rc2, out2 = run(h, "remove", "alice", "--apply")
 check("sign-ins: once they are ended the VM is removed, and the host is as before", (rc, rc2) == (0, 0) and tree(h) == empty, (out, out2, tree(h)))
 
+# one of client.url and client.token never stays for the other's sake
+import importlib.util
+_spec = importlib.util.spec_from_file_location("vm_create_cut", CREATE)
+cut = importlib.util.module_from_spec(_spec); sys.modules["vm_create_cut"] = cut; _spec.loader.exec_module(cut)
+_unlink, _iterdir = pathlib.Path.unlink, pathlib.Path.iterdir
+
+
+def no_url(path, *a, **k):
+    if path.name == "client.url":
+        raise OSError(5, "it stays")
+    return _unlink(path, *a, **k)
+
+
+def both(name):
+    folder = tmp / name
+    folder.mkdir()
+    for f in ("client.url", "client.token", "vm.json"):
+        (folder / f).write_text("x\n")
+    return folder
+
+
+def stopped_at_the_address(call, *a):
+    pathlib.Path.unlink, pathlib.Path.iterdir = no_url, lambda p: iter(sorted(_iterdir(p), reverse=True))      # the address listed first
+    try:
+        call(*a)
+    except OSError:
+        pass
+    finally:
+        pathlib.Path.unlink, pathlib.Path.iterdir = _unlink, _iterdir
+
+
+folder = both("cut-keep")
+stopped_at_the_address(cut.run_step, cut.Step("keep", folder), None)
+check("sign-ins: what is cut off while removing the two files has removed the token", not (folder / "client.token").exists(), list(folder.iterdir()))
+folder = both("cut-remove")
+stopped_at_the_address(cut.remove_folder, folder)
+check("sign-ins: a removal of the folder that is cut off has removed the token before the address", not (folder / "client.token").exists() and (folder / "vm.json").is_file(), list(folder.iterdir()))
+folder, files = bundle("cut-spent")
+stopped_at_the_address(cut.spent, files, folder)
+check("sign-ins: a file of the bundle that stays does not keep the others", sorted(p.name for p in folder.iterdir()) == ["client.url"], list(folder.iterdir()))
+
+folder, files = bundle("by-hand")
+h = host("signins-by-hand")
+rc, out = run(h, *create("alice"), "--signins", str(folder), "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+(vm / "client.token").unlink()
+for f in (".client.token.new", ".client.url.new"):
+    (vm / f).write_text("x\n")
+rc2, out2 = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("sign-ins: a rebuild after the token was deleted by hand leaves no address and no half-written file",
+      (rc, rc2) == (0, 0) and not [p.name for p in vm.iterdir() if "client." in p.name], (out, out2, sorted(p.name for p in vm.iterdir())))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 _scratch.cleanup()
 sys.exit(1 if fails else 0)

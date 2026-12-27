@@ -57,13 +57,18 @@ have no way into each other: whoever runs them carries one folder across.
    token is live, is this VM's and is held to a member's own; a folder that holds anything else than the token, the address and two
    keys is refused. The guest gets them in `/etc/stackshot-vm/signins/` (`client.token`, `client.url`, `agent-keys/AGENT.key`),
    readable by the account that runs everything, and DIR is deleted. A command that fails leaves DIR: run it again, or end them.
+   The two keys are not asked about: a board takes a key only at its MCP sign-in, which not every board serves, so the VM's host
+   has nothing to ask. A key that is dead, or was put into DIR from elsewhere, shows only in the guest.
    Nothing in this repository installs them from there into the account yet.
 
-The VM's host keeps the token and the address beside `vm.json`, and the keys in the seed image, all root's alone. To end them, on
-the board's host: `python3 vm/keys.py revoke --machine VM` (not `client.py revoke`, which ends the token and leaves the keys).
+The VM's host keeps the token and the address beside `vm.json` (root, mode 600). The seed image and `user-data` there hold the
+token and the keys, mode 600: `user-data` is root's, and so is the seed while the guest is off, but while it runs libvirt gives the
+seed to the hypervisor's account (below). To end the sign-ins, on the board's host: `python3 vm/keys.py revoke --machine VM`.
+The two keys work only while the VM's token is on the board's record, so `client.py revoke` or a `mint --rotate` of it stops them too.
 
 - `remove` and `rebuild` go on only once the board refuses the VM's token, so end the sign-ins first. A board that does not answer,
-  or answers anything else, is no refusal. If that board is gone for good, delete `client.token` in the VM's folder.
+  or answers anything else, is no refusal, and neither is a board that cannot read its token record. If that board is gone for good,
+  delete `client.token` and `client.url` in the VM's folder.
 - A rebuild keeps the data disk, and with it whatever copies of the old sign-ins the account holds: they are dead once ended. For new
   ones, run `issue` again after `revoke` and give the folder to `rebuild --signins`.
 - A VM that moved to another host keeps its sign-ins: remove the copy left behind with `remove --moved`, which asks nothing.
