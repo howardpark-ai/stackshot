@@ -11,6 +11,7 @@ no live store, no network, no model call.
 import json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
+import _awaited_merge_cases as AWAITED
 tmp = _scratch.mkdtemp(prefix="laddersil-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
@@ -673,9 +674,9 @@ drain()
 check("a waiting item (a300, after an open item) and a verifying item (a301) with an anchor on the merged pull request are saved, each with ONE timeline line `PR <n> merged <HH:MM>` written by the server",
       sorted(saved) == ["a300", "a301"] and [e["text"] for e in tl(300)] == [f"PR alpha-org/gadgets#61 merged {hhmm(now0 + 41 * MIN)}"] and [e["text"] for e in tl(301)] == [f"PR alpha-org/gadgets#62 merged {hhmm(now0 + 41 * MIN)}"]
       and all(e["by"] == mprog_svc.NAME and e["at"] == now0 + 41 * MIN for i in (300, 301) for e in tl(i)), (saved, tl(300), tl(301), errs.getvalue()[-300:]))
-check("…and the mover of each gets ONE notice: the pull request merged, the step may be done, and it is never called live",
+check("…and the mover of each gets ONE notice: the pull request merged and a request to check (neither waits on that merge for certain, so no step is called done), and it is never called live",
       len(pushes_to("home-peer", "item 300")) == 1 and len(pushes_to("home-peer", "item 301")) == 1 and len(pushes()) == n_before + 2
-      and all("merged" in p[1] and "may be done" in p[1] and "live" not in p[1] for p in pushes_to("home-peer", "item 300") + pushes_to("home-peer", "item 301")), pushes()[n_before:])
+      and all("merged" in p[1] and "Check whether a step waited on this merge alone" in p[1] and "may be done" not in p[1] and "live" not in p[1] for p in pushes_to("home-peer", "item 300") + pushes_to("home-peer", "item 301")), pushes()[n_before:])
 check("an unrelated item (a302), an item with no anchor (a304) and an item anchored to another pull request (a305) get no line and no notice; the unrelated merge (#99) is nobody's",
       all(not tl(i) and "merged_seen" not in mt(i) for i in (302, 304, 305)) and not pushes_to("home-peer", "item 302") and not pushes_to("home-peer", "item 304") and not pushes_to("home-peer", "item 305"), [tl(i) for i in (302, 304, 305)])
 check("an item the pass skips for another reason (a303: waiting, and only its own words name #63) is skipped with a `merge progress: skipped a303 (…)` log line, and gets no line and no notice",
@@ -688,6 +689,28 @@ check("the same merge event twice gives one line and one notice (merged_seen is 
       again == [] and len(tl(300)) == 1 and len(tl(301)) == 1 and len(pushes_to("home-peer", "item 300")) == 1 and len(pushes_to("home-peer", "item 301")) == 1
       and "skipped a300 (acme" not in errs.getvalue() and "merge progress: skipped a300 (alpha-org/gadgets#61 is recorded on it already)" in errs.getvalue(), (again, errs.getvalue()[-400:]))
 close(300, 301, 302, 303, 304, 305, 309)
+
+# what the notice says of the item's wait: "the step may be done" only for a stored event wait on that very merge; in every other case the merge alone, and a request to check
+def told(n, **wait):
+    """a306 parked with `wait` on it and tied to gadgets#n; that pull request merges → the texts of the notices its mover got"""
+    fixture(306, project="projects/alpha")
+    d_ = rd(306); d_["metadata"].update(state="parked", hold=True, **wait); (T / "store/a/306.json").write_text(json.dumps(d_))
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{G_}/pull/{n}", "items": ["a306"]}]}))
+    before = len(pushes_to("home-peer", "item 306")); ML.append(gline(n)); drain()
+    with _cl.redirect_stderr(_io.StringIO()): merge_pass(now0 + 44 * MIN)
+    drain(); out = [p[1] for p in pushes_to("home-peer", "item 306")][before:]; close(306)
+    return out
+def fact_only(got, n):
+    return (len(got) == 1 and f"gadgets#{n} merged" in got[0] and "Check whether a step waited on this merge alone" in got[0]
+            and not any(w in got[0] for w in ("may be done", "waits for", "go live", "gone live", *AWAITED.OTHERS)))
+for name, wait, n in AWAITED.waits(G_):
+    got_ = told(n, **wait); check(f"the notice states the merge and claims nothing: {name}", fact_only(got_, n), got_)
+EV5 = dict(wait_kind="event", wait_event="pr_merged alpha-org/gadgets#5")
+got_ = told(5, **EV5)
+check("the merge a stored event wait names: the notice says the step may be done", len(got_) == 1 and "gadgets#5 merged" in got_[0] and "may be done" in got_[0], got_)
+for name, wait in (("an event wait on another pull request's merge", dict(EV5, wait_event="pr_merged alpha-org/gadgets#8")), ("an event wait on the release", dict(EV5, wait_event="pr_released alpha-org/gadgets#5")),
+                   ("an event wait with an item still to close beside it", dict(EV5, after=["a309"])), ("an event wait the server read out of a next line's words", dict(EV5, server_fixed={"wait_end": ["pr:alpha-org/gadgets#5|x"]}))):
+    got_ = told(5, **wait); check(f"the notice states the merge and claims nothing: {name}", fact_only(got_, 5), got_)
 
 # a held item and one that waits on this very merge: a merge ends many waits, so their movers are told too, and the wait ends in the same pass
 for i in (310, 311, 312): fixture(i, project="projects/alpha")
