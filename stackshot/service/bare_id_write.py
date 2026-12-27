@@ -48,11 +48,8 @@ def write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         new, a, b = _bbi.item_fixed(item, _own())
         if not (a or b):
             return {"target": _gh.shown(gid), "action": "already", "via_link": 0, "via_own": 0}
-        _writes.REFORMAT.on = True
-        try:
+        with _writes.reformat_write():
             _writes.save(gid, new, note="old single-board ids written with the board name")
-        finally:
-            _writes.REFORMAT.on = False
     return {"target": _gh.shown(gid), "action": "set", "via_link": a, "via_own": b}
 
 
