@@ -48,7 +48,7 @@ and `adopt` write, and `remove` deletes, close both gaps:
 
 | File | Read by | What it does |
 |---|---|---|
-| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | after this VM is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
+| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | before this VM starts (`prepare`), refuses it without its firewall rules; after it is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
 | `/etc/tmpfiles.d/stackshot-vm-NAME.conf` | systemd, at boot, before libvirt starts | makes them root's after a power cut, for a VM that is not started again |
 
 Both name the three files in full and follow no symlink. A hook of the host's own, `/etc/libvirt/hooks/qemu` or another file in `qemu.d`, stays as
@@ -65,7 +65,8 @@ If the hook fails, the VM still counts as off: the journal line then says which 
 ## What the guest may reach
 
 The rules are on the host, so nothing inside the guest can change them. They are one nftables table for each VM, loaded by a
-systemd unit at boot. libvirt requires that unit, so a host whose rules did not load starts no VM.
+systemd unit at boot, before libvirt starts. Each VM depends on its own unit alone: its hook refuses the start when its rules are not loaded,
+and libvirt and the other VMs start as usual.
 
 | From the guest | |
 |---|---|

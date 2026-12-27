@@ -343,8 +343,9 @@ WantedBy=multi-user.target
 
 
 def dropin(spec):
-    # fail closed: a host whose rules did not load starts no libvirt, so no guest runs without them
-    return f"[Unit]\nRequires={spec.unit}\nAfter={spec.unit}\n"
+    # ordering only: the rules are loaded before libvirt starts its guests. Not Requires=, which would make one VM's failed unit stop libvirt
+    # and every other guest with it; the VM's own hook is what keeps it off without its rules
+    return f"[Unit]\nWants={spec.unit}\nAfter={spec.unit}\n"
 
 
 # While a guest runs, libvirt gives its disks to the hypervisor's user. When it stops, libvirt gives back only what it noted, and it notes no
@@ -356,7 +357,14 @@ def release_hook(spec, folder):
     """libvirt runs it for every guest of the host, and waits for it: it calls nothing of libvirt's, and its paths are written here, not given to it"""
     return f"""#!/bin/sh
 # vm/create.py made this for the VM {spec.name}, and removes it with the VM
-[ "$1" = {spec.name} ] && [ "$2" = release ] || exit 0
+[ "$1" = {spec.name} ] || exit 0
+# fail closed, for this VM alone: it does not start without its own rules
+if [ "$2" = prepare ]; then
+    systemctl is-active --quiet {spec.unit} && nft list table inet {spec.table} >/dev/null 2>&1 && exit 0
+    echo "{spec.name} does not start: its firewall rules are not loaded ({spec.unit})" >&2
+    exit 1
+fi
+[ "$2" = release ] || exit 0
 if said=$(chown -h root:root {' '.join(str(folder / disk) for disk in DISKS)} 2>&1); then
     logger -t stackshot-vm "{spec.name} is off: its disks are root's"
 else
@@ -661,7 +669,7 @@ def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl")):
     asked = [s.when for s in guest] + [on] * systemd
     steps = [Step("ask", asked)] * bool(asked) + guest
     steps += [Step("delete", host.hook(spec.name)), Step("prune", host.hook(spec.name).parent), Step("delete", host.boot_rule(spec.name))]
-    # the drop-ins go first: while libvirt requires the unit, stopping the unit would stop libvirt
+    # the drop-ins go first: a host set up before may still say libvirt requires the unit, and stopping the unit would stop libvirt
     for f in host.dropins(spec.unit):
         steps += [Step("delete", f), Step("prune", f.parent)]
     if systemd:

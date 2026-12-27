@@ -271,7 +271,10 @@ check("the printed plan holds no key", (vm / "relay.key").read_text().strip() no
 rules = (vm / "firewall.nft").read_text()
 check("a network the host is on is blocked too", "11.77.0.0/24" in rules, rules)
 dropin = h / "etc/systemd/system/libvirtd.service.d/stackshot-vm-alice-firewall.conf"
-check("libvirt requires the rules' unit", "Requires=stackshot-vm-alice-firewall.service" in dropin.read_text())
+said_to = dropin.read_text().splitlines()
+check("libvirt is ordered after the rules' unit and does not require it, so one VM's failed rules stop no other",
+      "After=stackshot-vm-alice-firewall.service" in said_to and "Wants=stackshot-vm-alice-firewall.service" in said_to
+      and not any(line.startswith(("Requires=", "BindsTo=", "Requisite=")) for line in said_to), said_to)
 
 check("both disks are the host user's alone", [mode(vm / f) for f in ("os.qcow2", "data.qcow2")] == [0o600, 0o600], [oct(mode(vm / f)) for f in ("os.qcow2", "data.qcow2")])
 check("... and so is the raw data disk while it is formatted", (tmp / "life-fake/rawmode").read_text() == "0o600", (tmp / "life-fake/rawmode").read_text())
@@ -646,13 +649,14 @@ h = host("release")
 run(h, *create("alice"), "--apply")
 vm, hook, said = h / "var/lib/stackshot-vm/alice", h / "etc/libvirt/hooks/qemu.d/stackshot-vm-alice", tmp / "hook-said"
 (tmp / "hookbin").mkdir()
-for tool, end in (("chown", 'echo "$REFUSED" >&2; [ -z "$REFUSED" ]'), ("logger", ":"), ("virsh", ":")):
+for tool, end in (("chown", 'echo "$REFUSED" >&2; [ -z "$REFUSED" ]'), ("logger", ":"), ("virsh", ":"),
+                  ("systemctl", '[ "$DOWN" != unit ]'), ("nft", '[ "$DOWN" != table ]')):
     (tmp / "hookbin" / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"$SAID"\n{end}\n'); (tmp / "hookbin" / tool).chmod(0o755)
 
 
-def hook_runs(*args, refused=""):
+def hook_runs(*args, refused="", down=""):
     said.write_text("")
-    r = subprocess.run([str(hook), *args], env={"PATH": f"{tmp / 'hookbin'}{os.pathsep}{os.environ['PATH']}", "SAID": str(said), "REFUSED": refused}, cwd="/",
+    r = subprocess.run([str(hook), *args], env={"PATH": f"{tmp / 'hookbin'}{os.pathsep}{os.environ['PATH']}", "SAID": str(said), "REFUSED": refused, "DOWN": down}, cwd="/",
                        input="<domain/>", capture_output=True, text=True, timeout=60)
     return r.returncode, said.read_text().splitlines()
 
@@ -660,10 +664,15 @@ def hook_runs(*args, refused=""):
 rc, did = hook_runs("alice", "release", "end", "shutdown")
 check("once the guest is off, the hook makes its three disks root's, follows no link, and leaves one line",
       rc == 0 and did[0] == f"chown -h root:root {vm / 'os.qcow2'} {vm / 'data.qcow2'} {vm / 'seed.iso'}" and len(did) == 2 and did[1].startswith("logger -t stackshot-vm alice is off"), (rc, did))
-for args in (("alice", "started", "begin", "-"), ("alice", "stopped", "end", "-"), ("alice", "prepare", "begin", "-"), ("bob", "release", "end", "-"), ("alice release", "release", "end", "-"),
+for args in (("alice", "started", "begin", "-"), ("alice", "stopped", "end", "-"), ("bob", "prepare", "begin", "-"), ("bob", "release", "end", "-"), ("alice release", "release", "end", "-"),
              ("alice2", "release", "end", "-"), ("../alice", "release", "end", "-"), ()):
     rc, did = hook_runs(*args)
     check(f"the hook lets {args} pass and does nothing", rc == 0 and did == [], (rc, did))
+rc, did = hook_runs("alice", "prepare", "begin", "-")
+check("with its rules loaded the VM may start", rc == 0 and did == ["systemctl is-active --quiet stackshot-vm-alice-firewall.service", "nft list table inet ssvm_alice"], (rc, did))
+for down in ("unit", "table"):
+    rc, did = hook_runs("alice", "prepare", "begin", "-", down=down)
+    check(f"with its rules' {down} missing the VM does not start", rc == 1, (rc, did))
 rc, did = hook_runs("alice", "release", "end", "-", refused="cannot change seed.iso")
 check("a disk that cannot be made root's is said, as an error", rc == 1 and len(did) == 2 and "daemon.err" in did[1] and "NOT" in did[1] and "cannot change seed.iso" in did[1], (rc, did))
 rules = [line.split() for line in (h / "etc/tmpfiles.d/stackshot-vm-alice.conf").read_text().splitlines() if not line.startswith("#")]
