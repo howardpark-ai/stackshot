@@ -381,11 +381,11 @@ g8g = put(12, letter="g")
 check("8 a bare number is read as the item's number (board#N)", update.confirm_item("12", OWNER).startswith("confirmed ") and rd(g8g)["confirmed"] > was["confirmed"], None)
 
 # ---------------------------------------------------------------- 9. the helpers that moved with the write
-check("9 the retired-input note is said for expected_by or expected_reason and for nothing else", update._retired_note("", None) == "" and update._retired_note("2030-01-01") == update.RETIRED_NOTE and update._retired_note("", "why") == update.RETIRED_NOTE, None)
-check("9 …and teaches the park form with the condition: until with wait_kind time and wait_basis, a park of the cap's days or less needing his recorded words (a bare until with wait_reason there)", 'update(until="YYYY-MM-DD", wait_kind="time", wait_basis=' in update.RETIRED_NOTE and "needs his recorded words: there set a bare until with wait_reason" in update.RETIRED_NOTE, update.RETIRED_NOTE)
+check("9 the retired-input note is said for expected_by or expected_reason and for nothing else", update._retired_note("", None) == "" and update._retired_note("2030-01-01") == update_notes_mod.RETIRED_NOTE and update._retired_note("", "why") == update_notes_mod.RETIRED_NOTE, None)
+check("9 …and teaches the park form with the condition: until with wait_kind time and wait_basis, a park of the cap's days or less needing his recorded words (a bare until with wait_reason there)", 'update(until="YYYY-MM-DD", wait_kind="time", wait_basis=' in update_notes_mod.RETIRED_NOTE and "needs his recorded words: there set a bare until with wait_reason" in update_notes_mod.RETIRED_NOTE, update_notes_mod.RETIRED_NOTE)
 check("9 a write is bookkeeping when every argument it passes files the item", {"project", "subject", "priority"} <= update._FILING_ONLY and "description" not in update._FILING_ONLY and "next" not in update._FILING_ONLY, sorted(update._FILING_ONLY))
 update.install(make_hooks(handoffs_in=lambda text, roster: [l.split(":", 1)[0] for l in text.splitlines() if ":" in l], session_roster=lambda: []))
-check("9 a line of next that starts with the session's name is a hand-off line, any other is not", update._next_names_session(f"{MOVER}: begin", MOVER) and not update._next_names_session(f"{MOVER}: begin", "other") and not update._next_names_session("", MOVER), None)
+check("9 a line of next that starts with the session's name is a hand-off line, any other is not", update_notes_mod._next_names_session(f"{MOVER}: begin", MOVER) and not update_notes_mod._next_names_session(f"{MOVER}: begin", "other") and not update_notes_mod._next_names_session("", MOVER), None)
 update.install(make_hooks())
 check("9 an item waiting on nothing has no wait notes", update._stale_wait_notes({"metadata": {}}, {"metadata": {}}) == "", update._stale_wait_notes({"metadata": {}}, {"metadata": {}}))
 
@@ -508,10 +508,10 @@ CASES = [
     ("loose: a basis the gate refuses is no fix (the refusal stays)", lambda: loose(LIVE, {"hold": True}, LOGS, "", "2099-03-02", gate=_refuse), (('', ('', '', '')), [])),
     ("loose: no wake at all",lambda: loose(LIVE, {"hold": True}, LOGS, "", ""), (('', ('', '', '')), [])),
     ("loose: no line that reads as the wake's own day", lambda: loose(LIVE, {"hold": True}, "alpha-main: begin", "- Goal: finish", "2099-03-02"), (('', ('', '', '')), [])),
-    ("time wait: an open item the model reads as a wait on a time", lambda: H._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), True),
-    ("time wait: a closed item is none", lambda: H._reads_time_wait({"status": "completed", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), False),
-    ("time wait: an item in work is none", lambda: H._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main"}}), False),
-    ("time wait: a wait on an event is none", lambda: H._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "event", "phase": "waiting"}}), False),
+    ("time wait: an open item the model reads as a wait on a time", lambda: update_waits_mod._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), True),
+    ("time wait: a closed item is none", lambda: update_waits_mod._reads_time_wait({"status": "completed", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), False),
+    ("time wait: an item in work is none", lambda: update_waits_mod._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main"}}), False),
+    ("time wait: a wait on an event is none", lambda: update_waits_mod._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "event", "phase": "waiting"}}), False),
 ]
 for label, thunk, want in CASES:
     try: got = thunk()
@@ -548,14 +548,17 @@ check("10 …so a later change of it reaches the update", seen_zone == datetime.
 # ---------------------------------------------------------------- 11. the layers
 src = pathlib.Path(STACK, "stackshot/service/update.py").read_text(encoding="utf-8")
 tree = ast.parse(src)
-check("11 update.py re-exports what moved, and the hooks holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks", "_arg_passed", "close_extra_args", "_close_default", "CLOSE_DEFAULT_ARGS", "SERVER_ARGS"))
+check("11 the hooks are installed through update.py, and their holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks"))
       and update._hooks_ is update_hooks_mod._hooks_ and "_hooks_" not in vars(update), None)
 WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_stale_wait_notes", "_STALE_WAIT_NOTE_MAX",
                "_doing_wait_note", "_wait_tells", "_fix_loose_reason", "_reads_time_wait", "_basis_frame", "_basis_end_day")
 NOTES_MOVED = ("RETIRED_NOTE", "_retired_note", "_dropped_line_shown", "_dropped_lines_note", "_DROPPED_NOTE_MAX", "_DROPPED_NOTE_LINE_MAX", "_DROPPED_NOTE_LINK_MAX", "_goal_moved_note", "_answered_since_note", "_draft_note",
                "_handover_by_hand", "_contact_after_move", "_next_names_session", "_mark_next_stale", "_server_step_reworded", "_left_out", "_with_lines", "_handoff_to")
+_read = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
 for _mod, _mod_names in ((update_waits_mod, WAITS_MOVED), (update_notes_mod, NOTES_MOVED)):
-    check(f"11 update.py re-exports every name that moved to {_mod.__name__.rsplit('.', 1)[1]}, each the very object defined there", all(getattr(update, n) is getattr(_mod, n) for n in _mod_names), [n for n in _mod_names if getattr(update, n, None) is not getattr(_mod, n)])
+    _short = _mod.__name__.rsplit('.', 1)[1]
+    check(f"11 each name update.py takes from {_short} is the very object defined there", all(getattr(update, n) is getattr(_mod, n) for n in _mod_names if hasattr(update, n)), [n for n in _mod_names if hasattr(update, n) and getattr(update, n) is not getattr(_mod, n)])
+    check(f"11 update.py takes no name from {_short} that it does not use itself", not [n for n in _mod_names if hasattr(update, n) and n not in _read], [n for n in _mod_names if hasattr(update, n) and n not in _read])
 srv = ast.parse(pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
 defs = {n.name for n in srv.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 MOVED = ("_update_unlocked", "_update_locked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs",

@@ -6,11 +6,13 @@ write rewrites before it saves is a local of `update_unlocked`, and a changed ca
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Mapping
+from typing import Any
+
+from stackshot.service.call_args import CallArgs
 
 
 @dataclasses.dataclass(frozen=True)
-class UpdateArgs:
+class UpdateArgs(CallArgs):
     """The update tool's parameters under its own names (but `rank`, `clear_rank` and `until`, which the tool refuses or turns into these), then what only the server passes."""
     item_id: str
     subject: str = ""
@@ -90,19 +92,3 @@ class UpdateArgs:
     wait_mode: str = ""
     busy_note: str | None = None
     route_record: dict[str, str] | None = None      # a script route's write for its step (service/item_sync.py), no tool passes it: step= then replaces no line by itself, and this is what the route records, {"own": …, "sent": …} (owner_steps.route_writes)
-
-    def named(self) -> dict[str, Any]:
-        """Every field by name, in the order declared. No value is copied: a list here is the caller's own."""
-        return dict(vars(self))
-
-    @classmethod
-    def from_names(cls, names: Mapping[str, Any]) -> "UpdateArgs":
-        """The call made of those of `names` that are fields: the update tool passes its own `locals()`, its parameters as its gates left them."""
-        return cls(**{f.name: names[f.name] for f in dataclasses.fields(cls) if f.name in names})
-
-    @classmethod
-    def of(cls, args: tuple[Any, ...], kwargs: dict[str, Any]) -> "UpdateArgs":
-        """The call that `args` and `kwargs` make: the object itself when that is all they pass, else the flat call."""
-        if len(args) == 1 and not kwargs and isinstance(args[0], cls):
-            return args[0]
-        return cls(*args, **kwargs)

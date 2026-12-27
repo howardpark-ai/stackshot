@@ -393,9 +393,9 @@ RULES = ("Run one plain `release.sh N` per command", "pr-N.log", "` done: ` or `
 check("front door: the usage line is followed by the rules for running it (one plain command, wait on the log, no chained waiters, auto mode and loops) and what happens to a branch behind main",
       all(t in s["out"] for t in RULES) and "set -uo pipefail" not in s["out"], s["out"])
 home = subprocess.run(["bash", os.path.join(STACK, "release.sh"), "--help"], capture_output=True, text=True)
-check("--help: exits 2, starts at the header, carries the same rules and the steps, and stops before the code",
-      home.returncode == 2 and home.stdout.startswith("# release.sh") and all(t in home.stdout for t in RULES) and "3a. WAIT FOR THE MERGE" in home.stdout
-      and "4b. DEPLOY GATE" in home.stdout and "update.lock" not in home.stdout and "update-branch" not in home.stdout
+check("--help: exits 2, starts at the header, carries the same rules, names the page that holds the steps, and stops before the code",
+      home.returncode == 2 and home.stdout.startswith("# release.sh") and all(t in home.stdout for t in RULES) and "docs/release.md" in home.stdout
+      and all(t in pathlib.Path(STACK, "docs", "release.md").read_text(encoding="utf-8") for t in ("3a. WAIT FOR THE MERGE", "4b. DEPLOY GATE")) and "update.lock" not in home.stdout and "update-branch" not in home.stdout
       and "set -uo pipefail" not in home.stdout and "read_view" not in home.stdout, (home.returncode, home.stdout[:300]))
 # ---- 10. the deploy lock
 s = scenario("lock-held-by-release", merge="ok")

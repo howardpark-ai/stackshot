@@ -40,6 +40,7 @@ from stackshot.core import frontdoor_files as _files
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core.behind_door_log import _tell
 
+OWN_KEY = "stackshot.door_own_only"          # true on a request of a connection the front door holds to some backends: the board holds the caller to its own
 SCOPE_KEY = "stackshot.door_identity"        # the key of the request's ASGI scope the guard puts the verified identity on (a client cannot write a scope)
 
 # What a refused call is told. HTTP 403 with one of these as plain text: never 401, which would make a front door whose backend credential is an OAuth client ask for a new token and retry.

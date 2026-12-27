@@ -256,7 +256,7 @@ class HomeMixin:
         members, the step field joins only the list of the member the step is asked of (steps.member_for)."""
         mine = self.his_open_steps(r, member)
         if not mine: return self.settled_split_steps(r) if not member or member == _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"]) else []
-        if member and member != _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"]): return mine
+        if member and member != _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"]): return self.commands_inside(mine)
         cm = lambda e: set(_sc.commands_of("\n".join([e[0], *e[1]]))) if e[1] or "`" in e[0] else set()
         used, out = set(), []
         for f in self.step_field_entries(r):
@@ -264,7 +264,19 @@ class HomeMixin:
             at = next((i for i, h in enumerate(mine) if i not in used and ((fk and _steps.loose_key(h[0]).casefold() == fk) or (fc and fc <= cm(h)))), None)
             if at is None: out.append(f); continue
             out += [mine[i] for i in range(at + 1) if i not in used]; used |= set(range(at + 1))
-        return self.words_first(r, out + [h for i, h in enumerate(mine) if i not in used])
+        return self.commands_inside(self.words_first(r, out + [h for i, h in enumerate(mine) if i not in used]))
+    def commands_inside(self, entries):
+        """`entries` (your_steps) with each one that is a command alone moved into the step that runs it (step_commands.command_hosts), so it has no number of its own. The box goes under the step's own
+        line, ahead of any sub-item."""
+        bodies = ["\n".join([f, *ls]) for f, ls in entries]
+        hosts = _sc.command_hosts(bodies)
+        if not hosts: return entries
+        out = [(f, list(ls)) for f, ls in entries]
+        for a, h in hosts.items():
+            ls = out[h][1]
+            at = next((i for i, ln in enumerate(ls) if _sc.SUB_RX.match(ln)), len(ls))
+            ls[at:at] = _sc.fence_lines(bodies[a])
+        return [e for i, e in enumerate(out) if i not in hosts]
     def words_first(self, r, entries):
         """`entries` (your_steps) with what to do said before the first command. When the first entry holds commands alone (`<name>: ` and a backticked command, or a fenced block), the step's one-line
         summary becomes its words and the commands go under them: his_open_steps leaves the server's summary line out, so nothing else would say what the command is for. A later line of his that reads

@@ -41,6 +41,8 @@ from stackshot.service import jobs as _jobs
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
+# true for a tool call of a connection the front door holds to some backends (web/middleware.py sets it): the caller is held to this board's own, an admin of the instance included
+OWN_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar("own_only", default=False)
 SERVER, AGENT, MACHINE = "server", "agent:", "machine:"      # what an identity that is no person's reads (oauth.AGENT_LABEL, service/wait_gates.py, web/routes/client_api.py)
 
 
@@ -106,6 +108,8 @@ def restricted(who: str) -> bool:
     """Whether `who` is held to what is this board's own (the module's docstring)."""
     if not who or who == SERVER:
         return False
+    if OWN_ONLY.get() and who == CALLER.get():      # the caller of this call only: what it asks about another name is answered as ever
+        return True
     if who.startswith(MACHINE):
         member = _token_member(who.removeprefix(MACHINE))
         if member is None:
@@ -242,6 +246,24 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"member scope: agents unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
+
+
+def owns_agent(member: str, name: str) -> bool:
+    """Whether `name` is an agent of the member `member`, as a key or a token names them: listed as theirs (`[[members]] agents`), or one this board's record or roster holds and
+    `_anothers_agent` leaves to them. A name the board holds nowhere is nobody's, and so is every name while the record or the roster cannot be read. vm/keys.py and
+    tools/agent_keys.py ask before a key is bound to a member."""
+    p = _recorded(member)
+    if p is None or _members.agent_member(name) not in (None, p) or _anothers_agent(name, p):
+        return False
+    if any(_same(name, a) for a in p.agents):
+        return True
+    try:
+        roster = _roster_read.load_roster()
+        spellings = _spellings(name, roster)
+        return bool(_records_of({s.casefold() for s in spellings}, _pr.entries())) or any(roster.board_of(s) == roster.board for s in spellings)
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: agents unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
 
 
 def _records_of(low: set[str], entries: dict[str, Any]) -> list[dict[str, Any]]:

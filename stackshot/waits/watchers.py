@@ -47,6 +47,7 @@ from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 CHASE_KINDS = ("relay", "anchor")          # the waits a chase goes with
 CHASES_MAX = 2                             # this many chases, no arrival: the next end of the wait asks the owner whether to stop waiting
@@ -492,7 +493,7 @@ def apply_refresh(meta: dict[str, Any], today: dt.date | None = None) -> bool:
     meta["watch"] = w
     if renamed:
         rec = meta.get(_ask_leaves.REC)
-        if isinstance(rec, dict) and " ".join(str(rec.get("text") or "").split()) == " ".join(old_ask.split()):
+        if isinstance(rec, dict) and one_line(rec.get("text")) == " ".join(old_ask.split()):
             meta[_ask_leaves.REC] = {**rec, "text": " ".join(new[0].split())}      # the same question since the same moment
         _owner_steps.reword(meta, _owner_steps.decide_of(new[0]), str(meta.get("owner") or ""))
         woke = meta.get("woke")

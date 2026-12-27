@@ -57,9 +57,9 @@ active). A wait on a date alone that was accepted with a wait_reason shows `wait
 passes, so whoever reads it closes the item or moves it through update. `next:` holds the open steps (the first open
 step first), followed by a `named in next:` block with one line for each <board name>#N the next names (up to 8, the item
 itself left out) and that item's live state, so nobody relays a stale status: `<board name>#N: closed Tue Feb 3rd 2099 14:10
-(done)`, `<board name>#N: open, mover my-engineer`, `<board name>#N: open, waiting after <board name>#N`, `<board name>#N: not found`; and once a
-step is done or dropped a `checklist:` block lists every step with its position (its own number, which never moves: finished steps first, then the open ones in the order the writers' lines stand in next, so a new step can read 4 before 1), status, who marked it and
-when: the positions `update` takes in done=[…] and dropped=[…]. What a write recorded with `said` shows as one line
+(done)`, `<board name>#N: open, mover my-engineer`, `<board name>#N: open, waiting after <board name>#N`, `<board name>#N: not found`; and a
+`checklist:` block, also while every step is still open, lists every step with its position (its own number, which never moves: finished steps first, then the open ones in the order the writers' lines stand in next, so a new step can read 4 before 1), status, who marked it and
+when: the positions `update` takes in done=[…] and dropped=[…] and reword={n: …}. What a write recorded with `said` shows as one line
 each: `Acked-by:`, `Suggested-by:`, `Reported-by:` or `Done-by:` (a pasted result that proves a step, not his words)
 with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored (its Answer: part is the mover's reply to his latest note). A `check:` line is the done check the server runs itself and what its last pass read; on an item that came from a request the mover has finished it reads `delivered <session> <message id>` and the delivery state read for that message (waiting, answered, unknown or drawn): the item stays open until the reply that carried the result is drawn on the person's screen, then the server closes it. The item model is on docs/design. item_id can also be
 a notice id, the twelve hex characters a message to a project returns ("notice a1b2c3d4e5f6"; six on an older notice): get then shows the notice

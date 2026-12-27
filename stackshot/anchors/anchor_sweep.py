@@ -49,6 +49,7 @@ from stackshot.core import config as _cfg
 from stackshot.fleet import inbox as _inbox   # FLAGS: the folder the anchors reader keeps its saved state in
 from stackshot.github import ghsync as _gh
 from stackshot.router import routing as _routing
+from stackshot.core.text import one_line
 
 QUIET_DAYS = 14                      # a merged or closed GitHub anchor goes after this many days without activity
 QUIET_S = QUIET_DAYS * 86400
@@ -149,7 +150,7 @@ class Reader:
         bad = 0
         for sx in self._status.values():
             ux = sx.get("unreadable") if isinstance(sx, dict) else None
-            if isinstance(ux, dict) and _epoch(ux.get("at")) and " ".join(str(ux.get("why") or "").split()):
+            if isinstance(ux, dict) and _epoch(ux.get("at")) and one_line(ux.get("why")):
                 bad += 1
         return bad, len(self._status)
 
@@ -163,7 +164,7 @@ class Reader:
         return Reading(anchor=anchor, known=bool(st), finished=done, updated=_epoch(st.get("updated")),
                        looked=self._looked.get(anchor), gone_since=self._gone.get(anchor), archived_since=self._archived.get(repo) if repo else None,
                        status=dict(sx) if isinstance(sx, dict) else {},
-                       unreadable_since=_epoch(ux.get("at")) if isinstance(ux, dict) else None, unreadable_why=" ".join(str(ux.get("why") or "").split())[:200] if isinstance(ux, dict) else "")
+                       unreadable_since=_epoch(ux.get("at")) if isinstance(ux, dict) else None, unreadable_why=one_line(ux.get("why"))[:200] if isinstance(ux, dict) else "")
 
 
 def _looked_after(r: Reading, mark: float, now: float) -> bool:

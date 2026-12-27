@@ -888,6 +888,16 @@ def part_open():
                     "http://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:53117/other", "http://localhost:53117/callback/x", "http://localhost.evil.example/callback",
                     "https://cursor.com/agents/mcp/oauth/callback", "https://www.cursor.com/agents/mcp/oauth/callbackx", "cursor://anysphere.cursor-mcp/oauth/callback", "http://203.0.113.5:8787/callback"):
             check(f"redirect: refused: {uri}", not asks(uri))
+        kept = server.mcp.auth._allowed_client_redirect_uris if getattr(server.mcp, "auth", None) else None
+        check("redirect: the sign-in is there to ask", kept is not None)
+        if kept is not None:      # one connector's own callback is taken once the config names it exactly, and no other
+            kept.append("https://chatgpt.com/connector/oauth/abc")
+            try:
+                check("redirect: a connector's own callback, listed exactly, is taken", asks("https://chatgpt.com/connector/oauth/abc"))
+                for uri in ("https://chatgpt.com/connector/oauth/abd", "https://chatgpt.com/connector/oauth/abc/x", "https://chatgpt.com/connector/oauth/", "https://chatgpt.com.evil.example/connector/oauth/abc"):
+                    check(f"redirect: refused beside it: {uri}", not asks(uri))
+            finally:
+                kept.remove("https://chatgpt.com/connector/oauth/abc")
     check("redirect: no host of the list is a wildcard", all("*" not in u for u in invites.APP_REDIRECT_URIS), invites.APP_REDIRECT_URIS)
 
 

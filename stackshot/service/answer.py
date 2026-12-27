@@ -60,6 +60,7 @@ from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line
 
 _NO_CALL = ("No decision is taken. Answer the question on the item (rewrite its description, saying it answers the question), then put the decision back (needs=decision with its ask): "
             "after that rewrite the same ask line is accepted at once.")      # ends the line that takes a question of his, asked in place of a call, to a session that acts on it
@@ -354,7 +355,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     leaves his queue for its mover as after a decision, his step is not ticked and no option is taken; the mover answers on the item and puts the decision back (service/gates.py `gate_decision_again`).
     """
     choice, text, act = str(choice or "").strip(), str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip(), str(act or "").strip()
-    who = " ".join(str(by or "").split()) or _members.first_name()      # the person the answer is recorded under: the route passes the signed-in person's name (`by`); a server tick on a mail, and a caller that names none, stand for the first person
+    who = one_line(by) or _members.first_name()      # the person the answer is recorded under: the route passes the signed-in person's name (`by`); a server tick on a mail, and a caller that names none, stand for the first person
     if len(text) > _answers()._ANSWER_TEXT_MAX:
         return "toolong"
     own_release = drop is None      # a caller that holds the locks itself (web/client_answer.py) passes its own `drop` and runs the release as its outermost, with the locks let go
