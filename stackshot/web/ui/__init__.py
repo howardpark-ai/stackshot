@@ -1,6 +1,6 @@
 """ui — the board's web pages, at the root address ("/", "/items/<id>", "/closed", "/projects", "/search", "/runners", "/audits", a project's page), served by the server from the store, behind the sign-in.
 
-The page markup, style and scripts live here (the item brief's and render_css.py's in ui/static/, loaded with asset()): ui/render.py and the ui/render_*.py modules (the home, an item page, a project page, Projects, Closed, Audits), the page half of search (ui/search.py) and of runners
+The page markup, style and scripts live here (the item brief's, render_css.py's and canvas.py's in ui/static/, loaded with asset()): ui/render.py and the ui/render_*.py modules (the home, an item page, a project page, Projects, Closed, Audits), the page half of search (ui/search.py) and of runners
 (ui/runners.py), ui/kit.py (the state words, the one row every list draws, the type scale) and ui/releasing.py (which pull requests are in the release script's queue).
 
 What the pages share with the rest of the server: the data and logic modules (home, itempage, landed, model, states, fleet, config, ...), search.py's index, runners.py's snapshot
@@ -25,3 +25,8 @@ def under(path: str) -> str:
 def asset(name: str) -> str:
     """The text of ui/static/<name>, a page's script or stylesheet. Read once, at the import of the module that names it (units/restart-map.toml restarts the server for a change)."""
     return (Path(__file__).parent / "static" / name).read_text(encoding="utf-8")
+
+
+def joined_asset(name: str) -> str:
+    """asset(name) with its line breaks taken out, for a text a page carries as one line. The file's lines only make it readable, so it takes no `//` comment."""
+    return asset(name).replace("\n", "")

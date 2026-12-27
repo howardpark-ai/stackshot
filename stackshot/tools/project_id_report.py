@@ -211,7 +211,7 @@ def undo(a: argparse.Namespace, app: Any = None) -> int:
     return 1 if counts.get("refused") or counts.get("batch refused") else 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Store each item's project by its permanent id: a dry run by default; --apply and --undo go through the live server.")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="the real pass through the live server (needs --sender); run by a person on deploy")
@@ -231,4 +231,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

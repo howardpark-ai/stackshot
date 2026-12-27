@@ -225,7 +225,7 @@ ALLOWED = {
     ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/projects/pages.py", "_debt_item"): "the reminder's text: the board word is swapped for the board's own name where this machine knows it only from its address, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
-    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
+    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_read_board, ghsync.as_shown)",
 }
 
 def _fname(call):
@@ -347,6 +347,7 @@ CENSUS = {
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/service/telling.py", "_NAMED_ID"): "takes a <word>#N token out of a line to see whether anything but a pointer is left (_pointer_line); a name with a dot or a slash is cut short, a word of it stays and the line tells, the safe side",
     ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
+    ("stackshot/service/translate.py", "_THING_ID"): "matched whole against a marked token, to tell the model it is a thing: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, a temporary id's, other boards' and repositories' too",
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",
     ("stackshot/audit/audit_overview.py", "SHOWN"): "matched whole; item_path compares the word before the # with id_names() and the temporary prefix",

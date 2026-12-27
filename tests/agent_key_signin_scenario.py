@@ -35,13 +35,9 @@ import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="agentkeysignin-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 toml = _instance.set_emails(_instance.apply(_instance.base_toml()), ["pat@example.org"])
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 # no publish pass during the test: a real write starts one, and it would rebuild the seeded project list from the empty scratch brain
 toml, n = re.subn(r"(?m)^debounce_seconds = \d+", "debounce_seconds = 3600", toml); assert n == 1, "debounce_seconds"
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(tmp, toml, rulebook=False, rules=False, sessions="sala")
 os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True, exist_ok=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))

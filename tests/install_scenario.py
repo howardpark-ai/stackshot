@@ -111,6 +111,9 @@ rc, units, out = render(conf("off2.toml"), "stackshot-portal-sync.service", "anc
 check("a unit named explicitly still renders whatever the config says", rc == 0 and units == ["stackshot-portal-sync.service", "anchor-hub.service"], units)
 rc, units, out = render(conf("off3.toml"), "stackshot.service.d-portal-sync.conf")
 check("the portal drop-in renders on request", rc == 0 and units == ["stackshot.service.d-portal-sync.conf"], out[-300:])
+(T / "pre").mkdir(); (T / "pre/outside.txt").write_text("not-a-unit\n")      # beside the folder install.sh pre-renders into (under this TMPDIR)
+rc, out, err = render_out(conf("esc.toml"), "stackshot.service", "../outside.txt", env={**ENV, "TMPDIR": str(T / "pre")})
+check("a name that is no template is refused, not read as a path out of the pre-rendered files", rc != 0 and "no template " in err and "not-a-unit" not in out, (rc, out[-200:], err[-200:]))
 rc, out, err = render_out(conf("wd.toml", account_id="0123abcd"), "stackshot-portal-sync.service")
 check("portal-sync runs in the checkout, never the home folder (claude mcp list there sees its local servers)",
       rc == 0 and f"WorkingDirectory={STACK}\n" in out, out[-500:] + err[-200:])

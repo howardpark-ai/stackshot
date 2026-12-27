@@ -24,9 +24,11 @@ from stackshot.core import members as _members
 
 
 def front_of(row: dict[str, Any] | None, item_project: str) -> bool:
-    """Is the session role row {"role", "project", "retired"} a live front agent of the project an item is filed under: listed on that page, or on a page above it (a sub-page counts)?"""
+    """Is the session role row {"role", "project", "retired"} a live front agent of the project an item is filed under: listed on that page, or on a page above it (a sub-page counts)? The board's front agent that no project lists (`board_agent`) is one of every project."""
     if not row or row.get("role") != "front" or row.get("retired"):
         return False
+    if row.get("board_agent"):
+        return True
     page = str(row.get("project") or "").strip().strip("/")
     proj = str(item_project or "").strip().strip("/")
     return bool(page) and (proj == page or proj.startswith(page + "/"))
@@ -65,7 +67,7 @@ def handover_allowed(sender: dict[str, Any] | None, target: dict[str, Any] | Non
     """May `sender` name `target` in `mover=` (a hand-over) or `then=` of an item filed under `item_project` although the target is a front agent (a front agent gets no hand-off notice from another session, so the write is
     refused or the builder is substituted; here the target is told instead)? Only when the project is front-only (`front_only`, from anchors.front_only: it has no builder to substitute), the target is a
     live front agent of the project the item is filed under (front_of: a hand-over cannot point at an unrelated project's front agent) and the sender is any live session some project page lists: a front
-    agent, a background agent or a one-session project's own session, of this project or of another. Each is a row of the session roles; None for a session no page lists, and a retired row is no session."""
+    agent, a background agent or a one-session project's own session, of this project or of another, or the board's own front or back agent. Each is a row of the session roles; None for a session no page lists, and a retired row is no session."""
     if not front_only or not front_of(target, item_project):
         return False
     return bool(sender) and not sender.get("retired")
