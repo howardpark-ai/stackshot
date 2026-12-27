@@ -283,6 +283,11 @@ if "an end an hour away" in issued:
     st, rh, bd, ver = call("GET", "/items/a1", CK_1H, mine)
     check("a valid stackshot_ui of the request wins: nothing is set and sala is not asked", st == 200 and not ver and not all_cookies(rh), (st, ver, all_cookies(rh)))
 
+    # a person of another board of this host: no member here, and still a sign-in that nothing but a sign-out or another sign-in ends
+    other = _signin._ui_sign(json.dumps({"email": "carol@example.invalid", "exp": NOW + HOUR, "iat": NOW}))
+    st, rh, bd, ver = call("GET", "/", CK_1H, other)
+    check("a valid stackshot_ui of a person who is no member of this board wins too", not ver and not ui_cookies(rh), (st, ver, all_cookies(rh)))
+
     # never renewed
     plain = REF_VALUE      # a normal sign-in's cookie, made at the start
     CLOCK[0] = 2 * HOUR
