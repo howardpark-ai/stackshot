@@ -411,6 +411,7 @@ def run_step(step, spec):
         if not path.is_dir():                  # a folder that was here keeps its mode
             path.mkdir(parents=True)
             path.chmod(step.mode)
+            sync_folder(path.parent)
     elif step.kind == "write":
         write(path, step.content, step.mode)
     elif step.kind == "keys":
@@ -428,16 +429,40 @@ def run_step(step, spec):
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
+            unfinished(path).unlink(missing_ok=True)
     elif step.kind == "prune":
         if path.is_dir() and not any(path.iterdir()):
             path.rmdir()
 
 
+def unfinished(path):
+    """where `write` makes `path`: beside it, under a name that nothing reads (it ends in neither .conf nor .service)"""
+    return path.with_name(f".{path.name}.new")
+
+
+def sync_folder(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def write(path, content, mode):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "w") as f:
-        os.fchmod(fd, mode)
-        f.write(content)
+    """all of `content`, or the file as it was, after a power cut too: an empty rules file loads without an error and filters nothing"""
+    new = unfinished(path)
+    try:
+        fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(fd, mode)
+            f.write(content)
+            f.flush()
+            os.fsync(fd)
+        os.replace(new, path)
+    except BaseException:
+        new.unlink(missing_ok=True)
+        raise
+    sync_folder(path.parent)
 
 
 # ---- the plans ---------------------------------------------------------------------------------------------------

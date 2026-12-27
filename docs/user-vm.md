@@ -255,7 +255,8 @@ kept on that disk, checks what they reach and removes them.
 
 ### Which firewall applies
 
-The test VM's network is QEMU's user mode, run by an ordinary account, with no rules of its own. In that mode a guest reaches the
-services of the machine that runs it at that network's host alias, its sshd among them. That is acceptable only for a throwaway guest
-holding repository code and made-up data. A VM that holds a session needs the nftables rules `vm/create.py` writes: it is made with
-that command, on a libvirt host, never with this script.
+The test VM's network is QEMU's user mode, run by an ordinary account, with no rules of its own. A guest there reaches whatever the
+machine that runs it reaches: the internet, that machine's LAN and private networks, and its own services, its sshd among them, at
+that network's host alias. That is acceptable only for a throwaway guest holding no real credential and no user's data. The script
+copies in the files git tracks, never an untracked or ignored one, and refuses a job script git does not track. A VM that holds a
+session needs the nftables rules `vm/create.py` writes: it is made with that command, on a libvirt host, never with this script.

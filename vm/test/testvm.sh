@@ -13,9 +13,10 @@
 #   GiB free inside Linux, so /mnt/c is checked too; set TESTVM_BACKING to the drive's mount point if the disk file lives elsewhere.
 #
 # No sudo and nothing installed on the machine that runs it: QEMU is unpacked from Debian packages into a temporary folder. The guest
-# gets 4 vCPU, 4 GB and a 20 GB disk, a copy of this checkout in /var/tmp/repo and the cloud image in /var/tmp/image.img. Its network
-# is QEMU's user mode: it goes out, and in comes only SSH on the loopback address. In that mode the guest also reaches the services of
-# the machine that runs it, its sshd included, at that network's host alias: put only repository code and made-up data in it.
+# gets 4 vCPU, 4 GB and a 20 GB disk, the files git tracks in this checkout in /var/tmp/repo and the cloud image in /var/tmp/image.img.
+# Its network is QEMU's user mode: in comes only SSH on the loopback address, and out goes everything, unfiltered. The guest reaches
+# what the machine that runs it reaches: the internet, that machine's LAN and private networks, and its own services, its sshd
+# included, at that network's host alias. Put no real credential and no user's data in it: only tracked files and made-up data.
 #
 # The job script is run as `bash JOB.sh PHASE`, PHASE starting at 1. Exit status 100 asks for a reboot of the guest and a run of the
 # next phase; any other status is the job's result.
@@ -36,6 +37,8 @@ if [ "${1:-}" = --check ]; then CHECK=1; shift; fi
 JOB=${1:?usage: vm/test/testvm.sh [--check] JOB.sh}
 JOB=$(realpath --relative-to="$REPO" "$JOB")
 [ -f "$REPO/$JOB" ] || { echo "testvm: no job script at $JOB" >&2; exit 2; }
+# only what git tracks goes into the guest, so no untracked or ignored file of this machine's does
+git -C "$REPO" ls-files --error-unmatch -- "$JOB" >/dev/null 2>&1 || { echo "testvm: refused: $JOB is not a file git tracks in $REPO" >&2; exit 77; }
 NAME=resolute-server-cloudimg-amd64.img
 IMG=https://cloud-images.ubuntu.com/resolute/current
 
@@ -222,7 +225,7 @@ boot_id() { S cat /proc/sys/kernel/random/boot_id; }
 run_job() { S "sudo bash /var/tmp/repo/$(printf %q "$JOB") $1"; }
 up
 S 'cloud-init status --wait >/dev/null 2>&1 || true; sudo rm -rf /var/tmp/repo; mkdir /var/tmp/repo'
-tar -C "$REPO" --exclude=./.git --exclude=./.venv --exclude=__pycache__ -cf - . | S 'tar -C /var/tmp/repo -xf -'
+git -C "$REPO" ls-files -z | tar -C "$REPO" --no-recursion --null --verbatim-files-from -T - -cf - | S 'tar -C /var/tmp/repo -xf -'
 
 rc=0
 if [ -z "$IMPORT" ]; then
