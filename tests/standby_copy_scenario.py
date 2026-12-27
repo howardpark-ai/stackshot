@@ -137,6 +137,18 @@ def child_hooked(hook, argv):
                 hold_then("locked"); time.sleep(30 if hook == "signal-locked" else 0.3)
             return real_copy(src, dst, **k)
         s.copy_file = copy
+    elif hook == "signal-finalizer":          # the signal lands inside a finalizer, where Python drops whatever the handler raises
+        real_commit = s._commit
+
+        class Dying:
+            def __del__(self):
+                hold_then("finalizer"); time.sleep(1)
+
+        def commit(*a, **k):
+            if not (T / "held-finalizer").exists():
+                Dying()                       # dies here: its __del__ runs before the next line
+            return real_commit(*a, **k)
+        s._commit = commit
     elif hook == "slowscan":                  # every stat of a scan under the locks takes long: the hold must end the scan, not wait for its end
         real_settle, real_stat, on = s.settle, os.stat, {"on": False, "n": 0}
 
@@ -863,6 +875,18 @@ def main():
             os.close(fd)
         check(f"signal {signame} while a lock is waited for: 128 + n, nothing written", p.returncode == 128 + num and not out and b"stopped by signal" in err, (p.returncode, err))
         clean(f"signal {signame} while waiting")
+        (T / "held-finalizer").unlink(missing_ok=True)       # inside a finalizer, with a lock then waited for
+        fd = os.open(STATE / "item.lock", os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            p = start([sys.executable, __file__, "child", "hooked", "signal-finalizer", "--lock-timeout", "20"])
+            wait_for((T / "held-finalizer").exists, "the finalizer")
+            p.send_signal(num)
+            out, err = reap(p, f"signal {signame} inside a finalizer")
+        finally:
+            os.close(fd)
+        check(f"signal {signame} inside a finalizer: 128 + n, nothing written", p.returncode == 128 + num and not out and b"stopped by signal" in err, (p.returncode, err))
+        clean(f"signal {signame} inside a finalizer")
         (T / "held-locked").unlink(missing_ok=True)          # while the locks are held
         p = start([sys.executable, __file__, "child", "hooked", "signal-locked"])
         wait_for((T / "held-locked").exists, "the copy under the locks")
