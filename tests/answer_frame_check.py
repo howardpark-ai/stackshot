@@ -530,7 +530,7 @@ def run(br):
 
     served = pat.request.get(BOARD + "/items/a25/answer-frame").text()
     tags = re.findall(r'<button[^>]*name="choice"[^>]*>', served)
-    check("the page is served with the option buttons off", len(tags) == 3 and all(" disabled " in x for x in tags), tags)
+    check("the page is served with the option buttons off", len(tags) == 3 and all(x.endswith(" disabled>") for x in tags), tags)
 
     pg = parent(pat, ("f", "/items/a25/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
     box_of = lambda label: inner(pg).query_selector(f"form.hanswer button[name=choice]:has-text('{label}')").bounding_box()

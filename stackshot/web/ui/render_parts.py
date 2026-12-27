@@ -125,7 +125,7 @@ def _cards_html(opts, named_only=False, press=False) -> str:
         body = (f'<span class="abody"><span class="alab">{key}{esc(shown)}</span>'
                 + (f' <span class="badge rec">{esc(_t("home.recommended"))}</span>' if o["recommended"] else "") + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span>')
         if press:
-            cards.append(f'<button type="submit" class="acard apress{" arec" if o["recommended"] else ""}" name="choice" disabled value="{esc(val)}">{body}</button>')
+            cards.append(f'<button type="submit" class="acard apress{" arec" if o["recommended"] else ""}" name="choice" value="{esc(val)}" disabled>{body}</button>')
         else:
             cards.append(f'<label class="acard"><input type="radio" name="choice" value="{esc(val)}"><span class="adot" aria-hidden="true"></span>{body}</label>')
     return f'<div class="acards" role="{"group" if press else "radiogroup"}" aria-label="{esc(_t("home.options"))}">' + "".join(cards) + '</div>'

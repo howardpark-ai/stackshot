@@ -1675,7 +1675,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         older = {"ts": now - 3 * 86400, "kind": "decision", "choice": "Drop", "text": "olderword", "via": "board", "ask": ASK}
         item("a", 43, needs=["decision"], ask=ASK, options=OPTS, state="your-step", step=STEP, answers=[older])
         r43, p43 = frame("a43"); ref43, t43 = p43.at["data-ref"], p43.at["data-drawn"]
-        check("an open question beside a step: open, with its cards and not the older answer", p43.at["data-state"] == "open" and r43.text.count('type="radio" name="choice"') == 3 and "olderword" not in r43.text, p43.at)
+        check("an open question beside a step: open, with its cards and not the older answer", p43.at["data-state"] == "open" and r43.text.count('class="acard apress') == 3 and "olderword" not in r43.text, p43.at)
         res = post("/items/a43/answer", {"token": tok("a43"), "choice": "B · Ship", "text": "besideword", "ref": ref43, "act": "answer"}, headers=JSON)
         m43 = rd("a", 43)["metadata"]
         check("…its answer is recorded, and the item stays on his move for the step", res.json() == {"sent": "decision"} and m43.get("state") == "your-step" and m43.get("step") == STEP and "decision" not in (m43.get("needs") or []) and on_move("a43"), (res.text, m43))
