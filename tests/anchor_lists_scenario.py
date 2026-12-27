@@ -345,10 +345,9 @@ carries one sentence of the same kind. An offer never refuses a write. Covered:
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     _cfg.CFG.setdefault("model", {}).update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
     BACK, FRONT = "team-back", "home-front"
@@ -599,10 +598,9 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))

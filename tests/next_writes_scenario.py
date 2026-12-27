@@ -100,7 +100,6 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.service import writes
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
     hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
@@ -113,7 +112,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:

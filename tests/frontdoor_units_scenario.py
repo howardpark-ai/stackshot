@@ -196,11 +196,11 @@ check("tables gone: each installed front door unit is said to stay", rc == 0 and
 # ---------------------------------------------------------------- 5. the unit files
 def lines(p, key): return [l[len(key) + 1:] for l in p.read_text().splitlines() if l.startswith(key + "=")]
 real_on = os.path.realpath(on)
-for n, module in (("stackshot-frontdoor.service", "stackshot.frontdoor"), ("stackshot-signin.service", "stackshot.frontdoor.signin")):
+for n, program in (("stackshot-frontdoor.service", "frontdoor"), ("stackshot-signin.service", "signin")):
     p = udir(H1) / n; rc, text, _ = render(on, n, home=H1); p.write_text(text)
     check(f"{n}: restarted and stopped with the board, and started with it once enabled", lines(p, "PartOf") == ["stackshot.service"] and lines(p, "WantedBy") == ["default.target stackshot.service"], (lines(p, "PartOf"), lines(p, "WantedBy")))
     ex = lines(p, "ExecStart")
-    check(f"{n}: runs the module in the checkout's locked environment with the server extra", len(ex) == 1 and re.fullmatch(r"\S+ run --project " + re.escape(STACK) + r" --locked --extra server python -m " + re.escape(module), ex[0])
+    check(f"{n}: runs the program in the checkout's locked environment with the server extra", len(ex) == 1 and re.fullmatch(r"\S+ run --project " + re.escape(STACK) + r" --locked --extra server stackshot " + re.escape(program), ex[0])
           and lines(p, "Environment")[0] == f"STACKSHOT_CONFIG={real_on}", (ex, lines(p, "Environment")))
     check(f"{n}: settings that allow no start end the unit and no restart loop", lines(p, "Restart") == ["on-failure"] and lines(p, "RestartPreventExitStatus") == ["2"], p.read_text())
 sp_unit = udir(H1) / "stackshot-splitter.service"; rc, text, _ = render(on, "stackshot-splitter.service", home=H1); sp_unit.write_text(text)
