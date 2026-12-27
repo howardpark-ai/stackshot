@@ -52,6 +52,8 @@ finally:
 check("harness: release.sh's stubs (scenario()) and the git calls (genv) are started without the COVERAGE_ variables of a measured run, and keep the rest",
       "RT_DIR=" in _stub_env and "COVERAGE_" not in _stub_env and "GIT_AUTHOR_NAME=t" in _git_env and "COVERAGE_" not in _git_env
       and _h.without_coverage({"COVERAGE_PROCESS_START": "x", "COVERAGE_FILE": "y", "PATH": "p"}) == {"PATH": "p"}, ([l.split("=")[0] for l in _stub_env.splitlines() if l.startswith("COVERAGE_")], [l.split("=")[0] for l in _git_env.splitlines() if l.startswith("COVERAGE_")], "RT_DIR=" in _stub_env, "GIT_AUTHOR_NAME=t" in _git_env))
+_asked = subprocess.run(["bash", "-c", "command -v systemctl systemd-run; echo \"$HOME\""], env=_h.ENV0, capture_output=True, text=True).stdout.split()
+check("harness: what the suite starts gets stand-ins for the host's unit tools and an empty home, never the host's own", _asked == [str(_h.HOST / "bin/systemctl"), str(_h.HOST / "bin/systemd-run"), str(_h.HOST / "home")], _asked)
 # the caller's own SALA_CODEX_*, SALA_CONFIG and XDG_STATE_HOME (a shell with the review switched off, say) must not reach a scenario: ENV0 leaves them out, and a scenario that sets one itself (extra=) still gets its own value
 _callers = {"SALA_CODEX_REVIEW": "off", "SALA_CODEX_BIN": "from-shell-codex", "SALA_CONFIG": "/nonexistent/from-shell-salamander.cfg", "XDG_STATE_HOME": "/nonexistent/from-shell-state"}
 _held2 = {k: os.environ.get(k) for k in _callers}

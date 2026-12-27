@@ -14,6 +14,14 @@ import fcntl, json, os, pathlib, re, shlex, shutil, socket, subprocess, sys, tem
 import _scratch, _runahead
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 fails = []; ran = []; dirs = []
+# Nothing a suite starts reads the host's units or home folder: deploy.sh asks `systemctl --user` which units run and which are on, and looks for unit files under $HOME, so on a host with live units a dry run's plan listed them.
+# Set here, in this process's own environment, before anything copies it: every run of release.sh and deploy.sh gets a stand-in that knows no unit and refuses every other call, and an empty home. A scenario's own bin comes first on PATH.
+HOST = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-host-"))
+(HOST / "home").mkdir(); (HOST / "bin").mkdir()
+NO_UNITS = ('#!/bin/sh\ncase " $* " in\n  *" list-units "*) exit 0 ;;\n  *" is-active "*) echo inactive; exit 3 ;;\n  *" is-enabled "*) echo disabled; exit 1 ;;\n  *" show "*) exit 0 ;;\nesac\n'
+            'echo "stand-in for the host\'s unit tool: a call no scenario expects: $0 $*" >&2\nexit 1\n')
+for n in ("systemctl", "systemd-run"): (HOST / "bin" / n).write_text(NO_UNITS); (HOST / "bin" / n).chmod(0o755)
+os.environ.update(HOME=str(HOST / "home"), PATH=f"{HOST}/bin:" + os.environ.get("PATH", ""))
 # The environment release.sh and its stubs run in: this process's, without the coverage variables of a measured run (suitemap.py measure sets COVERAGE_PROCESS_START).
 # release.sh is a shell script whose stubs (gh, git, salamander, config ...) are many short Python and shell starts outside the checkout, which coverage does not measure
 # (include = the checkout); but every Python start would still load coverage and write a data file, so a measured run took three times a plain one and set main's wall time.
@@ -769,7 +777,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
         (d / "xdg/mergequeue/example-owner__stackshot.toml").write_text(mqhost.replace("@DIR@", str(d)) if "=" in mqhost else f'mode = "{mqhost}"\n')
     if units is None: (d / "bin/systemd-run").write_text(SYSTEMD_RUN_DEFAULT); (d / "bin/systemd-run").chmod(0o755)   # the review's unit is answered here, whatever a scenario is about (the host's own systemd-run would start a real unit)
     if env.get("sysrun") in ("timeout", "kill") or env.get("warm_sysrun") in ("timeout", "kill"): (d / "bin/timeout").write_text(TIMEOUT_CUT); (d / "bin/timeout").chmod(0o755)
-    if units is None and env.get("deploy_ssh"): (d / "bin/systemctl").write_text(SYSTEMCTL); (d / "bin/systemctl").chmod(0o755)   # a release with [release] deploy_ssh restarts the puller here: the stub answers, never the host's systemd (the other scenarios read the real one, as before)
+    if units is None and env.get("deploy_ssh"): (d / "bin/systemctl").write_text(SYSTEMCTL); (d / "bin/systemctl").chmod(0o755)   # a release with [release] deploy_ssh restarts the puller here: the stub answers, never the host's systemd (the other scenarios get the stand-in HOST/bin holds)
     if env.get("deploy_request"): (box / "tools").mkdir(exist_ok=True); (box / "tools/deploy_unit.py").write_text(DEPLOY_UNIT)   # a stand-in for both sides (deploy_unit_scenario runs the real one)
     (d / "bin/ssh").write_text(SSH); (d / "bin/ssh").chmod(0o755)   # what [release] deploy_ssh runs (RT_DEPLOY_SSH)
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
