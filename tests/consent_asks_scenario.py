@@ -149,6 +149,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     check("create: member-b's agent filing for member-b is allowed: the source is member-b's own", not t and len([f for f in files() if f not in before]) == 1, (t, r[:200]))
     mine = [f for f in files() if f not in before][0]
     check("create: …and the member the consent asks is member-b", (asks(mine) or {}).get("member") == "member-b", meta(mine))
+    check("create: a created item carries its created stamp", rd(mine).get("created") == rd(mine)["updated"], rd(mine))
 
     before = files()
     t, r = make("alpha-build", anchor=GH)
@@ -345,7 +346,6 @@ A shared board never reads a person's own account, so an item on it that waits o
     item(18, created=new); item(19, anchor=GH, created=new)
     check("an item that carries a created stamp reads on get and on the page as one without", lambda: _wt_get.stackshot_get("a18").splitlines()[0].startswith("a18") and "Notices seen" in html.unescape(re.sub(r"<[^>]+>", " ", ui_render.Board(f"{tmp}/store").item_html("a19"))) and mline("a18") == BASE + "; a member's personal board would have to tell the item", mline("a18"))
     check("config notes: a bad enforce_from is said, a good one and none are not", lambda: any("enforce_from" in w and "YYYY-MM-DD" in w for w in config_notes._consent_notes({"consent": {"enforce_from": "soon"}})) and not config_notes._consent_notes({"consent": {"enforce_from": "2026-12-20"}}) and not config_notes._consent_notes({}))
-    check("a created item carries its created stamp (service/create.py)", lambda: 'item["created"] = item["updated"]' in (pathlib.Path(STACK) / "stackshot/service/create.py").read_text(encoding="utf-8"))
 
     # ---- 6. the reference of an open question
     META = {"needs": ["decision"], "ask": "Decide: whether to ship", "options": [{"label": "Ship", "line": "Ship it now", "recommended": True}, {"label": "Wait", "line": "Wait a week", "recommended": False}], "draft": "hello\n"}
@@ -1158,18 +1158,13 @@ Covered:
     for d in ("store/a", "state/anchor-hub", "secrets", "touch", "repo", "brain/projects", "fleet/a"):
         (root / d).mkdir(parents=True, exist_ok=True)
     t = BASE
-    for key, val in (("repo", root), ("store", root / "store"), ("markdown", root / "board.md"), ("brain", root / "brain"), ("state", root / "state"), ("secrets", root / "secrets"), ("project_touch", root / "touch"),
-                     ("rules", root / "RULES.md"), ("timezone", "Asia/Dubai")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-    t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
     t, n = re.subn(r'(?m)^kind = "shared"[^\n]*\n', "", t, count=1); assert n == 1
-    (root / "stackshot.toml").write_text(t, encoding="utf-8")
+    _env.write(root, t, prefixes=True, rulebook=False)
     page = {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "name_line": "home-beta", "agents": {"home-beta-main": "talks"}, "status": "active", "board": [], "board_open": 0}
     (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page}}))
     (root / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
     (root / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (root / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(root / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(root / "fleet")); os.environ.pop("STACKSHOT_URL", None)
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
 
     from stackshot.core import config as cfg

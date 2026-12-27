@@ -261,10 +261,10 @@ class PanelMixin:
             return (f'<div class="agw"><details class="audg"><summary><span class="agn"><b>{e(name)}</b></span><span class="anum">{_t("audit.n_audits", n=len(g["audits"]))}</span>{num}</summary>'
                     f'<ul class="aaud">{items}</ul></details>{about}</div>')
         groups_html = "".join(group(g) for g in ov["groups"])
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
         def finding(r):
             n = _ov.item_path(r["id"])
-            ref = f'<a href="{e(_mb.item_at(n) if _mb.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
+            ref = f'<a href="{e(_mbl.item_at(n) if _mbl.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
             return (f'<div class="af">{ref} {e(r["detail"])}<div class="am">{e(stamp(r["at"]))} · {e(_t("audit.source." + r["source"]) if r["source"] in _ov.SOURCES else (r["source"] or _t("audit.source_default")))} · {e(r["agent"])}</div></div>')
         if not ov["log"]:
             feed, fsub = f'<p class="aempty">{_t("audit.feed_off")}</p>', _t("audit.log_off")
@@ -329,15 +329,15 @@ class PanelMixin:
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        on = _mb.enabled()
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        on = _mbl.enabled()
         self.no_board = on      # the page belongs to no board: no search box over one board, no Projects panel of one board's
         return self.page_header(counts="" if on else None, account=on)
 
     def account_site(self) -> str:
         """What an account page's tab title names, already escaped: where the `/` shell is offered the account's title as the all-boards page's tab has it, `stackshot: <name>` (the name slot is filled per request, `with_account`), else the board's title."""
-        from stackshot.web.routes import my_boards as _mb
-        return f"stackshot: {_mb.acct_slot()}" if _mb.enabled() else esc(self.title)
+        from stackshot.web.routes import my_boards_links as _mbl
+        return f"stackshot: {_mbl.acct_slot()}" if _mbl.enabled() else esc(self.title)
 
     def panel_tail(self, blocks: dict | None = None) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same

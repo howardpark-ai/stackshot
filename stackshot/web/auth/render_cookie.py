@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from stackshot.core import config as _cfg
+from stackshot.web.auth import RENDER_COOKIE_MARK as MARK
 
 COOKIE_DAYS = 30
 COOKIE_FILE = "~/.config/stackshot/render-cookie"      # what a headless renderer reads: one line, `stackshot_ui=<value>`; the owner board's file, and any other board's is `<this>.<board>`
@@ -54,7 +55,6 @@ PAGE_VIEWS = (
 )
 _PAGE_RX = re.compile("|".join(f"(?:{p})" for p in PAGE_VIEWS))
 
-MARK = "render_cookie_id"      # the scope key the guard sets on a request it let through: the id of the board's own read-only cookie
 REFUSE_WRITE = "refused: a render cookie reads pages only (GET and HEAD); this request would change something"
 REFUSE_PATH = "refused: a render cookie reads pages only; this address is not a page view"
 REFUSE_STATE = "refused: this render cookie is revoked or has expired; issue a new one on the server box"

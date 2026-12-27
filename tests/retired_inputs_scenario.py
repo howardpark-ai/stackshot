@@ -98,10 +98,9 @@ def part_retired_inputs():
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     BACK, OTHER = "team-back", "home-other"
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -309,10 +308,9 @@ def part_retire_ranks():
     from stackshot.web.tools import brief as _wt_brief
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     ZONE_OFFSET = 4 * 3600      # the pinned instance timezone, Asia/Dubai: UTC+4, no DST

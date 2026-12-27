@@ -42,7 +42,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
-from stackshot.service.store import _legacy_hold, _load, _load_open, _remember_closed, _remembered_closed
+from stackshot.service.store import _load, _load_open, _remember_closed, _remembered_closed
 from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.service import event_activity as _event_activity
 from stackshot.service import item_read as _item_read
@@ -139,7 +139,6 @@ def wake_row(gid: str, p: Path) -> tuple[str, Path, dict[str, Any], dt.datetime]
             it = json.load(f)
     except Exception:
         return None
-    _legacy_hold(it)                    # a file from before the migration counts as held
     if not is_open(it):      # a closed item has no wake: the project it reads through is not looked up for it
         _remember_closed(p, st)
         return None

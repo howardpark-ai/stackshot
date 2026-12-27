@@ -3,6 +3,7 @@
 #   uv run stackshot <program> ...      run the command line (stackshot/cli.py); `uv run --extra server stackshot server` the board server
 #   python3 -m stackshot ...            the same on a box with no uv: the base install needs only the standard library (Python 3.12+)
 #   tests/run-suite <name>              a scenario suite, in the `tests` dependency group below
+#   python3 tests/suitemap.py run -j 4 <name> <name> ...                              several suites, side by side
 #   uv run --locked --only-group tests pytest [tests/<name>_scenario.py | -k <name>]   the same suites under pytest (tests/conftest.py)
 #
 # The base install has no dependencies: client, puller, config and push must keep running on a machine with nothing but python3.
@@ -46,6 +47,7 @@ tests = [
     "psycopg[binary]>=3.2,<4",
     "pytest>=9,<10",   # the one test runner: a suite is a pytest item (tests/_pytest_suites.py)
     "pyyaml",
+    "pyright==1.1.414",    # tools/type_ratchet.py
     "ruff==0.16.10",    # tools/lint_ratchet.py
 ]
 
@@ -78,6 +80,11 @@ external = ["BLE001", "E402", "E731", "PLC0415"]
 [tool.ruff.lint.per-file-ignores]
 # the release suites share one harness by star import; F403 still flags the import itself
 "tests/**" = ["F405"]
+
+# The type check CI holds stackshot/model to, the same way: an error the base commit does not have fails (tools/type_ratchet.py).
+[tool.pyright]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
 
 [tool.uv]
 # no release newer than this is resolved: the lock is reproducible, and a new upload is a change someone chose

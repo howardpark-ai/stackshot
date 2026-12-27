@@ -5,18 +5,18 @@ is now in the instance's timezone ([instance] timezone, config.tz). A caller tha
 datetime of the instance's timezone. The year of the date being written is its own (a datetime is read in the zone it is given in).
 
 The board pages take their words from their string table (web/i18n.fmt_date) and ask other_year here. Stored values and machine fields stay ISO and do not come through this module.
-Stdlib and core/config only."""
+Stdlib and core/config only. config is imported where it is asked: importing it loads the instance's config, and a caller of ordinal alone (tools/pass_runs) must not load it before a
+dry run has pointed it at its scratch copy."""
 from __future__ import annotations
 
 import datetime as dt
 import time
 
-from stackshot.core import config as _cfg
-
 
 def other_year(d: dt.date, today: dt.date | None = None) -> bool:
     """Does a date (or a datetime) need its year said: is it in a year other than the current one?"""
     if today is None:
+        from stackshot.core import config as _cfg  # noqa: PLC0415
         today = dt.datetime.fromtimestamp(time.time(), _cfg.tz())
     return d.year != today.year
 

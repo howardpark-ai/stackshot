@@ -35,6 +35,7 @@ from stackshot.model import model_guards as _mg
 from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open
 
 AFTER, WORDS = "after", "words"
 FORMS = (AFTER, WORDS)
@@ -103,7 +104,7 @@ def waits_on(text: Any) -> list[str]:
 def reads(item: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(the ids the item's `after` and its list of waits name, the `board#N` ids its open steps wait on in words), both in the order written and each id once. A closed item reads as nothing: it waits on nothing.
     Reads only; an item whose steps cannot be read has no words."""
-    if not isinstance(item, dict) or item.get("status") != "open":
+    if not isinstance(item, dict) or not is_open(item):
         return (), ()
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     after: list[str] = []

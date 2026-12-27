@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Any, NamedTuple, TypedDict, get_args, get_type_hints
 
-OPEN, COMPLETED = "open", "completed"           # the two statuses an item stores (the retired "on_hold" is read as open with `hold`: service/store.py)
+OPEN, COMPLETED = "open", "completed"           # the two statuses an item stores (the retired "on_hold" is neither)
 NEEDS_KINDS = ("decision", "external")          # the words of `needs` that name a kind of need; every other entry names a session
 
 
@@ -53,7 +53,7 @@ class Metadata(TypedDict, total=False):
     tell_him: Annotated[Dict, _C, "a front agent's ask to the person, with his words that allow it"]
     contact: Annotated[Dict | str, _C, "the outside party the item waits on"]
     agent: Annotated[str, _R, "the linked agent of an old item: read into needs and dropped"]
-    party: Annotated[str, _L, "who an old wait was on: read where wait_event is empty"]
+    party: Annotated[str, _R, "who an old wait was on: nothing reads it, see wait_event"]
     # the person's question and answer
     ask: Annotated[str, _C, "the question the person is asked, one line"]
     options: Annotated[list[Any], _C, "the answers offered with the ask"]
@@ -118,9 +118,9 @@ class Metadata(TypedDict, total=False):
     phase: Annotated[str, _C, "alive or waiting, stamped on every save of an open item"]
     waits_on: Annotated[str, _C, "the kind of wait the board shows, stamped beside phase"]
     state: Annotated[str, _L, "an old stored state word; a step stores your-step and supplies stores blocked"]
-    chase: Annotated[str, _L, "the old day to chase: read where ask_by is empty"]
-    end: Annotated[str, _L, "the old end day of a verifying item"]
-    proof: Annotated[str, _L, "what an old verifying item waits to see"]
+    chase: Annotated[str, _R, "the old day to chase: nothing reads it, see ask_by"]
+    end: Annotated[str, _R, "the old end day of a verifying item: no date of a wait"]
+    proof: Annotated[str, _R, "what an old verifying item waited to see: see wait_basis"]
     supplies: Annotated[str, _C, "what the person has to hand over"]
     expected_by: Annotated[str, _R, "an old expected time: nothing decides by it"]
     expected_reason: Annotated[str, _R, "the words beside expected_by"]
@@ -195,7 +195,7 @@ class Item(TypedDict, total=False):
     id: Annotated[str, _C, "the number in the file's name, without the letter"]
     subject: Annotated[str, _C, "the finished outcome"]
     description: Annotated[str, _C, "the background, as bullets"]
-    status: Annotated[str, _C, "OPEN or COMPLETED; an old file's on_hold reads as open with hold"]
+    status: Annotated[str, _C, "OPEN or COMPLETED"]
     metadata: Annotated[Metadata, _C, "every other field"]
     created: Annotated[float, _C, "when it was made"]
     updated: Annotated[float, _C, "the last save that changed it"]

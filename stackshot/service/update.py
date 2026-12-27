@@ -1039,7 +1039,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         meta.pop("ask_by" if wake else "wake", None)
     if is_open(item) and "wait_kind" in model_set:
         _uw.to_slot(meta)                                       # a date held for another kind moves to the field the new kind reads
-    if is_open(item) and "wait_kind" in model_set and _uw.needs_date(meta) and not meta.get("recycle") and not (meta.get("state") == "verifying" and meta.get("end")):
+    if is_open(item) and "wait_kind" in model_set and _uw.needs_date(meta) and not meta.get("recycle"):
         fb_d, _fb_how, fb_note = _wait_fixes._fallback_wait_date(meta, next_after, description or item.get("description"), meta.get("due"))      # a kind with no date is never refused: the item's own words, else a suggestion, else tomorrow
         meta[_uw.slot_of(_uw.kind_of(meta))] = fb_d
         if park_by_kind:      # a park with no date, refused before this default existed: the day is the server's, marked so; and refused after all should the write leave the item waiting on the owner

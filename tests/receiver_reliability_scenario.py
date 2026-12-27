@@ -196,7 +196,7 @@ def _urlopen(req, timeout=None):
     if armed[0]: hn.stopping.set()          # the pass after the failed one made its call: end the loop after it
     raise urllib.error.URLError("offline")
 real_urlopen = urllib.request.urlopen; urllib.request.urlopen = _urlopen
-nr.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
+nr.threading = types.SimpleNamespace(Lock=threading.Lock, Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
 try:
     caught.clear(); nr.run(hn); calls = raise_once(hn, "write_status"); n_log = len(records)
     def _arm(n): armed[0] = True; hn.trigger("notion", PAGE)      # during the pause after the failed pass a webhook event arrives
@@ -365,6 +365,38 @@ try:
     check("…and a new Hub still accepts Notion's signed push", answer[0] == 200, answer)
 finally:
     pathlib.Path(core.ENVF).write_text(env_text); urllib.request.urlopen = real_urlopen
+
+# ---- the Notion handshake is taken while nothing is stored, and signed pushes are checked against what was stored
+def _notion_hub():
+    h = core.Hub(); h.status["receivers"] = {}; caught.clear(); nr.run(h); return h
+def _register(h, value): return h.hooks["/hook/notion"]({}, json.dumps({"verification_token": value}).encode())
+def _stored(): return (json.load(open(core.WATCHES)).get("notion") or {}).get("verification_token") if os.path.exists(core.WATCHES) else None
+pathlib.Path(core.WATCHES).unlink(missing_ok=True); urllib.request.urlopen = _notion_api
+ping = b'{"entity": {}}'
+try:
+    h = _notion_hub(); push = h.hooks["/hook/notion"]
+    early = push(_signed(ping, "fixture-first"), ping)
+    unusable = [_register(h, v)[0] for v in ("", None, 7)]
+    check("registration: before the handshake a signed push is refused, and an unusable value is not stored",
+          early[0] == 401 and unusable == [400, 400, 400] and _stored() is None, (early, unusable, _stored()))
+    first_answer = _register(h, "fixture-first")
+    check("registration: the handshake is accepted and stored", first_answer[0] == 200 and _stored() == "fixture-first", (first_answer, _stored()))
+    later = [_register(h, v) for v in ("fixture-second", "fixture-first", "")]
+    check("registration: a later handshake is refused, the stored value stays, and the answer does not carry either value",
+          [a[0] for a in later] == [409, 409, 409] and _stored() == "fixture-first" and "fixture-" not in str(later), (later, _stored()))
+    answers = [push(_signed(ping, "fixture-first"), ping)[0], push(_signed(ping, "fixture-second"), ping)[0], push({}, ping)[0]]
+    check("registration: a signed push passes, a wrong or missing signature is refused", answers == [200, 401, 401], answers)
+    h.write_status()
+    check("registration: status.json does not carry the value", "fixture-first" not in pathlib.Path(core.STATUS).read_text())
+    h2 = _notion_hub()
+    check("registration: after a restart the stored value still holds", _register(h2, "fixture-second")[0] == 409 and _stored() == "fixture-first", _stored())
+    state = json.load(open(core.WATCHES)); del state["notion"]; pathlib.Path(core.WATCHES).write_text(json.dumps(state))
+    h3 = _notion_hub()
+    again = _register(h3, "fixture-second")
+    check("registration: with the entry removed and a restart, a new handshake is accepted",
+          again[0] == 200 and _stored() == "fixture-second" and h3.hooks["/hook/notion"](_signed(ping, "fixture-second"), ping)[0] == 200, (again, _stored()))
+finally:
+    urllib.request.urlopen = real_urlopen
 
 # ---- two receivers save at the same moment: the first save is held in its write while the second one runs
 pathlib.Path(core.WATCHES).unlink(missing_ok=True)

@@ -321,9 +321,9 @@ out = upd(188, wait_kind="relay", wait_event="Robin")
 check("5 end: a relay wait with no date is not refused: until is its ask-by day and the reply says so", W.stored_until(mt(188)) and "wait_kind=relay came with no date" in out and "ask_by" not in mt(188), (out[-300:], mt(188)))
 out = upd(188, wait_kind="item", after=["a77"])
 check("5 end: …a date held for one kind moves with the wait to another kind", mt(188)["wait_kind"] == "item" and W.stored_until(mt(188)) and "came with no date" not in out, (out[-300:], mt(188)))
-item(79, needs=[BACK], state="outside", party="Acme legal", chase=day(6))
+item(79, needs=[BACK], state="outside", wait_event="Acme legal", ask_by=day(6))
 upd(79, wake=FUT)
-check("5 end: a legacy outside item's chase day is its ask-by (a write that touches a state field passes)", wk_(mt(79)) == FUT, mt(79))
+check("5 end: a legacy outside item's ask_by is its end (a write that touches a state field passes)", wk_(mt(79)) == FUT, mt(79))
 
 # ================================================================ 6. decision with a hold
 item(80, needs=[BACK])
@@ -1262,6 +1262,20 @@ check("14 paste_unboxed: a bare path after enter and a bare id after type are re
 check("14 paste_unboxed: another session's line is not judged", _pu(f"team-back: paste {_PU_URL}") == [], None)
 check("14 paste_unboxed: only the lines this write sets: windows_text '' (a write that leaves next alone) judges none, the lines it sets are judged",
       _pu(f"{_OWN}: paste {_PU_URL}", windows="") == [] and len(_pu("team-back: x", windows=f"{_OWN}: paste {_PU_URL}")) == 1, None)
+
+# ---- the order of the text rules: one write that breaks every one of them gets them in this order, ahead of the state rules, and a line next_defers refused is not the line next_wait names
+def _all(next_, **extra):
+    it_ = {"status": "open", "subject": "[home] the leak", "description": "word " * 70,
+           "metadata": {"project": "projects/alpha", "owner": U["home-front"], "goal": "TBD", "ask": "Decide: TBD · Recommend: stop the leak · Stakes: low · By: no date", "next": next_, **extra}}
+    return mg.check(it_, mg.Ctx(), gid="a1", named_open=lambda r: "a5" if r.endswith("#5") else "", work_text="waiting on Robin")
+_probs, _flags = _all(f"home-front: ship it once board#5 lands\nhome-front: waiting on Robin about the leak\nhome-front: TBD\n{_OWN}: ! gh pr merge 1\n{_OWN}: paste {_PU_URL}\ndo the thing", wait_event="?")
+_got = [(p.key, p.field) for p in _probs]
+_WANT = [("alarm", ""), ("alarm", ""), ("alarm", ""), ("description", ""), ("filler", "goal"), ("filler", "next"), ("filler", "ask"), ("filler", "wait_event"), ("next_windows", ""), ("paste_unboxed", ""),
+         ("next_unnamed", ""), ("next_defers", ""), ("next_wait", ""), ("work_wait", "")]
+check("15 text rules: every one of them, in this order, before any state rule", _got[:len(_WANT)] == _WANT, _got)
+check("15 text rules: alarm reads subject, then ask, then next", [p.text.split()[0] for p in _probs if p.key == "alarm"] == ["subject", "ask", "next"], [p.text[:40] for p in _probs if p.key == "alarm"])
+check("15 text rules: next_wait names the line next_defers did not take", any(p.key == "next_wait" and "waiting on Robin about" in p.text and "board#5" not in p.text for p in _probs), [p.text for p in _probs if p.key == "next_wait"])
+check("15 text rules: the broad words are flagged only where no line is refused as a wait", _flags == [] and _all("home-front: run it when ready")[1] == ["when"], (_flags, _all("home-front: run it when ready")[1]))
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
