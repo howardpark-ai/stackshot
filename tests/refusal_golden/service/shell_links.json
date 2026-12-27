@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/shell_links.py::apply::{\nShell link: the address written in {} is not the Shell's; it was saved as {} (the one configured address; write no other).}": []
- }
-}

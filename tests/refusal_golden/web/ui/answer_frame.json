@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/ui/answer_frame.py::_board_link::<p class=\"aflink\"><a href=\"{}\" target=\"_blank\" rel=\"noopener\">{}</a></p>": [],
-  "web/ui/answer_frame.py::closed_body::<p class=\"afline\">{{frame.closed}}</p>{frame.open_board}": [],
-  "web/ui/answer_frame.py::page::{{<html lang=,<html data-theme=\"{}\" lang=}|{}}": []
- }
-}

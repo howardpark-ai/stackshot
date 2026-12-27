@@ -1,9 +1,0 @@
-{
- "sites": {
-  "fleet/stale_notice.py::<module>::{^(?:\\[for [^\\]\\n]{1,60}\\]\\s*)?\\[stackshot\\] }": [],
-  "fleet/stale_notice.py::<module>::{{handoff-sender,{hand-offs? of yours (?:was|were) not taken}},{stall,{you have had no turn running for}},{handoff,{\\bit came to you:|\\bitems came to you, the sessions}},{wake,{\\bis yours now: |\\bitems are yours now, their waits ended|\\bwoke \\(wake |\\b(?:reminder|backstop) \\(wake |\\bitems? (?:woke|came due) for you|\\bbackstops came due for you}}}": [],
-  "fleet/stale_notice.py::_why_stale::its item has another mover now": [],
-  "fleet/stale_notice.py::_why_stale::its item is closed": [],
-  "fleet/stale_notice.py::_why_stale::its item was parked again": []
- }
-}

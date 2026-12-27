@@ -1,7 +1,0 @@
-{
- "sites": {
-  "waits/held.py::_when::{} {}{th|{th}} {}": [],
-  "waits/held.py::reason::held: a person's message the router could not place, for the agent's next turn (person)": [],
-  "waits/held.py::reason::held: asks nothing ({})": []
- }
-}

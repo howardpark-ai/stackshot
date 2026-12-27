@@ -1,9 +1,0 @@
-{
- "sites": {
-  "service/translate_spend.py::_try_append::{} | no room for another line": [],
-  "service/translate_spend.py::reason::no spend cap is set, and no cap means no call": [],
-  "service/translate_spend.py::reason::the spend log {} cannot be read or written, so the spend is unknown ({}: {})": [],
-  "service/translate_spend.py::reason::the {} cap of ${} is reached (${} spent)": [],
-  "service/translate_spend.py::spent::line {} of the spend log cannot be read": []
- }
-}

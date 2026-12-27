@@ -1,5 +1,0 @@
-{
- "sites": {
-  "model/step_howto.py::<module>::open|click|go|head|navigate|visit|download|upload|attach|copy|paste|select|choose|pick|press|tap|run|check|enable|disable|install|share|send|fill|review|type|enter|scroll|search|find|look|submit|save|export|import|add|create|confirm|verify|request|apply|print|forward|switch|turn|toggle|drag|hover|follow|call|email|read|sign up|(?:log|sign) ?in(?:to)?(?= (?:to|at|with|on|using|via|as|the|your|https?)|\\W*$)": []
- }
-}

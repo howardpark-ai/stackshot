@@ -1,8 +1,0 @@
-{
- "sites": {
-  "web/ui/render_panel.py::PanelMixin.audits_html.group::<div class=\"agw\"><details class=\"audg\"><summary><span class=\"agn\"><b>{}</b></span><span class=\"anum\">{audit.n_audits}</span>{}</summary><ul class=\"aaud\">{}</ul></details>{}</div>": [],
-  "web/ui/render_panel.py::PanelMixin.page_header::{}<header class=\"top\">\n{}\n<div class=\"hbar\">{{}|{{favicon.svg}}}{}</div>\n{}{}\n{}\n{}</header>": [],
-  "web/ui/render_panel.py::PanelMixin.routing_html.fold::<section id=\"{}\"><details class=\"fold\" data-fold=\"project.{}\"{ open|}><summary><h2>{} <span class=\"count\">{}</span>{}</h2></summary>{}</details></section>": [],
-  "web/ui/render_panel.py::PanelMixin.routing_html::{}": []
- }
-}

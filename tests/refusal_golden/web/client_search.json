@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/client_search.py::payload::limit = a number from 1 to {}": [],
-  "web/client_search.py::payload::q = the words to search for: 1 to {} words, at most {} characters, a Latin word at least {} letters": [],
-  "web/client_search.py::payload::the search index is being rebuilt; ask again": []
- }
-}

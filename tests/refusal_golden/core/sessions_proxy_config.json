@@ -1,5 +1,0 @@
-{
- "sites": {
-  "core/sessions_proxy_config.py::parse::{{[{}] is not a table, so nothing is served under /sessions/: write [{}] with url and, for an address that is not a name, host}}": []
- }
-}

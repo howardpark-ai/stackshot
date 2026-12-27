@@ -1,8 +1,0 @@
-{
- "sites": {
-  "service/project_activity.py::_need_registry::the project page registry cannot be read": [],
-  "service/project_activity.py::prompt_times::the front-chat stamp folder cannot be read ({})": [],
-  "service/project_activity.py::prompt_times::the session roles are empty although front-chat stamps exist, so no stamp can be placed": [],
-  "service/project_activity.py::prompt_times::the session roles cannot be read ({}: {})": []
- }
-}

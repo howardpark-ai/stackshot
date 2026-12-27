@@ -1,8 +1,0 @@
-{
- "sites": {
-  "web/ui/render_chrome.py::_back_to_panel::<div class=\"bback\"><a class=\"b\" href=\"{}\">{}</a></div>": [],
-  "web/ui/render_chrome.py::_frame_open::{}{}<main {}>": [],
-  "web/ui/render_chrome.py::completed_head::{<h2 class=\"lsec\">{closed.last14} <span class=\"count\">{}</span></h2>,{closed-last14,{closed.last14_note},{closed.last14}}}": [],
-  "web/ui/render_chrome.py::new_head::{<h2 class=\"lsec\">{closed.new} <span class=\"count\">{}</span></h2>,{closed-new,{closed.new_help},{closed.new}}}": []
- }
-}

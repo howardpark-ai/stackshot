@@ -1,9 +1,0 @@
-{
- "sites": {
-  "fleet/retired_recipient.py::gone_why::a retired name-line session, its pane gone": [],
-  "fleet/retired_recipient.py::gone_why::a retired session, its pane gone": [],
-  "fleet/retired_recipient.py::gone_why::an old name of {}": [],
-  "fleet/retired_recipient.py::gone_why::an old name of {} (2)": [],
-  "fleet/retired_recipient.py::gone_why::{no pane of that name is in any heartbeat|}": []
- }
-}

@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/auth/admin.py::<module>::refused: this is for the board's admin": [],
-  "web/auth/admin.py::guard::{adminonly.title,adminonly.text}": [],
-  "web/auth/admin.py::guard::{no-store}": []
- }
-}

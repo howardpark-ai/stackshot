@@ -1,6 +1,0 @@
-{
- "sites": {
-  "core/behind_door_members.py::records_for_sign_in::[behind_frontdoor] names no usable members_file and board_name": [],
-  "core/behind_door_members.py::records_for_sign_in::the registry database does not hold the entry fields, so no admin mark can be read": []
- }
-}

@@ -1,9 +1,0 @@
-{
- "sites": {
-  "core/xlock.py::XLock._fallback::{{}|{}} | xlock {}: no lock file, and a second process may write this store: {}": [],
-  "core/xlock.py::XLock._fallback::{}: {}: {}{ (errno {} {})|}": [],
-  "core/xlock.py::XLock._order_check::xlock {} taken while {} is held: the order is { then } (the lower number first)": [],
-  "core/xlock.py::XLock._take::no lock file": [],
-  "core/xlock.py::XLock.release::cannot release un-acquired lock": []
- }
-}

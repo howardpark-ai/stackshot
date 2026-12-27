@@ -1,5 +1,0 @@
-{
- "sites": {
-  "web/consent_words.py::ask_line::Decide: {} · Recommend: {} · Stakes: {consent.q.stakes} · By: {consent.q.by}": []
- }
-}

@@ -1,9 +1,0 @@
-{
- "sites": {
-  "projects/keeper.py::problems_of::{`keeper: (.+?)` names no agent}": [],
-  "projects/keeper.py::problems_of::{keeper-not-listed,the page's `keeper: {}` names a {} agent, and the keeper is a sala session; the line is ignored}": [],
-  "projects/keeper.py::problems_of::{keeper-retired,{} is flagged as the keeper, and the record says it was retired from the project's agents}": [],
-  "projects/keeper.py::problems_of::{keeper-two-marks,the record flags {} as the keeper, and the page's `keeper:` line names {}; the record's flag rules}": [],
-  "projects/keeper.py::problems_of::{the page's `keeper: {}` names an agent the project record does not list}": []
- }
-}

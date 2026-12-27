@@ -1,6 +1,0 @@
-{
- "sites": {
-  "web/ui/render_lookup.py::LookupMixin._when::<span class=\"aflag\" title=\"{{item.when.unreadable_tip}}\">{{item.when.unreadable}}</span>": [],
-  "web/ui/render_lookup.py::LookupMixin.stamp::<span class=\"tip{}\" data-ts=\"{}\"{ data-q|}{} data-tip=\"{{{item.when.no_change_since}|{}}}\" title=\"\">{}</span>": []
- }
-}

@@ -1,9 +1,0 @@
-{
- "sites": {
-  "service/wakes.py::parse_wake::Refused: metadata.wake must be YYYY-MM-DD or YYYY-MM-DDTHH:MM ({}) — got {}": [],
-  "service/wakes.py::parse_wake::{}": [
-   "gates/until-shape"
-  ],
-  "service/wakes.py::wake_at::not a wake: {}": []
- }
-}

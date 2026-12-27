@@ -1,6 +1,0 @@
-{
- "sites": {
-  "service/ask_named.py::_client_asks_named::text/plain | key = the asking session: its transcript uuid, cse_ id or pane name": [],
-  "service/ask_named.py::_client_asks_named::text/plain | since = when the session's turn began, in epoch seconds": []
- }
-}

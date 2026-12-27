@@ -1,8 +1,0 @@
-{
- "sites": {
-  "web/routes/join.py::<module>::{no-store,default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none',DENY,nosniff,no-referrer}": [],
-  "web/routes/join.py::join::{join.busy}": [],
-  "web/routes/join.py::join::{not found}": [],
-  "web/routes/join.py::page::<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>{}</title><style>{}</style></head><body>{}</body></html>": []
- }
-}

@@ -1,8 +1,0 @@
-{
- "sites": {
-  "service/member_sources.py::_say::Refused: {} is not on this board. The server reads it with its own sign-ins, so on a shared board a member who is no admin of the instance names only what the board already has. {}; nothing was written.": [],
-  "service/member_sources.py::refusal::{An admin of the instance can anchor it first}": [],
-  "service/member_sources.py::refusal::{the cloud session {},Name a session by its name}": [],
-  "service/member_sources.py::refusal::{the repository {},An admin of the instance can anchor it first}": []
- }
-}

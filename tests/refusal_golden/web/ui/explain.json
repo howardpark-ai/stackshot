@@ -1,6 +1,0 @@
-{
- "sites": {
-  "web/ui/explain.py::explain::<span class=\"xp\" data-xp=\"{}\"{ data-xp-click|}><button type=\"button\" class=\"xp-b\" id=\"xpb-{}\" aria-label=\"{}\" aria-expanded=\"false\" aria-controls=\"xp-{}\" aria-describedby=\"xp-{}\"><span aria-hidden=\"true\">?</span></button><span class=\"xp-pop\" id=\"xp-{}\" role=\"tooltip\" tabindex=\"-1\" hidden>{}</span></span>": [],
-  "web/ui/explain.py::head::<div class=\"xp-head xp-{}\">{}{}</div>": []
- }
-}

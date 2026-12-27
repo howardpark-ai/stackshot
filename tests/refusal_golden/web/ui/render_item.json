@@ -1,6 +1,0 @@
-{
- "sites": {
-  "web/ui/render_item.py::ItemMixin._item_html.fold::<details class=\"fold{}\" data-fold=\"item.{}\"{ open|} id=\"{}\"><summary><h2>{}</h2></summary>{}</details>": [],
-  "web/ui/render_item.py::ItemMixin.wait_html.one::<li><span class=\"dim\">{}</span> · {}{}</li>": []
- }
-}

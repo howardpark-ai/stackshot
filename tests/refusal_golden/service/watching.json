@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/watching.py::watch_fire::{} reads as {}, not as a wait": []
- }
-}

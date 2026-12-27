@@ -1,20 +1,21 @@
-"""Golden files of the write guards' verdicts and of the wording of the write refusals — fixture data, no live store, no network, no server socket.
+"""Golden files of the write refusals: what the real code answers to made-up writes — fixture data, no live store, no network, no server socket.
 
-tests/refusal_golden/ holds three things, in one file for each source module (stackshot/<path>.py has <path>.json; tests/_refusal_files.py). This suite fails when any of them changes, and when a
-file is missing, stale, or there for a module that has nothing recorded:
+Each case calls the product code with one made-up input and keeps the exact answer in tests/refusal_golden/, one file for each module of cases. The suite fails when an answer changes, and when a case
+has no golden answer or an answer has no case:
 
-  rules   for each rule of the write guards (`check` of stackshot/model/model_guards.py), made-up writes it refuses and writes just inside its limits that no rule refuses
-          (tests/_refusal_cases_rules.py), each with the whole verdict: every problem in its order, or "accepted".
-  sites   the places in the source that word a refusal, as tests/_refusal_sites.py lists them with `ast` (what it reads and what it leaves out stand there): file, function and literal
-          wording. A reworded, removed or new one is a difference here, whether or not a case reaches it. Each entry lists the cases that reach it; an empty list is a site held by its
-          source wording only: when it is given is not held.
-  texts   for each other case (tests/_refusal_cases_*.py), the exact text the product code gives for a made-up input.
+  rules.json   for each rule of the write guards (`check` of stackshot/model/model_guards.py), writes it refuses and writes just inside its limits that no rule refuses (tests/_refusal_cases_rules.py),
+               each with the whole verdict: every problem in its order, or "accepted", and the text of the problems of the case's own rule.
+  model.json   the refusals worded in stackshot/model/ (tests/_refusal_cases_model.py): the text; for one that is raised, its class too.
+  gates.json   the same for the write gates of stackshot/service/gates.py (tests/_refusal_cases_gates.py).
 
-After a change that is meant, record it and read the diff (only files that differ are written, or deleted):  tests/run-suite refusal_golden --write
+Only what a case reaches is held. A refusal no case gives, the HTTP status a route answers with and the wording of every other module are not: a list of the source's own texts was tried, went out
+of date with more than one merge in five, and could only say again what the diff of the source shows.
+
+After a change that is meant, or a merge conflict in a golden file, record again and read the diff:  tests/run-suite refusal_golden --write
 To see that the rule cases fail for a change to any one condition of the write guards (by hand, some minutes):  tests/run-suite refusal_golden --mutants
 
     tests/run-suite refusal_golden        → exit 0 / 1"""
-import collections, difflib, json, logging, os, pathlib, re, sys, time, types
+import itertools, json, logging, os, pathlib, re, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -61,76 +62,58 @@ sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server  # noqa: E402,F401  — fills every hook table, as the running server does
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts  # noqa: E402
 from stackshot.model import model, model_guards  # noqa: E402
-import _refusal_files, _refusal_record  # noqa: E402
+import _refusal_record  # noqa: E402
 import _refusal_cases_gates, _refusal_cases_model, _refusal_cases_rules  # noqa: E402
 _web_publish._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 
-def recorded(*modules, trace=True):
-    """The cases of these modules, run."""
-    rec = _refusal_record.Recorder(tmp, 4 * 3600.0, trace)
-    env = types.SimpleNamespace(tmp=tmp, T=T, U=U, item=item, day=rec.day, case=rec.case, rule=rec.rule, DESC=DESC, owner=model.item_person().name)
-    for module in modules:
-        module.run(env)
+MODULES = {"rules": _refusal_cases_rules, "model": _refusal_cases_model, "gates": _refusal_cases_gates}      # golden file → its cases
+FOLDER = pathlib.Path(SCR) / "refusal_golden"
+
+def recorded(module):
+    """The cases of this module, run."""
+    rec = _refusal_record.Recorder(tmp, 4 * 3600.0)
+    module.run(types.SimpleNamespace(tmp=tmp, T=T, U=U, item=item, new_id=rec.new_id, day=rec.day, case=rec.case, rule=rec.rule, DESC=DESC, owner=model.item_person().name))
     return rec
 
+def golden(name):
+    """The answers a golden file holds, or None for a file that is missing or does not read (a merge conflict left in it)."""
+    try:
+        return json.loads((FOLDER / f"{name}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
-WRITE = "--write" in sys.argv[1:]
+
 if "--mutants" in sys.argv[1:]:
     import _refusal_mutants
-    sys.exit(_refusal_mutants.main(lambda: recorded(_refusal_cases_rules, trace=False), _refusal_files.joined(_refusal_files.stored()), [a for a in sys.argv[1:] if a != "--mutants"]))
-rec = recorded(_refusal_cases_rules, _refusal_cases_model, _refusal_cases_gates)
+    sys.exit(_refusal_mutants.main(lambda: recorded(_refusal_cases_rules), golden("rules"), [a for a in sys.argv[1:] if a != "--mutants"]))
 
-# ---------------------------------------------------------------------------------------------------------------- against the golden files
-def keyed():
-    """Site key (file::function::wording, `(n)` for the n-th of the same) → the cases that reach it."""
-    seen = collections.Counter(); out = {}
-    for i, s in enumerate(rec.sites):
-        key = _refusal_record.public(s.key)
-        seen[key] += 1
-        out[key + (f" ({seen[key]})" if seen[key] > 1 else "")] = sorted(rec.reached.get(i, []))
-    return out
+recs = {name: recorded(module) for name, module in MODULES.items()}
+fails = [f"case {n} failed (above)" for rec in recs.values() for n in rec.failed]
+rules = sorted({*model_guards.GUARDS, *_refusal_cases_rules.RULES})
+verdicts = {rule: [v[0] == "accepted" for n, v in recs["rules"].cases.items() if n.startswith(f"{rule}: ")] for rule in rules}
+fails += [f"the rule {rule} has no refused case or no accepted one" for rule, accepted in verdicts.items() if all(accepted) or not any(accepted)]
+said = ", ".join(f"{len(rec.cases)} {name}" for name, rec in recs.items())
+counts = f"{len(rules)} write guard rules, {sum(len(rec.cases) for rec in recs.values())} answers ({said})"
 
-now = {"rules": rec.rules, "sites": keyed(), "texts": dict(sorted(rec.texts.items()))}
-reached = sum(1 for v in now["sites"].values() if v)
-verdicts = [v for cases in rec.rules.values() for v in cases.values()]
-want, have = _refusal_files.split(now, rec.home), _refusal_files.stored()
-passed = sum(v[0] == "accepted" for v in verdicts)
-counts = (f"{len(rec.rules)} write guard rules: {len(verdicts) - passed} writes refused, {passed} accepted; {len(now['sites'])} refusal sites: {reached} reached by a case, "
-          f"{len(now['sites']) - reached} held by source wording only; {len(now['texts'])} other refusal texts; {len(want)} files")
-fails = [f"case {n} failed (above)" for n in rec.failed]
-for rule in sorted({*model_guards.GUARDS, *_refusal_cases_rules.RULES}):
-    has = rec.rules.get(rule, {}).values()
-    if not (any(v[0] == "accepted" for v in has) and any(v[0] != "accepted" for v in has)):
-        fails.append(f"the rule {rule} has no refused case or no accepted one")
-if WRITE:
+if "--write" in sys.argv[1:]:
     if fails:
         print("\n".join(f"FAIL {f}" for f in fails) + f"\nnot written: {len(fails)} failures"); sys.exit(1)
-    done = _refusal_files.write(want, have)
-    print("\n".join([*done, f"{len(done)} golden file(s) written or deleted: {counts}"])); sys.exit(0)
+    FOLDER.mkdir(exist_ok=True)
+    for name, rec in recs.items():
+        (FOLDER / f"{name}.json").write_text(json.dumps(rec.cases, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"refusal_golden: written — {counts}"); sys.exit(0)
 
-fails += _refusal_files.faults(want, have)
-gold = _refusal_files.joined(have)      # what stands in them, to say what changed
-for k in sorted(set(now["sites"]) - set(gold["sites"])):
-    fails.append(f"a refusal with no golden entry (new or reworded): {k[:400]}")
-for k in sorted(set(gold["sites"]) - set(now["sites"])):
-    fails.append(f"a golden refusal is gone from the source (removed or reworded): {k[:400]}")
-for k in sorted(set(gold["sites"]) & set(now["sites"])):
-    if gold["sites"][k] and not now["sites"][k]:
-        fails.append(f"no case reaches this refusal any more (was {', '.join(gold['sites'][k])}): {k[:300]}")
-def by_case(d):
-    return {**d["texts"], **{f"{rule}: {name}": "\n".join(v) for rule, cases in d["rules"].items() for name, v in cases.items()}}
-was_, now_ = by_case(gold), by_case(now)
-for n in sorted(set(was_) - set(now_) - set(rec.failed)):
-    fails.append(f"golden text with no case: {n}")
-for n in sorted(set(now_) - set(was_)):
-    fails.append(f"a case with no golden text: {n}")
-for n in sorted(set(now_) & set(was_)):
-    was, is_ = was_[n], now_[n]
-    if was != is_:
-        m = difflib.SequenceMatcher(None, was, is_, autojunk=False).get_opcodes()
-        at = next(i1 for tag, i1, _i2, _j1, _j2 in m if tag != "equal")
-        fails.append(f"verdict or refusal text changed, case {n}, at character {at}:\n    golden: …{was[max(0, at - 60):at + 120]!r}\n    now:    …{is_[max(0, at - 60):at + 120]!r}")
+for name, rec in recs.items():
+    gold = golden(name)
+    if gold is None:
+        fails.append(f"no golden file that reads: tests/refusal_golden/{name}.json"); continue
+    fails += [f"a golden answer with no case ({name}.json): {n}" for n in sorted(gold.keys() - rec.cases.keys() - set(rec.failed))]
+    fails += [f"a case with no golden answer ({name}.json): {n}" for n in sorted(rec.cases.keys() - gold.keys())]
+    for n in sorted(rec.cases.keys() & gold.keys()):
+        if gold[n] != rec.cases[n]:
+            lines = [f"\n    golden: {was}\n    now:    {is_}" for was, is_ in itertools.zip_longest(gold[n], rec.cases[n]) if was != is_]
+            fails.append(f"the answer changed ({name}.json), case {n}{''.join(lines)}")
 for f in fails[:60]:
     print(f"FAIL {f}")
 if fails:

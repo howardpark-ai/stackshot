@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/tools/start.py::_caller::{}": [],
-  "web/tools/start.py::_caller::{} (2)": [],
-  "web/tools/start.py::_own_rules::it is not a file inside the rules folder": []
- }
-}

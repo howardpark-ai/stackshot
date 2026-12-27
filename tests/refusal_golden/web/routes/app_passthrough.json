@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/routes/app_passthrough.py::passthrough::{} | method not allowed | {}": [],
-  "web/routes/app_passthrough.py::passthrough::{} | not found": [],
-  "web/routes/app_passthrough.py::passthrough::{} | too many calls; try again later | {}": []
- }
-}

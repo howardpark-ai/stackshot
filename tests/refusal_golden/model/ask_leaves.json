@@ -1,5 +1,0 @@
-{
- "sites": {
-  "model/ask_leaves.py::check_line::\n(check: {} has written on this item since its last ask: {}. If a note already answers the ask, apply it and withdraw the ask (update(clear_ask=true)) instead of asking again.)": []
- }
-}

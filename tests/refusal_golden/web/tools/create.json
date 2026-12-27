@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/tools/create.py::stackshot_create::Refused: pass sender=<your own session name or id>: the server records the sender as the item's creator. Say who moves the item with mover=<a session, {} or the project's background agent>. The item model: {}.": [],
-  "web/tools/create.py::stackshot_create::request_id = a random string of yours, without control characters": [],
-  "web/tools/create.py::stackshot_create::{}": []
- }
-}

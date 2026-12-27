@@ -1,9 +1,0 @@
-{
- "sites": {
-  "model/migration.py::<module>::{wait_event=<who or what is waited for>,wait_anchor=<the link it waits on>,after=[\"board#N\", ...] (the items it waits after),until=YYYY-MM-DD (the day it comes back to someone when nothing has arrived),until=YYYY-MM-DD}": [],
-  "model/migration.py::anchor_seen_why::anchor-hub logged {} notice{} on {} since its last move: the wait counts {them|it}; it ends when the anchor-hub check passes": [],
-  "model/migration.py::gone::{{}|is no one}": [],
-  "model/migration.py::problems::{{error,the guards could not read it: {}: {}}}": [],
-  "model/migration.py::refuse::{refused}": []
- }
-}

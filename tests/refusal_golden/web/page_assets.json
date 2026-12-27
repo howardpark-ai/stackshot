@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/page_assets.py::asset::not found | {no-store}": [],
-  "web/page_assets.py::asset::signed out | {no-store}": [],
-  "web/page_assets.py::externalize.link::{<script{} src=\"{}\"></script>|<link rel=\"stylesheet\" href=\"{}\">}": []
- }
-}

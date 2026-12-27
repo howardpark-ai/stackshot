@@ -1,5 +1,0 @@
-{
- "sites": {
-  "core/statefile.py::read_json::not an object": []
- }
-}

@@ -1,6 +1,0 @@
-{
- "sites": {
-  "core/readonly.py::<module>::stackshot here is a read-only standby copy (STACKSHOT_READ_ONLY); writes go to the live board.": [],
-  "core/readonly.py::guard::{}": []
- }
-}

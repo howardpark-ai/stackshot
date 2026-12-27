@@ -1,8 +1,0 @@
-{
- "sites": {
-  "web/send_log.py::report::no such item": [],
-  "web/send_log.py::report::refused: the report is too long": [],
-  "web/send_log.py::report::refused: this did not come from the board's own page": [],
-  "web/send_log.py::report::sign in to the board": []
- }
-}

@@ -1,5 +1,0 @@
-{
- "sites": {
-  "core/sala_app_config.py::parse::{{[{}] is not a table, so the relay is off: write [{}] (its address is the one of [{}])}}": []
- }
-}

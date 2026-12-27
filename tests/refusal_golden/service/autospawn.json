@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/autospawn.py::<module>::{^queued op \\S+: salamander spawn (\\S+)}": []
- }
-}

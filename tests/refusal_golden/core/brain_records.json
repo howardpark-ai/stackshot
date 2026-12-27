@@ -1,7 +1,0 @@
-{
- "sites": {
-  "core/brain_records.py::<module>::the registry database has no brains table yet: run tools/registry_provision.py --migrate": [],
-  "core/brain_records.py::open_registry::no registry database is set up ([registry_database] of the config)": [],
-  "core/brain_records.py::open_registry::{{}|the registry database was not reached ({})}": []
- }
-}

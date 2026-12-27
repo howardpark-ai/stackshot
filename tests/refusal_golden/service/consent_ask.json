@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/consent_ask.py::refusal::Refused: this item would wait on {} of {}'s own account, and only {} or one of their agents may file a wait on it. Ask {} through the shared board instead (a step for {} on a shared item).": []
- }
-}

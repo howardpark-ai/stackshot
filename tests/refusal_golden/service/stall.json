@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/stall.py::stall_builder::{} had no turn running for {} min and nothing was written to it": []
- }
-}

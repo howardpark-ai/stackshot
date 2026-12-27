@@ -1,8 +1,0 @@
-{
- "sites": {
-  "service/foryou.py::_load::{does not parse}": [],
-  "service/foryou.py::_load::{is not UTF-8 text}": [],
-  "service/foryou.py::_load::{is not a JSON object}": [],
-  "service/foryou.py::add::for-you: no such kind {}": []
- }
-}

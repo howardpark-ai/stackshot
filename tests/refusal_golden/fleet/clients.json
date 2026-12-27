@@ -1,8 +1,0 @@
-{
- "sites": {
-  "fleet/clients.py::register::uuid = the session's transcript id (a UUID), and not one that is live on another machine": [],
-  "fleet/clients.py::require_links_copy::{} | {} | the session registry | {}": [],
-  "fleet/clients.py::session_links::not an object": [],
-  "fleet/clients.py::setup_result::a failed run names the step that failed (step)": []
- }
-}

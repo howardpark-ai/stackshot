@@ -1,7 +1,0 @@
-{
- "sites": {
-  "router/routing.py::record_auto::ruling must be one of {}": [],
-  "router/routing.py::rule::ruling must be one of {}": [],
-  "router/routing.py::rule::{}": []
- }
-}

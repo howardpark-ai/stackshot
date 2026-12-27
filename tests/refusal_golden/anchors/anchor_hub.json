@@ -1,6 +1,0 @@
-{
- "sites": {
-  "anchors/anchor_hub.py::main.serve_ctl::unknown verb {}": [],
-  "anchors/anchor_hub.py::main::no {}": []
- }
-}

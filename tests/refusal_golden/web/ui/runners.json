@@ -1,5 +1,0 @@
-{
- "sites": {
-  "web/ui/runners.py::page_html::<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>{}</title><link rel=\"icon\" href=\"{favicon.svg}\" type=\"image/svg+xml\">{<link rel=\"stylesheet\" href=\"{}\">|}{}{}{}<style>{}{}{}</style></head>{}{}{}<p id=\"rn-note\" class=\"rstale-js\" role=\"status\"></p><p id=\"rn-result\" role=\"status\" aria-live=\"polite\"></p><div id=\"rn-body\" data-v=\"{}\" data-now=\"{}\" data-ts=\"{}\"{ data-stale=\"1\"|}>{}</div></main>{}{{/runners.json},{/runners.json?live=1}}{}{}{}{}{}</body></html>": []
- }
-}

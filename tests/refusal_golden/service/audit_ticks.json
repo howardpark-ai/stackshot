@@ -1,6 +1,0 @@
-{
- "sites": {
-  "service/audit_ticks.py::_mover_subagents::the agent is busy but no pane in a turn and no subagent says why": [],
-  "service/audit_ticks.py::_owner_present_reader::the fleet's sessions index is partial (machine {} not read)": []
- }
-}

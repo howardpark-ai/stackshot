@@ -1,8 +1,0 @@
-{
- "sites": {
-  "anchors/machine_anchor.py::fmt::{- {}  [{project-wide|items: {}}]{}}": [],
-  "anchors/machine_anchor.py::notice::{}{}\nA machine anchor told you: the step that needs {} can go ahead. The anchor stays (anchors(project=…, remove=[\"{}\"]) drops it).": [],
-  "anchors/machine_anchor.py::save::machine anchors write": [],
-  "anchors/machine_anchor.py::seen_save::machine anchor state write": []
- }
-}

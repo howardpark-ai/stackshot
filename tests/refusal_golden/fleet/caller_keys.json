@@ -1,6 +1,0 @@
-{
- "sites": {
-  "fleet/caller_keys.py::_read::{} cannot be read ({}); nothing was written. Repair or move the file ({}) and try again": [],
-  "fleet/caller_keys.py::_read::{} is not a list of keys; nothing was written. Repair or move the file ({}) and try again": []
- }
-}

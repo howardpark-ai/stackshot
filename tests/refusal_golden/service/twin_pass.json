@@ -1,7 +1,0 @@
-{
- "sites": {
-  "service/twin_pass.py::<module>::reworded twin": [],
-  "service/twin_pass.py::_line::{} · {} · {} and {} state the same goal in other words ({}% of their goal words match); {} is the newer · fix: if one already carries the work, update it and close {} as superseded; if both are needed, say what each one is for in its goal": [],
-  "service/twin_pass.py::_text::{{{{…and {} more, told with the next day's pass}|{}}}}": []
- }
-}

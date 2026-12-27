@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/wake_hooks.py::hooks::the wake passes have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
- }
-}

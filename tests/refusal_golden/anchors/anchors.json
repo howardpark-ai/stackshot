@@ -1,6 +1,0 @@
-{
- "sites": {
-  "anchors/anchors.py::fmt::{{- {}  [{project-wide|items: {}}]{}}|(none)}": [],
-  "anchors/anchors.py::save::anchors write": []
- }
-}

@@ -1,7 +1,0 @@
-{
- "sites": {
-  "web/routes/door_home.py::make.home_rows::{unavailable}": [],
-  "web/routes/door_home.py::member_of::{invalid_token}": [],
-  "web/routes/door_home.py::member_of::{not_member}": []
- }
-}

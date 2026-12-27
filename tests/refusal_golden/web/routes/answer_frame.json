@@ -1,6 +1,0 @@
-{
- "sites": {
-  "web/routes/answer_frame.py::_draw::{closed} | closed": [],
-  "web/routes/answer_frame.py::answer_frame::no such item": []
- }
-}

@@ -1,6 +1,0 @@
-{
- "sites": {
-  "anchors/merge_log.py::normal::not a merge line: repo={}{ (cut)|} n={} ts={}": [],
-  "anchors/merge_log.py::normal::repo is a {}, not text": []
- }
-}

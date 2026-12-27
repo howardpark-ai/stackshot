@@ -1,7 +1,0 @@
-{
- "sites": {
-  "fleet/push.py::deliver::refused: no sender — pass --from <your name> (or set PUSH_FROM); every drop names who sent it": [],
-  "fleet/push.py::deliver_server::refused by the server [{}]: {}": [],
-  "fleet/push.py::deliver_server::refused: no sender — pass --from <your name> (or set PUSH_FROM); every drop names who sent it": []
- }
-}

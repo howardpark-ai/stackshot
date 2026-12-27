@@ -1,6 +1,0 @@
-{
- "sites": {
-  "core/ghbudget.py::_locked::the lock was held for {} s": [],
-  "core/ghbudget.py::held_words::{about {} min|under a minute}": []
- }
-}

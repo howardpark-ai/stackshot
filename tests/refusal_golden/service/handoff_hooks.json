@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/handoff_hooks.py::hooks::the hand-off passes have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
- }
-}

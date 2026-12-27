@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/item_read.py::_hooks::the item readers have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
- }
-}

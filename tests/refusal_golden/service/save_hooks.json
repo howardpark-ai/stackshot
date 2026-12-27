@@ -1,5 +1,0 @@
-{
- "sites": {
-  "service/save_hooks.py::hooks::the save steps and the owner's words have no hooks installed (web/wiring.py installs them, called from web/server.py at its import)": []
- }
-}

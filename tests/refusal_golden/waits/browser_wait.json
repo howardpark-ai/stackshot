@@ -1,5 +1,0 @@
-{
- "sites": {
-  "waits/browser_wait.py::<module>::Refused: this write parks or holds the item on a Chrome (a browser being connected, a Chrome check). A visual check of a frontend change runs headless on a server box with the repo's browser fixtures and a signed-in test user, at 390 and 1280 px, in light and dark, so a Chrome being connected is not a reason to wait. Do the headless render now and close on it; or, if it truly failed, a stated try lifts this refusal: write `{}` in the reason (at least {} characters after the colon) and send the call again. Pointer: {}.": []
- }
-}

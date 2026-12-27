@@ -1,8 +1,0 @@
-{
- "sites": {
-  "core/frontdoor_identity.py::<module>::agent_key_refused": [],
-  "core/frontdoor_identity.py::<module>::{This invitation has expired. Ask the board's admin for a new one.,Google does not report this address as verified.,This address first joined with another Google account, or was registered anew after this account joined. An admin can remove the registration, on every board it is on, and make it again.,The first sign-in could not be recorded, so nothing is let in yet. Try again, or ask the person who invited you.,The board cannot check this address's registration now. Try again, or ask the person who invited you.}": [],
-  "core/frontdoor_identity.py::sign::an empty identity is not signed": [],
-  "core/frontdoor_identity.py::sign::an empty secret signs nothing": []
- }
-}

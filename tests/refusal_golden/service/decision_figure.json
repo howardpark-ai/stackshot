@@ -1,7 +1,0 @@
-{
- "sites": {
-  "service/decision_figure.py::client_read::text/plain | not counted yet": [],
-  "service/decision_figure.py::client_read::text/plain | only a site admin's token or an operations token reads this": [],
-  "service/decision_figure.py::refresh::{{{}|{}|{}}|exit {}}": []
- }
-}

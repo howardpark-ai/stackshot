@@ -1,8 +1,0 @@
-{
- "sites": {
-  "web/ui/search.py::<module>::<script>(function(){var m=window.matchMedia&&matchMedia('(max-width:480px)');if(!m)return;function f(){var a=document.querySelectorAll('input[data-hint-short]');for(var i=0;i<a.length;i++)a[i].placeholder=m.matches?a[i].getAttribute('data-hint-short'):a[i].getAttribute('data-hint')}f();if(m.addEventListener)m.addEventListener('change',f)})()</script>": [],
-  "web/ui/search.py::_row::<li class=\"irow srow\"{}><div class=\"ir-top\"><span class=\"ir-title\">{} {}</span>{}</div><div class=\"ir-who\">{}</div></li>": [],
-  "web/ui/search.py::_row::<li class=\"irow srow\"{}><div class=\"ir-top\"><span class=\"ir-title\">{} {}</span>{}</div>{}{<div class=\"ir-det\">{}</div>|}</li>": [],
-  "web/ui/search.py::results_html::<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>{}</title><link rel=\"icon\" href=\"{favicon.svg}\" type=\"image/svg+xml\">{<link rel=\"stylesheet\" href=\"{}\">|}{}{}{}{}<style>{}</style></head>{}{}<h1>{{search.heading}}</h1>{}<div class=\"se-summary\" role=\"status\">{}</div>{}{}</main>{}{}{}{}{}{}{}{<script>{}</script>}</body></html>": []
- }
-}

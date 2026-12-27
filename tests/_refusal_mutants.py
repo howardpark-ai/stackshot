@@ -2,7 +2,7 @@
 
     tests/run-suite refusal_golden --mutants [part of a change's name …]
 
-`check` and `refusal` of stackshot/model/model_guards.py, and every function of that file they reach, are changed in one place at a time, in memory, and the cases run against the golden files each time.
+`check` and `refusal` of stackshot/model/model_guards.py, and every function of that file they reach, are changed in one place at a time, in memory, and the cases run against their golden file each time.
 The changes: a test (`if`, a ternary, `while`, the filter of a comprehension) always true, or always false; one side of an `and` / `or` dropped; a comparison moved by one (`>` to `>=`) or turned round
 (`==` to `!=`); one member dropped from a literal list a value is looked up in, or from a table in TABLES; a `not` dropped; a `break` or `continue` dropped; a limit in LIMITS one lower or one higher.
 A change the cases do not notice is printed and the run ends 1, unless EQUIVALENT names it with the reason that it changes no verdict.
@@ -177,8 +177,7 @@ def _run(tree: ast.Module, do: Callable[[], None], cases: Callable[[], Any], gol
         do()
         exec(compile(ast.fix_missing_locations(tree), mg.__file__, "exec"), mg.__dict__)      # the module's own source
         rec = cases()
-    same = not rec.failed and rec.rules == gold["rules"] and all(gold["texts"].get(n) == t for n, t in rec.texts.items())
-    return MISSED if same else NOTICED
+    return MISSED if not rec.failed and rec.cases == gold else NOTICED
 
 
 def main(cases: Callable[[], Any], gold: dict[str, Any], only: list[str]) -> int:
@@ -204,7 +203,7 @@ def main(cases: Callable[[], Any], gold: dict[str, Any], only: list[str]) -> int
         result[running.pop(pid)] = ("fails (never ends)" if os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGALRM
                                     else {NOTICED: "fails", MISSED: "NOT NOTICED"}.get(os.waitstatus_to_exitcode(status), "BROKEN"))
     if result.pop("no change") != "NOT NOTICED":
-        print("FAIL the cases do not match the golden files with nothing changed: run the suite first")
+        print("FAIL the cases do not match their golden file with nothing changed: run the suite first")
         return 1
     for n in names[1:]:
         if result[n] == "NOT NOTICED" and n in EQUIVALENT:

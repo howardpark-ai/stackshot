@@ -1,13 +1,11 @@
 """tests/_refusal_cases_gates.py: made-up inputs for the refusals worded in stackshot/service/gates.py, the write gates of create, update and complete (tests/refusal_golden_scenario.py)."""
 from __future__ import annotations
 
-import contextlib
-import itertools
+import json
 import time
 
 from _refusal_cases_model import ASK, setting
 
-IDS = itertools.count(200)
 LINK = "https://github.com/example/repo/pull/1"
 
 
@@ -16,31 +14,20 @@ def raising(err):
     raise err
 
 
-@contextlib.contextmanager
-def session_write():
-    """The create or update tool's own call, which alone is held to the brief and the step gap."""
-    from stackshot.service import writes
-    was = getattr(writes.SESSION_NEXT, "on", False)
-    writes.SESSION_NEXT.on = True
-    try:
-        yield
-    finally:
-        writes.SESSION_NEXT.on = was
-
-
 def step(text, status="open", by="home-front"):
     return {"text": text, "status": status, "by": by, "at": 0.0}
 
 
 def new_item(env, status="open", subject=None, desc=None, **meta):
     """A fresh made-up item in the store → (its id as a write names it, the item)."""
-    i = next(IDS)
+    i = env.new_id()
     return f"a{i}", env.item(i, status, subject, desc, **meta)
 
 
 # ------------------------------------------------------------------------------------------------------------ who may be named
 def _sessions(env) -> None:
-    from stackshot.service import gates as g
+    from stackshot.core import boards
+    from stackshot.service import gates as g, member_scope
     case = env.case
     case("gates/front-mover-no-builder", lambda: raising(g._front_mover_refusal("mover", ("home-front", "projects/alpha", [], "home-stew"), "projects/alpha", "home-nobody")))
     case("gates/front-mover", lambda: raising(g._front_mover_refusal("mover", ("home-front", "projects/alpha", ["team-back"], "home-stew"), "projects/alpha", "home-other")))
@@ -86,6 +73,32 @@ def _sessions(env) -> None:
 
     case("gates/watch-handed-off", lambda: watch(""))
     case("gates/watch-reason-short", lambda: watch("because"))
+
+    def handed(to):
+        gid, was = new_item(env, mover="home-front")
+        g.gate_handoff(gid, was, {**was, "metadata": {**was["metadata"], "mover": to}}, "home-front")
+
+    case("gates/handoff-no-pane", lambda: handed("home-beta-bg"))
+
+    def not_ours():
+        held, caller = member_scope.OWN_ONLY.set(True), member_scope.CALLER.set("someone@example.com")
+        try:
+            handed("home-lost")
+        finally:
+            member_scope.CALLER.reset(caller)
+            member_scope.OWN_ONLY.reset(held)
+
+    case("gates/session-of-another-board", not_ours)
+
+    def other_board():
+        was = boards.live_holder
+        boards.live_holder = lambda keys, now=None: ("board-b", "projects/gamma")
+        try:
+            return g.other_board_refusal("gamma")
+        finally:
+            boards.live_holder = was
+
+    case("gates/project-of-another-board", other_board)
 
 
 # ------------------------------------------------------------------------------------------------------------ the form of one argument
@@ -212,7 +225,7 @@ def _dates(env) -> None:
 
     def repark(state, key):
         meta = {"state": state, "repark": 9, "mover": "home-front"}
-        was = env.item(next(IDS), **meta, **{key: env.day(5)})
+        was = env.item(env.new_id(), **meta, **{key: env.day(5)})
         now = {**was, "metadata": {**was["metadata"], key: env.day(10)}}
         g.gate_repark(was, now, now["metadata"], "a1", [])
 
@@ -220,7 +233,7 @@ def _dates(env) -> None:
     case("gates/repark-end", lambda: repark("verifying", "end"), near=True)
 
     def renewal(list_end="", clock=None, **before):
-        was = env.item(next(IDS), mover="home-front", wake=env.day(5), **before)
+        was = env.item(env.new_id(), mover="home-front", wake=env.day(5), **before)
         meta = {**was["metadata"], "wake": env.day(10), **({"wait_event": "pr_merged 9"} if clock else {})}
         if clock:
             was["metadata"]["clock_struct_n"] = 9
@@ -236,8 +249,8 @@ def _dates(env) -> None:
 
 # ------------------------------------------------------------------------------------------------------------ what a write leaves on the item
 def _left(env) -> None:
-    from stackshot.model import model_guards as mg
-    from stackshot.service import gates as g
+    from stackshot.model import model_guards as mg, nextlines
+    from stackshot.service import gates as g, writes
     case = env.case
     H = env.owner
 
@@ -268,7 +281,7 @@ def _left(env) -> None:
 
     case("gates/owner-step-create", lambda: owner_step(True, "home-front"))
     case("gates/owner-step-update", lambda: owner_step(False, "home-front"))
-    case("gates/owner-step-other-writer", lambda: owner_step(False, "home-other", next_by={"home-front": [f"{H}: press the button"]}))
+    case("gates/owner-step-other-writer", lambda: owner_step(False, "home-other", next_by=[["home-front", nextlines.key_of(f"{H}: press the button")]]))
 
     def step_ahead():
         when = f"{env.day(45)} 09:00 press the button"      # further off than a step is parked for by itself
@@ -313,7 +326,7 @@ def _left(env) -> None:
     case("gates/model-unjudged", guards_broken)
 
     def step_gap():
-        with session_write():
+        with writes.session_write():
             first, then = "home-front: merge PR #7 and post the note", "team-back: release it"
             g.gate_step_gap({"next": f"{first}\n{then}"}, [step(first), step(then)], [])
 
@@ -322,15 +335,15 @@ def _left(env) -> None:
 
 # ------------------------------------------------------------------------------------------------------------ the brief
 def _brief(env) -> None:
-    from stackshot.service import gates as g
+    from stackshot.service import gates as g, writes
     case = env.case
     brief = "- The made-up export fails on the first run.\n- Shipping it now costs one day."
     asks = {"needs": ["decision"], "ask": ASK, "mover": "home-front"}
 
     def owed(meta, happened=False, was_meta=None):
-        was = env.item(next(IDS), **(was_meta or {}))
+        was = env.item(env.new_id(), **(was_meta or {}))
         now = {**was, "metadata": {**was["metadata"], **meta}}
-        with session_write(), setting("model", "brief_required", True):
+        with writes.session_write(), setting("model", "brief_required", True):
             g.gate_brief_owed(now, was, "home-front", happened)
 
     case("gates/brief-owed", lambda: owed(asks))
@@ -339,22 +352,23 @@ def _brief(env) -> None:
     case("gates/brief-searched-owed", lambda: owed({**asks, "brief": brief}, True))
 
     def stale():
-        was = env.item(next(IDS), state="your-step", mover=env.owner, step="press the button", brief=brief)
+        was = env.item(env.new_id(), state="your-step", mover=env.owner, step="press the button", brief=brief)
         now = {**was, "metadata": {**was["metadata"], "step": "press the other button"}}
-        with session_write(), setting("model", "brief_required", True):
+        with writes.session_write(), setting("model", "brief_required", True):
             g.gate_brief_stale(now, was, "home-front")
 
     case("gates/brief-stale", stale)
 
 
-# ------------------------------------------------------------------------------------------------------------ metadata, said
+# ------------------------------------------------------------------------------------------------------------ metadata
 def _metadata(env) -> None:
+    from stackshot.core import config as _cfg
     from stackshot.service import gates as g
     case = env.case
 
     def meta(rule, value, key="flavor", **more):
         with setting("metadata", key, rule):
-            g.gate_metadata({"project": "projects/alpha", **more, **({} if value is None else {key: value})}, creating=True)
+            g.gate_metadata({"owner": env.U["home-front"], "project": "projects/alpha", **more, **({} if value is None else {key: value})}, creating=True)
 
     case("gates/metadata-required", lambda: meta({"required": True}, None))
     case("gates/metadata-needs-not-list", lambda: meta({}, "decision", "needs"))
@@ -362,14 +376,51 @@ def _metadata(env) -> None:
     case("gates/metadata-date", lambda: meta({"format": "YYYY-MM-DD"}, "soon"))
     case("gates/metadata-list", lambda: meta({"type": "list"}, "one"))
     case("gates/metadata-string", lambda: meta({"type": "string"}, 5))
-    case("gates/metadata-unknown-project", lambda: g.gate_metadata({"project": "projects/no-such-page"}, creating=True))
+    case("gates/metadata-unknown-project", lambda: g.gate_metadata({"owner": env.U["home-front"], "project": "projects/no-such-page"}, creating=True))
 
+    def ambiguous():
+        with setting("registries", "projects", {**_cfg.CFG["registries"]["projects"], "match": ["projects/{value}", "projects/beta"]}):
+            g.gate_metadata({"owner": env.U["home-front"], "project": "alpha"}, creating=True)
+
+    case("gates/metadata-ambiguous-project", ambiguous)
+
+
+# ------------------------------------------------------------------------------------------------------------ said: his words, checked against a made-up transcript
+def _quotes(env) -> None:
+    from stackshot.service import gates as g
+    case = env.case
+    talk = "00000000-0000-4000-8000-0000000000aa"
+    human = {"origin": {"kind": "human"}}
+    entries = {"typed": {"type": "user", **human, "message": {"role": "user", "content": "ship the export today"}},
+               "tool": {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "ship the export today"}]}},
+               "agent": {"type": "assistant", "message": {"role": "assistant", "content": "ship the export today"}},
+               "peer": {"type": "user", "origin": {"kind": "peer"}, "message": {"role": "user", "content": "ship the export today"}},
+               "meta": {"type": "user", **human, "isMeta": True, "message": {"role": "user", "content": "ship the export today"}},
+               "injected": {"type": "user", **human, "message": {"role": "user", "content": "[auto-note] ship the export today"}},
+               "queued": {"type": "attachment", "attachment": {"type": "queued_command", **human, "prompt": "I pressed the button"}},
+               "queued-peer": {"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "peer"}, "prompt": "I pressed the button"}},
+               "hook": {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": "I pressed the button"}}}
+    ids = {name: f"00000000-0000-4000-8000-0000000001{n:02d}" for n, name in enumerate((*entries, "absent"))}
+    (env.T / f"transcripts/-srv-demo/{talk}.jsonl").write_text("".join(json.dumps({"uuid": ids[name], "timestamp": "2026-01-01T00:00:00Z", **e}) + "\n" for name, e in entries.items()))
+
+    def said(entry, quote, **more):
+        with setting("said", "injected_prefixes", ["[auto-note]"]):
+            g.gate_said([{"quote": quote, "msg": ids[entry], "session": talk, **more}], "home-front", "home-front", dry=True)
+
+    words = {"tag": "Acked-by"}
+    for entry in ("absent", "tool", "agent", "peer", "meta", "injected"):
+        case(f"gates/said-words-{entry}", lambda entry=entry: said(entry, "ship the export", **words))
+    case("gates/said-words-other-text", lambda: said("typed", "ship the import", **words))
+    for entry in ("absent", "typed", "queued-peer", "hook"):
+        case(f"gates/said-acted-{entry}", lambda entry=entry: said(entry, "I pressed the button", kind="acted"))
+    case("gates/said-acted-other-text", lambda: said("queued", "I pressed the switch", kind="acted"))
+    case("gates/said-text-not-found", lambda: g.gate_said("ship the import", talk, "home-front", dry=True))
     case("gates/said-unknown-shape", lambda: g.gate_said([{"tag": "Nope"}], "home-front", "home-front", dry=True))
     case("gates/said-not-a-list", lambda: g.gate_said(5, "home-front", "home-front", dry=True))
 
 
 def run(env) -> None:
-    for group in (_sessions, _arguments, _waits, _close, _dates, _left, _brief, _metadata):
+    for group in (_sessions, _arguments, _waits, _close, _dates, _left, _brief, _metadata, _quotes):
         try:
             group(env)
         except Exception as e:  # noqa: BLE001  — a case whose setup broke must not hide the others
