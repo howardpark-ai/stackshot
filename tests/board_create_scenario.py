@@ -1314,8 +1314,65 @@ def part_rules_owner():
     reset_members()
 
 
+def part_agents():
+    """A new personal board has its two agents on record; a shared or a no-agent board has none; a repeat or a record already there changes nothing; a name another board holds is refused."""
+    from stackshot.core import board_fields as bf
+    shutil.rmtree(BOARDS, ignore_errors=True); shutil.rmtree(T / "store", ignore_errors=True); reset_members()
+    st = settings()
+
+    fake = Fake()      # one database server for every board here, so a repeat finds its login
+
+    def made(name, port, ident, kind="personal"):
+        req = bc.Request(name, (f"{name}@example.com",), port, "", 0, kind)
+        plan = bc.make_plan(st, req, fake, lambda: ident * 32, MINT)
+        bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
+        return plan
+
+    def record(name):
+        return BOARDS / name / "data/board-data/project-record.json"
+
+    plan = made("alice", 8051, "a")
+    got = bf.read_file(record("alice"))
+    check("agents: a new personal board has its front and back on record", (got.get("front"), got.get("back")) == ("alice-cos", "alice-cos-back"), got)
+    check("agents: the plan names them", "alice-cos-back" in bc.render_plan(plan), bc.render_plan(plan))
+    # the board's own server reads them: what is for the front goes to the back, and the member's first item (filed by their app, with no agent running) is accepted
+    pages = BOARDS / "alice/data/pages/projects"
+    pages.mkdir(parents=True, exist_ok=True)
+    (pages / "passport.md").write_text("---\ntitle: Passport\ntype: project\n---\n\n# Passport\n", encoding="utf-8")
+    code = ("from stackshot.fleet import front_door as f; print(f.door_for('alice-cos'))\n"
+            "from stackshot.web import server\n"      # installs the create's hooks
+            "from stackshot.service import create\n"
+            "print(create.create_item(subject='[todo] Renew the passport', description='- Goal: The passport is renewed.', project='projects/passport', owner='alice', mover='alice', next='alice: draft the renewal form'))\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(BOARDS / "alice/stackshot.toml"), "PYTHONPATH": STACK}, capture_output=True, text=True, timeout=120)
+    check("agents: on the board's own config a line for the front goes to the back", r.stdout.splitlines()[:1] == ["alice-cos-back"], r.stdout + r.stderr)
+    check("agents: an item is still accepted while neither runs", r.returncode == 0 and "alice#" in r.stdout, r.stdout + r.stderr)
+
+    before = record("alice").read_bytes()
+    again = made("alice", 8051, "a")
+    check("agents: a repeat changes nothing and has nothing to do", again.done and record("alice").read_bytes() == before, bc.render_plan(again))
+    own = json.dumps({"schema": 1, "board": {"front": "mine", "back": "mine-back"}})
+    record("alice").write_text(own, encoding="utf-8")
+    made("alice", 8051, "a")
+    check("agents: a record already there is left as it is", record("alice").read_text() == own)
+
+    made("lab", 8061, "b", "shared")
+    check("agents: a shared board has none", not record("lab").exists())
+    quiet = bc.make_plan(st, bc.Request("pat", ("pat@example.com",), 8071, "", 0, "personal", no_agent=True), fake, lambda: "c" * 32, MINT)
+    check("agents: a no-agent board has none", "agents on record" not in [ln.what for ln in quiet.lines], bc.render_plan(quiet))
+
+    # a name another board holds: on the home instance, or on another board of the folder
+    main_record = T / "store/project-record.json"
+    for label, path, doc in (("the home instance lists it as an agent", main_record, {"schema": 1, "projects": {"projects/x": {"agents": {"Carol-cos": {}}}}, "pending_agents": {"Carol-cos": {"project": "projects/x"}}}),
+                             ("another board's record names it as its back", record("lab"), {"schema": 1, "board": {"back": "carol-cos-back"}})):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        e = raised(made, "carol", 8081, "d")
+        check(f"agents: refused when {label}, and nothing is made", isinstance(e, bc.CreateError) and "already has an agent named" in str(e) and not (BOARDS / "carol").exists(), e)
+        path.unlink()
+
+
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_agents, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
         try:
             part()
         except Exception:      # noqa: BLE001

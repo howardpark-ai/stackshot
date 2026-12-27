@@ -14,6 +14,8 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot.toml                    the board's own config (the example's, with this board's paths, port and `[web] path_prefix`, `[behind_frontdoor]`, `[invites]`, `[brain_db]`)
     secrets/brain-db.password         the password of the brain's login (0600); the board's own secrets folder
     data/                             the data repository (git, RULES.md)
+    data/board-data/project-record.json  a personal agent board only: its two agents on record, `<name>-cos` (the front) and `<name>-cos-back` (the back). They run in the member's own VM and only
+                                      there: this command starts none. Written only when the file is absent; refused when another board already holds either name
     stackshot-board-<name>.service    the unit text of the board's process: written here, never installed, enabled or started
     stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
     stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
@@ -520,7 +522,7 @@ def paths_of(home: Path, name: str) -> dict[str, Path]:
     return {"id": home / "board.id", "config": home / "stackshot.toml", "password": home / "secrets" / "brain-db.password", "data": home / "data",
             "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
             "brain_unit": home / f"stackshot-brain-{name}.service", "spend_unit": home / f"stackshot-spend-{name}.service", "spend_log": home / "brain-spend.log", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
-            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain", "pages": home / "pages",
+            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain", "pages": home / "pages", "record": home / "data" / "board-data" / "project-record.json",
             "verify": home / "secrets" / VERIFY_KEY, "roster": home / "state" / "roster.json"}
 
 
@@ -652,6 +654,25 @@ def _port_holder(base: Path, name: str, port: int) -> str:
     return ""
 
 
+def agent_names(name: str) -> tuple[str, str]:
+    """The front and back agents of the personal board `name`: agent names are one per board, so they carry the board's."""
+    return f"{name}-cos", f"{name}-cos-back"
+
+
+def _check_agent_names(name: str, own_store: Path) -> None:
+    """CreateError when another board (the home instance included) has either of `agent_names(name)` as an agent, front or back. A personal board's front may act across boards, so a name is never taken over."""
+    from stackshot.core import board_fields, boards
+    wanted = {n.casefold(): n for n in agent_names(name)}
+    for b in boards.listing()[0]:
+        if b.store is None or os.path.realpath(b.store) == os.path.realpath(own_store):
+            continue
+        record = board_fields.read_file(b.store / boards.RECORD_FILE)
+        held = [record.get(board_fields.FRONT), record.get(board_fields.BACK), *boards.agent_boards([b], pending=True)]
+        for agent in held:
+            if isinstance(agent, str) and agent.strip().casefold() in wanted:
+                raise CreateError(f"the board {b.name!r} already has an agent named {wanted[agent.strip().casefold()]}, which the board {name!r} would take for its own: choose another board name, or retire that agent first")
+
+
 def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Callable[[], str] = lambda: uuid.uuid4().hex, minter: TokenMinter | None = None) -> Plan:
     """What exists and what is missing. Reads only (the database server is asked what it holds); raises CreateError for a request that cannot be served.
     `minter` None means no gbrain program was found: a token that is still to make is then `unknown`."""
@@ -705,6 +726,11 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
                               + ("leave --brain-url out" if existing else "pass its --brain-url again"))
     lines.append(Line("config", f"{p['config']}  (server port {req.port})", has(p["config"])))
     lines.append(Line("data repository", f"{p['data']}  (git, RULES.md)", PRESENT if (p["data"] / ".git").exists() and (p["data"] / "RULES.md").exists() else NEW))
+    if req.kind == "personal" and not req.no_agent:      # a no-agent board's member uses their own app as its front
+        if not p["record"].exists():
+            _check_agent_names(name, p["record"].parent)
+        front, back = agent_names(name)
+        lines.append(Line("agents on record", f"{p['record']}  (front {front}, back {back}: they run in the member's own VM; none is started here)", has(p["record"])))
     lines.append(Line("process", f"{p['unit']}  (the unit text only: not installed, enabled or started)", has(p["unit"])))
     if existing:
         lines.append(Line("secret", f"{p['password']}  (the brain login's password)", SKIPPED))
@@ -1012,6 +1038,9 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         config, rules = render(plan)
         _write_new(p["config"], config, 0o600)
         _git_init(p["data"], rules)
+        if req.kind == "personal" and not req.no_agent:
+            front, back = agent_names(plan.name)
+            _write_new(p["record"], json.dumps({"schema": 1, "board": {"front": front, "back": back}}, indent=2) + "\n", 0o644)
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
         mtoken, write_env, write_door, _note = machine_token(p)     # the note is in the plan's machine token line
         if write_env:
