@@ -24,7 +24,7 @@
   23  the model's own words (`Wait, ... as an instruction`, `Let me translate`) never come with a translation: rejected unless the source has them, a try each, parked after three; a cached entry that has them counts as missing
   22  the register: a sentence that ends in a plain verb form (-da, -jwo, -hae and the like) is rejected and a polite one, a noun fragment or a label is taken; a plain answer then a polite one is stored after one failed try; a canvas page's text nodes are not held to it
   24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
-  27  the model is told what a string is (a title, a button, an option's line, a step), and a title or a label is never stored as a statement
+  27  the model is told what a string is (a title, a button, an option's line, a step): a title is never stored as a statement, a label is kept whatever its ending
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
 
     tests/run-suite translate  -> exit 0 / 1"""
@@ -1047,7 +1047,7 @@ for what, setup in (("no setting", lambda: configure()), ("a missing file", lamb
         run(t, "a1", one); run(t, "a2", put(2, NSRC + " Again."))
     stored = cache_of("a1")["strings"].get(tr.key(NSRC), "")
     check(f"names: {what}: translation goes on and the name stays as written", t.stored == 2 and "Alex Example" in stored and "Required Korean spellings" not in fake.calls[0][0], (t.stored, stored))
-    check(f"names: {what}: the trouble is said once at most", err.getvalue().count("names file cannot be used") == (0 if what == "no setting" else 1), [sent_lines(u) for _, u in fake.calls])
+    check(f"names: {what}: the trouble is said once at most", err.getvalue().count("names file cannot be used") == (0 if what == "no setting" else 1), err.getvalue())
 # one item made again: its stored Korean is dropped and asked for once more, the others stand
 reset()
 NAMES.write_text(json.dumps({"Alex Example": ALEX_KO}), encoding="utf-8")
@@ -1116,6 +1116,9 @@ fake = Fake(); t = translator(fake); run(t, "a1", one)
 told = lambda text: [("is an option of a decision" in sy) for sy, us in fake.calls if text in us]
 check("option: each option label and line is sent with the word that it is a statement, never a question",
       all(told(x) and all(told(x)) for x in ("Move the sign-in", "drop the old one", "Keep both", "beside it")), [(us, "option of a decision" in sy) for sy, us in fake.calls])
+offered = lambda text: ["a statement or" in sy for sy, us in fake.calls if any(t == text for _, t in sent_lines(us))]
+check("option: only an option's line is offered a statement: its label is asked for in one way, as a noun form",
+      offered("Move the sign-in") == [False] and offered("Keep both") == [False] and offered("Keep the old account and add the board account beside it.") == [True], [(us, "a statement or" in sy) for sy, us in fake.calls])
 check("option: the subject and the ask are not told so", told("Pick the sign-in") == [False] and told("which account signs in") and not any(told("which account signs in")), [(us, "option of a decision" in sy) for sy, us in fake.calls])
 # Dana's board answer
 DANA = "Dana's board answer on the booth layout is no option, so it stays as it is."
@@ -1227,7 +1230,7 @@ made = len(fake.calls)
 tr.Watcher(make_model=lambda s: fake).run_once()
 check("chips: ... and after a restart sends nothing again", len(fake.calls) == made, (made, len(fake.calls)))
 
-# ---------------------------------------------------------------- 27  role: the model is told what a string is in its item, and a title or a button label is never stored as a statement
+# ---------------------------------------------------------------- 27  role: the model is told what a string is in its item, and a title is never stored as a statement
 reset()
 TITLE_EN = "The photo archive on host-a is indexed and searchable"
 DONE_EN = "The mail relay on host-b was moved to the new rack"
@@ -1259,12 +1262,13 @@ check("role: an option's label is asked for as a choice", "label of a button" in
 check("role: an option's line is asked for as what will happen", "picks one option" in system_of(fake, LINE_EN))
 check("role: a next step is asked for as work still to be taken", "work still to be taken" in system_of(fake, STEP_EN))
 check("role: the title of a completed item has no such instruction", system_of(fake, DONE_EN) != "" and "NOT done yet" not in system_of(fake, DONE_EN))
-check("role: a statement is not stored for an open title or a label", tr.key(TITLE_EN) not in have and tr.key(LABEL_EN) not in have, have)
+check("role: a statement is not stored for an open title", tr.key(TITLE_EN) not in have, have)
+check("role: a label is kept whatever its ending", have.get(tr.key(LABEL_EN)) == f"{KO} {STATEMENT}", have)
 check("role: ... and is stored for a line, a step and a completed item's title", tr.key(LINE_EN) in have and tr.key(STEP_EN) in have and tr.key(DONE_EN) in cache_of("a2").get("strings", {}), have)
 fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} {TASK}" for n, _ in sent_lines(u)))
 run(translator(fake), "a1", opened)
 have = cache_of("a1").get("strings", {})
-check("role: the next try, worded as a task or a choice, is stored", have.get(tr.key(TITLE_EN)) == f"{KO} {TASK}" and have.get(tr.key(LABEL_EN)) == f"{KO} {TASK}", have)
+check("role: the title's next try, worded as a task, is stored", have.get(tr.key(TITLE_EN)) == f"{KO} {TASK}", have)
 reset()
 two = put(1, TITLE_EN, next=f"{STEP_EN}\n{LINE_EN}")
 fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} {t}" for n, t in sent_lines(u)[:1]))
@@ -1272,6 +1276,32 @@ run(translator(fake), "a1", two)
 alone = [system for system, user in fake.calls if [t for _, t in sent_lines(user)] in ([STEP_EN], [LINE_EN])]
 check("role: the field asked again one line a call is stored", cache_of("a1").get("strings", {}).get(tr.key(f"{STEP_EN}\n{LINE_EN}")) == f"{KO} {STEP_EN}\n{KO} {LINE_EN}", cache_of("a1"))
 check("role: a field asked again one line a call keeps its role", len(alone) == 2 and all("work still to be taken" in s for s in alone), [sent_lines(u) for _, u in fake.calls])
+# a correct label may well be a sentence in -nida: thrown away, three tries would show the whole open decision in English
+reset()
+NOT_YET = chr(0xC544) + chr(0xC9C1) + " " + chr(0xC544) + chr(0xB2D9) + chr(0xB2C8) + chr(0xB2E4)
+IS_FINE = chr(0xB124) + ", " + chr(0xAD1C) + chr(0xCC2E) + chr(0xC2B5) + chr(0xB2C8) + chr(0xB2E4)
+SPOKEN = {"Not yet": NOT_YET, "Yes, it is fine": IS_FINE}
+asked = put(1, "Decide whether the archive is ready", ask="Decide: whether the archive is ready to open", options=[{"label": x, "recommended": not i} for i, x in enumerate(SPOKEN)])
+fake = Fake(answer=lambda u: "\n".join(f"{n}| {SPOKEN.get(t, KO + ' ' + TASK + ' ' + t)}" for n, t in sent_lines(u)))
+t = translator(fake)
+for _ in range(tr.MAX_TRIES):
+    run(t, "a1", asked)
+have = cache_of("a1").get("strings", {})
+check("role: a label that is rightly a sentence in -nida is stored", [have.get(tr.key(x)) for x in SPOKEN] == list(SPOKEN.values()), have)
+check("role: ... and its open decision is not held in English", not tr.held("a1", item_of(asked)), have)
+# an answered decision's option lines speak of what may have happened by now
+reset()
+PICKED_EN = "Move the sign-in to the board account and drop the old one."
+done_pick = put(1, "Pick the next sign-in step", answers=[{"choice": "Move it", "options": [{"label": "Move it", "line": PICKED_EN}]}], options=[{"label": "Keep it", "line": LINE_EN}])
+closed = put(2, DONE_EN, status="completed", options=[{"label": "Leave it", "line": STEP_EN}])
+fake = Fake()
+t = translator(fake)
+run(t, "a1", done_pick)
+run(t, "a2", closed)
+check("role: an open option's line is asked for as what will happen", "picks one option" in system_of(fake, LINE_EN))
+check("role: an answered or closed decision's line is not told that none of it has happened",
+      all(system_of(fake, x) != "" and "None of it has happened" not in system_of(fake, x) for x in (PICKED_EN, STEP_EN)), [system_of(fake, x)[-600:] for x in (PICKED_EN, STEP_EN)])
+check("role: an answered option's label is still asked for as a choice", "label of a button" in system_of(fake, "Move it"), system_of(fake, "Move it")[-600:])
 check("role: the instructions keep who does what and add no cause", "add no cause" in tr.SYSTEM and "takes Y out of Z" in tr.SYSTEM)
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
