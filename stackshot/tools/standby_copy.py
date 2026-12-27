@@ -44,6 +44,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from typing import Any, BinaryIO, Callable, Iterator, NamedTuple
 
@@ -85,6 +86,7 @@ LOG_WHOLE_BELOW = 1 << 20         # a log this small is copied whole again under
 TAIL = 1 << 16                    # bytes compared before lines are added to the first copy of a log
 CHUNK = 1 << 20
 SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT")
+STOP_AGAIN = 0.01       # seconds until a stop that Python dropped is sent again
 
 
 class CopyError(Exception):
@@ -461,6 +463,38 @@ def _stop(signum: int, frame: Any) -> None:
     for s in _signals():
         signal.signal(s, signal.SIG_IGN)      # one stop is enough: a second signal must not cut the cleanup short
     raise Stopped(signum)
+
+
+@contextlib.contextmanager
+def _stops() -> Iterator[None]:
+    """A stop signal raises Stopped inside this block. Python drops whatever is raised in a finalizer (a `__del__`, a weakref callback) and goes on, so a Stopped dropped there is sent again: without this the signal
+    is lost, and the later ones are ignored (_stop)."""
+    old = {s: signal.signal(s, _stop) for s in _signals()}
+    report = sys.unraisablehook
+    again: list[threading.Timer] = []
+
+    def dropped(unraisable: Any) -> None:
+        stop = unraisable.exc_value
+        if not isinstance(stop, Stopped):
+            report(unraisable)
+            return
+        for s in old:
+            signal.signal(s, _stop)
+        timer = threading.Timer(STOP_AGAIN, signal.pthread_kill, (threading.main_thread().ident, stop.signum))
+        timer.daemon = True
+        again.append(timer)
+        timer.start()
+
+    sys.unraisablehook = dropped
+    try:
+        yield
+    finally:
+        sys.unraisablehook = report
+        for timer in again:
+            timer.cancel()
+            timer.join()          # one already firing has sent its signal before the old handlers come back
+        for s, handler in old.items():
+            signal.signal(s, handler)
 
 
 @contextlib.contextmanager
@@ -910,13 +944,8 @@ def main(argv: list[str] | None = None) -> int:
         stream = sys.stdout.buffer
         if a.out is None and to_journal(stream.fileno()):
             raise Refused("standard output is the journal: send the stream to a pipe or a file, or use --out DIR")
-        old = {s: signal.signal(s, _stop) for s in _signals()}
-        try:
-            with contextlib.redirect_stdout(sys.stderr):      # whatever an import or a library prints must not land in the stream
-                _say(take(a.out, a.extra, a.lock_timeout, a.max_hold, a.output_timeout, stream if a.out is None else None))
-        finally:
-            for s, handler in old.items():
-                signal.signal(s, handler)
+        with _stops(), contextlib.redirect_stdout(sys.stderr):      # whatever an import or a library prints must not land in the stream
+            _say(take(a.out, a.extra, a.lock_timeout, a.max_hold, a.output_timeout, stream if a.out is None else None))
         return 0
     except Stopped as e:
         _say(f"stopped by signal {e.signum}: nothing here is a whole copy")

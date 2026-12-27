@@ -40,6 +40,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable
 
+from stackshot.core import proc as _proc
+
 KST = timezone(timedelta(hours=9), "KST")
 KINDS = ("claude", "voyage")
 STOP_EXIT = 3
@@ -203,7 +205,7 @@ Probe = Callable[[str, dict[str, str]], bool]
 def _hand_paused(gbrain: str, env: dict[str, str]) -> bool:
     """True when the brain's autopilot already holds a pause (`gbrain autopilot --status --json` names a paused_reason). A status that cannot be read is False."""
     try:
-        out = subprocess.run([gbrain, "autopilot", "--status", "--json"], env=env, capture_output=True, text=True, timeout=60).stdout
+        out = _proc.run([gbrain, "autopilot", "--status", "--json"], env=env, text=True, timeout=60).stdout
         for line in reversed(out.splitlines()):
             if line.startswith("{"):
                 return bool(json.loads(line).get("paused_reason"))
@@ -213,7 +215,7 @@ def _hand_paused(gbrain: str, env: dict[str, str]) -> bool:
 
 
 def _run(argv: list[str], env: dict[str, str]) -> int:
-    return subprocess.run(argv, env=env, capture_output=True, timeout=60).returncode
+    return _proc.run(argv, env=env, timeout=60).returncode
 
 
 def enforce(log: str | Path, config: str | Path, gbrain: str, gbrain_home: str | Path, now: float | None = None,

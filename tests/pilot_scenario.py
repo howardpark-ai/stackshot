@@ -3482,6 +3482,7 @@ check("the digest machinery is gone: no _digest_tick, no _digest_rows, no digest
 # releases the held item scoped to its anchor, as the keeper's own `merged` would
 import types as _types
 from stackshot.anchors.anchorhub import github as ghr
+ghr.PULL_MAX_AGE = 0      # the fixtures here change a pull request's payload without moving its issue's `updated_at` (a push on GitHub moves it): every look reads the pull request
 _cfg.CFG["pilot"]["own_repos"] = ["example-owner/stackshot", "example-org/*"]
 PR48, HUB48, FOR48, BETA48 = ("https://github.com/example-owner/stackshot/pull/116", "https://github.com/example-org/board-repo",
                               "https://github.com/example-upstream/tool/pull/77", "https://github.com/example-owner/stackshot/pull/117")

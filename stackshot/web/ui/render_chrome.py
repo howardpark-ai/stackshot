@@ -72,6 +72,12 @@ def _viewer_is_admin() -> bool:
     """Whether the page being drawn is the admin's (core/members.py is_admin_viewer): Machines, Runners, Anchor hub and Audit are drawn for the admin only."""
     from stackshot.web.board_home import viewer as _viewer
     return _members.is_admin_viewer(_viewer())
+
+
+def _viewer_is_machine_admin() -> bool:
+    """`_viewer_is_admin` for the Machines and Runners sections."""
+    from stackshot.web.board_home import viewer as _viewer
+    return _members.is_machine_admin_viewer(_viewer())
 def _landing() -> str:
     """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one

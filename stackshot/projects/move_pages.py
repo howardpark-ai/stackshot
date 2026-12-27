@@ -47,9 +47,10 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import argparse, datetime, hashlib, json, os, re, subprocess, sys, time
+import argparse, datetime, hashlib, json, os, re, sys, time
 from collections import namedtuple
 from stackshot.core import config as _cfg
+from stackshot.core import proc as _proc
 from stackshot.projects import rename_page as _rp      # the page read, the thin-client rule and the page splitter are rename_page's: one reader for every move
 from stackshot.projects import brains as _brains       # the client secret of a thin-client brain: read from its secret_file, never printed
 
@@ -100,7 +101,7 @@ def gb(side, args, stdin=None):
     Returns (exit code, output) with every secret and env-file value blanked out of the output."""
     env, extra, why = side_env(side)
     if why: return 2, why
-    r = subprocess.run([_rp.G, *args], input=stdin, capture_output=True, text=True, cwd=os.path.expanduser("~"), env=env, timeout=120)
+    r = _proc.run([_rp.G, *args], input=stdin, text=True, cwd=os.path.expanduser("~"), env=env, timeout=120)
     out = _brains.redact((r.stdout or "") + (r.stderr or ""), env)
     for v in extra.values():
         if len(v) >= 4: out = out.replace(v, "***")

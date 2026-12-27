@@ -30,13 +30,13 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
+from stackshot.core import proc as _proc
 from stackshot.model import member_gates as _mgates
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.model.ids import _norm_id
 from stackshot.service import writes as _writes
 from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.waits import handover as _hv
-from stackshot.core import proc as _proc
 from stackshot.service import item_read as _item_read
 from stackshot.model import holders as _holders
 from stackshot.fleet import sessions_registry as _sr
@@ -175,7 +175,7 @@ def git_argv(args: "tuple[str, ...]", cwd: "Path | _cfg.RemoteCheckout | None" =
 
 def git(*args: str, timeout: float = 30, cwd: "Path | _cfg.RemoteCheckout | None" = None) -> subprocess.CompletedProcess[str]:
     """git in this checkout, or in `cwd`: only a configured checkout ([released.repos]) is ever passed, never a path a client sent. Reads only."""
-    return subprocess.run(git_argv(args, cwd), capture_output=True, text=True, timeout=timeout)
+    return _proc.run(git_argv(args, cwd), text=True, timeout=timeout)
 
 
 def _rev_args(ref: str) -> tuple[str, ...]:
@@ -246,7 +246,7 @@ def foreign_ahead(co: "Path | _cfg.RemoteCheckout", sha: str, limit: int) -> Non
         script = [f"h=$({head})", "printf " + shlex.quote(f"%s\\n{end} %d\\n") + ' "$h" "$?"']
         for command in rest:
             script += [command, "printf " + shlex.quote(f"\\n{end} %d\\n") + ' "$?"']
-        return subprocess.run(ssh_argv(host, ["sh", "-c", "; ".join(script)]), capture_output=True, text=True, timeout=left)
+        return _proc.run(ssh_argv(host, ["sh", "-c", "; ".join(script)]), text=True, timeout=left)
 
     r = _within(reads, co, run, (0,))
     if not r.args:
