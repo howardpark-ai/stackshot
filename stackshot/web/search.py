@@ -42,6 +42,7 @@ from stackshot.core import readonly as _ro      # on a read-only standby copy th
 from stackshot.model import title_label as _tl      # the leading tag an older title carries is not indexed or shown (title_label.py)
 from stackshot.model import actor_names as _actors      # a session actor never opens a line of next in a result
 from stackshot.core.text import one_line
+from stackshot.model.item import meta_of
 
 SCHEMA = 3                   # a change to the tables or to what is indexed bumps it (2: an item's title is indexed without the leading tag an older title carries; 3: an item's title holds every form of its id, board#N and <board name>#N): the next start drops the index and builds it again
 MIN_CHARS = 2                # a query shorter than this finds nothing
@@ -216,7 +217,7 @@ def _id_words(gid: str, names: tuple[str, ...] | None = None, prefix: str | None
 
 def item_fields(r: dict[str, Any]) -> list[Any]:
     """The texts of an item's record that its body is made of, in order: goal, description, outcome, next, ask (those that hold something)."""
-    m = r.get("metadata") or {}
+    m = meta_of(r)
     return [x for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), _actors.text(m.get("next")), m.get("ask")) if x and str(x).strip()]
 
 
@@ -229,7 +230,7 @@ def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any
     try:                                                              # the file as it is now, not the Board's copy (a first build outlives the Board it started with)
         with open(r["_path"], encoding="utf-8") as f:
             cur = json.load(f)
-        r = {**r, "subject": cur.get("subject"), "description": cur.get("description"), "metadata": cur.get("metadata") or {}, "status": cur.get("status") or r.get("status")}
+        r = {**r, "subject": cur.get("subject"), "description": cur.get("description"), "metadata": meta_of(cur), "status": cur.get("status") or r.get("status")}
     except (OSError, ValueError, KeyError):
         pass
     body = "\n".join(_clean(x, CAP["item"]) for x in item_fields(r))

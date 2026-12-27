@@ -38,9 +38,7 @@ from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 _env.no_publish()
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 TAGS = {}      # the tag each notice went out under, by its text
@@ -52,7 +50,6 @@ def _tell(gid, owner, note, tag="wake", **kw):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
 def green_msgs(who="home-peer", needle="has been green and mergeable"): return [p for p in pushes() if p[0] == U[who] and needle in p[1]]
 _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}; _cfg.CFG["check"] = {"github_minutes": 0}; _cfg.CFG["green_pr"] = {"repos": ["acme/widgets"], "minutes": 30}
 _cfg.CFG.setdefault("fleet", {})["operator_session"] = "home-fleet"

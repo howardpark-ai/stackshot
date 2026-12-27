@@ -780,7 +780,7 @@ def part_front_digest():
     app = Starlette(routes=[Route("/client/{what}", client_api.client_write, methods=["POST"])])
     acked: list = []
     real_caller, real_acked = client_api._client_caller, client_api._handoff.handoff_acked
-    client_api._client_caller = lambda request, verb_ok=True: ("testbox", "")      # the machine token is the client suites' subject; here the machine is proved
+    client_api._client_caller = lambda request, verb_ok=True, sign_in=False: ("testbox", "")      # the machine token is the client suites' subject; here the machine is proved
     client_api._handoff.handoff_acked = lambda lines: acked.append(sorted(x["id"] for x in lines))
     try:
         with TestClient(app) as http:

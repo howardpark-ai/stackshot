@@ -173,7 +173,7 @@ def write(meta: dict[str, Any], text: str, writer: str, keeper: str, same: Calla
                 last = (j, 0)
             elif last is None:
                 last = (first_own, 0)
-            spots.append((*last, x, n, writer, None))
+            spots.append((last[0], last[1], x, n, writer, None))
         spots.sort(key=lambda s: s[:3])
         out = [(n, w) for _j, _s, _x, n, w, _f in spots]
         src = [f for *_r, f in spots]

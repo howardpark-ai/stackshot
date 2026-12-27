@@ -20,6 +20,7 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.service import gates as _gates
 from stackshot.web.publish import _publish
 from stackshot.web.tools.text import _ANCHOR_SHAPES, _GMAIL_TERMS, _lead, load_text, _CHANGES
+from stackshot.model.item import is_completed
 
 _T = load_text("anchors")
 
@@ -184,7 +185,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
                 raise ToolError(f"Refused: no item {g}")
             if _anc.project_of(t) != key:
                 raise ToolError(f"Refused: {g} belongs to {_anc.project_of(t)}, not {key}")
-            if t.get("status") == "completed":
+            if is_completed(t):
                 raise ToolError(f"Refused: {g} is completed — scope an anchor to open items, or leave it project-wide")
             scope.append(g)
     mach_add, mach_rm = _machine_args(add, remove)       # `machine:<name>` entries are a machine of the fleet (machine_anchor.py), not a URL
