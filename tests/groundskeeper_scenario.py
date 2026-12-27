@@ -14,7 +14,7 @@
   8  no model call: the module imports no model client and starts no process (a full run with process starting refused), no writer of shadow.jsonl in the code
 
     tests/run-suite groundskeeper         → exit 0 / 1"""
-import contextlib, io, json, os, pathlib, re, sys, time, types
+import contextlib, io, json, os, pathlib, sys, time, types
 import datetime as dt
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)

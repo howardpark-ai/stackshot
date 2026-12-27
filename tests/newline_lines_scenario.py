@@ -11,7 +11,7 @@ Covers:
      turn read (pages.turn_activity). Each reader finds the record whole, and the neighbours of the record are read as before.
 
     tests/run-suite newline_lines        → exit 0 / 1"""
-import json, os, pathlib, re, sys
+import json, os, pathlib, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
