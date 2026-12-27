@@ -338,7 +338,8 @@ r, calls = doctor_runner("inline", "inactive")
 check("...at inline no systemctl call asks for the server's environment", "show stackshot.service" not in calls, calls)
 r, calls = doctor_runner(" Unit ", "failed")
 check('doctor with process = " Unit " (case and blanks, as config.runner_process reads it): listed, failed is a missing line', re.search(r"(?m)^  missing\s+stackshot-minute\.service: failed", r.stdout) is not None, r.stdout[-800:])
-check("the lingering warning counts the minute unit among the user units once it is installed (USER_UNITS)", "stackshot-minute.service" in re.search(r"USER_UNITS = \((.*?)\)", pathlib.Path(STACK, "stackshot/cli.py").read_text(encoding="utf-8"), re.S).group(1))
+from stackshot import cli as _cli_mod
+check("the lingering warning counts the minute unit among the user units once it is installed (USER_UNITS)", "stackshot-minute.service" in _cli_mod.USER_UNITS, _cli_mod.USER_UNITS)
 
 # ---- 5. client mint
 r = ss("client", "mint", "laptop")

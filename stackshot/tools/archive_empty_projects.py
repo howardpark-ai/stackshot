@@ -60,7 +60,8 @@ def candidates(io, reg: dict, only: list[str], every: bool) -> tuple[list[dict],
     return arch, wait, unread
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("keys", nargs="*", help="only these project pages")
     ap.add_argument("--apply", action="store_true", help="archive the projects that qualify (default: list only)")
@@ -95,4 +96,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

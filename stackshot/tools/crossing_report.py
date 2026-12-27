@@ -179,7 +179,8 @@ def report_failure(day: dt.date, error: BaseException, *, cfg: dict[str, Any] | 
         _send(day, key, f"Cross-board report for {day.isoformat()} failed ({error.__class__.__name__}): see the audit unit's log", cfg, deliver, sp, done)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -213,4 +214,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

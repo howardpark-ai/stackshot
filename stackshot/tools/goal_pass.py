@@ -97,7 +97,7 @@ def run(items: dict[str, dict[str, Any]], *, env: AR.Env | None = None, rubric: 
     return {"text": "\n".join(lines), "counts": {"open": len(picked), "judged": n_yes + n_no, "unclear": n_yes, "clear": n_no, "not_judged": n_none}, "calls": calls}
 
 
-def main(argv: list[str], *, env: AR.Env | None = None, items: dict[str, dict[str, Any]] | None = None) -> int:
+def main(argv: list[str] | None = None, *, env: AR.Env | None = None, items: dict[str, dict[str, Any]] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="goal_pass.py", description="report-only: does each open item's subject name its task and its first bullet a finished outcome?")
     ap.add_argument("--dry-run", action="store_true", help="list the items it would judge; no model call, no file")
     ap.add_argument("--max-calls", type=int, default=0, help="judge the first N open items only (0 = all)")
@@ -119,4 +119,4 @@ def main(argv: list[str], *, env: AR.Env | None = None, items: dict[str, dict[st
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

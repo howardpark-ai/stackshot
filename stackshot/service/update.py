@@ -34,13 +34,10 @@ from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
-from stackshot.model import canvas_field as _cf
 from stackshot.model import activity as _activity
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
 from stackshot.model import draft as _draft
-from stackshot.model import draft_head as _draft_head
-from stackshot.model import ref_links as _ref_links
 from stackshot.model import said as _said
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
@@ -62,7 +59,6 @@ from stackshot.model.ids import _norm_id, name_read as _name_read
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _observers_of, _needs_sessions, _needs_store, _waits_decision
 from stackshot.projects import pages as _pages
 from stackshot.service import shell_links as _shell_links
-from stackshot.service import canvas_arg as _canvas_arg
 from stackshot.service import size_notice as _size_notice
 from stackshot.service import checks as _checks
 from stackshot.service import gates as _gates
@@ -71,6 +67,7 @@ from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
 from stackshot.service import step_settle as _settle
 from stackshot.service import telling as _telling
+from stackshot.service import update_attached as _attached
 from stackshot.service import writes as _writes
 from stackshot.service import row_text as _row_text
 from stackshot.service.save_hooks import hooks as _save_hooks
@@ -178,7 +175,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     status, owner, owner_name, hold, clear_hold = call.status, call.owner, call.owner_name, call.hold, call.clear_hold
     outcome, superseded_by, after, clear_after, wait_basis = call.outcome, call.superseded_by, call.after, call.clear_after, call.wait_basis
     clear_wait_basis, step, wait_kind, wait_anchor, wait_event, clear_wait = call.clear_wait_basis, call.step, call.wait_kind, call.wait_anchor, call.wait_event, call.clear_wait
-    clear_draft, clear_brief, clear_check, reword, until_wait = call.clear_draft, call.clear_brief, call.clear_check, call.reword, call.until_wait
+    clear_check, reword, until_wait = call.clear_check, call.reword, call.until_wait
     fc = _faults.current()          # the faults of the form this write finds are kept and refused together (model/faults.py): the gates up to the checkpoint below go on past a fault on stand-in values
     h = _hooks()
     filing_only = bool(given) and set(given) <= (_FILING_ONLY | ({"said"} if "tell_him" in given else set()))      # a bookkeeping write (a page rename's update(project=<new key>)): no work was done, so no agent is named for it
@@ -258,12 +255,9 @@ def update_unlocked(call: UpdateArgs) -> str:
             split_note = _fg.long_step_skipped(step_long)      # a step over the limit that stays as written is refused as ever: the refusal says why it was not split
             step_long = ""
     state_st, state_given, step_withdrawn = fc.call(_gates.gate_state_args, {"expected_by": call.expected_by, "expected_reason": call.expected_reason, "step": step, "supplies": call.supplies}, split_note=split_note, default=("", {}, False))   # a bad value is refused before anything is written
-    brief_set, clear_brief = fc.call(_gates.gate_brief_args, call.brief, clear_brief, default=("", clear_brief))   # a bad brief is refused before anything is written
-    happened_set = fc.call(_gates.gate_happened_args, happened, default="")      # the write's timeline sentence (timeline.py)
-    draft_set, clear_draft = fc.call(_gates.gate_draft_args, call.draft, clear_draft, default=("", clear_draft))   # a bad draft is refused before anything is written
-    head_set = fc.call(_gates.gate_draft_head_arg, call.draft_head, default=None)      # the draft's header facts (draft_head.py): None leaves them, {} clears
-    canvas_set = fc.call(_canvas_arg.gate, call.canvas, call.clear_canvas, default=None)      # the decision's canvas (canvas_field.py): None leaves it, 0 clears; a number the board has no canvas for is refused before anything is written
-    links_set = fc.call(_gates.gate_links_arg, call.links, default=None)      # the reference links (ref_links.py): None leaves them, [] clears; a bad value is refused before anything is written
+    att = _attached.read(call, happened)      # brief, happened, draft, draft_head, canvas, links: in this order, so their faults are listed in it
+    brief_set, clear_brief, happened_set = att.brief_set, att.clear_brief, att.happened_set
+    draft_set, clear_draft = att.draft_set, att.clear_draft
     list_end_words = _list_end_words(call.waits, wake, clear_wake, meta)      # read on the item as it stands, before the write changes it
     n_wait_args = fc.count
     list_plan = fc.call(_list_plan, call.waits, call.wait_mode, gid=gid, meta=meta, proj_for=call.project or str(meta.get("project") or ""), wake=wake, clear_wake=clear_wake, status=status or str(item.get("status") or ""),
@@ -474,18 +468,7 @@ def update_unlocked(call: UpdateArgs) -> str:
                   if was == "completed" else '; to close it now, send the same call with status="completed"'))
     if reopening and not next.strip():
         fc.add(f"Refused: reopening {gid} needs a new next: the step that comes now")
-    if draft_set and (status or item.get("status")) == "completed":
-        fc.add("Refused: a completed item keeps no draft (a close drops it); draft goes with an open item")
-    if links_set and (status or item.get("status")) == "completed":
-        fc.add("Refused: a completed item keeps no links (a close drops them); they go with an open item")
-    if head_set and (status or item.get("status")) == "completed":
-        fc.add("Refused: a completed item keeps no draft_head (a close drops it); draft_head goes with an open item")
-    if draft_set:      # a draft the write changes holds no link line: the link goes in links (draft_links.py); a draft sent as stored is not judged
-        for why in _gates.draft_link_faults(draft_set, str((meta_of(item)).get("draft") or ""), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
-            fc.add(why)
-    if head_set:      # a head the write sets is judged against the draft and the links the item will hold after it
-        for why in _gates.draft_head_faults(head_set, bool(draft_set or (not clear_draft and _draft.kept(item))), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
-            fc.add(why)
+    _attached.check(att, item, status)
     owing = h.owing_note(debtor) if state_change else ""      # a write is never refused or held for a page debt: the reply says the write went through and the page is still owed (read here, before this write records its own debt)
     desc_sent = description      # as the call passed it, before the server's own form fixes (the Goal note compares it)
     description = _fg.fix_bare_urls(description, str(item_was.get("description") or ""), session=_writes.session_next())       # a bare address in a description becomes a link to itself (the reply says so); next and ask keep the refusal
@@ -958,37 +941,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     if said_l:                   # appended, never replaced: every entry keeps its position (the anchor the issue's trailer links)
         meta["said"] = [*(meta.get("said") if isinstance(meta.get("said"), list) else []), *said_l]
         work_note += h.said_note(said_l)
-    if clear_brief:                                                            # the item's brief: a filing edit, no clock moves; a later write that passes none keeps it
-        meta.pop("brief", None)
-    elif brief_set:
-        meta["brief"] = brief_set
-    _timeline.add(meta, happened_set, timeline_by, time.time())                   # appended, never replaced: a close and a reopen keep it
-    _draft.pin(meta, item_was)                                                 # a draft stored before its record gets one before the write's steps are judged (the guard below reads it)
-    if clear_draft:                                                            # the draft: a filing edit like the ask (no clock moves, no page is owed)
-        for k in ("draft", _draft_head.KEY, *_draft.RECORD):
-            meta.pop(k, None)
-    elif draft_set:
-        meta["draft"] = draft_set
-        meta.pop(_draft.RETIRED, None)
-        meta[_draft.CLOSED] = True                                             # set by this write, the same text too: the save reads it as new (draft.settle)
-    if head_set is not None:                                                   # the draft's header facts: a filing edit like the draft; they are the draft's own, so a change counts like one (ask_leaves.fields_changed)
-        if head_set:
-            meta[_draft_head.KEY] = head_set
-        else:
-            meta.pop(_draft_head.KEY, None)
-    if links_set is not None:                                                  # the reference links: a filing edit like the draft; a change counts as the ask's own fields changing (ask_leaves.fields_changed), except links added to an ask that had none (ask_leaves.moves_ask)
-        if links_set:
-            meta["links"] = links_set
-        else:
-            meta.pop("links", None)
-    if canvas_set is not None:                                                 # the canvas: a filing edit like the draft; it is not one of the question's own fields (ask_leaves.fields_changed), so setting it alone keeps the ask on his move
-        if canvas_set:
-            meta["canvas"] = canvas_set
-            meta.pop(_cf.PAST, None)              # named by this write: this question's, so the checks below read it
-            meta[_cf.WRITTEN] = True
-        else:
-            meta.pop("canvas", None)
-            meta.pop(_cf.PAST, None)
+    _attached.store(att, meta, item_was, timeline_by)
     if (needs_set or call.agent.strip()) and "mover" not in model_set and "mover" not in model_drop and _old_holder_goes(meta):    # a hand-off by needs moves the item: a stored mover that is not among the sessions now named is the old holder, so it goes
         meta.pop("mover", None)
     needs_replaced: list[str] = []      # the session this write put into `needs` in place of the mover it came from: it hears the hand-off notice, not a second "now needs you"
@@ -1027,7 +980,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         meta.pop("ask_by" if wake else "wake", None)
     if is_open(item) and "wait_kind" in model_set:
         _uw.to_slot(meta)                                       # a date held for another kind moves to the field the new kind reads
-    if is_open(item) and "wait_kind" in model_set and _uw.needs_date(meta) and not meta.get("recycle") and not (meta.get("state") == "verifying" and meta.get("end")):
+    if is_open(item) and "wait_kind" in model_set and _uw.needs_date(meta) and not meta.get("recycle"):
         fb_d, _fb_how, fb_note = h.fallback_wait_date(meta, next_after, description or item.get("description"), meta.get("due"))      # a kind with no date is never refused: the item's own words, else a suggestion, else tomorrow
         meta[_uw.slot_of(_uw.kind_of(meta))] = fb_d
         if park_by_kind:      # a park with no date, refused before this default existed: the day is the server's, marked so; and refused after all should the write leave the item waiting on the owner
