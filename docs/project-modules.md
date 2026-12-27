@@ -108,6 +108,7 @@ anywhere (no brain, no manifest, no ledger) until `--apply`.
     move_pages.py ... --undo-copy [--apply]     delete from the TARGET the pages the ledger lists (never the source)
 
 Phases (run in this order, each one repeatable):
+
     plan    list the pages, their sizes, timeline-row and facts-row counts, the links that point outside the moved set and the mirror-URL count; writes nothing
     copy    put each page into the target and read it back (batches of 25, a read-back after each). A page the target already holds with the same content is
             skipped; a page whose source changed since the manifest is put again; a page that stands in the target and is not ours is refused. A source page that is already a pointer page (type: redirect) and was not stubbed by this tool is skipped by copy, verify and stub. Re-run after a
