@@ -70,7 +70,7 @@ def _runs(meta: dict[str, Any], keeper: str) -> list[tuple[int, list[tuple[str, 
     group = {k for k in meta.get("step_lines") or [] if isinstance(k, str)} if str(meta.get("step") or "").strip() else set()
     if not group:
         return []
-    proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
+    proofs = sp if isinstance(sp := meta.get("step_proof"), dict) else {}
     rec = _steps.key(meta.get(_os.KEY)) if _steps.clean(meta.get(_os.KEY)) else ""
 
     def fit(e: str) -> bool:
@@ -123,7 +123,7 @@ def _summary(meta: dict[str, Any], rows: list[tuple[str, str]], removed: int, ed
     new = m["head"] + (_ss.MORE_FORM.format(n=int(m["n"]) - removed) if int(m["n"]) > removed else "")
     rec = _steps.clean(meta.get(_os.KEY))
     if rec:
-        proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
+        proofs = sp if isinstance(sp := meta.get("step_proof"), dict) else {}
         at = next((i for i, (e, _) in enumerate(rows) if _steps.key(e) == _steps.key(rec)), None)
         if at is None or not _os.same_line(rec, _os.line_of(step, meta)) or _steps.key(rec) in proofs or "\n" in rows[at][0].strip():
             return None

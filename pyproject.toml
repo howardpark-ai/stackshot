@@ -46,6 +46,7 @@ tests = [
     "psycopg[binary]>=3.2,<4",
     "pytest>=9,<10",   # the one test runner: a suite is a pytest item (tests/_pytest_suites.py)
     "pyyaml",
+    "pyright==1.1.414",    # tools/type_ratchet.py
     "ruff==0.16.10",    # tools/lint_ratchet.py
 ]
 
@@ -78,6 +79,11 @@ external = ["BLE001", "E402", "E731", "PLC0415"]
 [tool.ruff.lint.per-file-ignores]
 # the release suites share one harness by star import; F403 still flags the import itself
 "tests/**" = ["F405"]
+
+# The type check CI holds stackshot/model to, the same way: an error the base commit does not have fails (tools/type_ratchet.py).
+[tool.pyright]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
 
 [tool.uv]
 # no release newer than this is resolved: the lock is reproducible, and a new upload is a change someone chose
