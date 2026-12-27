@@ -109,6 +109,18 @@ def sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
             _sf.decline(meta, _sf.WAIT_END, tok)
 
 
+def merge_awaited(meta: dict[str, Any], own_repo: str = "") -> str:
+    """The pull request ("owner/repo#n") whose merge is, for certain, all the item waits for; "" in every other case. Only a stored `pr_merged` event wait says so (a bare #n is `own_repo`'s). No words are read: what an
+    anchor wait expects is free text ("PR 5 and 6 merged", "release notes merged"), and so was the line behind an event wait the server set itself (its WAIT_END mark). An `after` beside the event is one more wait."""
+    if _watch.stored_kind(meta) != "event" or _wt.after_of(meta) or any(kind_of_token(t) == PR for t in _sf.mark_tokens(meta, _sf.WAIT_END)):
+        return ""
+    try:
+        spec = _ew.resolved(_ew.parse(meta.get("wait_event")), own_repo, _cfg.canon_repo)
+    except _ew.EventWaitError:
+        return ""
+    return spec.key if spec.kind == _ew.PR_MERGED else ""
+
+
 # ---------------------------------------------------------------------------------------------------------------- which lines are read
 def own_steps(meta: dict[str, Any], mover: str, same: Callable[[str, str], bool]) -> list[tuple[int, str]]:
     """[(1-based position in the checklist, the step as written)] of the open steps the mover owns or that name nobody. Another session's step and the owner's are the openers' to word, never read here."""
