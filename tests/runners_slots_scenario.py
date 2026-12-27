@@ -24,7 +24,7 @@ sys.path.insert(0, STACK); logging.disable(logging.WARNING)
 
 from stackshot.core import config as C
 from stackshot.fleet import puller as P, testslots as F
-from stackshot.web import runners as R, slots as S
+from stackshot.web import slots as S
 from stackshot.web.ui import runners as R2, slots as U
 
 fails = []
