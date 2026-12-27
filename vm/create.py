@@ -462,9 +462,15 @@ def run_step(step, spec):
     path = Path(step.what)
     if step.kind == "dir":
         if not path.is_dir():                  # a folder that was here keeps its mode
-            path.mkdir(parents=True)
-            path.chmod(step.mode)
-            os.setxattr(path, MADE, b"")      # the mark stays with the folder: one removed and made again has none
+            try:
+                path.mkdir(parents=True)
+                path.chmod(step.mode)
+                os.setxattr(path, MADE, b"")      # the mark stays with the folder: one removed and made again has none
+            except BaseException as e:            # a kill too: no later command would delete a folder without the mark
+                if not isinstance(e, FileExistsError):      # that one is someone else's
+                    with contextlib.suppress(OSError):
+                        path.rmdir()
+                raise
             sync_folder(path.parent)
     elif step.kind == "write":
         write(path, step.content, step.mode)

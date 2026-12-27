@@ -385,6 +385,28 @@ had = tree(shared)
 done = [run(shared, *args, "--apply")[0] for args in (create("alice"), create("bob"), ["remove", "alice"], ["remove", "bob"])]
 check("a folder made for one VM and used by another goes with the last", done == [0] * 4 and tree(shared) == had, (done, tree(shared)))
 
+# a folder that cannot be marked does not stay: MARK names the folder, HOW says whether the mark is refused or the command killed there
+MARK_PROBE = r'''
+import os, runpy, signal, sys
+mark = os.setxattr
+def marked(path, *rest):
+    if os.path.basename(path) == os.environ["MARK"]:
+        if os.environ["HOW"] == "refused": raise OSError(95, "no attributes here")
+        os.kill(os.getpid(), signal.SIGTERM)
+    mark(path, *rest)
+os.setxattr = marked
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+for folder, how, says in (("stackshot-vm", "refused", "no attributes here"), ("qemu.d", "refused", "no attributes here"), ("qemu.d", "killed", "killed by SIGTERM")):
+    h = host(f"unmarkable-{folder}-{how}")
+    had = tree(h)
+    env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp / f"{h.name}-fake"), "FAKE_ROOT": str(h),
+           "MARK": folder, "HOW": how}
+    r = subprocess.run([sys.executable, "-c", MARK_PROBE, CREATE, *create("alice"), "--apply", "--host-root", str(h)], env=env, capture_output=True, text=True, timeout=120)
+    check(f"a create whose mark on {folder} is {how} leaves the host as before", r.returncode == 1 and says in r.stdout + r.stderr and tree(h) == had and not known(h),
+          (r.returncode, r.stdout + r.stderr, tree(h)))
+
 # a power cut leaves each file the command writes whole, or not there: an empty rules file loads without an error and filters nothing.
 # The command runs with its syncs, renames and started commands logged, in order; FAIL_SYNC names a file whose sync fails
 SYNC_PROBE = r'''
