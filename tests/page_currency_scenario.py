@@ -9,7 +9,7 @@ end-of-turn board check: what counts as real work, touched and untouched items, 
 read it uses, and its question asked early at the turn's first write.
 
     tests/run-suite page_currency        → exit 0 / 1 (the parts side by side; the script alone takes a part's name)"""
-import json, os, re, shutil, signal, subprocess, sys, time, pathlib, tempfile, logging
+import json, os, re, shutil, signal, subprocess, sys, time, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 # The scenario is four parts that share no state, run side by side: each is this file in its own process with its own temp
@@ -30,10 +30,13 @@ def run_part(part):
 def run_all():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # so the parts are stopped too (each removes its own folder)
     procs, total, failed, broken = [], 0, 0, []
+    env = dict(os.environ)       # taken before _scratch, whose import points HOME at a folder of its own: each part makes its own
+    import _scratch
+    logs = _scratch.mkdtemp(prefix="page-currency-logs-")
     try:
         for part in PARTS:
-            log = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
-            procs.append((part, log, subprocess.Popen([sys.executable, os.path.abspath(__file__), part], stdout=log, stderr=subprocess.STDOUT)))
+            log = open(os.path.join(logs, part), "w+", encoding="utf-8", errors="replace")
+            procs.append((part, log, subprocess.Popen([sys.executable, os.path.abspath(__file__), part], stdout=log, stderr=subprocess.STDOUT, env=env)))
         for part, log, proc in procs:
             rc = proc.wait(); log.seek(0); text = log.read(); sys.stdout.write(text)
             line = re.search(rf"^(?:ok|FAILED): page currency scenario \({part}\), (\d+) checks(?:, (\d+) failed)?$", text, re.M)
