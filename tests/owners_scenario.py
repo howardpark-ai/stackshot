@@ -1,17 +1,18 @@
 """Scenario test for the session owner record — fixture data, no live store, no network.
 
-The rule: in a fleet whose sessions can run on more than one machine, the server keeps which machine owns each session name (stackshot/fleet/owners.py). A machine claims a name that has no record
+The rule: in a fleet whose sessions can run on more than one machine, the server keeps which machine owns each session name (stackshot/fleet/owners.py). A sala machine ([fleet] sala_machines) claims a name that has no record
 (`POST /client/owner`, `client.py post owner claim`); after that only the owner changes the record, by compare-and-set on its epoch, and the epoch only rises. The machine is the token's, never the
 body's. A session's waiting lines are handed to the owner alone, and to nobody while the record says "moving". A session with no record is served exactly as before. `GET /client/owners` reads the
 records back. A member's machine reads and writes none of it. A records file that cannot be read refuses every change and holds the lines back: it is never taken for an empty one.
 
     tests/run-suite owners        → exit 0 / 1"""
-import json, os, sys, pathlib, logging, io, contextlib
+import json, os, re, sys, pathlib, logging, io, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="owners-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml += '\n[[members]]\nname = "Pat Example"\nemails = ["owner@example.test"]\nadmin = true\n\n[[members]]\nname = "Sam Example"\nemails = ["second@example.test"]\n'
+toml, n = re.subn(r'(?m)^sala_machines = \[\]', 'sala_machines = ["box-one", "box-two", "box-sam"]', toml); assert n == 1
 _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
 for k in ("STACKSHOT_URL", "ANCHOR_PUSH_MODE", "PUSH_FROM", "STACKSHOT_CLIENT_PASS"): os.environ.pop(k, None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
@@ -33,6 +34,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 U = lambda n: f"{n:08d}-0000-4000-8000-000000000000"
 auth = lambda machine, **kw: {"Authorization": "Bearer " + open(client.mint(machine, **kw)).read().strip()}
 ONE, TWO, SAM = auth("box-one"), auth("box-two"), auth("box-sam", member="Sam Example")
+OTHER = auth("box-other")   # not listed in sala_machines
 FILE = T / "state/owners.json"
 app = server.mcp.http_app()
 with TestClient(app) as c:
@@ -59,6 +61,8 @@ with TestClient(app) as c:
     check("no record: no file is made", not FILE.exists())
 
     # ============================================================ claim
+    r = post({"op": "claim", "name": "work-a"}, OTHER)
+    check("claim: from sala machines only", r.status_code == 403 and rec("work-a") == {}, (r.status_code, r.text))
     r = post({"op": "claim", "name": "work-a", "machine": "box-two"})
     check("claim: the record is the token's machine, whatever the body says, at epoch 1", r.status_code == 200 and r.json()["record"]["machine"] == "box-one" and r.json()["record"]["epoch"] == 1
           and r.json()["record"]["state"] == "owned", (r.status_code, r.text))
@@ -103,6 +107,8 @@ with TestClient(app) as c:
     check("set: handed to the other machine → epoch 3", r.status_code == 200 and r.json()["record"]["machine"] == "box-two" and r.json()["record"]["epoch"] == 3, r.text)
     check("set: the former owner cannot set it back", post({"op": "set", "name": "work-a", "epoch": 3, "to": "box-one"}).status_code == 409)
     check("moved: the line that waited goes to the new owner alone", poll(ONE, (1, "work-a")) == [] and poll(TWO, (2, "work-a")) == ["work-a"])
+
+    check("set: to sala machines only", post({"op": "set", "name": "work-a", "epoch": 3, "to": "box-other"}, TWO).status_code == 400 and rec("work-a")["epoch"] == 3)
 
     # ============================================================ rename
     post({"op": "claim", "name": "work-b"})
