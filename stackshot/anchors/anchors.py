@@ -682,7 +682,7 @@ def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: di
 
 
 def off_map(session: str, project: str, nm: dict[str, str] | None = None, live: set[str] | None = None, roster: Any = None) -> str:
-    """The session's name when it works on `project` and no board's roster lists it, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (tools/page_agent_report.py).
+    """The session's name when it works on `project` and no board's roster lists it, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (audit/page_agents.py).
     An agent belongs to one board, so `roster` (core/roster.py: this board's agents and every other board's; None builds it) is asked under the session's name and old names, and a session it lists on any
     project of any board is left alone. Never off the map: the owner, a server or audit label (`stackshot…`), a cloud session, and a label that is no session the fleet knows (a script). `live` = the names
     sala lists now (None: a session the fleet tool's registry or the fleet view holds counts as one)."""

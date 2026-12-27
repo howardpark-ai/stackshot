@@ -52,7 +52,7 @@ and puts a line in cues.jsonl, so it never holds the next cue back. A run begins
 whose message to its mover fails goes to the project's -main agent, noted in `messages` (`kind: fallback`); when the refusal says the recipient is a front agent (the mover was a session id the role map
 did not know as one), it goes unmarked to the project's page key, where the router hands it on (`kind: project`).
 
-Page agent lines (tools/page_agent_report.py, `audit.py page-agents` reads them without sending): after the item messages the run sends each page's -main agent (else the parent page's, the hub's, the scope's general one: the router's
+Page agent lines (audit/page_agents.py, `audit.py page-agents` reads them without sending): after the item messages the run sends each page's -main agent (else the parent page's, the hub's, the scope's general one: the router's
 fallback, the first that sala knows; when none of them is live the audit's own -main agent, never the router's fallback name, which may be the gone one) ONE message listing that agent's pages' lines of the `agents:` map, `agent:` and `display-name:` that name a session sala no longer knows (`<page> · <line> · <name> · <what fixes it>`; a front
 agent's starts with `[for <owner>]`; kind `page-agents` in `messages`). It repeats each day until the line is fixed. When sala's session list cannot be read or is empty nothing that needs it is flagged and the summary says "not checked"; a board name check that fails is on the record as `page_agents.failed` and in the summary. The lines
 are on the record as `page_agents` and are no finding of the item checks: they count in neither `by_category` nor the tightening. The same message carries a third kind of line: a `type: project` page that is no sub-page, with open items
@@ -354,9 +354,9 @@ class Env:
         return self.builder_of(proj), False
 
     def page_agents(self, items: Any = None, now: float | None = None) -> dict[str, Any]:
-        """The page agent lines check (tools/page_agent_report.py) on this environment's registry and sala sessions, and the run's board items (None reads the store's). A check that fails is a check not made, never the end of the run."""
+        """The page agent lines check (audit/page_agents.py) on this environment's registry and sala sessions, and the run's board items (None reads the store's). A check that fails is a check not made, never the end of the run."""
         try:
-            from stackshot.tools import page_agent_report as _par  # noqa: PLC0415
+            from stackshot.audit import page_agents as _par  # noqa: PLC0415
             return _par.read(self.registry() if self.registry else None, self.sessions, items, now)
         except Exception as e:  # noqa: BLE001
             return {"checked": False, "note": _clip(f"the check failed: {type(e).__name__}: {e}", 120), "sessions": 0, "pages": 0, "findings": []}
@@ -913,7 +913,7 @@ def par_line(f: dict[str, Any]) -> str:
 
 
 def par_target(f: dict[str, Any], env: Env, marked: bool = True) -> tuple[str, bool]:
-    """(the agent a page agent line goes to, whether its message is marked `[for <owner>]`). `tools/page_agent_report.py` names only an agent that sala knows; when it names none (the page's own -main agent and the
+    """(the agent a page agent line goes to, whether its message is marked `[for <owner>]`). `audit/page_agents.py` names only an agent that sala knows; when it names none (the page's own -main agent and the
     fallbacks are all gone) the line goes straight to the audit's -main agent, marked like any front recipient: not through `env.main_of`, which walks the same candidates without asking sala and can answer the gone name,
     and a message to a gone name queues silently. With `marked` False (the page agent lines check: admin work for the board's keeper, never for the owner) the message is never marked and never goes to a front
     agent, who would be given a turn only by the mark: a line whose agent is a front agent goes to the audit's builder, the session that keeps the board."""
