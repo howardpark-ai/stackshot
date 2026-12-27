@@ -21,6 +21,8 @@ from stackshot.web import i18n as _i18n
 from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
 from stackshot.web.ui import explain as _xp
+from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
+from stackshot.web.ui.hosted import _ref_name
 
 # ----------------------------------------------------------------------------- the page
 def _e(s: Any) -> str:
@@ -29,27 +31,6 @@ def _e(s: Any) -> str:
 
 def _natural(name: str) -> list[Any]:
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
-
-
-_QUEUE_REF = re.compile(r"gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]{40}")      # a merge queue's temporary branch
-_PULL_REF = re.compile(r"refs/pull/(\d+)/(?:head|merge)")
-_VERSION_TAG = re.compile(r"v\d+(?:\.\d+)+(?:[-+][\w.-]+)?")                    # a tag push names the bare tag, so a version number is how it is told from a branch
-
-
-def _ref_name(j: dict[str, Any]) -> str:
-    """What a run's ref is, in a few words; a shape not known here is the ref as it is."""
-    ref, event = str(j.get("branch") or ""), j.get("event")
-    queued = _QUEUE_REF.fullmatch(ref)
-    if queued:
-        return _i18n.t("runners.ref.merge_queue", n=queued[1])
-    pull = _PULL_REF.fullmatch(ref)
-    if j.get("pr") or pull:
-        return _i18n.t("runners.ref.pr", n=j.get("pr") or pull[1])
-    if event == "schedule":
-        return _i18n.t("runners.ref.scheduled")
-    if ref.startswith("refs/tags/") or (ref and (event == "release" or (event == "push" and _VERSION_TAG.fullmatch(ref)))):
-        return _i18n.t("runners.ref.tag", tag=ref.removeprefix("refs/tags/"))
-    return ref.removeprefix("refs/heads/")
 
 
 def job_name(repo: str, j: dict[str, Any]) -> str:
@@ -408,7 +389,6 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
                 lis.append(f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>')
         cell = '<ul class="rl">' + "".join(lis) + "</ul>" if lis else f'<span class="rnone">{_e(_i18n.t("runners.no_runners"))}</span>'
         body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{_buttons(b, sw, token)}</th><td>{cell}</td></tr>')
-    from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
     body.append(_hosted.hosted_rows(snap, now))
     out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
     return "".join(out)
@@ -535,7 +515,6 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None, viewer: str |
 
 
 def _hosted_css() -> str:
-    from stackshot.web.ui import hosted as _hosted
     return _hosted.CSS
 
 

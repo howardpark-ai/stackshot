@@ -433,9 +433,7 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
     def sweep():
         err = io.StringIO()
         with contextlib.redirect_stderr(err), _ja._JOBALERT_LOCK:
-            _ja._writes.QUESTION.on = _ja._writes.TERMINAL_ROW.on = True
-            try: _ja._jobalert_sweep("")
-            finally: _ja._writes.QUESTION.on = _ja._writes.TERMINAL_ROW.on = False
+            with _ja._writes.script_write(): _ja._jobalert_sweep("")
         return err.getvalue()
     first, second = sweep(), sweep()
     check("the sweep says once that it could not file, naming the board", first.count("old.service on box-a was not filed (409)") == 1 and "side-board" in first, first)

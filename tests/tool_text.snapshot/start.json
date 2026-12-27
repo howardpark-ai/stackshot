@@ -1,0 +1,4 @@
+{
+  "description": "Call this first in a chat, before anything else, when you are the chat app a person talks to (Claude, ChatGPT or the like). It returns your role for that person, how to use this board, the rules saved for them and what waits on them on this board now. Read only. An agent session with its own role and rulebook does not call it.",
+  "parameters": {}
+}

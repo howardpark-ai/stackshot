@@ -409,7 +409,7 @@ def part_option_label_letter():
 
 # ================================================================ part decision_stance
 def part_decision_stance():
-    import json, os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, pathlib, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(prefix="stance-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -538,11 +538,8 @@ def part_decision_stance():
             passes(f"5 watcher: {what} without its options is still the watcher's own and passes", lambda m2=m2: _dg._gate_recommend_stance(m2))
         ask, opts = watching_svc.watch_ask("a1", {}, "its wait ended")
         passes("5 post-wake: the question the server builds (two options) passes", lambda: _dg._gate_recommend_stance({"needs": ["decision"], "ask": ask, "options": opts}))
-        writes.QUESTION.on = True
-        try:
+        with writes.question_write():
             out = passes("5 question route: a script's question with a Recommend that is no yes or no still files an item", lambda: mk(ask=ASK(GUEST, "none, your call")))
-        finally:
-            writes.QUESTION.on = False
         check("5 question route: …it is stored", stored(out), out)
         refused_nc("5 question route: …while the same ask through the create tool is refused", lambda: mk(ask=ASK(GUEST, "none, your call")), *STANCE[:4])
 
@@ -555,7 +552,8 @@ def part_decision_stance():
               and ar.recommend_not_stance({"ask": ASK(GUEST, "yes")}) == "" and ar.recommend_not_stance({"ask": "which guest? Elena"}) == "" and ar.recommend_not_stance({}) == "", "")
 
         # ================================================================ 7. the tool text
-        snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+        from stackshot.web import snapshot_dir
+        snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
         for tool in ("create", "update"):
             d = snap[tool]["description"]
             check(f"7 text: {tool} says a decision with no options whose Recommend is no yes or no is refused, and the two ways out",
@@ -568,7 +566,7 @@ def part_decision_stance():
 
 # ================================================================ part open_question_ask
 def part_open_question_ask():
-    import json, os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, pathlib, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(hub=True, prefix="openq-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -720,16 +718,14 @@ def part_open_question_ask():
     check("4 cold call: the answer's own validation is unchanged: an ask and two to six options", ok is not None and not why, (ok, why))
 
     # a script's question (client.py post question) is never lost on its wording: the marker the question route sets skips the open-question gate
-    writes.QUESTION.on = True
-    try:
+    with writes.question_write():
         out = passes("4 question route: an open question with no options still files an item", lambda: mk(ask=OPEN("which layout to ship", "none, your call")))
-    finally:
-        writes.QUESTION.on = False
     check("4 question route: …it is stored", bool(re.match(r"created \w\d+", out or "")), out)
     refused_nc("4 question route: …while the same ask through the create tool is refused", lambda: mk(ask=OPEN("which layout to ship", "none, your call")), *OQ)
 
     # ================================================================ 5. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
         check(f"5 text: {tool} says a Decide part opening with what, which, how, who, when, where or why is refused with no options, and what to do", "whose Decide part opens with what, which, how, who, when, where or why is refused" in d
@@ -1161,7 +1157,8 @@ def part_decision_mockup():
         else: cfgc.pop("mockup_hosts", None)
 
     # ================================================================ 3. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
         check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page or a /mockup/<n> page of the fleet tool's web UI, host set in the instance config) puts [mockup]" in d and "A canvas of the board itself is never a link in the ask, an option or a step" in d, d[:200])

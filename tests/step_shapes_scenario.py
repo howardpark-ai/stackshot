@@ -1294,7 +1294,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/audit/send_recheck.py:already_satisfied": (1, "a test that some step cites an item"),
         "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),
         "stackshot/web/ui/releasing.py:step_prs": (1, "a set of numbers"),
-        "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),
+        "stackshot/audit/page_agents.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
         "stackshot/service/update.py:update_unlocked": (16, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
@@ -1333,7 +1333,6 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/model/owner_steps.py:refuse_done": (5, "indexes the list by the numbers `done` gave, in the order the call gave them, and prints the number the call used"),
         "stackshot/service/wait_fixes.py:_wait_end_fix": (1, "the step at the number the plan holds (its slot), checked against the hash of its text"),
         # not a checklist
-        "stackshot/service/handoff.py:handoff_exec": (1, "`steps` there is the plan of a hand-off run, not a checklist"),
         "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),
         "stackshot/fleet/retired_recipient.py:_sender_session": (1, "`view` there is the session index, not a checklist"),

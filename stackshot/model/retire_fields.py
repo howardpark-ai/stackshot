@@ -27,6 +27,7 @@ from typing import Any, Callable
 import re
 
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import meta_of
 
 STATE_WORDS = ("doing", "your-call", "your-step", "outside", "blocked", "parked", "verifying")      # the seven (states.STATES); `queued` is read as doing and belongs to the rank queue
 MOVES = {"party": "wait_event", "chase": "ask_by", "end": "wake"}       # carry field → the home the readers already fall back to (model.derive)
@@ -144,7 +145,7 @@ def keys_of(plan: dict[str, Any]) -> list[str]:
 
 def snapshot(item: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     """The values `keys` hold on the item (a metadata key or `description`), None = absent."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return {k: (item.get("description") if k == "description" else meta.get(k)) for k in keys}
 
 

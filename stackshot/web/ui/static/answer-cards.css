@@ -1,0 +1,18 @@
+
+:root{--selbg:color-mix(in srgb,var(--orange) 8%,var(--card));--keybg:#f1f0ec}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--keybg:#2a2a2d}}:root[data-theme=dark]{--keybg:#2a2a2d}
+.acards{display:grid;gap:8px;margin:4px 0 0;min-width:0}
+.acards .acard{position:relative;margin:0;display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 10px;align-items:start;box-sizing:border-box;text-align:left;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--ibd);border-radius:8px;padding:10px 12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.acards .acard input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.acards .acard:has(input:checked){border:2px solid var(--acc);background:var(--selbg);padding:9px 11px}
+.acards .acard:has(input:focus-visible){outline:2px solid var(--acc);outline-offset:2px}
+.acards .acard:has(input:disabled){opacity:.5;cursor:default}
+.adot{width:18px;height:18px;border-radius:50%;border:2px solid var(--ibd);box-sizing:border-box;margin-top:2px;display:grid;place-items:center}
+.acards .acard:has(input:checked) .adot{border-color:var(--acc)}.acards .acard:has(input:checked) .adot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.abody{min-width:0;overflow-wrap:anywhere}.alab{font-weight:600;font-size:15px}
+.akey{display:inline-block;min-width:20px;padding:0 3px;text-align:center;font-weight:700;font-size:13px;line-height:20px;border-radius:4px;background:var(--keybg);color:var(--fg);margin-right:6px;vertical-align:1px}
+.acards .acard .badge{margin:0 0 0 4px;vertical-align:1px}
+.adesc{display:block;color:var(--fg);font-size:14px;margin-top:2px;line-height:1.5;white-space:pre-line}
+label.anote{display:block;color:var(--mut);font-size:13px;margin:10px 0 4px}
+.abtns-send{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}
+form.hanswer[data-cards] .acards{margin-top:0}form.hanswer .acard{padding:8px 10px}form.hanswer .acard:has(input:checked){padding:7px 9px}form.hanswer .alab{font-size:14px}form.hanswer .adesc{font-size:13px}
