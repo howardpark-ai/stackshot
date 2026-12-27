@@ -92,6 +92,7 @@ async def passthrough(request: Request) -> Response:
     route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=_sp.forwarded_for(request))
     answer = await _relay.relay(request, door.upstream, route, replace(s, max_body_bytes=min(s.max_body_bytes, POST_BODY_CAP)))
     if door.ends_board_session:
+        _signin._ui_tell_signed_out(request)
         answer.delete_cookie(_signin._UI_COOKIE, path="/")
     return answer
 

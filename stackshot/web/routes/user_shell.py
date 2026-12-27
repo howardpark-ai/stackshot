@@ -102,7 +102,7 @@ def _find(store: dict[str, Grant], token: str, take: bool = False) -> Grant | No
 
 
 def signed_out(address: str) -> None:
-    """End every ticket and shell session of `address` (the board's /ui/logout)."""
+    """End every ticket and shell session of `address` (every sign-out of the board)."""
     with _lock:
         for store in (_tickets, _sessions):
             for token in [t for t, g in store.items() if g.who == address]:

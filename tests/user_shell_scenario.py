@@ -410,6 +410,27 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     req("GET", "/ui/logout", board=cookie(BEA, exp=time.time() - 60))
     r, got = req("GET", BEA_AT + "/shell/", shell=mine)
     check("a sign-out with a run-out cookie this server signed ends the person's sessions", r.status_code == 401 and not got, (r.status_code, got))
+
+    # every way of signing out, the sala app's call included: the session and the unused ticket go
+    _cfg.CFG["sala_app"] = {}
+    for path, method in (("/ui/logout", "GET"), ("/app-signin/signout", "GET"), ("/app-signin/signout", "HEAD")):
+        for age, over in (("a live", {}), ("a run-out", {"exp": time.time() - 60})):
+            label = f"{method} {path} with {age} cookie"
+            mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
+            _, _, unused = handover(BEA)
+            out, _ = req(method, path, board=cookie(BEA, **over))
+            r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+            check(f"{label} ends the person's shell sessions", f"{_signin._UI_COOKIE}=" in out.headers.get("set-cookie", "") and r.status_code == 401 and not got, (out.status_code, r.status_code, got))
+            r, _ = enter(BEA_AT, unused)
+            check(f"{label} ends their unused ticket", bool(unused) and r.status_code == 403, r.status_code)
+            r, got = req("GET", CAL_AT + "/shell/", shell=theirs)
+            check(f"{label} ends nobody else's", r.status_code == 200 and got, r.status_code)
+        mine = open_shell(BEA, BEA_AT)
+        for label, board in (("no cookie", None), ("an edited cookie", cookie(BEA)[:-1] + "x"), ("an unsigned cookie", json.dumps({"email": BEA}))):
+            req(method, path, board=board)
+            r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+            check(f"{method} {path} with {label} ends nobody's", r.status_code == 200 and got, r.status_code)
+    del _cfg.CFG["sala_app"]
     mine = open_shell(BEA, BEA_AT)
     _signin._auth_mode = lambda: "off"
     r, got = req("GET", "/shell", board=cookie(BEA))
