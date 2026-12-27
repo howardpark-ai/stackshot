@@ -387,7 +387,7 @@ def renamed(a, b):
     say("rename", a, b)
     replace(a, b)
 def moded(fd, mode):
-    say("mode", os.readlink(f"/proc/self/fd/{fd}"), os.fstat(fd).st_size, oct(mode))
+    say("mode", os.readlink(f"/proc/self/fd/{fd}"), os.fstat(fd).st_size, oct(os.fstat(fd).st_mode & 0o777), oct(mode))
     fchmod(fd, mode)
 def started(argv, **how):
     say("run", argv[0], *argv[1:])
@@ -424,7 +424,7 @@ at = {what: next((i for i, e in enumerate(events) if e[:1] == [what[0]] and what
 check("libvirt is told of the hook once it is there, and before the guest is started", None not in at.values() and list(at.values()) == sorted(at.values())
       and ["run", "systemctl", "try-reload-or-restart", "libvirtd.service"] in events[:guest_at] and "virtqemud.service" not in calls(h).split("try-reload-or-restart", 1)[1].split("\n")[0], events)
 # libvirt runs every file of that folder that may be run, whatever its name
-check("a hook may be run only once all of it is written", mode(hook) == 0o755 and ["mode", f"{hook.parent}/.{hook.name}.new", str(hook.stat().st_size), "0o755"] in events, events)
+check("a hook may be run only once all of it is written", mode(hook) == 0o755 and ["mode", f"{hook.parent}/.{hook.name}.new", str(hook.stat().st_size), "0o600", "0o755"] in events, events)
 for folder in (vm, vm.parent, units / "libvirtd.service.d", hook.parent):
     check(f"the new folder {folder.relative_to(h)} is synced into its parent before the guest is defined", str(folder.parent) in folders(0), events)
 (vm / "meta-data").write_text("as it was")
