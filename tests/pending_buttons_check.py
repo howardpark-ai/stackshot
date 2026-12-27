@@ -70,10 +70,9 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 from stackshot.web import board_home
 from stackshot.web.routes import board_pages as _rt_board
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 
 fails, ran = [], []

@@ -137,7 +137,7 @@ def part_list():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT: list[tuple[str, str, str, str]] = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     NOTES: list[tuple[str, str]] = []                      # the History line of every save the server makes on its own (writes.save's note)
     _save = writes.save
     def _spy(gid, item_, *a, **kw):
@@ -1307,7 +1307,7 @@ def part_write():
           rd(955)["status"] == "completed" and not any(k in mt(955) for k in ("waits", "wait_mode", "wait_kind", "until")) and "the wait on a list is cleared" not in out955 and "wait list:" not in out955, out955[-400:])
     # the watchers end a list the tool wrote
     from stackshot.service import telling
-    SENT = []; telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    SENT = []; _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     item(70, needs=[BACK]); item(71, needs=[BACK])
     bupd(70, waits=[It("a71"), Re("news")], until=w(6), wait_mode="any")
     d_ = rd(71); d_["status"] = "completed"; d_["metadata"].update(outcome="done", reason="r", outcome_text="- done"); (T / "store/a/71.json").write_text(json.dumps(d_))

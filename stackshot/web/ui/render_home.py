@@ -285,7 +285,7 @@ class HomeMixin:
         first, rest = entries[0] if entries else ("", [])
         words, cmds = _sc.split_spans(first) if first else ("", [])
         raw = str((r["metadata"] or {}).get("step") or "").strip()
-        if not entries or words or _forms.structured(raw) or _sc.commands_of(raw): return entries
+        if not entries or words or _forms.structured(raw) or _sc.commands_of(raw) or _sc.holds_spaced_value(cmds): return entries
         say = re.sub(r"\s*\(\+\d+ more\)\s*$", "", _steps.strip_owner(" ".join(raw.split())))
         if not say: return entries
         under = [ln for c in cmds for ln in ("```", c, "```")] + list(rest)

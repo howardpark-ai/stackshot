@@ -98,7 +98,6 @@ from stackshot.web import server
 from stackshot.github import ghsync as G
 from stackshot.service import memo_files as memo
 from stackshot.service import store as _service_store
-from stackshot.service import telling
 from stackshot.web import answers as _web_answers
 from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
@@ -108,7 +107,7 @@ from starlette.testclient import TestClient
 
 _env.no_publish()
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 tok = lambda g: _web_answers._answer_token(EMAIL, g)
 SAME = {"Origin": BOARD}

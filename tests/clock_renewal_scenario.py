@@ -75,7 +75,7 @@ wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 telling.front_sender = lambda who: False
 from stackshot.waits import waiting as W
 ST = T / "state/waiting.json"

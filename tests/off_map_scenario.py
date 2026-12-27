@@ -50,10 +50,9 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import message as _wt_message
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 OWNER = _own_members.first_name()
 NOTE = "(note: "
 NAMES = {u: n for n, u in U.items()}

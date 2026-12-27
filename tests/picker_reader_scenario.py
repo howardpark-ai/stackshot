@@ -143,7 +143,7 @@ def part_picker_one_reader():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     telling.front_sender = lambda who: False
     rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None
@@ -422,7 +422,7 @@ def part_mover_picker():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     (T / "state").mkdir(parents=True, exist_ok=True); (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFG = _cfg.CFG.setdefault("model", {}); CFG.update(guards=False, watchers=True, pause=False)
     ZONE_HOURS = 4
@@ -567,7 +567,7 @@ def part_picker_stored_as_mover():
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     telling.front_sender = lambda who: False
     rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None

@@ -133,13 +133,13 @@ def part_until_migrate():
     from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg_.CFG.setdefault("model", {})
     CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
     sent = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": sent.append((gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
 
     BASIS = {"text": f"the vendor ships {day(4)}", "wake": day(4), "by": BACK, "at": now0}
     put(31, needs=[BACK])
@@ -513,13 +513,13 @@ def part_until_sweep():
     from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg.CFG.setdefault("model", {})
     CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
     sent = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": sent.append((gid, owner, note))
+    _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
 
 
     import datetime as _dtm, itertools, random

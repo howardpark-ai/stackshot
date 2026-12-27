@@ -34,6 +34,8 @@ others is not one) is `withheld` from it, and this module is where that holds, f
 a lookup of transcripts finds none, and `down()` is true. Never the fallback to this machine: `host()` stays set, so no caller reads the server's own files instead.
 An `ssh` entry of [released.repos] does not come through here (it is plain ssh): service/released_live.py `where` refuses it on a withheld board.
 Nor do the server's own panes and the CLI's sign-in there: fleet/push.py (message delivery) and core/cloud.py (a cloud session's title) each ask `withheld()` themselves.
+Nor do the server's own transcripts (model/said.py find_transcript) or the owner's sessions manager and its sign-in door ([sessions_proxy], [sala_app]): the relay, the
+app's cookie check (web/sala_owner.py) and the sessions page (web/routes/sessions_proxy.py) ask it too.
 
 One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 255, a timeout) every other read and lookup is answered from what is held, at once, until
 `retry_seconds` are over, and then one call (the probe) goes through for all of them.

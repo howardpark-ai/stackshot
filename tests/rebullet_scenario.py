@@ -65,7 +65,7 @@ from stackshot.service import telling
 from stackshot.service import writes
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 raw = lambda i, letter="a": (T / f"store/{letter}/{i}.json").read_text()
 def upd(i, letter="a", **kw): return _update_svc._update(f"{letter}{i}", sender="home-front", **kw)
 def set_cfg(**kw):
