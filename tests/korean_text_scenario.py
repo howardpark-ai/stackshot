@@ -9,9 +9,9 @@ import _parts, _env
 
 
 def part_translate_retranslate_plain():
-    """Scenario test for tools/translate_retranslate_plain.py, the tool that drops the cached Korean strings in the plain register so that the translator makes them again: fixture caches in a temporary state folder, no live board, no model, no network.
+    """Scenario test for tools/translate_retranslate_plain.py, the tool that marks the cached Korean strings in the plain register so that the translator makes them again: fixture caches in a temporary state folder, no live board, no model, no network.
 
-Covers: a dry run (the default) lists the plain strings and writes nothing (the files' bytes are the same); --apply drops only those strings and their tries and parked marks, keeps every polite string, noun fragment and
+Covers: a dry run (the default) lists the plain strings and writes nothing (the files' bytes are the same); --apply marks only those strings (and clears their tries and parked marks), removes no Korean, keeps every polite string, noun fragment and
 other item's cache as it was, leaves a canvas cache alone, and reads back; a second apply is a no-op that says so; a cache with nothing plain is not rewritten; a file that cannot be written exits 1. The Korean is written as escapes.
 
     tests/run-suite korean_text        -> exit 0 / 1"""
@@ -104,7 +104,7 @@ other item's cache as it was, leaves a canvas cache alone, and reads back; a sec
     r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/translate_retranslate_plain.py")], env=env, capture_output=True, text=True, timeout=120)
     check("5: a missing config file says so and exits nonzero, with no traceback", r.returncode == 1 and "config cannot be read" in r.stdout and "no-such-config" in r.stdout and "Traceback" not in r.stdout + r.stderr, (r.returncode, r.stdout, r.stderr))
 
-    # ---- 6. the tool and the translator agree: what the tool drops is what restore rejects, and what the tool keeps restore takes (this goes red when restore stops calling the check)
+    # ---- 6. the tool and the translator agree: what the tool marks is what restore rejects, and what the tool keeps restore takes (this goes red when restore stops calling the check)
     SRC = "Do the test-email check on your two Google Cloud contacts and write back what you see"
     def verdict(ko):
         try:
@@ -112,7 +112,7 @@ other item's cache as it was, leaves a canvas cache alone, and reads back; a sec
         except tr.Rejected as e:
             return str(e)
         return ""
-    check("6: every string the tool drops is rejected by restore as plain register", all(verdict(x) == "plain register" for x in PLAIN), [verdict(x) for x in PLAIN])
+    check("6: every string the tool marks is rejected by restore as plain register", all(verdict(x) == "plain register" for x in PLAIN), [verdict(x) for x in PLAIN])
     check("6: every string the tool keeps is taken by restore", all(verdict(x) == "" for x in POLITE), [verdict(x) for x in POLITE])
 
     if fails:

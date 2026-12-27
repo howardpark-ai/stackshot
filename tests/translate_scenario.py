@@ -316,7 +316,7 @@ check("register: ... and so is a plain quote the source does not hold", rejected
 
 # a model that answers plain and then polite: the first answer is a failed try, the second is stored
 reset()
-one = put(1, STEP)
+one = put(1, "", next=STEP)      # not the title: a title takes no request form
 answers = [PLAIN_ANSWERS["write it back (-\uC918)"], POLITE_ANSWERS["-\uC138\uC694"]]
 fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
 t = translator(fake)
@@ -940,7 +940,7 @@ check("leak: the check reads the source, not a word list: `Wait` the source has 
 check("leak: the prompt asks for the translation only", "Answer with the translation only" in tr.SYSTEM)
 # a leak, then a clean answer: not stored, one try; then stored
 reset()
-one = put(1, LSRC)
+one = put(1, "", next=LSRC)      # not the title: a title takes no request form
 answers = [LEAKS["a note on the register after the title"], LKO]
 fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
 t = translator(fake)
@@ -1377,7 +1377,7 @@ for label, fake_, cap_ in (("a cap stop", Fake(), "0.000001"), ("a rejected answ
         run(translator(Fake(tokens=(1000000, 1000000)), cap=Decimal("100"), kind=spend.BATCH), "a2", put(2, "Alex closed the second request today."))
         cap_ = "0.01"
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-        tr.main(["--item", "a1", "--cap-usd", cap_], make_model=lambda s: fake_)
+        tr.main(["--item", "a1", "--cap-usd", cap_], make_model=lambda s, m=fake_: m)
     check(f"remake: {label} is what happened", bool(fake_.calls) == (label == "a rejected answer"), len(fake_.calls))
     check(f"remake: {label} leaves the stored Korean", bool(before) and cache_of("a1")["strings"] == before, (before, cache_of("a1")))
     later = Fake(answer=lambda u: good(u).replace(KO, KO + KO))
