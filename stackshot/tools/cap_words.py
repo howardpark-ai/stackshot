@@ -53,7 +53,6 @@ from stackshot.model.answer_code import AnswerKind
 A_ITEMS: tuple[int, ...] = ()      # the items --a-item names (the owner's own park)
 B_ITEMS: tuple[int, ...] = ()      # the items --b-item names (an agent's park to a real-world date)
 B_BASIS: dict[int, str] = {}       # a basis proposed for a B item before --basis: none; every basis comes from --basis
-_ISO = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
 
 
 def _bid(n: Any) -> str:

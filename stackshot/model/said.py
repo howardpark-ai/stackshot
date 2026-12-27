@@ -59,8 +59,6 @@ FORM = ("said=[{tag: Acked-by | Suggested-by | Reported-by, quote: his sentences
 JSON_EXAMPLE = ('said=[{"tag": "Acked-by", "quote": "<his sentences, cut verbatim>", "msg": "00000000-0000-4000-8000-000000000000"}] '
                 '(the zero uuid stands for the uuid of his message)')
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
-TRAILER_RX = re.compile(r"^(?P<tag>Acked-by|Suggested-by|Reported-by|Done-by): (?P<who>[^<\n]+?) <(?P<url>[^>\s]+)>(?P<unchecked> \(unchecked\))?$")
-_ANCHOR_RX = re.compile(r"#said-(\d+)$")
 
 
 def norm_ws(text: Any) -> str:
@@ -553,24 +551,6 @@ def trailer(tag: str, owner: str, url: str, checked: bool) -> str:
     """One kernel-style trailer line for the issue comment: "Acked-by: the owner <https://…/items/<n>#said-2>", " (unchecked)"
     after the link when the transcript could not be read. Never the quote."""
     return f"{tag}: {owner} <{url}>" + ("" if checked else " (unchecked)")
-
-
-def split_trailers(text: str) -> tuple[str, list[dict[str, Any]]]:
-    """A comment's text → (the text without its trailer block, the trailers parsed: [{tag, who, url, n, checked}]). The
-    trailers are the last lines of the text, one per line, after a blank line; a text with none is returned as it is."""
-    lines = str(text or "").rstrip().split("\n")
-    found: list[dict[str, Any]] = []
-    while lines:
-        m = TRAILER_RX.match(lines[-1].strip())
-        if not m:
-            break
-        a = _ANCHOR_RX.search(m.group("url"))
-        found.insert(0, {"tag": m.group("tag"), "who": m.group("who").strip(), "url": m.group("url"), "n": int(a.group(1)) if a else 0,
-                         "checked": not m.group("unchecked")})
-        lines.pop()
-    if not found:
-        return str(text or ""), []
-    return "\n".join(lines).rstrip("\n").rstrip(), found
 
 
 def recorded_words(entries: list[dict[str, Any]]) -> str:
