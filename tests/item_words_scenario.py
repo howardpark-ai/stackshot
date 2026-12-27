@@ -386,5 +386,15 @@ for word in ("[first]", "[changed word]"):
 with i18n.use("ko"):
     check("a second draw of the same item does not cut its text again", item_words._index(boxed) is item_words._index(boxed))
 
+# ---- the translated line keeps the boxes of the line it translates: a value he pastes stays a value where the Korean sentence has no word that says so
+VALUE_LINE = "home-here: Enter the name `stackshot box7` in the form"
+item(12, next=VALUE_LINE, steps=[{"text": VALUE_LINE, "status": "open"}])
+plain = lambda system, user, max_tokens: tr.Reply(model(system, user, max_tokens).text.replace("Enter the name ", "").replace(" in the form", ""), 100, 100, "end_turn")      # the translation carries none of the English cue words
+tr.Translator(plain, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL).item("a12", json.loads((T / "store/a/12.json").read_text()))
+valued = {**json.loads((T / "store/a/12.json").read_text()), "gid": "a12"}
+with i18n.use("ko"), item_words.drawing(valued):
+    said, word = item_words.tr("Enter the name the value below in the form"), i18n.t("home.value_below")
+check("a translated step names the value below where the original does, never a command", KO in said and word in said, said)
+
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)
