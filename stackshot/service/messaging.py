@@ -221,6 +221,11 @@ def _pub_letter() -> str:
 MSG_LOG = _cfg.state("messages.jsonl")
 
 
+def _server_box(scoped: bool) -> str:
+    """The server's machine as a reply names it: by its fleet name only for a caller who runs the instance."""
+    return "the server box" if scoped else _fleetev.fleet_names().get(_pub_letter(), "the server box")
+
+
 def _msg_label(ident: str, idx: dict[str, dict[str, Any]]) -> str:
     if ident in idx and idx[ident].get("name"): return f"{idx[ident]['name']} ({ident[:8]}…)"
     if ident.startswith("cse_"): return f"cloud session {ident}"
@@ -1800,7 +1805,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         if not rec and not re.fullmatch(r"[0-9a-f-]{36}", to):
             names = _fleetev.fleet_names()
             alive = [r for r in idx.values() if r.get("name") and _lv.present(r)]        # a retired session's row is no pane to name
-            live = sorted(f"{r.get('name')} ({names.get(str(r.get('machine')), r.get('machine'))})" for r in alive)
+            live = sorted(str(r.get("name")) if scoped else f"{r.get('name')} ({names.get(str(r.get('machine')), r.get('machine'))})" for r in alive)      # who does not run the instance is told no machine
             near = difflib.get_close_matches(to, sorted({str(r['name']) for r in alive}), n=3, cutoff=0.6)
             try:
                 proj = _project_of_name(to, _anc.session_roles(), idx)      # a retired session whose row is forgotten, or a misspelling of an agent's name: its project still takes the message
@@ -1833,7 +1838,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             # an id no machine reports and no pane here ever had is refused: a queue "until the session comes back" would never end
             # for a claude.ai chat id
             raise Refused("unknown-transcript-id", f"Refused: {to!r} is not a session stackshot can deliver to — no pane with this transcript id is in any machine's heartbeat, and none "
-                            f"ever ran on {_fleetev.fleet_names().get(_pub_letter(), 'the server box')}. If it is the id in a claude.ai/chat/… link: a Cowork or cloud session is addressed by its cse_… id, "
+                            f"ever ran on {_server_box(scoped)}. If it is the id in a claude.ai/chat/… link: a Cowork or cloud session is addressed by its cse_… id, "
                             "which it shows as the sender of its own messages and as the creator of its board items (the sessions tool lists those); until it has done either, "
                             "stackshot cannot reach it. A pane started in the last few minutes on another machine appears at that machine's next heartbeat: address it by name then.")
     if (fyi or hold_why) and not held and (front_fyi or hold_why or _front_fyi_name(to, raw, idx)):         # an fyi to a front agent starts no turn, from a session or a script: the front gate files it for his next turn, or holds it; so does a message _gate_front held
@@ -1949,7 +1954,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if outcome.startswith("delivered"):
         return f"{outcome} — arrives as a labelled [stackshot message] turn" + ("" if origin else f"; the reply, if any, comes back through the message tool to {sender!r}") + named
     if outcome.startswith("queued (paused"):
-        return f"{outcome} — {_fleetev.fleet_names().get(_pub_letter(), 'the server box')} is holding deliveries (a reboot or a fleet change is in progress); the queue is delivered, oldest first, when the hold is lifted" + named
+        return f"{outcome} — {_server_box(scoped)} is holding deliveries (a reboot or a fleet change is in progress); the queue is delivered, oldest first, when the hold is lifted" + named
     if outcome.startswith("inbox"):
         m = _fleetev.inbox_flag_minutes()
         return (f"{outcome} — it waits in the server's inbox until the session's machine fetches it: its puller asks about once a minute while the session runs (a session that is not running, or a machine that is asleep, takes longer)"
@@ -1957,5 +1962,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if outcome.startswith("queued (retired"):         # the push found the receiver retired after this check had let it pass: push.py readdressed or returned the line, and its outcome says who got it
         return f"{outcome} — nothing was left in a queue; the line above says where it went" + named
     if outcome.startswith("queued"):
-        return f"{outcome} — the session is not live right now; anchor-hub delivers the queue when it comes back{(' (' + err + ')') if err else ''}" + named
+        return f"{outcome} — the session is not live right now; anchor-hub delivers the queue when it comes back{(' (' + err + ')') if err and not scoped else ''}" + named
+    if scoped and outcome != "timed out":          # the push's own words may name a machine; the message log has them
+        print(f"message: delivery detail withheld from {auth!r}: {outcome} {err}", file=sys.stderr, flush=True)
+        outcome, err = "the line could not be handed over or queued", ""
     raise Refused("delivery-failed", f"Delivery failed: {outcome or 'no result'}{(' — ' + err) if err else ''}")

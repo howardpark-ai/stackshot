@@ -206,13 +206,14 @@ def _watch_anchor_seen(project: str, url: str, since: float) -> str:
 
 def _evw_box_spec(sp: "_ew.Spec") -> "_ew.Spec":
     """A box_online spec with the machine as the fleet names it; ToolError naming the known machines when it is none, and when it is online now (nothing to wait for: the precedent of a pr_merged wait
-    on a pull request already merged). A caller who does not run the instance (member_scope.restricted) is given no list of machines."""
+    on a pull request already merged). A caller who does not run the instance (member_scope.restricted) is refused before any machine is looked up: one answer whatever the name and the state."""
+    who = _scope.CALLER.get()
+    if _scope.restricted(who):
+        print(f"wait gates: box_online refused to {who!r}", file=sys.stderr, flush=True)
+        raise ToolError("Refused: a box_online wait reads the state of a machine, which only a caller who runs the instance is given. Wait on a date or on another event")
     boxes = _evwaits.evw_boxes()
     hit = boxes.get(sp.machine.lower())
     if hit is None:
-        if _scope.restricted(_scope.CALLER.get()):
-            print(f"wait gates: machine names withheld from {_scope.CALLER.get()!r}", file=sys.stderr, flush=True)
-            raise ToolError(f"Refused: box_online names a machine of the fleet and {sp.machine!r} is not one")
         known = sorted({f for f, _r in boxes.values()}, key=str.lower)
         raise ToolError(f"Refused: box_online names a machine of the fleet and {sp.machine!r} is not one" + (f"; the machines are {', '.join(known)}" if known else "; the server knows no machine yet"))
     fleet, rec = hit
@@ -340,7 +341,7 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
 
 def _machine_note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
     """The reply line of a write that leaves an open step naming a machine of the fleet that is offline now, while the item has no machine anchor for it and no box_online wait on it: a note naming the anchors
-    call, never a refusal. A machine is named when a step has its fleet name or a hostname as a whole word (machine_anchor.names_in); only the item's open steps are read; once per write, every machine in one line.
+    call, never a refusal; none for a caller who does not run the instance (member_scope.restricted). A machine is named when a step has its fleet name or a hostname as a whole word (machine_anchor.names_in); only the item's open steps are read; once per write, every machine in one line.
     "" for a closed item, when nothing is named and when the machines cannot be read (a stderr line)."""
     if item.get("status") != "open":
         return ""
@@ -348,6 +349,9 @@ def _machine_note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
         meta = item.get("metadata") or {}
         texts = [s["text"] for s in _steps.view(meta, keeper=keeper or str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]
         if not texts:
+            return ""
+        if _scope.restricted(_scope.CALLER.get()):
+            print(f"wait gates: machine note withheld from {_scope.CALLER.get()!r}", file=sys.stderr, flush=True)
             return ""
         project = str(meta.get("project") or "")
         have = set(_ma.counts(_ma.load(), gid, project))
