@@ -826,7 +826,6 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         return PRESENT if path.exists() else NEW
 
     lines.append(Line("board id", f"{board_id}  (file {p['id']})", PRESENT if not id_new else NEW))
-    _check_recorded_kind(s, req, p["config"])
     if p["config"].exists():
         text = p["config"].read_text(encoding="utf-8")
         if req.no_agent and not re.search(r"(?m)^agents = false\b", text):
@@ -836,6 +835,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         if existing != ("\n[brain_db]" not in text):
             raise CreateError(f"the board {name!r} exists " + ("with a brain of its own" if existing else "attached to an existing brain") + f" ({p['config']}): this command does not change a board; "
                               + ("leave --brain-url out" if existing else "pass its --brain-url again"))
+    _check_recorded_kind(s, req, p["config"])
     lines.append(Line("config", f"{p['config']}  (server port {req.port})", has(p["config"])))
     lines.append(Line("data repository", f"{p['data']}  (git, RULES.md)", PRESENT if (p["data"] / ".git").exists() and (p["data"] / "RULES.md").exists() else NEW))
     records_agents = _agents_record_wanted(p["config"], req)

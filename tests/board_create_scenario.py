@@ -1348,7 +1348,7 @@ def part_personal_rerun():
         team = ("team", "bob@example.com", "--port", "8061")
         code, out = run_cli(*team, "--yes", server=fake)
         check("rerun: the shared board is made", code == 0, (code, out))
-        refused("a shared board asked for as personal", "--kind shared", *team, "--kind", "personal")
+        refused("a shared board asked for as personal", "leave --kind personal out", *team, "--kind", "personal")
         code, out = run_cli("team", "bob@example.com", "carol@example.com", "--port", "8061", "--yes", server=fake)
         held = json.loads(MEMBERS.read_text())
         check("rerun: a shared board still takes another member", code == 0 and "team" in held.get("carol@example.com", {}).get("boards", []), (code, out))
@@ -1421,8 +1421,8 @@ def part_agents():
     check("agents: the test's board says it runs no agent", tomllib.loads(cfg.read_text())["board"]["agents"] is False)
     got = rerun("pat", 8071, "c", "personal")
     check("agents: a no-agent board rerun without --no-agent gets none", got == (False, False), got)
-    got = rerun("lab", 8061, "b", "personal")
-    check("agents: a shared board rerun as personal gets none", got == (False, False), got)
+    e = raised(made, "lab", 8061, "b", "personal")
+    check("agents: a shared board rerun as personal is refused and gets none", isinstance(e, bc.CreateError) and not record("lab").exists(), e)
 
     # a record that is there is shown as it is
     for label, text in (("an empty file", ""), ("a record with no front", '{"schema": 1, "projects": {}}')):
