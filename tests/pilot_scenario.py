@@ -854,7 +854,7 @@ check("item rows: nothing expands inline on the project page or the board: no de
       and "It lives here" not in _ns_a and '<li class="irow hrow" id="task-a-60" data-st="you">' in _ns_a)
 # the home page's folds: only Your move open, every other fold closed, each with its own key (the defaults are Your move open, every other fold closed; a stored choice wins, tests/fold_memory_scenario.py)
 _top = re.findall(r'<section id="([a-z-]+)"><details class="fold" data-fold="([a-z-]+)"( open)?><summary><h2[ >]', qh)
-check("top sections: Your move and Queued for release are open by default, Agents at work and Waiting closed, each keyed by its own id; Machines and the Anchor hub sit in the panel; For you is hidden (ui_render._SHOW_FOR_YOU)",
+check("top sections: Your move and Queued for release are open by default, Agents at work and Waiting closed, each keyed by its own id; Machines and the Anchor hub sit in the panel; there is no For you section",
       all(a == b for a, b, _o in _top) and [(a, o) for a, _b, o in _top if a not in ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")] == [("your-move", " open"), ("agents-at-work", ""), ("queued-release", " open"), ("waiting-list", "")]
       and "for-you" not in {a for a, _b, _o in _top} and len({b for _a, b, _o in _top}) == len(_top), _top)
 check("top sections: the side panel's sections render open (Machines, Runners, Anchor hub when there are receivers, Audit, and Projects), each keyed by its own id; the main column's fold state is as in the board item",
