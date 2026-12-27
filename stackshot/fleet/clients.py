@@ -70,6 +70,7 @@ from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model.item import meta_of
 
 DIR: Path = _cfg.state("clients")
 STATE: Path = DIR / "state.json"
@@ -619,7 +620,7 @@ def _open_owners() -> set[str] | None:
         for t in anchors.items():
             if str(t.get("status") or "") not in _OPEN:
                 continue
-            m = t.get("metadata") or {}
+            m = meta_of(t)
             out.update(str(o) for o in (m.get("owner"), t.get("owner"), m.get("owner_name")) if o)
         from stackshot.fleet import sessions_registry as _sr                                   # an owner stored as a permanent id keeps the fleet rows of its transcripts and names
         for o in [x for x in out if _sr.is_perm_id(x)]:

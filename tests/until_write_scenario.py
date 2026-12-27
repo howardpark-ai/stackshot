@@ -381,12 +381,17 @@ check("5.13 docs/waiting-and-doing.md's paragraph carries the hand-off exception
 # 5.14 no refusal text, state hint or comment teaches the date as a reminder that leaves the item active
 import pathlib as _pl14
 root14 = _pl14.Path(__file__).resolve().parent.parent
-from stackshot.model import model_guards as _mg14, states as _st14
-defer14 = _pl14.Path(_mg14.__file__).read_text(encoding="utf-8")
-check("5.14 the next_defers refusal says a bare date makes the item wait until then (outside a hand-off it parks), not that it is a reminder that leaves the item active",
-      "is a reminder that leaves the item active" not in defer14 and "until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item" in defer14, None)
-states14 = _pl14.Path(_st14.__file__).read_text(encoding="utf-8")
-check("5.14 the parked state's missing-field hint no longer says a wake alone is never a park", "a wake alone is a reminder, never a park" not in states14 and "a date alone makes the item wait until then, outside a hand-off" in states14, None)
+from stackshot.model import states as _st14
+item(880, needs=[BACK])
+(T / "store/g").mkdir(exist_ok=True)      # the open item the line defers on, in the store `board#N` names
+other14 = 881
+(T / f"store/g/{other14}.json").write_text(json.dumps({**rd(880), "id": str(other14)}))
+ref14 = f"board#{other14}"
+refused("5.14 the next_defers refusal says a bare date makes the item wait until then (outside a hand-off it parks), not that it is a reminder that leaves the item active",
+        lambda: bupd(880, next=f"{BACK}: send the reply after {ref14} closes"),
+        f"defers on {ref14}", "until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item")
+hint14 = "; ".join(_st14.problems({}, "parked", dt.date.fromisoformat(w(0))))
+check("5.14 the parked state's missing-field hint no longer says a wake alone is never a park", "a wake alone is a reminder, never a park" not in hint14 and "a date alone makes the item wait until then, outside a hand-off" in hint14, hint14)
 import re as _re14
 # The phrases the old model used for a date (a reminder that leaves the item active, a check-back, never a park) and the ones the wake pass, the History and the docs used for it before until.
 # "reminder wake" is also the front agent's own sense (a front agent's wake only reminds it: its own wake on an item another session moves is refused), so that one phrase is allowed on a line that names a front agent.
