@@ -766,6 +766,8 @@ def main():
             if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == "XLock" and n.args:
                 a = n.args[0]
                 name = a.value if isinstance(a, ast.Constant) else consts.get(getattr(a, "id", ""))
+                if isinstance(a, ast.Call) and getattr(a.func, "id", "") == "str" and isinstance(a.args[0], ast.BinOp) and isinstance(a.args[0].op, ast.Div) and isinstance(a.args[0].right, ast.Constant):
+                    name = a.args[0].right.value           # `str(<a board's state folder> / "<name>")`: that board's lock of the same name, at its full path
                 if path.name == "standby_copy.py":
                     continue
                 made.setdefault(name or f"unread at {path.name}:{n.lineno}", path.name)

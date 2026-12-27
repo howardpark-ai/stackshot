@@ -95,6 +95,12 @@ def p_projects():
     return got & held
 
 
+def p_page_clear():
+    """The owed lists a clear rewrites, each named by the board folder it sits in."""
+    from stackshot.projects import pages
+    return {pathlib.Path(owed).parent.parent.name for owed, _lock in pages._owed_lists()[0]} & OTHERS
+
+
 def p_decision():
     """The count over every board, each board's own run stood in for."""
     spec = importlib.util.spec_from_file_location("decision_time_report", os.path.join(STACK, "tools/decision_time_report.py"))
@@ -147,6 +153,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "translation-names-report": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "decision-time": p_decision,
+    "page-debt-clear": p_page_clear,
     "brain-mark": lambda: set(brain_marks._kinds()[0]) - {_boards.MAIN},
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }

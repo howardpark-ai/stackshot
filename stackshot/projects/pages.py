@@ -2096,7 +2096,9 @@ def _clear_list(owed, lock, key, me, ids, force, others, wait, until):
     """One board's owed list, rewritten under its lock (`until`: when the `wait` seconds of the whole clear are up) → as _clear_owed."""
     # stored under whatever spelling the item carried — bare slug or full key — so look at both (an infra/ key could not be cleared from the CLI side)
     m = 0; shared = []
-    if not os.path.isfile(owed): return m, shared, ""
+    try: os.stat(owed)          # os.path.isfile answers False for a folder that cannot be searched, which would skip that board in silence
+    except (FileNotFoundError, NotADirectoryError): return m, shared, ""
+    except OSError as e: return m, shared, f"the owed list could not be read ({type(e).__name__})"
     try:
         if not lock.acquire(timeout=-1 if until is None else max(0.0, until - time.monotonic())):
             return m, shared, f"the owed list stayed locked for {wait:g} s"
