@@ -237,7 +237,7 @@ def _front_mover_case(field: str, value: str, sender: str, project: str, current
             _r, skey = h.role_of(s, nm)
             if (skey and skey == key) or same(s, v):
                 return None
-        proj = roles[key]["project"]
+        proj = roles[key]["project"] or "the board"      # "" is the board's front agent that no project lists
         hub = h.hub_sessions(project)[0] if project else ""
         builder = _handoff.handoff_builder(project) if project else []      # the one predicate: no builder = front-only (anchors.front_only)
     except Exception as e:  # noqa: BLE001  — the gate is an extra: a failure in it lets the write through

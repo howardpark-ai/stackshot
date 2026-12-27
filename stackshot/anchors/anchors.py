@@ -1219,11 +1219,11 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
 
 
 def _board_stand_in(key: str, hub: str, reg: dict[str, dict[str, Any]]) -> list[str]:
-    """[the board's back agent] for a project that lists no agent at all: none on the pages whose hub is its hub (the roster's memberships), none on its own page, its top-level page or their hubs. [] with no
+    """[the board's back agent] for a project with a page that lists no agent at all: none on the pages whose hub is its hub (the roster's memberships), none on its own page, its top-level page or their hubs. [] for a key with no page, with no
     `back` field, or when the roster cannot be read."""
     from stackshot.core import board_fields as _bf
     back = _bf.get(_bf.BACK)
-    if not back or any((reg.get(p) or {}).get("agents") for p in front_pages(key, reg)):
+    if not back or key not in reg or any((reg.get(p) or {}).get("agents") for p in front_pages(key, reg)):
         return []
     try:
         listed = _pm.once("hubs_with_agents", lambda: frozenset(hub_of(m.project, reg) for e in _roster().entries.values() for m in e.projects), _roles_stamp)

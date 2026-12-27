@@ -131,18 +131,18 @@ def mk(project, **kw):
 LEAD_WORDS = "its lead"
 def words(front_agent): return f"the back session of {front_agent}"
 def filed(label, answer, keeper, mover, said):
-    """The answer is 200, the item keeps `keeper` as its owner, `mover` moves it, its first step opens with that name, its description says who it is with, and the mover (no front agent) was told of it once and the front agent never."""
+    """The answer is 200, the item keeps `keeper` as its owner, `mover` moves it, its first step opens with that name, its description says who it is with, and the mover (no front agent) was told of it once and the front agent never. `said` None: the mover is the project's builder (the `back` agent of a project that lists no agent), so no line says who it is with."""
     status, d = answer
     if status != 200 or not d.get("item"):
         return check(f"{label}: filed, moved by {mover}", False, answer)
     it = rd(d["item"]); text = it["description"]
     check(f"{label}: filed, moved by {mover}", who(d["item"], "mover") == mover and who(d["item"], "owner") == keeper and same(str(it["metadata"].get("next") or "").split(": ")[0], mover), (d, it["metadata"]))
-    check(f"{label}: the item says it is with {mover}, {said}", f"so this is with {mover}, {said}" in text, text)
+    check(f"{label}: the item says it is with {mover}, {said}", f"so this is with {mover}, {said}" in text if said else "so this is with" not in text, text)
     return None
 for label, agent in (("another board's front agent", FAR), ("a front agent a page lists", CHIEF)):
     front(agent)
     for kind, post in (("job-failed", job_failed), ("job-gap", gap)):
-        for project, mover, said in (("projects/lodge", LODGE, LEAD_WORDS), ("projects/annex", LODGE, LEAD_WORDS), ("projects/void", BACK, words(agent))):
+        for project, mover, said in (("projects/lodge", LODGE, LEAD_WORDS), ("projects/annex", LODGE, LEAD_WORDS), ("projects/void", BACK, None)):      # void lists no agent: the back agent is its builder
             fresh(); got = post(project)
             filed(f"{label}, {kind} on {project}", got, agent, mover, said)
             check(f"{label}, {kind} on {project}: the mover is told once, the front agent nothing", len(to(mover)) == 1 and not to(agent), pushes())

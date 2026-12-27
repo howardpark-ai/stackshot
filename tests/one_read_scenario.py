@@ -188,8 +188,8 @@ _b, built = counted(_pr, "by_page", draw)
 check("a later draw of an unchanged record builds them no more", not built, len(built))
 project_record("beta")
 check("a record written again is read and indexed again", (_pr.resolve("projects/beta0") or {}).get("via") == "page", _pr.resolve("projects/beta0"))
-_b, asked_front = counted(_bfields, "get", lambda: _pr.apply({f"projects/beta{i}": {"title": "x"} for i in range(5)}, _pr.entries()))
-check("laying the record over the pages reads the board's front agent once", len(asked_front) == 1, len(asked_front))
+_b, asked_front = counted(_bfields, "pair", lambda: _pr.apply({f"projects/beta{i}": {"title": "x"} for i in range(5)}, _pr.entries()))
+check("laying the record over the pages reads the board's front and back agents once", len(asked_front) == 1, len(asked_front))
 _board = ui_render.Board(str(T / "store"))
 
 

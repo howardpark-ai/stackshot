@@ -20,6 +20,7 @@ def page(key, extra=""):
     (T / f"brain/{key}.md").write_text(f"---\ntype: project\ntitle: {key[9:].title()}\n{extra}status: active\n---\n\n# x\n", encoding="utf-8")
 page("projects/fore", f"agents:\n  {FM}: talks to the owner about fore\n  background:\n    {FB}: builds fore\n")
 page("projects/bare", f"keeper: {BCK}\n")
+page("projects/solo", "agents:\n  home-solo-main: talks to the owner about solo\n")      # front-only: a front agent and no builder
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -29,7 +30,8 @@ def check(name, cond, got=None):
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
 from stackshot.projects import pages, project_verbs as pv
 from stackshot.anchors import anchors
-from stackshot.service import admission, messaging
+from stackshot.service import admission, gates, messaging
+from stackshot.model import holders
 from stackshot.waits import builderless
 from stackshot.web.ui import render
 _stored_roles.follow(pages, T / "store", T / "brain")
@@ -69,8 +71,29 @@ check("2: a message to the back agent is delivered as sent", messaging._gate_fro
 tab = render.Board(f"{tmp}/store").projects_table()
 check("2: the Projects page shows each of the pair once, under Board agents", "Board agents" in tab and tab.count(FRT) >= 1 and tab.index("Board agents") < tab.index(FRT) < tab.index("projects/bare"), tab[:900])
 
+check("2: a key with no page gets no stand-in", (anchors.builder_of("projects/nope"), anchors.background_agent("projects/nope"), anchors.background_lead("projects/nope")) == ([], "", "") and not anchors.stood_in("projects/nope"),
+      (anchors.builder_of("projects/nope"), anchors.background_agent("projects/nope"), anchors.background_lead("projects/nope")))
+check("2: the board's two agents are listed senders: each may name a front agent of a front-only project", all(holders._front_handover_ok(n, "home-solo-main", "projects/solo") for n in (FRT, BCK)))
+
+# ---- 2b. `front` set and `back` unset: the front named as mover or then is a front agent like a listed one, and every text names "the board"
+pv.board_set("back", "", by="cli")
+roles, reg = state()
+for field in ("mover", "then"):
+    got, note, _fx = gates.fix_front_mover(field, FRT, BCK, "projects/fore", "", None)
+    check(f"2b: {field}= the board's front on a project with a builder gives the builder, and the note names the board", got == FB and f"{FRT} is a user-facing agent of the board and" in note, (got, note))
+def refused(sender):
+    try:
+        return gates.fix_front_mover("mover", FRT, sender, "projects/bare", "", None)[1]
+    except Exception as exc:  # noqa: BLE001
+        return str(exc)
+why = refused("home-nobody")
+check("2b: the refusal on a project with no builder names the board", f"{FRT}, a front agent of the board, for an item of projects/bare" in why, why)
+note = refused(FM)
+check("2b: the kept note on a project with no builder reads as before", f"{FRT} is a front agent of the project" in note, note)
+
 # ---- 3. the pair still listed on a project: drawn once all the same
 page("projects/desk", f"agents:\n  {FRT}: runs the desk\n  background:\n    {BCK}: does its work\n")
+pv.board_set("back", BCK, by="cli")
 _stored_roles.write(T / "store", {"projects/desk": {FRT: "front", BCK: "builder"}})
 roles, reg = state()
 check("3: a listed pair keeps the project its page and record give it", roles[FRT]["project"] == "projects/desk" and "board_agent" not in roles[FRT], roles.get(FRT))
