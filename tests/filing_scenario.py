@@ -306,7 +306,6 @@ check("2 a closed item has none", ww(item(22, status="completed", wrote=now - H,
 from stackshot.web import server
 from stackshot.service import audit_ticks as audit_ticks_svc
 from stackshot.service import wait_fixes as _wait_fixes_svc
-from stackshot.service import wait_gates as wait_gates_svc
 from stackshot.service import messaging as _messaging
 from fastmcp.exceptions import ToolError
 from stackshot.web.tools import get as _wt_get
@@ -412,7 +411,7 @@ check("4 the tick hands the pass the server's wait-end fix and facts (wait_end.p
 check("4 …and the server's outside park (audit/outside_park.py), the same way", len(seen_env) == 1 and seen_env[0].outside_park is _wait_fixes_svc._outside_park)
 def refuse(*a, **k): raise ToolError("Refused: nobody by that name")
 _messaging._message = refuse
-check("4 a refusal is a failed delivery (False and the refusal's words), as the message route's 400 is", messaging_svc._filing_deliver("x", "t") == (False, "Refused: nobody by that name"))
+check("4 a refusal is a failed delivery (False and the refusal's words), as the message route's 400 is", _messaging._filing_deliver("x", "t") == (False, "Refused: nobody by that name"))
 _messaging._message = real_msg
 
 if fails:
