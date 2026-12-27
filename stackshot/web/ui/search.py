@@ -41,6 +41,7 @@ from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _RELO
 from stackshot.web.ui.render_parts import row_scripts
 from stackshot.web.ui.render_state import item_href, one_read, proj_top, rid
 from stackshot.core.text import one_line
+from stackshot.model.item import is_completed
 
 PAGE = 25                  # rows shown first, and added by each "Show more"
 CAP = 200                  # rows a search shows at most (the rest is said, not drawn)
@@ -276,7 +277,7 @@ def hits_of(board: Any, ws: list[str], run: bool = True, held: str | None = None
             continue                                                # an item gone since it was indexed
         if kind == "project" and x["key"] not in board.proj:
             continue
-        hits.append({**x, "r": r, "t": _hit_ts(board, kind, x, r), "closed": (r.get("status") == "completed") if kind in ("item", "history") else None})
+        hits.append({**x, "r": r, "t": _hit_ts(board, kind, x, r), "closed": is_completed(r) if kind in ("item", "history") else None})
     return hits, rebuilding
 
 

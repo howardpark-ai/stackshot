@@ -77,10 +77,10 @@ def latest_all(force: bool = False) -> dict[str, str]:
     except Exception:
         prev = {}
     fresh = LATEST.exists() and time.time() - LATEST.stat().st_mtime < CACHE_MIN * 60
-    if (fresh and not force) or not _cfg.get("machines_panel", "latest_lookups", default=True):
+    if (fresh and not force) or not _cfg.MACHINES_PANEL_LATEST_LOOKUPS.value():
         return prev                              # latest_lookups = false: an instance that asks no outside service (a staging copy)
     out = dict(prev)
-    for pk in _cfg.get("machines_panel", "packages") or []:
+    for pk in _cfg.MACHINES_PANEL_PACKAGES.value():
         if pk.get("latest"):
             v = _latest(pk["latest"])
             if v:
@@ -135,7 +135,7 @@ def machines_state(fact: str = "claude") -> tuple[dict[str, str], dict[str, str]
 def write(force: bool = False) -> dict:
     latest = latest_all(force)
     rows = []
-    for pk in _cfg.get("machines_panel", "packages") or []:
+    for pk in _cfg.MACHINES_PANEL_PACKAGES.value():
         name = pk["name"]; inst_spec = str(pk.get("installed") or "")
         extra: dict = {}
         if inst_spec == "fleet":
