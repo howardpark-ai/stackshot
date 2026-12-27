@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof] and [check].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot] and [machines_panel].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -17,6 +17,9 @@ from stackshot.core import xlock  # noqa: E402
 from stackshot.service import answer_timeline as AT, ladder as LD, telling as TL  # noqa: E402
 from stackshot.service import background_want as BW, green_tick as GT  # noqa: E402
 from stackshot.waits import waiting as WT  # noqa: E402
+from stackshot.audit import stale_waits as SA  # noqa: E402
+from stackshot.core import registry_snapshot as RS  # noqa: E402
+from stackshot.service import anchor_offers as AO, pane_recovery as PR, stale_wait_close as SW  # noqa: E402
 from stackshot.service import autospawn as AU, canvas as CV, canvas_write as CW, checks as CK, terminal_prompt as TP  # noqa: E402
 
 fails = []; n = [0]
@@ -97,6 +100,18 @@ for key, accessor in (("import", CV.import_on), ("write", CW.write_on)):
 reads("for_you", "slack_command", C.FOR_YOU_SLACK_COMMAND.value, [(UNSET, ""), ("", ""), (" post.sh ", "post.sh"), (0, "")])
 reads("step_proof", "live", C.STEP_PROOF_LIVE.value, [(UNSET, None), (True, True), (False, False), (0, False), ("false", True), ("", False)])
 reads("check", "github_minutes", CK.check_gh_every, [(UNSET, 300.0), ("", 300.0), (0, 0.0), (2, 120.0), ("3", 180.0), (True, 60.0), (-1, 0.0), ("x", 300.0), ([1], 300.0)])
+reads("stale_waits", "mode", SW.mode, [(UNSET, "report"), ("", "report"), (" CLOSE ", "close"), ("off", "off"), ("clsoe", "report"), (False, "report")])
+reads("stale_waits", "keeper", SW.keeper, [(UNSET, ""), (" my-keeper ", "my-keeper"), (0, "")])
+reads("stale_waits", "never_close", C.STALE_WAITS_NEVER_CLOSE.value, [(UNSET, []), (["a"], ["a"]), ("a", []), ({"a": 1}, [])])
+reads("stale_waits", "max_calls", SA.max_calls, [(UNSET, 10), (0, 0), (3, 3), (-1, 10), ("3", 10), (True, 10), (2.0, 10)])
+reads("stale_waits", "model", SA.model_name, [(UNSET, None), (" ", None), (" m ", "m")])
+reads("anchors", "offers", AO.enabled, [(UNSET, True), (False, False), (True, True), ("false", True), (0, True)])
+reads("caller_keys", "item_project", C.CALLER_KEYS_ITEM_PROJECT.value, [(UNSET, ""), (" ops/x ", "ops/x"), (0, "")])
+reads("glossary", "terms", C.GLOSSARY_TERMS.value, [(UNSET, ""), ("", ""), (" a ", " a "), (0, "")])
+reads("idle", "park_days", PR._idle_park_days, [(UNSET, 3), ("", 3), (7, 7), ("5", 5), (2.9, 2), (0, 1), (-4, 1), ("x", 3), ([1], 3)])
+reads("registry_snapshot", "max_age_seconds", RS.max_age, [(UNSET, 259200.0), (0, 0.0), (60, 60.0), (-1, 259200.0), ("60", 259200.0), (True, 259200.0), (float("nan"), 259200.0)])
+reads("machines_panel", "latest_lookups", C.MACHINES_PANEL_LATEST_LOOKUPS.value, [(UNSET, True), (True, True), (False, False), (0, 0), ("", "")])
+reads("machines_panel", "packages", C.MACHINES_PANEL_PACKAGES.value, [(UNSET, []), ([], []), ([{"name": "x"}], [{"name": "x"}])])
 def presence_notes(value):
     return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
 check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
@@ -114,7 +129,9 @@ def unused(cfg):
 example = tomllib.loads(pathlib.Path(os.path.dirname(SCR), "stackshot.example.toml").read_text(encoding="utf-8"))
 check("notes: the example config holds no unknown key", unused(example) == [], unused(example))
 COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios patch [runners] repos by its `repos = []` line, which must stay the only one
-             *(("job_alert", k) for k in ("projects", "intervals", "fallback_project", "grace_minutes")), ("step_proof", "live")}   # optional there, so a copied example sets none of them
+             *(("job_alert", k) for k in ("projects", "intervals", "fallback_project", "grace_minutes")), ("step_proof", "live"),   # optional there, so a copied example sets none of them
+             *(("stale_waits", k) for k in ("mode", "keeper", "never_close", "max_calls", "model")), ("registry_snapshot", "max_age_seconds"),   # not set there
+             ("machines_panel", "packages")}   # an array of tables there, not the default
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
         check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))
@@ -132,6 +149,10 @@ check("notes: the retired [waiting] keys stay unsaid", unused({"waiting": {"defa
 slice5 = ("autospawn", "job_alert", "said", "terminal", "canvas", "for_you", "step_proof", "check")
 got = unused({t: {"no_such_key": 1} for t in slice5})
 check("notes: a misspelt key of the pass, job alert, trailer and canvas tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice5), got)
+slice6 = ["stale_waits", "anchors", "caller_keys", "glossary", "idle", "registry_snapshot", "machines_panel"]
+got = unused({table: {"no_such_key": 1} for table in slice6})
+check("notes: a misspelt key of the stale waits, offers, caller key, glossary, park, last-good copy and machines panel tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice6), got)
+check("notes: the retired [idle] hours and stuck_to and [machines_panel] ssh_hosts get no second line", unused({"idle": {"hours": 2, "stuck_to": "x"}, "machines_panel": {"ssh_hosts": {}}}) == [], unused({"idle": {"hours": 2, "stuck_to": "x"}, "machines_panel": {"ssh_hosts": {}}}))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))
