@@ -853,7 +853,8 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     # the review stub is started detached and nothing waits for it, so it may write its first lines after release.sh has returned: wait (never longer than 20 s) for it to get that far, when the release log says it was started
     plog = d / "releases" / f"pr-{pr}.log"
     plogt = plog.read_text() if plog.exists() else ""
-    if re.search(r"codex review of PR #\d+(: systemd-run did not answer .* may have started| started )", plogt):
+    said = e.get("SALA_CODEX_REVIEW", "")
+    if said == said.strip() and re.search(r"codex review of PR #\d+(: systemd-run did not answer .* may have started| started )", plogt):   # a value with spaces around it never reaches the stub (the unit stand-in splits it): nothing to wait for
         stage = {"hang": "codex.hung", "fail": "codex.done"}.get(e.get("RT_CODEX"), "codex.sid")   # the last file the stub writes before it exits or waits (fail: after its text, which a reader of codex_out needs whole)
         starts = 2 if "the review was also started detached" in plogt else 1   # a systemd-run call that timed out is followed by the detached start: two stubs, each logging its start
         for _ in range(400):
