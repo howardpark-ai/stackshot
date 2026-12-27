@@ -306,7 +306,7 @@ from stackshot.anchors import anchors as _anc
 _real_sr = _anc.session_roles
 _anc.session_roles = lambda *a, **k: {n: ({**r, "retired": True} if n == "work-theta-docs" else r) for n, r in _real_sr(*a, **k).items()}
 try:
-    _main_t = pdebt_svc._hooks().main_agent("projects/theta")
+    _main_t = pdebt_svc._agents._main_agent("projects/theta")
     reset(); rcfg(page_debt=True, page_debt_shadow=False)
     owe("projects/theta", A, "a1", "changed (description)", moves="work-theta-docs"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
     io = FakeIO(**{"projects/theta": alpha_page()}); fake("good", CANNOT); n0 = len(pushes())
