@@ -52,7 +52,7 @@ OVERDUE_S = 86400.0                  # a wait's date counts as passed only this 
 class Facts(NamedTuple):
     """What the detector reads of the world, handed in by the caller (the server hands in the real ones; a scenario its own). `machines`: lower-case host or fleet name → fleet name; `online`: the fleet names (lower case) whose
     puller checked in lately; `own_repo` and `released`: this repository and the lower-case names of [released.repos]; `item_prs(gid)`: the "owner/repo#n" pull requests the item is anchored to; `item_anchors(gid)`: the URLs
-    of the anchors scoped to the item; `anchor_url(url)`: whether the anchors tool takes the link; `old_off`: the old wake pass stands down for the items no watcher watches; `paused`: every wake is held ([model] pause)."""
+    of the anchors scoped to the item; `machines_closed(mover)`: whether the mover is told nothing of the fleet; `anchor_url(url)`: whether the anchors tool takes the link; `old_off`: the old wake pass stands down for the items no watcher watches; `paused`: every wake is held ([model] pause)."""
     machines: dict = {}
     online: frozenset = frozenset()
     own_repo: str = ""
@@ -62,6 +62,7 @@ class Facts(NamedTuple):
     anchor_url: Callable[[str], bool] = lambda url: False
     old_off: bool = False
     paused: bool = False
+    machines_closed: Callable[[str], bool] = lambda mover: False      # whether the fleet is not this mover's to hear of: a line that waits for a machine then names none and says nothing of its state
 
 
 class Gap(NamedTuple):
@@ -397,6 +398,8 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
             return _g(PR, pos, text, key, ev + "; other work is open on the item: give the step its proof, step_proof=[{\"step\": " + str(pos) + ", \"proof\": \"" + phrase + "\"}]", {})
     # --- a machine
     if _BOX_UP.search(body) and _WAITW.search(body):
+        if ctx.machines_closed:
+            return _g(BOX, pos, text, "machine", f"{where} waits for a machine to come online and the item stores no event wait; only an instance admin sets that wait: ask one, or give the item a date", {})
         boxes = _boxes_in(body, facts)
         known = sorted({f for f in facts.machines.values()}, key=str.lower)
         ev0 = f"{where} ({_clip(body, 70)!r}) waits for a machine to come online and the item stores no event wait, so nothing tells it when that happens"
@@ -477,6 +480,7 @@ class Ctx(NamedTuple):
     proofs: dict
     anchored: Callable[[], frozenset]      # the "owner/repo#n" pull requests the item is anchored to, read on first use (most lines never ask)
     other_after: Callable[[int], bool]
+    machines_closed: bool = False          # Facts.machines_closed of this item's mover
 
 
 def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap | None:
@@ -619,7 +623,7 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
             memo.append(frozenset(str(k).lower() for k in (facts.item_prs(gid) or ())))
         return memo[0]
 
-    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same))
+    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same), facts.machines_closed(mover))
     done = handled_hashes(meta)
     own_pos = {pos for pos, _t in mine}
     for pos, text in mine:

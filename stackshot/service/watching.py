@@ -11,6 +11,7 @@ this module imports the domain, core and the services beside it, never web/ and 
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sys
 import time
 from typing import Any, Callable
@@ -20,6 +21,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.store import _item_files
+from stackshot.fleet import clients as _clients
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
@@ -30,6 +32,7 @@ from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _after_of, _waits_decision
 from stackshot.router import routing as _routing
+from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.store import _legacy_hold, _load, _load_open
@@ -277,6 +280,16 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         return True
 
 
+def _no_machines(what: str) -> str:
+    """`what` with every machine name the fleet knows (hostname or fleet name) replaced by "a machine": whole words, the longest name first."""
+    records = _clients.load().get("machines") or {}
+    names = {str(n).lower() for host, rec in records.items() for n in (host, (rec or {}).get("fleet")) if n}
+    names |= {str(n).lower() for key, (fleet, _letter) in _clients.names_table().items() for n in (key, fleet) if n}
+    for name in sorted(names, key=len, reverse=True):
+        what = re.sub(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", "a machine", what, flags=re.I)
+    return what
+
+
 def watch_text(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> tuple[str, str, list[str]] | None:
     """The message to one session about the items whose wait ended and are now its move: (the text, the mark a front agent takes or "", the item ids), None for no rows. The mark goes only on a front
     agent's message about an item that waits on his decision: that is the one wake with something for the person to do. An item whose open step is the front agent's own is its move, not his: told
@@ -285,6 +298,8 @@ def watch_text(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> tuple[s
     progress notice (watch_tell)."""
     if not rows:
         return None
+    if _scope.members_session(sid):      # the arrival's words can name a machine
+        rows = [(g, it, _no_machines(what)) for g, it, what in rows]
     msg_rows = [(_gh.shown(g), what, f"{_anc.notice_title(it)} ({(it.get('metadata') or {}).get('project') or 'no project'})", _telling.notice_link(g)) for g, it, what in rows]
     marked = next((it for _g, it, _w in rows if _telling.front_keeper(sid, str((m := it.get("metadata") or {}).get("project") or ""))[0] and _waits_decision(m)), None)      # per row, as each row's project reads the recipient (a keeper of one project is a front agent of another): the mark is for what he has to decide; a wake that is the agent's own move is not marked
     return _watch.message(msg_rows), (_members.for_mark(_members.person_of(_mgates.asked_member(marked.get("metadata") or {}))) if marked is not None else ""), [g for g, *_ in rows]

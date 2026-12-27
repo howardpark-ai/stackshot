@@ -594,6 +594,17 @@ def _member_sessions(p: _members.Person | None) -> list[str]:
     return mine
 
 
+def members_session(ref: str) -> bool:
+    """Whether `ref` (a session's name or id) is a session of a member who is no admin of the instance: what a server pass, which has no caller to judge, asks about the session it is about to tell."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return False
+    refs = [ref]
+    if not _sr.resolve(ref):      # an id the session registry does not hold: the name the heartbeat gives it too
+        refs.append(str((dict.get(_sr._sessions_index(), ref) or {}).get("name") or ""))
+    return any(_same(r, n) for p in _members.members() if not _runs_instance(p) for n in _member_sessions(p) for r in refs if r)
+
+
 def may_rule(who: str, recipient: str) -> bool:
     """Whether `who` may rule a notice delivered to `recipient` (one session's name, or several with commas): a caller who is not held may rule any; a held one a notice whose every
     recipient is a session of their own (`_sessions_of`). A ruling can release the items that wait on the notice's anchor, so no other member's notice is theirs to rule."""

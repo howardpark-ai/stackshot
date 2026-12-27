@@ -365,6 +365,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
             for fleet in dict.fromkeys(r[0] for r in rows):
                 at = dt.datetime.fromtimestamp(news[fleet.lower()][1], _hooks().zone()).strftime("%H:%M %Z") if news[fleet.lower()][1] else ""
                 front = _telling.front_sender(sid)
+                closed = _scope.members_session(sid)      # a member's session is told of no machine by name
                 for live in (True, False):       # for a front agent: an item that is its mover's to do now is asked to go on; one that is waiting has no step to take yet and is news, one message per item, for the gate a progress notice. A background agent's message is unchanged
                     mine = [r for r in rows if r[0] == fleet and (r[4] is live or not front)]
                     if not mine or (not live and not front):
@@ -372,10 +373,12 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                     gids = ",".join(r[1] for r in mine)
                     if live:
                         shown = [(_gh.shown(g), subj + (f" (step: {step})" if step else ""), _telling.notice_link(g)) for _f, g, subj, step, _l in mine]
-                        _telling.tell_woken(gids, sid, _ma.notice(fleet, at, shown), tag="watch")
+                        _telling.tell_woken(gids, sid, _ma.nameless_notice(shown) if closed else _ma.notice(fleet, at, shown), tag="watch")
                     else:
                         for _f, g, subj, _step, _l in mine:
-                            _telling.tell_kind("progress", g, sid, _ma.news_notice(fleet, at, _gh.shown(g), subj, _telling.notice_link(g), _held.LINE_MAX - 15), tag="watch")
+                            news_text = (_ma.nameless_news(_gh.shown(g), subj, _telling.notice_link(g), _held.LINE_MAX - 15) if closed
+                                         else _ma.news_notice(fleet, at, _gh.shown(g), subj, _telling.notice_link(g), _held.LINE_MAX - 15))
+                            _telling.tell_kind("progress", g, sid, news_text, tag="watch")
                     told += [r[1] for r in mine]
                     print(f"machine anchor: {fleet} checked in: {', '.join(r[1] for r in mine)} told to {sid}" + ("" if live else " (waiting: news)"), file=sys.stderr, flush=True)
         return told

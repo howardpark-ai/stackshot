@@ -43,6 +43,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import proofs as _proofs
+from stackshot.service import member_scope as _scope
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
 from stackshot.service import wait_gates as _wait_gates
@@ -309,7 +310,7 @@ def _wait_end_facts() -> "_we.Facts":
 
     return _we.Facts(machines={k: f for k, (f, _r) in boxes.items()}, online=frozenset(f.lower() for f, r in boxes.values() if r and _lv.puller_online(r)),
                      own_repo=_cfg.canon_repo(_rlive._own_repo()), released=frozenset(a.lower() for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)),
-                     item_prs=prs, item_anchors=scoped, anchor_url=_anc.takes_link, old_off=_item_read._old_wait_off(), paused=_watch.paused())
+                     item_prs=prs, item_anchors=scoped, machines_closed=_scope.members_session, anchor_url=_anc.takes_link, old_off=_item_read._old_wait_off(), paused=_watch.paused())
 
 
 def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, memo: "list[Any] | None" = None) -> str:
