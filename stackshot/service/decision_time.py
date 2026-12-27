@@ -251,7 +251,7 @@ def pace(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merged:
     and `items`, the items completed with outcome done on `boards` (None when no board could be read). Beside them the names counted and not counted."""
     read = [c for c in merged.values() if c is not None]
     return {"dates": [d.isoformat() for d in _dates(now)],
-            "merged": [sum(day) for day in zip(*read)] if read else None,
+            "merged": [sum(day) for day in zip(*read, strict=True)] if read else None,
             "repos": [r for r, c in merged.items() if c is not None], "no_repos": [r for r, c in merged.items() if c is None],
             "items": day_counts([x["completed"] for b in boards for x in b["items"]], now) if boards else None,
             "boards": [b["board"] for b in boards], "unread": [u["board"] for u in unreadable], "left_out": sum(b["left_out"] for b in boards)}

@@ -323,7 +323,7 @@ def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) 
     counts = [known.get(d, "—") for d in dates]
     top = max([1, *(n for n in counts if n != "—")])
     points = []
-    for i, (date, n) in enumerate(zip(dates, counts)):
+    for i, (date, n) in enumerate(zip(dates, counts, strict=True)):
         last = i == len(dates) - 1
         tip = _i18n.t("runners.pace.day_today" if last else "runners.pace.day", date=_day(date), n=n)
         points.append((None if n == "—" else n / top, tip, "few" if last else ""))
