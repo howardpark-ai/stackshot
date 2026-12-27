@@ -66,6 +66,18 @@ The contributor side is in CONTRIBUTING.md, "The fast lane". A change of small c
   that cover those files (the catalog's key suites, the stylesheet's brace balance and colour suites, the docs suites), and `suites`, still the required check and still always reported, judges the lane in its step "the fast lane was kept" (fast-check must have passed and no shard may have run; with
   fast not exactly `true`, fast-check must have been skipped and every other step is judged as before). On a fast entry the step "run every suite, measured" says so and passes, so the `proof` job of main's push finds the entry's run and main runs no suite again.
 
+## The lint check
+
+The `suites` job's step "no new lint finding" runs `tools/lint_ratchet.py`: a file may not have more findings of a ruff rule than it has on a base commit. The rules and the scripts with no `.py` suffix that are linted are `[tool.ruff]` in pyproject.toml. The base depends on the run:
+
+| run | base |
+|---|---|
+| pull request | `HEAD^1`, the base tip of the merge commit |
+| merge-queue entry | `github.event.merge_group.base_sha` |
+| push to main | `github.event.before`, main's tip before the push, so every commit of the push counts |
+| push to `queue/**`, manual run on a branch | the merge base with origin's main |
+| manual run on main | main itself: the run can find nothing new |
+
 ## Dependencies and the one test environment
 
 Dependencies are pinned: the package has one pyproject.toml and one uv.lock, and the suites run with --locked against it (the `tests` dependency group); the first step fails when uv.lock is stale.

@@ -43,6 +43,7 @@ p.cmd_registry(quiet=True)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import bullet_text as BT; from stackshot.model import ids as _model_ids; from stackshot.service import create as create_svc
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import update as _update_svc
+from stackshot.service import update_notes as _update_notes_svc
 from stackshot.core import config as _cfg
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
@@ -516,12 +517,12 @@ check("a stored subject of many lines is quoted in the title line as one line", 
       and 'word word" reads as a statement, ' in said_[0] and said_[0].endswith("`Problem:` bullet)"), said_)
 # each note stands on its own: one that fails leaves the other, and a line that is never made is not counted
 titled(97, "[home] Make it run")
-real_moved, _update_svc._goal_moved_note = _update_svc._goal_moved_note, lambda *a: broken_note("")
+real_moved, _update_notes_svc._goal_moved_note = _update_notes_svc._goal_moved_note, lambda *a: broken_note("")
 try:
     with contextlib.redirect_stderr(io.StringIO()):
         out, rows = call_tool("a97", description=MOVED, subject=asked)
 finally:
-    _update_svc._goal_moved_note = real_moved
+    _update_notes_svc._goal_moved_note = real_moved
 check("a Goal note that fails: the title line is still there", title_line(asked, "a statement") in str(out) and noted(rows) == [["subject-form"]], (str(out)[-500:], rows))
 titled(98, "[home] Make it run")
 real_clip, FG._clip_line = FG._clip_line, lambda *a: broken_note("")

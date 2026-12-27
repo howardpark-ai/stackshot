@@ -168,8 +168,8 @@ def part_idle():
         h = new_hub([a_id], {a_id: dict(CLOSED)}, {a_id: dict(CI)}, position=False)
         mode["304"] = False; calls.clear(); one_pass()
         rest = [c for c in calls if "/issues?" not in c]
-        check("merged look: no position is saved for the repository, so the one pass of the fallback reads it: its pull request and check runs, then the issue (after one read of the newest change GitHub shows)",
-              len(calls) == 4 and "/issues?" in calls[0] and rest[:2] == [f"{RP}/pulls/{n}", f"{RP}/commits/{'a' * 40}/check-runs?per_page=100"] and rest[-1] == f"{RP}/issues/{n}", calls)
+        check("merged look: no position is saved for the repository, so the one pass of the fallback reads it: the issue, then its pull request and check runs (after one read of the newest change GitHub shows)",
+              len(calls) == 4 and "/issues?" in calls[0] and rest[:3] == [f"{RP}/issues/{n}", f"{RP}/pulls/{n}", f"{RP}/commits/{'a' * 40}/check-runs?per_page=100"], calls)
         calls.clear(); one_pass()
         check("…the pass after it asks for the list alone and reads nothing of it", len(calls) == 1 and "direction=asc" in calls[0] and "since=2026-10-27T23:59:00Z" in calls[0], calls)
         mode["list"] = listed("2026-10-29T00:00:00Z"); mode["304"] = True; calls.clear(); one_pass()
@@ -394,7 +394,7 @@ def part_restart():
     passes(2, phase="warm"); warm = F.counted("warm")
     check("warm passes: two counted reads, both of the repository's list (the first warm pass makes its position, the fallback: the newest change GitHub shows; the second asks for the list for the first time); every other read is a 304",
           [c[0].split("?")[0] for c in warm] == ["/repos/o/r/issues"] * 2 and "direction=desc&per_page=1" in warm[0][0] and "direction=asc" in warm[1][0], [c[0] for c in warm])
-    check("…the open pull request is read (as 304) every pass", len(F.calls("warm", is_issue(OPEN_PR))) == 3 * 2 and all(c[1] == 304 for c in F.calls("warm", is_issue(OPEN_PR))), F.calls("warm", is_issue(OPEN_PR)))
+    check("…the open pull request's issue and check runs are read (as 304) every pass, and the pull request itself not at all while the issue is unchanged", len(F.calls("warm", is_issue(OPEN_PR))) == 2 * 2 and all(c[1] == 304 for c in F.calls("warm", is_issue(OPEN_PR))) and not [c for c in F.calls("warm", is_issue(OPEN_PR)) if "/pulls/" in c[0]], F.calls("warm", is_issue(OPEN_PR)))
     check("the cold run's ledger agrees: the reads GitHub counted are the fake's non-304 answers", _gb.count("r") == len(F.counted()), (_gb.count("r"), len(F.counted())))
 
     # ---- 2. the saved file
@@ -758,7 +758,7 @@ def part_catchup():
     age_ledger()
     reads, paths, (v, api, word) = run_pass()
     first_new = [p for p in paths if re.search(r"/issues/\d+$|/pulls/\d+$", p)][0]
-    check("an hour later the pass reads the anchors never read first (before the ones already read), in the order bound: #12 first", first_new == "/repos/o/r/pulls/12" and paths[:2] == ["/repos/o/r/pulls/12", "/repos/o/r/issues/12"], paths[:4])
+    check("an hour later the pass reads the anchors never read first (before the ones already read), in the order bound: #12 first", first_new == "/repos/o/r/issues/12" and paths[:2] == ["/repos/o/r/issues/12", "/repos/o/r/pulls/12"], paths[:4])
     check("…it reads the 6 it had left, 12 reads, and every anchor has been read", reads == 12 and all(a in h.gh_state["looked"] for a in aids), (reads, len(h.gh_state["looked"])))
     check("…the note is gone: healthy, no text at all", v["ok"] is True and not v.get("error") and not api["error"] and word == ("healthy ✓", "ok"), (v, word))
     reads, paths, (v, api, word) = run_pass()

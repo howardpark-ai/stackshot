@@ -14,6 +14,7 @@ import sys
 from typing import Any, Callable
 
 from stackshot.core import boards as _boards
+from stackshot.core import proc as _proc
 
 TIMEOUT = 30 * 60.0      # one board's run (at most max_calls model calls of 2 minutes)
 
@@ -32,7 +33,7 @@ def _child(board: Any, dry: bool) -> tuple[list[str], dict[str, str]]:
 def _run_one(board: Any, dry: bool = False) -> tuple[int | None, str]:
     cmd, env = _child(board, dry)
     try:
-        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+        p = _proc.run(cmd, env=env, text=True, timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         return None, f"no answer in {int(TIMEOUT)} seconds"
     except OSError as e:
