@@ -122,8 +122,8 @@ check("3 the page-debt, migration and fleet-event table holds only late lookups 
 save_tab = next((n.value.args[0] for n, t in installs if t == "_save_hooks"), None)
 save_plain = [kw.arg for kw in save_tab.keywords if not is_late(kw.value) and not isinstance(kw.value, ast.Lambda)] if isinstance(save_tab, ast.Call) else ["no table"]
 check("3 the save steps' table holds only late lookups and lambdas (a function replaced on its owner is the one the steps call), never a value copied at the install", not save_plain, save_plain)
-expected = {"_ASK_NONE", "_BASIS_WORDS", "_CLOSE_REFUSAL", "_MODEL_PAGE", "OUTCOMES", "_RELAUNCH"}
-check("3 the values captured are the six the tool text and the gates share (an eighth is a decision: say here why it cannot go stale)", set(captured) == expected, sorted(set(captured) ^ expected))
+expected = {"_ASK_NONE", "_BASIS_WORDS", "OUTCOMES"}
+check("3 the values captured are the three the tables of the create and the update share (a fourth is a decision: say here why it cannot go stale)", set(captured) == expected, sorted(set(captured) ^ expected))
 
 # ---------------------------------------------------------------- 4. telling
 telling_public = {n.name for n in parse("service/telling.py").body if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")} - {"install"}

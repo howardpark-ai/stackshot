@@ -53,7 +53,7 @@ from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _ASK_NONE, _CLOSE_REFUSAL, _MODEL_PAGE
+from stackshot.web.tools.text import _ASK_NONE
 from stackshot.web.tools import rules as _rules_tool
 from stackshot.core.instance import NAME
 from stackshot.service import writes as _writes
@@ -495,10 +495,10 @@ def install_late() -> None:
     # of a refused step (audit/, imported when the hook runs), the session ids, the board's ids as shown and the time zone.
     _gates.install(_gates.Hooks(
         answers_of=lambda *a, **k: _rmod.answers_of(*a, **k),
-        ask_none=_ASK_NONE,
-        close_refusal=_CLOSE_REFUSAL,
+        ask_none=_wttext._ASK_NONE,
+        close_refusal=_wttext._CLOSE_REFUSAL,
         front_held=lambda *a, **k: _front_held(*a, **k),      # this module's own function, looked up at each call (it was the server's, looked up on it at each call)
-        model_page=_MODEL_PAGE,
+        model_page=_wttext._MODEL_PAGE,
         session_id=_late_in(_pdebts, "_session_id"),
         shown_ref=_late_in(_pdebts, "_shown_ref"),
         when_words=lambda *a, **k: _rmod.when_words(*a, **k),

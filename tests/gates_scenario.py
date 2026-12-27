@@ -504,7 +504,7 @@ def part_gates():
     saved = gates._hooks_
     gates._hooks_ = None
     try:
-        got = [outcome(lambda: gates.gate_close("a1", item(), "done", "r", "", "- t")), outcome(lambda: gates.gate_after([], "a1")), outcome(lambda: gates.gate_cap(item(), [], "wake", "x", NOW + 86400))]
+        got = [outcome(lambda: gates.gate_state_args({"step": "none"})), outcome(lambda: gates.gate_model_args({"wait_kind": "none"}, {})), outcome(lambda: gates.until_in("a1", "open", "", "", "", False, ""))]
     finally: gates._hooks_ = saved
     check("4 a gate that needs the hooks and finds none is refused with a message that names the install", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
     fields = [f.name for f in dataclasses.fields(gates.Hooks)]
