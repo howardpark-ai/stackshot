@@ -692,6 +692,21 @@ check("the same merge event twice gives one line and one notice (merged_seen is 
       and "skipped a300 (acme" not in errs.getvalue() and "merge progress: skipped a300 (alpha-org/gadgets#61 is recorded on it already)" in errs.getvalue(), (again, errs.getvalue()[-400:]))
 close(300, 301, 302, 303, 304, 305, 309)
 
+# a merge tied to an item that waits on ANOTHER pull request is told as that, never as the end of its step
+fixture(306, project="projects/alpha")
+d_ = rd(306); d_["metadata"].update(state="parked", hold=True, wait_kind="anchor", wait_anchor=f"{G_}/pull/66", wait_event="the merge"); (T / "store/a/306.json").write_text(json.dumps(d_))
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{G_}/pull/65", "items": ["a306"]}, {"url": f"{G_}/pull/66", "items": ["a306"]}]}))
+ML.append(gline(65)); drain()
+with _cl.redirect_stderr(_io.StringIO()): merge_pass(now0 + 42 * MIN)
+drain(); got_ = [p[1] for p in pushes_to("home-peer", "item 306")]
+check("the notice of another pull request's merge names the one the item waits on and does not say the step may be done",
+      len(got_) == 1 and "gadgets#65 merged" in got_[0] and "gadgets#66" in got_[0] and "may be done" not in got_[0], got_)
+ML.append(gline(66)); drain()
+with _cl.redirect_stderr(_io.StringIO()): merge_pass(now0 + 43 * MIN)
+drain(); got_ = [p[1] for p in pushes_to("home-peer", "item 306")]
+check("...and the awaited pull request's merge says the step may be done", any("gadgets#66 merged" in t and "may be done" in t for t in got_), got_)
+close(306)
+
 # a held item and one that waits on this very merge: a merge ends many waits, so their movers are told too, and the wait ends in the same pass
 for i in (310, 311, 312): fixture(i, project="projects/alpha")
 d_ = rd(310); d_["metadata"].update(hold=True, wake=iso(now0 + 5 * H), phase="waiting", waits_on="time"); (T / "store/a/310.json").write_text(json.dumps(d_))      # held and waiting for a dated wake

@@ -491,9 +491,27 @@ check("12 a wait after items that have all closed is listed as met", "every one 
 wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY); seed(8); PANE.update({"builder-a": "idle"})
 got = tick(0)
 check("12 an event wait whose event has not happened is not listed", "g8" not in listed(got), got)
-wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY, last_pr_event={"at": now0 - 5 * MIN, "kind": "pr_merged", "what": "pr merged"}); seed(8); PANE.update({"builder-a": "idle"})
-got = tick(0)
-check("12 an event wait whose pull request has merged since the park is listed as met", "already happened" in listed(got).get("g8", ""), got)
+def met(**kw):
+    """One parked item with `kw`, after a tick: is it listed as waiting on an event that has happened. Each carries the record of a merge since the park began."""
+    kw.setdefault("last_pr_event", {"at": now0 - 5 * MIN, "kind": "pr_merged", "what": "PR 5 merged"})
+    wipe(); park(8, until=DAY, **kw); seed(8); PANE.update({"builder-a": "idle"})
+    return "already happened" in listed(tick(0)).get("g8", "")
+SINCE, OLD = now0 - 5 * MIN, now0 - 900 * MIN
+PR5 = "https://github.com/o/r/pull/5"
+EV = dict(wait_kind="event", wait_event="pr_merged o/r#5")
+AN = dict(wait_kind="anchor", wait_anchor=PR5, wait_event="the merge")
+REPO = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="PR #5 merged")
+for name, wait in (("event", EV), ("anchor on the pull request", AN), ("anchor on the repository, the number in its words", REPO)):
+    check(f"12 {name}: listed as met when the awaited pull request has merged since the park", met(**wait, merged_at={"o/r#5": SINCE}))
+    check(f"12 {name}: not listed when another tied pull request merged since the park", not met(**wait, merged_at={"o/r#7": SINCE}))
+    check(f"12 {name}: not listed when the same number merged in another repository", not met(**wait, merged_at={"o/other#5": SINCE}))
+    check(f"12 {name}: not listed when the awaited pull request merged before the park", not met(**wait, merged_at={"o/r#5": OLD}))
+    check(f"12 {name}: not listed on a record that does not say which pull request merged", not met(**wait))
+check("12 a wait that names no pull request is not listed on a merge", not met(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="the next release", merged_at={"o/r#5": SINCE}))
+check("12 a wait for a release is not listed on the merge alone", not met(wait_kind="anchor", wait_anchor=PR5, wait_event="PR 5 released", merged_at={"o/r#5": SINCE}))
+both = dict(wait_kind="anchor", wait_anchor="https://github.com/o/r", wait_event="PR #5 and PR #6 merged")
+check("12 a wait on two pull requests is not listed when one of them has merged", not met(**both, merged_at={"o/r#5": SINCE}))
+check("12 a wait on two pull requests is listed when the last one has merged since the park", met(**both, merged_at={"o/r#5": OLD, "o/r#6": SINCE}))
 wipe(); park(9, wait_kind="event", wait_event="", until=DAY); seed(9); PANE.update({"builder-a": "idle"})
 got = tick(0)
 check("12 an event wait that names no event is listed", "g9" in listed(got), got)
