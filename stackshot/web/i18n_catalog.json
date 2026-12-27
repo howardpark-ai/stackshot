@@ -1091,8 +1091,6 @@
   "menu.group.sessions": "Sessions",
   "menu.overview": "Overview",
   "menu.jobs": "Scheduled jobs",
-  "menu.machines": "Machines",
-  "menu.usage": "Usage",
   "menu.shell": "Shell",
   "menu.soon": "{name} is not set up yet. It comes with your own machine."
 }

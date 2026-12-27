@@ -4,8 +4,8 @@
     "web/src/sala_web/static/v3-rail.js",
     "web/src/sala_web/static/i18n-en.js"
   ],
-  "sala_commit": "e2ecb22dad23c558c20bedebe8f5c2d33398637c",
-  "rows_sha256": "ac902be88b9ba7aa321212f6757ceca83d41776490fc05606b6a0c4729079a7c",
+  "sala_commit": "e825ab90f46ba9023b09bdd3914920f930af1056",
+  "rows_sha256": "c775e7c8eb8047ba9fa559abdb09ca86d84dd459d6931be410a6a9bf46115a1f",
   "groups": [
     {
       "id": "top",
@@ -50,7 +50,7 @@
         {
           "id": "canvas",
           "kind": "view",
-          "label": "Canvas (in preparation)",
+          "label": "Canvas",
           "icon": "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2\"/><path d=\"M7.5 9h9M7.5 12.5h9M7.5 16h5\"/>"
         }
       ]
@@ -70,18 +70,6 @@
           "kind": "screen",
           "label": "Scheduled jobs",
           "icon": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/>"
-        },
-        {
-          "id": "machines",
-          "kind": "screen",
-          "label": "Machines",
-          "icon": "<path d=\"M4 4.5h16v6H4zM4 13.5h16v6H4zM7.5 7.5h.01M7.5 16.5h.01\"/>"
-        },
-        {
-          "id": "usage",
-          "kind": "screen",
-          "label": "Usage",
-          "icon": "<path d=\"M4 20h16M7 16v-5M12 16V6M17 16v-8\"/>"
         },
         {
           "id": "shell",
