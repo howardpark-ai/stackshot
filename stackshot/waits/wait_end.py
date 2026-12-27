@@ -31,6 +31,7 @@ import hashlib
 import re
 from typing import Any, Callable, NamedTuple
 
+from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.waits import event_waits as _ew
@@ -279,6 +280,30 @@ def _pr_event(body: str) -> str:
     if rel and mer:
         return ""
     return _sp.PR_RELEASED if rel else _sp.PR_MERGED if mer else ""
+
+
+def awaited_prs(kind: str, anchor: Any, event: Any, own_repo: str = "") -> tuple[frozenset[str], str]:
+    """What pull requests a stored anchor or event wait waits for → ({"owner/repo#n"}, pr_merged | pr_released); (frozenset(), "") when it names none that can be told apart. An event wait: the one its
+    phrase names (a bare #n is `own_repo`'s). An anchor wait: the pull request its anchor is; else every one its event words name (a bare #n is the anchor's repository's), released when they name a release."""
+    if kind == "event":
+        try:
+            spec = _ew.resolved(_ew.parse(event), own_repo, _cfg.canon_repo)
+        except _ew.EventWaitError:
+            return frozenset(), ""
+        return (frozenset({spec.key}), spec.kind) if spec.kind in _ew.PR_KINDS else (frozenset(), "")
+    if kind != "anchor":
+        return frozenset(), ""
+    words = str(event or "")
+    what = _sp.PR_RELEASED if _EV_RELEASED.search(words) else _sp.PR_MERGED
+    aid = _anc.anchor_id(_anc.split_fragment(str(anchor or ""))[0]) or ""
+    repo, _, n = aid.removeprefix("github:").partition("#") if aid.startswith("github:") else ("", "", "")
+    if n:
+        return frozenset({f"{_cfg.canon_repo(repo)}#{int(n)}"}), what
+    repo = repo.partition("@")[0]
+    refs = [(r or repo, num) for r, num, _at in pr_refs(words)]
+    if not refs or not all(r for r, _num in refs):
+        return frozenset(), ""
+    return frozenset(f"{_cfg.canon_repo(r)}#{num}" for r, num in refs), what
 
 
 def _resolve_pr(repo: str, n: int, anchored: Any, facts: Facts) -> tuple[str, str]:
