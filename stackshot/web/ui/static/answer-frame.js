@@ -6,7 +6,7 @@ function J(n,d){try{return JSON.parse(A(n))||d}catch(e){return d}}
 var item=A('item'),since=A('drawn'),origins=J('origins',[]),msgs=J('msgs',{}),lines=J('lines',{}),quiet=A('quiet').split(' ');
 var state=A('state'),first=state,was=state==='open'?A('ref'):'',typing=false,busy=false,mine=false,seq=0,last='',drafts={},bc=null,bcName='',watch=0;
 function form(){return M.querySelector('form.hanswer')}
-var armed=0,down=0,eye=null,shown=null,covered=false,wide=window.innerWidth;
+var armed=0,down=0,eye=null,shown=null,covered=false,wide=window.innerWidth,gone=false;
 function choices(){var f=form();return f?[].slice.call(f.querySelectorAll('button[name=choice]')):[]}
 function hold(){var off=busy||performance.now()<armed;choices().forEach(function(b){b.disabled=off})}
 function arm(){armed=performance.now()+500;hold();setTimeout(hold,510)}
@@ -93,5 +93,5 @@ window.addEventListener('focus',back);document.addEventListener('visibilitychang
 window.addEventListener('pagehide',function(){if(busy&&mine)tell({k:'gone',ref:A('ref')})});
 window.addEventListener('resize',function(){if(window.innerWidth!==wide){wide=window.innerWidth;arm()}grow(box(form()));post()});
 document.addEventListener('toggle',post,true);window.addEventListener('load',post);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(post);
-if(window.ResizeObserver)new ResizeObserver(function(){post()}).observe(document.body);
+if(window.ResizeObserver)new ResizeObserver(function(){if(!document.body.getBoundingClientRect().width)gone=true;else if(gone){gone=false;arm()}post()}).observe(document.body);
 arm();look();grow(box(form()));join();post();hello()})();

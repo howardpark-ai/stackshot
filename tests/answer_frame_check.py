@@ -11,8 +11,8 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - an option of an item with no draft is a button: one press records one answer under the member who pressed (not the first member), with a note in the box; a double press records one; a press on a
     rewritten question records nothing; each is 44 px tall or more. An item with a draft keeps a pick and then Confirm;
   - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
-    buttons off, so none can be pressed before the script runs;
-  - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again);
+    buttons off, so none can be pressed before the script runs; one begun on a ready button and let go after the frame changed under it sends nothing;
+  - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again), buttons uncovered, and a frame hidden and shown again;
   - a press on buttons the parent page covers or fades sends nothing and says so (a browser that tracks visibility, as Chromium does; elsewhere the listed parent is trusted);
   - of several frames on one page, a press answers only its own item;
   - with [sala_app] origins set, an admin who has a list of their own also gets the frame, its messages and one press from the app's origin; another member does not, nor does a person with no list;
@@ -482,7 +482,7 @@ def run(br):
     _uiprefs.set_frame_origins(PAT, [LISTED])
     PATS = "Decide: Pat to ship zebraword or not · Recommend: ship · Stakes: none either way · By: no date"
     PATS2 = "Decide: Pat to ship the rewritten question or not · Recommend: ship · Stakes: none either way · By: no date"
-    for i in (20, 21, 22, 25, 26, 27, 28): item(i, ask=PATS)
+    for i in (20, 21, 22, 25, 26, 27, 28, 30, 31): item(i, ask=PATS)
     item(23, ask="", opts=None, needs=[])
     item(24, ask=PATS, opts=[{"label": "A" * 40, "line": LONG, "recommended": True}, {"label": "B", "line": LONG, "recommended": False}])
     def as_pat(**kw):
@@ -521,11 +521,14 @@ def run(br):
     done(pg)
 
     pg = parent(pat, ("f", "/items/a23/answer-frame")); wait_state(pg, "closed")
-    inner(pg).evaluate("() => new MutationObserver(() => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b && !window.early) { window.early = true; b.click() } }).observe(document.getElementById('afbody'), {childList: true})")
+    inner(pg).evaluate("() => new MutationObserver(() => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b && !window.early) { window.early = true; setTimeout(() => { window.wasOff = b.disabled; b.click() }, 20) } }).observe(document.getElementById('afbody'), {childList: true})")
+    pg.wait_for_timeout(1500)      # no half second left over from the load: the buttons' own is what holds and frees them
     item(23, ask=PATS); pg.evaluate("(m) => send('f', m)", {**ASKD, "do": "refresh"}); wait_state(pg, "open"); pg.wait_for_timeout(1500)
-    check("a press just after the buttons are swapped in does nothing", inner(pg).evaluate("() => window.early === true") and answers(23) == [], answers(23))
-    inner(pg).tap(button); wait_state(pg, "answered")
-    check("...and half a second on it answers", [(x.get("choice"), x.get("by")) for x in answers(23)] == [("Ship", "Pat")], answers(23))
+    check("a press just after the buttons are swapped in does nothing", inner(pg).evaluate("() => window.early === true && window.wasOff === true") and answers(23) == [], answers(23))
+    free = inner(pg).query_selector("form.hanswer button[name=choice]:not([disabled])") is not None
+    check("...half a second on the swapped-in buttons are on", free)
+    if free: inner(pg).tap(button); wait_state(pg, "answered")
+    check("...and a press answers", [(x.get("choice"), x.get("by")) for x in answers(23)] == [("Ship", "Pat")], answers(23))
     done(pg)
 
     served = pat.request.get(BOARD + "/items/a25/answer-frame").text()
@@ -551,14 +554,18 @@ def run(br):
     check("a press begun while they are held off and let go later sends nothing", answers(25) == [] and msgs(pg)[-1]["state"] == "open", answers(25))
 
     COVER = "() => { const d = document.createElement('div'); d.id = 'cover'; d.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:%s'; document.body.appendChild(d) }"
+    REARM = ("() => { window.rearmed = false; const o = new MutationObserver(() => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b.disabled) { window.rearmed = true; o.disconnect(); b.click() } }); "
+             "o.observe(document.getElementById('afbody'), {subtree: true, attributes: true, attributeFilter: ['disabled']}) }")
     covers = (("under a see-through layer", COVER % "transparent", "() => document.getElementById('cover').remove()"),
               ("under a faint layer", COVER % "rgba(255,0,0,.02)", "() => document.getElementById('cover').remove()"),
-              ("faded out", "() => { document.getElementById('f').style.opacity = '0.01' }", "() => { document.getElementById('f').style.opacity = '' }"))
+              ("faded out", "() => { document.getElementById('f').style.opacity = '0.01' }", "() => { document.getElementById('f').style.opacity = '' }"),
+              ("scaled down", "() => { document.getElementById('f').style.transform = 'scale(0.9)' }", "() => { document.getElementById('f').style.transform = '' }"))
     for what, lay, lift in covers:
         pg.evaluate(lay); pg.wait_for_timeout(800)
         inner(pg).click(button); pg.wait_for_timeout(1500)
         check(f"buttons {what}: a press sends nothing and the frame says so", answers(25) == [] and i18n.EN["frame.covered"] in body_text(pg), (answers(25), body_text(pg)))
-        pg.evaluate(lift); pg.wait_for_timeout(1000)
+        inner(pg).evaluate(REARM); pg.evaluate(lift); pg.wait_for_timeout(1000)
+        check(f"...no longer {what}: the buttons are held off again before they take a press", inner(pg).evaluate("() => window.rearmed === true") and answers(25) == [], answers(25))
     check("...uncovered, the line goes", i18n.EN["frame.covered"] not in body_text(pg), body_text(pg))
     inner(pg).tap(button); wait_state(pg, "answered")
     check("...and the press answers", [x.get("choice") for x in answers(25)] == ["Ship"], answers(25))
@@ -570,8 +577,38 @@ def run(br):
           and inner(pg).query_selector("form.hanswer button[name=choice]:not([disabled])") is not None, (answers(26), answers(27), msgs(pg)[-1]))
     done(pg)
 
+    pg = parent(pat, ("f", "/items/a30/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    mid = mid_of(box_of("Ship"))
+    pg.mouse.move(*mid); pg.mouse.down(); pg.evaluate("() => { document.getElementById('f').style.width = '340px' }"); pg.wait_for_timeout(900)
+    under = box_of("Ship")
+    pg.mouse.up(); pg.wait_for_timeout(1500)
+    check("a press begun on a ready button, the frame resized under it, let go later: nothing is sent", under["x"] < mid[0] < under["x"] + under["width"] and under["y"] < mid[1] < under["y"] + under["height"]
+          and answers(30) == [] and msgs(pg)[-1]["state"] == "open", (mid, under, answers(30)))
+    done(pg)
+
+    for what, hidden in (("the frame", "document.getElementById('f')"), ("the page around it", "document.body")):
+        pg = parent(pat, ("f", "/items/a31/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+        mid = mid_of(box_of("Ship"))
+        pg.evaluate(f"() => {{ {hidden}.style.display = 'none' }}"); pg.wait_for_timeout(800)
+        pg.evaluate(f"() => {{ {hidden}.style.display = '' }}"); pg.wait_for_timeout(30)
+        pg.mouse.click(*mid); pg.wait_for_timeout(1500)
+        check(f"{what} hidden and shown again: a press at once sends nothing", answers(31) == [] and msgs(pg)[-1]["state"] == "open", answers(31))
+        done(pg)
+
+    item(32, ask=PATS, draft="Dear zebraword,\nthe text this answer sends.")
+    pg = parent(pat, ("f", "/items/a32/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    inner(pg).click("details summary .dlab"); pg.wait_for_timeout(500)
+    read = inner(pg).query_selector("#afbody details")
+    check("an answer that sends a draft: the draft's text is readable in the block before Confirm", read is not None and "the text this answer sends." in read.inner_text()
+          and inner(pg).query_selector("form.hanswer button[name=choice]") is None and not look(pg)["send"], (read and read.inner_text(), look(pg)))
+    card(pg, "Ship"); pg.wait_for_timeout(1500)
+    check("...the first press on an option sends nothing", answers(32) == [] and msgs(pg)[-1]["state"] == "open", answers(32))
+    press(pg); wait_state(pg, "answered")
+    check("...and Confirm records it", [(x.get("choice"), x.get("by")) for x in answers(32)] == [("Ship", "Pat")], answers(32))
+    done(pg)
+
     # every redraw starts the half second again: a press made the moment the buttons are back sends nothing
-    again = "() => { window.early = false; new MutationObserver((_, o) => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b) { o.disconnect(); window.early = true; window.wasOff = b.disabled; b.click() } }).observe(document.getElementById('afbody'), {childList: true}) }"
+    again = "() => { window.early = false; new MutationObserver((_, o) => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b) { o.disconnect(); window.early = true; setTimeout(() => { window.wasOff = b.disabled; b.click() }, 20) } }).observe(document.getElementById('afbody'), {childList: true}) }"
     pg = parent(pat, ("f", "/items/a28/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
     posts = []; pg.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/items/a28/answer") else None)
     pat.route("**/items/a28/answer", lambda route: route.abort())

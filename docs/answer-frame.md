@@ -83,10 +83,10 @@ Frames of the same item on one page share the pick, the note, a send under way a
 A button takes no press it should not:
 
 - The page is served with the buttons off; its script turns them on.
-- For half a second after they are drawn, drawn again (a refresh that swaps the block, signing in again, a send that failed, a new frame for the same item) or the frame changes width, they are off, and a press begun then sends nothing when it is let go.
+- For half a second after they are drawn, drawn again (a refresh that swaps the block, signing in again, a send that failed, a new frame for the same item), the frame changes width or is shown again after being hidden (`display: none`), they are off, and a press begun then sends nothing when it is let go.
 - A press that slides off its button sends nothing.
 - They are locked while a send is under way.
-- Where the browser tracks visibility (`IntersectionObserver` with `trackVisibility`, as Chromium does), a press on buttons that the parent page covers or fades sends nothing and the frame says so; uncovered, they are off for half a second again. This also refuses a press while something legitimate lies over part of the options, such as a floating button of the parent's.
+- Where the browser tracks visibility (`IntersectionObserver` with `trackVisibility`, as Chromium does), a press on buttons that the parent page covers or fades sends nothing and the frame says so; uncovered, they are off for half a second again. This also refuses a press while something legitimate lies over part of the options, such as a floating button of the parent's. A parent that scales the frame down or fades it gets every press refused, on purpose.
 - Each frame holds one item, so of several frames on a page a press answers only its own.
 
 The frame cannot see that the parent moved it on the page. A page that embeds it keeps a card from moving under a finger and keeps its own elements off the buttons.
