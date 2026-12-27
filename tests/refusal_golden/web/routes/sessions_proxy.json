@@ -7,6 +7,7 @@
   "web/routes/sessions_proxy.py::_gate::{{not found}}": [],
   "web/routes/sessions_proxy.py::_pass_on::{} | cross-origin request refused": [],
   "web/routes/sessions_proxy.py::_pass_on::{} | forbidden": [],
+  "web/routes/sessions_proxy.py::_pass_on::{} | not found": [],
   "web/routes/sessions_proxy.py::_pass_on::{} | request too large": [],
   "web/routes/sessions_proxy.py::_pass_on::{} | request too large (2)": [],
   "web/routes/sessions_proxy.py::_pass_on::{} | the sessions manager did not answer": [],
