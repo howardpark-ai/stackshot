@@ -46,7 +46,7 @@ a create means. This suite installs hooks that record each call and return what 
     from fastmcp.exceptions import ToolError
     from stackshot.core import store as cstore
     from stackshot.github import ghsync as gh
-    from stackshot.service import answer as answer_svc, asks, create, gates, handoff as handoff_svc, mover_steps, stamp, telling, writes
+    from stackshot.service import answer as answer_svc, create, gates, handoff as handoff_svc, stamp, telling, writes
     from stackshot.service import foryou_events as fyev
     cstore.STORE = T / "store"
     check("0 the module's request map sits in the instance's state folder", str(create.REQUESTS) == f"{tmp}/state/requests.json", create.REQUESTS)
