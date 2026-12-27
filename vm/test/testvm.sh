@@ -7,7 +7,8 @@
 # Disk is capped, and the run refuses to start (exit 77) unless the cap is in force and there is room for it:
 #   the guest's disk is 20 GiB virtual, so nothing the guest does (inner guests and their images included) grows past that;
 #   no file the run writes may pass 21 GiB (ulimit -f), and the guest's console log stops at 8 MiB;
-#   the run's folder may hold 24 GiB at most, watched every 5 seconds together with the free space, and the VM is killed past either;
+#   the run's folder may hold 24 GiB at most, watched every 5 seconds together with the free space, and the VM is killed past either
+#   (under WSL also when the mount table stops listing the drive);
 #   24 GiB for this run and for each one already running, plus a 40 GiB reserve, must be free where the folder is, where an export goes
 #   and on every drive behind them. Under WSL the Linux disk is a file on a Windows drive that can be full while df shows hundreds of
 #   GiB free inside Linux, so the C: drive is checked too, found in the mount table: the drive itself or, with no such mount, a folder of
@@ -99,15 +100,16 @@ done
 [ "$RUNNING" -lt "$MAX" ] || { echo "testvm: $RUNNING test VM run(s) up on this machine, TESTVM_MAX is $MAX" >&2; exit 75; }
 
 BACKING=${TESTVM_BACKING:-}
+DRIVE=    # under WSL, the mount table's line for the drive at BACKING
 if uname -r | grep -qi microsoft; then
     drives=$(drive_mounts) || refuse "cannot read the mount table"
     want=
     [ -z "$BACKING" ] || want=$(absolute "$BACKING")
     found=
-    while read -r from at; do
-        at=$(printf '%b' "$at")
-        if [ -n "$want" ]; then [ "$at" != "$want" ] || found=$at
-        elif [[ "$from" == [Cc]:* ]]; then found=${found:-$at}
+    while read -r from raw; do
+        at=$(printf '%b' "$raw")
+        if [ -n "$want" ]; then [ "$at" != "$want" ] || { found=$at; DRIVE="$from $raw"; }
+        elif [[ "$from" == [Cc]:* ]] && [ -z "$found" ]; then found=$at; DRIVE="$from $raw"
         fi
     done <<<"$drives"
     why="no mount of the C: drive is in the mount table"
@@ -224,6 +226,10 @@ QPID=$!
             free=$(free_kib "$place") || free=
             [ -n "$free" ] && [ "$free" -ge $((RESERVE_GIB * 1048576)) ] || over="less than $RESERVE_GIB GiB free on $place"
         done
+        # with the drive gone and its folder left, df answers for the Linux disk instead
+        if [ -n "$DRIVE" ]; then
+            drives=$(drive_mounts) && grep -qxF -- "$DRIVE" <<<"$drives" || over="the mount table no longer lists $BACKING as the Windows drive it was"
+        fi
         [ -z "$over" ] && continue
         echo "testvm: DISK LIMIT: $over; killing the VM" >&2
         if ours; then kill "$QPID"; fi
