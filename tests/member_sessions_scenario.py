@@ -115,9 +115,12 @@ pushed = []      # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
 
 
+push_says = ["delivered"]      # the outcome line the stand-in for push.py answers
+
+
 def _fake_run(cmd, *a, **kw):
     if isinstance(cmd, list) and any(str(x).endswith("push.py") for x in cmd):
-        pushed.append(list(cmd)[-2:]); return subprocess.CompletedProcess(cmd, 0, "delivered\n", "")
+        pushed.append(list(cmd)[-2:]); return subprocess.CompletedProcess(cmd, 0, push_says[0] + "\n", "")
     return _orig_run(cmd, *a, **kw)
 
 
@@ -341,6 +344,39 @@ for who in (OWNER, "agent:helper"):
     check(f"{who}: sessions keeps the machines", ok and "Machines:" in text and "testbox" in text, text)
 
 # ---------------------------------------------------------------- a member sends under their own name alone
+# a page's stored machine anchors: who is asking is the call's caller, not the label a route passes for the write's author
+from stackshot.web.tools import anchors as _anchors_tool
+for caller_, told in (("machine:plainbox", True), ("machine:sambox", False)):
+    held_as = _scope.CALLER.set(caller_)
+    try:
+        listed = _anchors_tool._anchors("projects/alpha", None, None, None, "pane-a (a script on testbox)")
+    finally:
+        _scope.CALLER.reset(held_as)
+    check(f"{caller_}: a route's labelled call {'lists' if told else 'lists no'} machine anchors", ("machine anchors" in listed and ("online now" in listed or "offline now" in listed)) == told, listed)
+
+# the message tool's replies name no machine to who does not run the instance
+HELD_SENDERS = ((MEMBER, SAM), (AGENT, "sam-helper"), ("machine:sambox", SAM))
+for outcome_line, what in (("queued (paused for a reboot) → x", "a held queue"), ("not delivered: x: it runs on machine testbox and nothing there takes its lines; nothing was queued", "a failed push")):
+    push_says[0] = outcome_line
+    for who, sender in HELD_SENDERS:
+        ok, text, _sent = direct(who, BUILDER, sender=sender)
+        check(f"{who}: {what}: the reply names no machine", "testbox" not in text, text)
+    ok, text, _sent = direct(OWNER, BUILDER, sender=NOTES)
+    check(f"admin: {what}: the reply names the machine", "testbox" in text, text)
+push_says[0] = "delivered"
+fleet_view, registry_view = (T / "fleet/a/sessions.json").read_text(), (T / "sala/a/session-registry.json").read_text()
+(T / "fleet/a/sessions.json").write_text(json.dumps({sid: {"name": n, "machine": "a", "url": "", "seen": SEEN} for n, sid in {**OWN, **FOREIGN}.items() if n != BUILDER}))
+(T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": SEEN, "sessions": {sid: row(n, sid) for n, sid in {**OWN, PRIVATE: FOREIGN[PRIVATE]}.items() if n != BUILDER}}))
+for who, sender in HELD_SENDERS:
+    for what, to in (("a board agent with no pane", BUILDER), ("its transcript id", OWN[BUILDER])):
+        ok, text, _sent = direct(who, to, sender=NOTES if who == AGENT else sender)
+        check(f"{who}: {what}: the refusal names no machine", not ok and "testbox" not in text, text)
+ok, text, _sent = direct(OWNER, BUILDER, sender=NOTES)
+check("admin: the refusal for an agent with no pane names each pane's machine", not ok and "(testbox)" in text, text)
+ok, text, _sent = direct(OWNER, OWN[BUILDER], sender=NOTES)
+check("admin: the refusal for an unreported transcript id names the server's machine", not ok and "testbox" in text, text)
+(T / "fleet/a/sessions.json").write_text(fleet_view); (T / "sala/a/session-registry.json").write_text(registry_view)      # the builder reports again
+
 for label, who, good in (("member", MEMBER, (SAM, "sam-helper")), ("member's machine", "machine:sambox", (SAM, "sam-helper")), ("member's agent key", AGENT, ("sam-helper", SAM))):
     for sender in good:
         ok, text, sent = direct(who, BUILDER, sender=sender)

@@ -273,7 +273,7 @@ or rebuilt, and lets a code bug through.
     olds = con.execute("select count(*) from stamp where kind='item' and key in (%s)" % ",".join(f"'a{i}'" for i in range(30, 38))).fetchone()[0]
     check("5: a re-key of more than a tenth (the Board as big as the stamps) drops the old rows and takes the new", olds == 0 and con.execute("select count(*) from stamp where kind='item'").fetchone()[0] == have and SEL(f"number {100 + 35}").get("item") == [f"a{100 + 35}"] and not SEL("number 35").get("item"), (olds, r5))
 
-    def _boom(ws): raise _sq.DatabaseError("database disk image is malformed")
+    def _boom(ws, held=None): raise _sq.DatabaseError("database disk image is malformed")
     _rq = search.find; search.find = _boom
     with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         c.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -287,7 +287,7 @@ or rebuilt, and lets a code bug through.
     check("1: only a damaged file is damage: a bare DatabaseError and the named OperationalErrors; a ProgrammingError, an IntegrityError, a lock or any other error is not",
           search._corrupt(_sq.DatabaseError("x")) and search._corrupt(_sq.OperationalError("no such table: doc")) and search._corrupt(_sq.OperationalError("database disk image is malformed"))
           and not any(search._corrupt(e) for e in (_sq.ProgrammingError("x"), _sq.IntegrityError("x"), _sq.OperationalError("database is locked"), _sq.InterfaceError("x"), ValueError("x"), _sq.NotSupportedError("x"))))
-    def _bug(ws): raise _sq.ProgrammingError("a code bug")
+    def _bug(ws, held=None): raise _sq.ProgrammingError("a code bug")
     search.find = _bug
     try:
         ui_search.results_html(ui_render.Board(str(STORE)), "quokka"); _raised = False
