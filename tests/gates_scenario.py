@@ -489,11 +489,11 @@ def part_gates():
     saved = gates._hooks_
     gates._hooks_ = None
     try:
-        got = [outcome(lambda: gates.gate_state_args({"step": "none"})), outcome(lambda: gates.gate_model_args({"wait_kind": "none"}, {})), outcome(lambda: gates.until_in("a1", "open", "", "", "", False, ""))]
+        got = [outcome(lambda: gates.gate_step_ahead({})), outcome(lambda: gates.gate_decision_again({}, {}, [], None, "a1")), outcome(lambda: gates.fix_front_mover("mover", "x", "a1", "", "", None))]
     finally: gates._hooks_ = saved
     check("4 a gate that needs the hooks and finds none is refused with a message that names the install", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
     fields = [f.name for f in dataclasses.fields(gates.Hooks)]
-    check("4 the table the server installed has every hook of the dataclass", gates._hooks_ is not None and [f for f in fields if not hasattr(gates._hooks_, f)] == [] and len(fields) == 9, fields)
+    check("4 the table the server installed has every hook of the dataclass", gates._hooks_ is not None and [f for f in fields if not hasattr(gates._hooks_, f)] == [] and len(fields) == 8, fields)
     try: gates.Hooks(**{f: None for f in fields[:-1]}); built = True
     except TypeError: built = False
     check("4 a table with a hook missing cannot be built", not built)
