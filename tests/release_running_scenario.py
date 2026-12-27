@@ -4,7 +4,7 @@ no systemd call, no GitHub.
 
   1  entry     what is sent: the log's end and its age, a log that cannot be read, the command run on the other box and its time limit
   2  store     what the server box keeps: one file a release, only a newer stamp replaces an entry that counts, an ended one and an expired one are not listed, what is not an entry is refused
-  3  send      one send over ssh: bounded, never held by what ssh leaves behind, the real command run end to end against the real module, `end` and `put` from the command line
+  3  send      one send over ssh: bounded, never held by what ssh leaves behind, the real command run end to end against the real module, `end` and `put` from the command line, the release feeder's waiting list
   4  beat      the sender beside a release: now and every interval, stopped with the send in flight, gone with its parent, a failure said once
   5  readers   the board's running list, the release log the busy hold reads and its words, the Queued for release label
   6  release   release.sh: with deploy_ssh it tells the other box from its start to its end (a failed release too), holds no lock and writes nothing into its log while it does; a send that fails or hangs fails
@@ -71,6 +71,9 @@ CMD = "cd ~/stackshot && exec timeout -k 2 8 python3 stackshot/core/release_runn
 check("1 the command on the other box runs in the checkout there, under a time limit of what is left of the send's after the connect (20 s: 8 s), at least 1 s",
       rr.command(12, 20.0) == CMD and rr.command(12, 40.0).split(" -k 2 ")[1].startswith("28 ") and rr.command(12, 1.0).split(" -k 2 ")[1].startswith("1 ") and rr.CONNECT_S == 10, (rr.command(12, 20.0), rr.command(12, 1.0)))
 check("1 an entry counts for 300 s, more than three of release.sh's sends each given its whole limit", rr.EXPIRE_S == 300 and rr.EXPIRE_S >= 3 * (60 + 20), rr.EXPIRE_S)
+
+(TMP / "q").mkdir(); (TMP / "q/queue").write_text("12\n34\nx\n"); logfile("q/pr-12.log", "t\n")
+check("1 an entry carries release.sh's queue, read beside the log; a log with no queue beside it says nothing of one", json.loads(rr.entry(str(TMP / "q/pr-12.log"))).get("queued") == [12, 34] and "queued" not in a1, (rr.entry(str(TMP / "q/pr-12.log")), a1))
 
 # ---- 2. store
 wipe()
@@ -173,6 +176,31 @@ fake("fail"); c = tool("end", "12", log, "box-b", "--limit", "20")
 check("3 `end` that is not stored: exit 1 and one line that says why", c.returncode == 1 and c.stdout.strip() == "exit status 255: ssh: connect to host box-b port 22: Connection refused", (c.returncode, c.stdout, c.stderr))
 wipe(); c = tool("put", "21", stdin=ent(tail="by hand\n")); d = tool("put", "22", stdin="junk")
 check("3 `put` stores what is on standard input (exit 0); junk is exit 1 with the reason", c.returncode == 0 and d.returncode == 1 and "not a release entry" in d.stdout and set(rr.running()) == {21}, (c.returncode, c.stderr, d.returncode, d.stdout, rr.running()))
+# the release feeder's waiting list goes the same way, and is kept beside the running releases
+FDIR = STATE / "releases/feeder"; LIST = json.dumps({"12": "a" * 40})
+def fed(): return rr.waiting("acme/widgets")
+rr._cfg.release_deploy_ssh, was_ssh = (lambda: "box-b"), rr._cfg.release_deploy_ssh
+fake("run"); why = rr.send_waiting("acme/widgets", LIST, limit=40.0)
+check("3 the feeder's list, end to end over ssh: the other box stores it, and it reads back as numbers and heads", why == "" and fed() == {12: "a" * 40} and "release_running.py put-waiting acme/widgets" in "".join(lines(FAKE / "calls")), (why, fed(), lines(FAKE / "calls")))
+fake("ok"); bad = [rr.send_waiting("acme/widgets; id", LIST, limit=20.0), rr.send_waiting("acme/widgets", "junk", limit=20.0)]
+check("3 …a name that is not a repository, or a list that is not one, is refused and reaches no ssh", all(bad) and lines(FAKE / "calls") == [], (bad, lines(FAKE / "calls")))
+rr._cfg.release_deploy_ssh = lambda: ""
+c = rr.send_waiting("acme/widgets", "{}", limit=20.0)
+check("3 …with no other box it is stored here with no ssh, and an empty list replaces the one before", c == "" and fed() == {} and lines(FAKE / "calls") == [], (c, fed()))
+rr._cfg.release_deploy_ssh = was_ssh
+d = tool("put-waiting", "acme/widgets", stdin=json.dumps({"stamp": time.time_ns(), "waiting": {"12": "b" * 40, "x": "c", "13": ""}}))
+old = tool("put-waiting", "acme/widgets", stdin=json.dumps({"stamp": 1, "waiting": {"14": "d"}}))
+e = tool("put-waiting", "acme/widgets", stdin="junk")
+check("3 `put-waiting` stores a record; an older stamp does not replace it, junk is exit 1, and only a number with a head is read",
+      (d.returncode, old.returncode, e.returncode) == (0, 0, 1) and "not a feeder record" in e.stdout and fed() == {12: "b" * 40}, (d.returncode, d.stdout, d.stderr, old.returncode, e.returncode, fed()))
+rec = FDIR / "acme__widgets"; os.utime(rec, (time.time() - rr.FEEDER_EXPIRE_S - 5,) * 2)
+check("3 …a list older than the limit counts for nothing: a feeder that stopped silences nothing for long", fed() == {} and rr.FEEDER_EXPIRE_S == 1800, fed())
+wipe()
+def told_queue(n, stamp, queued, ended=False): return rr.put(n, json.dumps({"stamp": stamp, "ended": ended, "age": None, "tail": "", **({} if queued is None else {"queued": queued})}))
+told_queue(12, 1, [12, 34]); told_queue(21, 3, [21, 34, 56], ended=True); told_queue(30, 9, None)
+check("3 the release queue the server box reads is the newest entry's that carries one, an ended one too", rr.queue_told() == {21, 34, 56}, rr.queue_told())
+for n_ in (12, 21, 30): written_ago(n_, rr.EXPIRE_S + 5)
+check("3 …and nothing once no entry counts", rr.queue_told() == set(), rr.queue_told())
 os.environ["PATH"] = old_path
 if old_fake is None: os.environ.pop("FAKE_DIR", None)
 

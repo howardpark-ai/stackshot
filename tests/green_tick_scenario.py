@@ -5,6 +5,7 @@ enough, merged meanwhile or given a new head restarts or drops its clock; and an
 
   1  the pull request pass: the alarm, the hourly repeat, the clocks, the quiet cases, the ladder
   2  the next-line check
+  11 the release feeder's waiting list: what it will queue by itself is quiet, a stale record, another head and a hold are not; one waiting in the release box's queue is quiet
   7  a pull request held on purpose (`Release: hold (<tag>: <why>)`): its own alarm, a wake tag, an unheld one as before, an unverified hold quiet for the first 30 minutes
 
     tests/run-suite green_tick       -> exit 0 / 1"""
@@ -562,6 +563,38 @@ try:
     HUB.tl.clear(); HUB.events = {}; gt._queue_events("acme/widgets", list(range(1, 121)))
     check("10 the pull requests of a repository are asked about fifty a query", [len(re.findall(r"pullRequest\(number:", b["query"])) for b in HUB.tl] == [50, 50, 20], len(HUB.tl))
     HUB.prs.clear(); HUB.state.clear()
+
+    # ================================================================ 11  the release feeder's waiting list
+    T9 = now0 + 20000 * MIN
+    import time as _real_time      # core/release_running.py keeps the real clock
+    _cfg.CFG["ladder"] = {"enabled": True}
+    HUB.prs.clear(); HUB.events = {}; put(700); HUB.pr(330, 700)
+    fr = T / "state/releases/feeder/acme__widgets"; fr.parent.mkdir(parents=True, exist_ok=True)
+    def fed(waiting, at):
+        fr.write_text(json.dumps({"stamp": 1, "waiting": waiting})); os.utime(fr, (at, at))
+    told = lambda: green_msgs(needle=f"{KEY}330")
+    for m_ in (0, 40, 110, 180):
+        fed({"330": "s1"}, T9 + m_ * MIN); tick(T9 + m_ * MIN)
+    check("11 a pull request the release feeder says it will queue: no notice, no History line, no ladder, no clock", not told() and not history(700) and stall_svc.stall_load().get("a700") is None
+          and prs_state()[KEY + "330"].get("since") is None, (told(), history(700), prs_state().get(KEY + "330")))
+    tick(T9 + 240 * MIN); tick(T9 + 275 * MIN)
+    check("11 a record the feeder stopped writing goes stale: the clock starts and the notice comes back", len(told()) == 1, told())
+    fed({"330": "s1"}, T9 + 280 * MIN); HUB.pr(330, 700, sha="s2"); tick(T9 + 281 * MIN); fed({"330": "s1"}, T9 + 312 * MIN); tick(T9 + 312 * MIN)
+    check("11 a record of another head silences nothing", len(told()) == 2, told())
+    HUB.pr(330, 700, sha="s3", tail="\n\nRelease: hold (design: which way)\n"); fed({"330": "s3"}, T9 + 320 * MIN); tick(T9 + 320 * MIN); fed({"330": "s3"}, T9 + 352 * MIN); tick(T9 + 352 * MIN)
+    check("11 a pull request whose body holds the release is told as held, whatever the record says", len(green_msgs(needle=f"{KEY}330 is held on purpose")) == 1, green_msgs(needle=f"{KEY}330"))
+    HUB.pr(330, 700, sha="s4"); fed({}, T9 + 400 * MIN); tick(T9 + 400 * MIN); fed({}, T9 + 432 * MIN); tick(T9 + 432 * MIN)
+    check("11 a pull request the feeder does not list (it holds it) is told as before", len(told()) == 3, told())
+    # …and one that already stands in release.sh's queue on the release box (queued by hand, say, so the feeder holds it and does not list it), as the running release told this box
+    gt._ORIGIN[str(_cfg.path("paths", "repo"))] = "acme/widgets"
+    rr_ = T / "state/releases/running/pr-1"; rr_.parent.mkdir(parents=True, exist_ok=True)
+    rr_.write_text(json.dumps({"stamp": 1, "ended": False, "age": None, "tail": "", "queued": [1, 330]}))
+    HUB.pr(330, 700, sha="s5"); n_ = len(told()); tick(T9 + 500 * MIN); tick(T9 + 540 * MIN)
+    check("11 a pull request waiting in the release queue of the release box: no notice and no clock", len(told()) == n_ and prs_state()[KEY + "330"].get("since") is None, (told()[n_:], prs_state().get(KEY + "330")))
+    os.utime(rr_, (_real_time.time() - 400,) * 2); tick(T9 + 541 * MIN); tick(T9 + 575 * MIN)
+    check("11 …and told again once no running release says so any more", len(told()) == n_ + 1, told()[n_:])
+    rr_.unlink(); gt._ORIGIN.clear()
+    _cfg.CFG["ladder"] = {}; HUB.prs.clear()
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 
