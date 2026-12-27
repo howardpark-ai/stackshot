@@ -2,7 +2,7 @@
 
 `_question` files one open item on a project for the owner, under the project's front agent, written by a script on a machine; it goes through the create tool's own code (service/create.py), so the subject's length,
 the ask's form, the options, the page-debt rules and the GitHub mirror all apply. `_question_text` turns the script's text into the item's `- ` bullets. `_QUESTION_LOCK` makes the look in the request map and the write
-one step. The write sets the QUESTION flag of service/writes.py for its duration (the guard on alarming words does not judge a script's text), and the terminal prompt and the job gap use the same flag.
+one step. The write carries the `question` mark of service/writes.py for its duration (the guard on alarming words does not judge a script's text), and the terminal prompt and the job gap use the same flag.
 
 A service module: it reads the project record and the store and writes through `create_item`. The route that calls it (`_client_post`) is the surface's.
 

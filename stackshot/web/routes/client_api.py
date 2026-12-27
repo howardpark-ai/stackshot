@@ -80,6 +80,7 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import vm_github as _vm_github
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -963,6 +964,13 @@ async def _client_api_read(request: Request, machine: str, what: str):
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
+async def client_vm_github(request: Request):
+    """`POST /client/vm-github-tokens`: the GitHub tokens of the one VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    from starlette.concurrency import run_in_threadpool
+    status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
 # The caller's own key: enroll it (no token, a rate limit for each source address, at most 5 keys waiting and 3 from one address) and trade a claim signed with it for a pass. What each takes and answers is service/caller_pass.py's text and docs/client-contract.md's.
 _KEYS_BODY_MAX = 8192
 
@@ -1012,6 +1020,7 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     """Add the routes to the server's `mcp`, in the order they were declared in server.py. Called once."""
     global _client_get, _recycle_wanted_tokens
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
+    mcp.custom_route("/client/vm-github-tokens", methods=["POST"])(client_vm_github)     # before the {what} route, which would take it
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
     mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item)

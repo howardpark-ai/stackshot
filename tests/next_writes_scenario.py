@@ -332,7 +332,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     check("N7: the note says a step is an action and sends results to the project page", "project page" in _notes_tool._report_note("home-agent: merged to main") and "never a status" in _notes_tool._report_note("home-agent: merged to main"), None)
 
     # ---- internal writers are not judged: only the two tools mark a session's write
-    check("the flag is off outside the tools", not getattr(writes.SESSION_NEXT, "on", False), None)
+    check("the flag is off outside the tools", not writes.session_next(), None)
     # the older model guard (next_unnamed) judges every write while [model] guards is on, the server's own among them: these checks run with it off so that the rule under test is N1/N3/N6
     _ng = noguards(); _ng.__enter__()
     try:
@@ -362,7 +362,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     except ToolError as e:
         check("internal: _wt_create._create with an unnamed line is not refused", False, str(e))
     refused("a refused tool call leaves the flag off again", lambda: mk(next="build it"), "names no one")
-    check("…the flag is off after a tool call, refused or not", not getattr(writes.SESSION_NEXT, "on", False), None)
+    check("…the flag is off after a tool call, refused or not", not writes.session_next(), None)
     _ng.__exit__(None, None, None)
     upd(47, needs="decision", ask=ASK, options=OPTS)
     r = answer_svc._answer("a47", "Ship", "", "")

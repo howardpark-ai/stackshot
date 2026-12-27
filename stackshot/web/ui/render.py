@@ -169,8 +169,6 @@ from stackshot.core import timing as _timing
 
 class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
-    PANEL_READS_LOG = False      # True reads the History for the brief panel as the page once did (tests/panel_history_check.py compares the two)
-
     @_timing.timed("load", cpu=True)
     @one_read()
     def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):

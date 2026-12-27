@@ -74,6 +74,7 @@ MOVED = {      # the telling's name here -> the name it had on server.py (a func
     "then_label": "_then_label", "then_part": "_then_part", "_then_who": "_then_who", "touched": "_touched", "writer_charge": "_writer_charge", "writers_since": "_writers_since",
     "_title": "_title",      # not a server.py move: the one helper every notice line in this file names an item by (anchors.notice_title), new with the title-group fix
     "ON_ITEM": "_ON_ITEM", "on_item": "_on_item",
+    "NOTICE_STAND_IN": "NOTICE_STAND_IN",   # a test's sender (tests/_env.notices)
 }
 
 def _own(name): return MOVED.get(name, name) if MAIN else name
@@ -101,13 +102,9 @@ def srv(**kv):                    # what the hooks look up on the server (or on 
     with contextlib.ExitStack() as st:
         for k, v in kv.items(): st.enter_context(patched(_SRV_MOVED[k], **{k: v}))
         yield
-FLAGMOD = server if MAIN else writes           # where the per-write flags live: the server on main (`_TERMINAL_ROW`), service/writes.py here (`TERMINAL_ROW`)
-def flagname(n): return ("_" + n) if MAIN else n
-@contextlib.contextmanager
 def terminal_row(on=True):
-    o = getattr(FLAGMOD, flagname("TERMINAL_ROW")); old = getattr(o, "on", False); o.on = on
-    try: yield
-    finally: o.on = old
+    """The mark of a terminal-prompt row (service/writes.py), on for a case."""
+    return writes.row_write() if on else contextlib.nullcontext()
 
 NOW = time.time()
 EPOCH = re.compile(r"\b\d{10}(?:\.\d+)?\b")
@@ -379,7 +376,7 @@ with terminal_row(False):
 check("4 …and is read when the notice is told: with the row off the same notice is sent", loud[0] == "ok" and loud[2] != [], loud)
 check("4 the telling's own thread-locals are on service/telling.py (the close in flight, the kind the sender gives the gate, what a close mentioned, a write's hand-offs)",
       all(isinstance(getattr(telling, n), __import__("threading").local) for n in ("CLOSE_WAS", "FRONT_HINT", "MENTIONED", "HO_STATE")))
-check("4 the flags the services and gates read are on service/writes.py", all(isinstance(getattr(writes, n), __import__("threading").local) for n in ("SESSION_NEXT", "TERMINAL_ROW", "QUESTION", "REFORMAT")))
+check("4 the marks the services and gates read are on service/writes.py", isinstance(writes.MARKS, __import__("threading").local) and writes.marks() == writes.Marks())
 
 # ---------------------------------------------------------------- 5. hooks
 saved = telling._hooks_
@@ -434,6 +431,14 @@ check("6 the services reach no telling function through a hook of their own (the
 threadlocals = [f"{p.name}:{n.lineno}" for p in sorted(pathlib.Path(STACK, "stackshot/web").glob("*.py")) for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "local" and isinstance(n.func.value, ast.Name) and n.func.value.id == "threading"]
 check("6 no thread-local is left in web/ (the per-write flags are on service/writes.py and service/telling.py)", not threadlocals, threadlocals)
+
+# a test's stand-in for the notice sender (tests/_env.notices)
+took = []
+restore = _env.notices(lambda *a, **k: took.append((a, k)))
+telling.tell_woken("a1", "", "n", tag="check")
+restore()
+telling.tell_woken("a2", "", "n")      # no owner: the real sender says so and returns
+check("7 the stand-in gets tell_woken's own arguments until restored", took == [(("a1", "", "n"), {"tag": "check"})], took)
 
 # ---------------------------------------------------------------- end
 print(f"telling scenario: {len(ran) - len(fails)}/{len(ran)} checks")

@@ -14,8 +14,8 @@ They moved out of server.py as they were: the same texts, the same sessions told
 its leading underscore (`_tell_woken` is `tell_woken`); the helpers beside it keep theirs.
 
 The per-write state the telling keeps on a thread (`CLOSE_WAS`, the item as it stood before the close being saved; `FRONT_HINT`, the kind the sender gives the gate; `MENTIONED`, what the last close told;
-`HO_STATE`, the hand-offs the write has just recorded) lives here, and a suite that sets one sets it on this module. The thread-locals that belong to the gates (`QUESTION`, `REFORMAT`, `TERMINAL_ROW`,
-`SESSION_NEXT`) live in service/writes.py.
+`HO_STATE`, the hand-offs the write has just recorded) lives here, and a suite that sets one sets it on this module. What the gates read about a write (the `Marks` record: whose
+call it is) lives in service/writes.py.
 
 What stays in server.py is what needs the web layer or the live pane list: the hand-off record's own functions (the pane a hand-off went to, what it said), the page keeper lookups of a project's agents, the
 page debt's marks, and the time zone. They are reached through `Hooks`, which web/wiring.py fills once with `install` (web/server.py calls it at its import) (this module cannot import server.py: the surface sits above it);
@@ -31,7 +31,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -939,7 +938,7 @@ def tell_owner(gid: str, item: dict[str, Any], what: str, writer: str, decision:
     reply line); its keeper is told as before. This function still tells a front agent mover nothing itself;
     the mover's own line for a close by another session (with his words or not) is tell_owner_close's."""
     h = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     meta = item.get("metadata") or {}
     owner, project = to or holder(item), str(meta.get("project") or "")
@@ -977,7 +976,7 @@ def tell_observers(gid: str, item: dict[str, Any], what: str, writer: str) -> st
     """an item's observers hear a close or a reopen, one line each, unmarked; a front agent observer hears it through its
     project's keeper. Neither the writer nor the item's mover (told by tell_owner) is told here. → the writer's reply line, or ""."""
     h = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     meta = item.get("metadata") or {}
     owner, project = holder(item), str(meta.get("project") or "")
@@ -1066,7 +1065,7 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
     per item per mover per _OWNER_HEARD_WINDOW: a later change inside it is dropped (the item holds the newest state); a close and a
     reopen are always sent. → the writer's reply line, or "" (nobody told)."""
     h = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     if handled or not tell_owner_on():
         return ""
@@ -1465,7 +1464,7 @@ def tell_owner_close(gid: str, item: dict[str, Any], writer: str, closing: bool,
     and, for a state-changing write, the page debt it leaves (_owed_mark). The mover is added to `heard` and to OWNER_HEARD so the write's other notices leave it out.
     → the writer's reply line, or "" (nobody told)."""
     hk = _hooks()
-    if getattr(_writes.TERMINAL_ROW, "on", False):      # a terminal-prompt row (a script's notification of its own) tells no session
+    if _writes.terminal_row():      # a terminal-prompt row (a script's notification of its own) tells no session
         return ""
     if not closing:
         return ""
@@ -1541,7 +1540,7 @@ def push_noted(to: str, note: str) -> None:
     recorded on the open hand-off of any item the text names to that session (service/handoff.py `handoff_told_text`). A failure is a stderr line, as these senders always had it. Never raises."""
     h = _hooks()
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, note], capture_output=True, text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, note], text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         h.handoff_told_text(to, note, (r.stdout.strip().splitlines() or [""])[-1], link_only=True)
     except Exception as e:  # noqa: BLE001
         print(f"push: notice to {to} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -1551,7 +1550,7 @@ def _relay_push(gid: str, keeper: str, note: str) -> None:
     """The keeper's page-owed notice, pushed on a thread of its own; a hand-off to the keeper that this push stands for is delivered (or not) by its outcome."""
     h = _hooks()
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, keeper, note], capture_output=True, text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, keeper, note], text=True, timeout=110, env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         out = (r.stdout.strip().splitlines() or [""])[-1]
         h.handoff_pushed(gid, keeper, out or "failed", (r.stderr.strip().splitlines() or [""])[-1])
     except Exception as e:  # noqa: BLE001
@@ -1977,6 +1976,9 @@ def door_target(owner: str, gid: str = "", tag: str = "") -> str:
     return back
 
 
+NOTICE_STAND_IN: "Callable[..., Any] | None" = None      # a test's sender for tell_woken (tests/_env.notices); None in a running server
+
+
 def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict[str, Any] | None" = None) -> "threading.Thread | None":
     """The wake pass's one line to the item's mover, through push.py in the background (as the keeper relay sends). A
     failure is a stderr line and, since the owner's one rule, a record on the item (record_undelivered), never an exception: the
@@ -1986,6 +1988,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
     or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
     with none awake the item records it undelivered and nobody is pushed (a front agent is never on the order). A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
+    if NOTICE_STAND_IN is not None:
+        return NOTICE_STAND_IN(gid, owner, note, tag=tag, **({} if result is None else {"result": result}))
     h = _hooks()
     if not owner:
         print(f"{tag}: {gid} has no owner to tell", file=sys.stderr, flush=True)
@@ -2003,8 +2007,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     except Exception:  # noqa: BLE001
         pass
     def push(to: str, text: str) -> tuple[str, str]:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+        r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, text], text=True, timeout=110,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
         return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:

@@ -244,7 +244,7 @@ def board(name, d, log):
     from stackshot.router import router
     from stackshot.service import autospawn, checks, foryou_slack, member_sources, messaging, released, released_live, runner, store, telling, writes
     _env.no_publish()
-    telling.tell_woken = telling.tell_own_move = lambda *a, **k: None
+    _env.notices(); telling.tell_own_move = lambda *a, **k: None
     telling.tell_kind = lambda *a, **k: None
     logged = lambda: len(pathlib.Path(log).read_text().splitlines()) if os.path.exists(log) else 0
 

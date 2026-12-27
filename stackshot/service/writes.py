@@ -7,8 +7,8 @@ records the change where others read it (the For you list, the Landed list, the 
 means and is kept as it was in server.py.
 
 What a write must do differently from the usual one is the `WriteContext` passed to `save`: `settle`. It was a thread-local flag set around the save (`_NO_SETTLE`); it is an argument now, so
-nothing a save does depends on what else the thread did before it. The per-write flags the gates read (`SESSION_NEXT`, `CLOSE_TOOL`, `QUESTION`, `COLD_ASK`, `REFORMAT`, `TERMINAL_ROW`) live here too, as thread-locals a route or tool sets
-around a write with the managers below (`script_write`, `session_write` and the like, each restoring what it found); they are read by the create and update tools and the gates, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
+nothing a save does depends on what else the thread did before it. What the gates read about a write before it is saved (whose call it is) is here too, in one record per thread, `Marks`, which a route or tool adds to
+around a write with the managers below (`script_write`, `session_write` and the like, each restoring what it found); it is read by the create and update services, the gates and the telling, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
 `MENTIONED`, `HO_STATE`) are on service/telling.py. `RELEASED_READS` holds what one request, write or pass has read of another repository's checkout (released_live.reading sets it and restores it).
 
 The steps that still read server.py's own code (the mover's settling, his step, the ask record, the three hand-off steps, the phase, the search index, the
@@ -24,7 +24,7 @@ import json
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
@@ -56,104 +56,113 @@ from stackshot.service.store import _path
 
 ITEM_LOCK = _xlock.XLock("item")      # a session's update and a failed delivery's record read, change and save an item under it
 
-# The per-write flags: set by a route or a tool around its write (the managers below), read by the gates and the create and update services while that write runs. A flag is never rebound, so a name taken from this module stays the flag.
-SESSION_NEXT = threading.local()  # around the create and update tools' own calls: only a session's write is judged by the write checks of Next (N1, N3, N6; next_rules.py), and by the bare-URL check; a script's, the re-bullet route's and the minute loop's writes are not
-TERMINAL_ROW = threading.local()  # set by the terminal-prompt and job-gap routes around their writes: the row is a script's notification of its own, so it owes no page and no session is told of it (create_item, _update, the tell_* notices; a job-gap item's builder is told by the needs notice of its create, which this does not stop)
-QUESTION = threading.local()     # set by the script question route around its create: guard 11 (alarming words) does not judge a headless run's own question text, so it is never stranded on a wording refusal
-COLD_ASK = threading.local()     # set by the cold call's own write (service/handoff_cold.py, `cold_write`) and by nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
-CLOSE_TOOL = threading.local()   # around the complete tool's own call: its close is a session's, so it ticks only the sender's own open steps (read by the update with `close_tool()`)
-REFORMAT = threading.local()    # set by the re-bullet route around its update: a description written in bullets with the same content is a filing edit, no state change
-KEY_ITEM = threading.local()     # set by the key enrollment's own close (service/caller_pass.py, `key_write`, around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
+@dataclass(frozen=True)
+class Marks:
+    """What a route or tool has marked the write it is making as: set around that write by the managers below, read by the gates, the telling and the create and update services while it runs. No save reads it."""
+    session_next: bool = False   # the create and update tools' own calls: only a session's write is judged by the write checks of Next (N1, N3, N6; next_rules.py), and by the bare-URL check; a script's, the re-bullet route's and the minute loop's writes are not
+    terminal_row: bool = False   # the terminal-prompt and job-gap routes' writes: the row is a script's notification of its own, so it owes no page and no session is told of it (create_item, _update, the tell_* notices; a job-gap item's builder is told by the needs notice of its create, which this does not stop)
+    question: bool = False       # the script question route's create: guard 11 (alarming words) does not judge a headless run's own question text, so it is never stranded on a wording refusal
+    cold_ask: bool = False       # the cold call's own write (service/handoff_cold.py, `cold_write`) and nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
+    close_tool: bool = False     # the complete tool's own call: its close is a session's, so it ticks only the sender's own open steps
+    reformat: bool = False       # the re-bullet route's update: a description written in bullets with the same content is a filing edit, no state change
+    key_item: bool = False       # the key enrollment's own close (service/caller_pass.py, `key_write`, around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
+
+
+UNMARKED = Marks()
+MARKS = threading.local()            # `.now`: the Marks of the write running on this thread; unset = UNMARKED, so a new thread starts with none
 RELEASED_READS = threading.local()   # `.now`: what the request, write or pass running on this thread has read of the [released.repos] checkouts (released_live.reading sets it round that work and restores it)
+
+
+def marks() -> Marks:
+    """The marks of the write running on this thread."""
+    return getattr(MARKS, "now", UNMARKED)
 
 
 def session_next() -> bool:
     """Is this the create or update tool's own call (a session's write)?"""
-    return bool(getattr(SESSION_NEXT, "on", False))
+    return marks().session_next
 
 
 def close_tool() -> bool:
     """Is this the complete tool's own close?"""
-    return bool(getattr(CLOSE_TOOL, "on", False))
+    return marks().close_tool
 
 
 def question() -> bool:
     """Is this the script question route's create?"""
-    return bool(getattr(QUESTION, "on", False))
+    return marks().question
 
 
 def cold_ask() -> bool:
     """Is this the cold call's own write (the server's, in the cold call's thread)? Never a label a caller passes."""
-    return bool(getattr(COLD_ASK, "on", False))
+    return marks().cold_ask
 
 
 def reformat() -> bool:
     """Is this the re-bullet route's update?"""
-    return bool(getattr(REFORMAT, "on", False))
+    return marks().reformat
 
 
 def terminal_row() -> bool:
     """Is this the terminal prompt's or the job-gap route's write?"""
-    return bool(getattr(TERMINAL_ROW, "on", False))
+    return marks().terminal_row
 
 
 @contextlib.contextmanager
-def _marked(*flags: threading.local):
-    """Sets each flag for the thread running the block; on exit each is back to what it was, whatever the block does."""
-    was = [getattr(flag, "on", False) for flag in flags]
-    for flag in flags:
-        flag.on = True
+def _marked(**on: bool):
+    """Adds marks for the thread running the block; on exit they are what they were, whatever the block does."""
+    was = marks()
+    MARKS.now = replace(was, **on)
     try:
         yield
     finally:
-        for flag, before in zip(flags, was, strict=True):
-            flag.on = before
+        MARKS.now = was
 
 
 def close_write():
-    """Marks the complete tool's own call (CLOSE_TOOL)."""
-    return _marked(CLOSE_TOOL)
+    """Marks the complete tool's own call."""
+    return _marked(close_tool=True)
 
 
 def cold_write():
-    """Marks the cold call's own write (COLD_ASK). Only service/handoff_cold.py uses it."""
-    return _marked(COLD_ASK)
+    """Marks the cold call's own write. Only service/handoff_cold.py uses it."""
+    return _marked(cold_ask=True)
 
 
 def key_write():
-    """Marks the key enrollment's own write to the item that asks about a key (KEY_ITEM)."""
-    return _marked(KEY_ITEM)
+    """Marks the key enrollment's own write to the item that asks about a key."""
+    return _marked(key_item=True)
 
 
 def session_write():
-    """Marks the create or update tool's own call as a session's write for the write checks of Next (SESSION_NEXT)."""
-    return _marked(SESSION_NEXT)
+    """Marks the create or update tool's own call as a session's write for the write checks of Next."""
+    return _marked(session_next=True)
 
 
 def script_write():
-    """Marks a script route's write: no alarm-word judgement (QUESTION), no page owed and no session told (TERMINAL_ROW)."""
-    return _marked(QUESTION, TERMINAL_ROW)
+    """Marks a script route's write: no alarm-word judgement, no page owed and no session told."""
+    return _marked(question=True, terminal_row=True)
 
 
 def question_write():
-    """Marks a create whose own words are not judged for alarming ones (QUESTION); the item is otherwise told of as usual."""
-    return _marked(QUESTION)
+    """Marks a create whose own words are not judged for alarming ones; the item is otherwise told of as usual."""
+    return _marked(question=True)
 
 
 def row_write():
-    """Marks a write of a script's or the server's own row (TERMINAL_ROW): no page owed, no session told."""
-    return _marked(TERMINAL_ROW)
+    """Marks a write of a script's or the server's own row: no page owed, no session told."""
+    return _marked(terminal_row=True)
 
 
 def reformat_write():
-    """Marks the re-bullet update (REFORMAT)."""
-    return _marked(REFORMAT)
+    """Marks the re-bullet update."""
+    return _marked(reformat=True)
 
 
 def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
     """Refuse a write to an item that asks the owner whether to trust a caller's key (model/key_card.py), open or closed: Approve on it grants the key, so it says what the server wrote and stays on the
     owner's move until they answer. Every path a session or a script writes an item by calls it before it changes anything, and `save` calls it for whatever carries a writer."""
-    if _key_card.asks_about(item) and not getattr(KEY_ITEM, "on", False):
+    if _key_card.asks_about(item) and not marks().key_item:
         raise ToolError(f"Refused: {_gh.shown(gid)} asks {_members.first_name()} whether to trust a caller's key, and only the server writes it: no session rewords, hands on, confirms, closes or reopens it. "
                         f"{_members.first_name()} answers it with its buttons, and the server closes it. On the server box `stackshot client keys approve` or `keys revoke` settles the key too.")
 

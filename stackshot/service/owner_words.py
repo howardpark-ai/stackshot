@@ -261,7 +261,7 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     the search), under the item lock, as the author `rebullet`. The body: item, sender, old (the description the rewrite was made from) and description
     (the rewrite). This is the only writer of the pass: the caller's token must be a machine in [model] rebullet_machines (default: the server box); the item must be open and its
     description still the `old` the rewrite was made from (a session's edit since then wins and the rewrite is dropped); and rebullet.verdict judges the rewrite here too,
-    so a lossy one (a link, a number, a date or a quote gone) is refused whoever sends it. The write is a filing edit (REFORMAT): the item's state clock and its confirm stay (its `updated` time does move), no page
+    so a lossy one (a link, a number, a date or a quote gone) is refused whoever sends it. The write is a filing edit (the `reformat` mark): the item's state clock and its confirm stay (its `updated` time does move), no page
     is owed and no one is told. `sender` must not name a session. → {"item", "action": set | already, "result"}; refusals raise ToolError."""
     allowed = _cfg.get("model", "rebullet_machines", default=[])
     allowed = [allowed] if isinstance(allowed, str) else [str(x) for x in allowed] if isinstance(allowed, list) else []

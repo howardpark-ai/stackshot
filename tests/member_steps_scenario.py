@@ -127,7 +127,7 @@ from stackshot.web.auth import signin as _signin
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []      # (item, the line, how it was sent)
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note, "woken")))
 telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note, "turn"))
 telling.tell_own_move = lambda gid, owner, note, **k: told.append((gid, note, "own-move"))
 telling.gate_result = lambda: ("", "")

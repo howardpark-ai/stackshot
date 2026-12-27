@@ -73,11 +73,10 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.auth import oauth as _oauth
-from stackshot.service import telling
 _env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((tag, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((tag, owner, note)))
 owed = lambda: json.dumps(_web_page_debts._owed_load())
 
 # ---- 1. setting, showing, refusing, clearing
