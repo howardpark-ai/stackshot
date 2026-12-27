@@ -37,10 +37,10 @@ The same English reads differently as a title, a button and a step, so the instr
 
 - the title of an item that is not completed: work still to be done, in the -(ha)gi form, even when the English reads as a state;
 - an option's label: a choice to pick, never a statement of fact;
-- an option's line: what happens if it is picked, with the same actor and action and no added cause;
+- an option's line of an open decision: what happens if it is picked, with the same actor and action and no added cause;
 - a next step: work not yet done.
 
-An answer that is a formal statement (ending in -nida) for such a title or a label is rejected and counts as a try. A string that was translated before keeps its stored Korean; `stackshot translate --item <id>` makes one item's strings again.
+An answer that is a formal statement (ending in -nida) for such a title is rejected and counts as a try. A label is told not to be one, but its ending is not checked: a label such as `Not yet` or `Yes, it is fine` is rightly a sentence, and a label out of tries would show its whole open decision in English. A string that was translated before keeps its stored Korean; `stackshot translate --item <id>` makes one item's strings again.
 
 The line above a command box ("Runs on <machine>", "Type at <machine>", "In PowerShell") is no item text: it comes from the string table, in the page's language.
 
@@ -75,7 +75,7 @@ A phrase is read in the sense its item gives it. Each string of an item goes to 
 
 - Event names of the subject and goal (capitalized words that end in a year, such as `FHE School 2027`, or an acronym with capitalized words after it, and each without its year) are kept as written like a session name: a placeholder stands for them in the call, so an answer that loses one is thrown away. The prompt also says that event, product and program names (FHE School, Examplecon, rump session) stay in the original.
 - A person's board answer (`Dana's board answer`) is that person's answer on the item, never a board named after them. The call says so when the line holds such a phrase, and an answer that writes a board word right after the name (the name, an optional possessive particle, then a board word) is thrown away.
-- An option's label and line are sent with one more instruction: the line is an option of a decision, so it is translated as a statement or a noun-form label, never as a question, and keeps who acts and which side connects to which. Without it the model writes some statement options as questions. A translation already stored is not redone.
+- An option's label and line are sent with one more instruction: the line is an option of a decision, so a line is translated as a statement or a noun-form label and a label as a noun-form label, neither as a question, and keeps who acts and which side connects to which. Without it the model writes some statement options as questions. A translation already stored is not redone.
 - A technical or academic term is written in Korean only in a form the field already uses (a term list such as the Korean Mathematical Society's, KCI, RISS, DBpia, earlier published posts); the model never coins one by translating the English. Where it knows no such form it keeps the English term with a short Korean explanation at its first use. This one is a prompt rule only.
 
 A stored translation is not made again when this changes; `stackshot translate --item <id>` makes one item's again.

@@ -81,22 +81,25 @@ ROLES = {
     "line": "This message says what happens if the reader picks one option. None of it has happened yet: write it as what will be done, keep the same actor and the same action, and add no cause or reason.",
     "step": "This message is work still to be taken: never write it as already done.",
 }
-_STATED = ("title", "choice")
+_STATED = ("title",)         # not "choice": a correct label may be a sentence (`Not yet`), and one out of tries holds its whole decision in English (`held`)
 
 
 def item_roles(item: dict[str, Any]) -> dict[str, str]:
-    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's title and steps have none: they may well say what was done."""
+    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's title and steps have none: they may well say what was done. Nor do the option lines of an
+    answered or completed decision: what they speak of may have happened."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    found: list[tuple[Any, str]] = [(s, "choice") for s in _shown_labels(item)] + [(o.get("line"), "line") for o in _all_options(item)]
+    found: list[tuple[Any, str]] = [(s, "choice") for s in _shown_labels(item)]
     if item.get("status") != "completed":
         steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+        opts = meta.get("options") if isinstance(meta.get("options"), list) else []        # the open decision's
+        found += [(o.get("line"), "line") for o in opts if isinstance(o, dict)]
         found += [(item.get("subject"), "title"), (meta.get("next"), "step"), (meta.get("step"), "step")]
         found += [(s.get("text"), "step") for s in steps if isinstance(s, dict) and s.get("status") != "done"]
     return {s.strip(): role for s, role in found if isinstance(s, str) and s.strip()}
 
 
 # Told with each option label and line, which the model cannot tell from any other line: unsaid, it writes some of them as questions.
-OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as a statement or a noun-form label, never as a question, and keep who acts and which side connects to which."
+OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts and which side connects to which."
 
 CANVAS_TAGS = f"""
 
@@ -518,7 +521,7 @@ class Prepared:
         if any(_cnodes.has_tags(text) for _, text, _ in self.sent):
             out += CANVAS_TAGS
         if self.option:
-            out += OPTION_NOTE
+            out += OPTION_NOTE.format(form="a noun-form label" if self.role in ("title", "choice") else "a statement or a noun-form label")
         if self.fixes:
             out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
             out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
