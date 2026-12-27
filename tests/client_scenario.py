@@ -1025,6 +1025,9 @@ def part_client():
               "backfill-contact decision-canvas repoint event setup-result agent-state machines owner canvas-import said-vouch answer may-sign-in").split()
     check("client_post: the table holds these writes, and the 404 names every one in this order", list(_rt_client._VERBS) == _verbs
           and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_verbs)}, list(_rt_client._VERBS))
+    st, _ct, body = client_reads_svc._client_get("no-such-read", {})
+    named = [re.match(r"[a-z-]+", f).group() for f in re.sub(r"<[^>]*>", "", body).split(": ", 1)[1].split(" | ")]
+    check("client_api: the 404 for an unknown read names every read the client offers, each once", st == 404 and sorted(named) == sorted([*client.READS, "requests"]), sorted(set(named) ^ set(client.READS)))   # `requests` is served, and client.py `get` does not take it
     check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
     check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
           "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import", "owner")), _named("fleet_wide"))
