@@ -111,7 +111,7 @@ def apply(row: dict[str, Any], sender: str, post: Callable[..., tuple[int, Any]]
     return bad, out
 
 
-def main(argv: list[str], post: Callable[..., tuple[int, Any]] | None = None) -> int:
+def main(argv: list[str] | None = None, post: Callable[..., tuple[int, Any]] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="bare_board_id_report.py", description="Open items and canvases whose text names an item in the old single-board id form (dry run; --apply writes).")
     ap.add_argument("--json", action="store_true", help="print the dry run as JSON")
     ap.add_argument("--apply", action="store_true", help="write the corrections of the board --board names through the live server")
@@ -139,4 +139,4 @@ def main(argv: list[str], post: Callable[..., tuple[int, Any]] | None = None) ->
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -45,6 +45,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
@@ -669,9 +670,7 @@ def _hhmm(ts: float, now: float, tz: dt.tzinfo | None) -> str:
     n = dt.datetime.fromtimestamp(now, tz)
     if d.date() == n.date():
         return d.strftime("%H:%M")
-    day = d.day
-    suf = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
-    return f"{d.strftime('%a %b')} {day}{suf} {d.strftime('%H:%M')}"
+    return f"{d.strftime('%a %b')} {d.day}{_datewords.ordinal(d.day)} {d.strftime('%H:%M')}"
 
 
 def pending(item: dict[str, Any]) -> bool:

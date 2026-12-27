@@ -32,6 +32,7 @@ from stackshot.core import timing as _timing
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 
 class ItemMixin:
@@ -104,7 +105,7 @@ class ItemMixin:
     def decision_made(prev, v):
         """The decision answer (metadata.answers entry, kind decision) that version v added to the one before it, None when v added none."""
         pa, na = answers_of(prev), answers_of(v)
-        return next((a for a in (na[len(pa):] if na[:len(pa)] == pa else []) if a.get("kind") == "decision" and a.get("via") != "github"), None)
+        return next((a for a in (na[len(pa):] if na[:len(pa)] == pa else []) if a.get("kind") == AnswerKind.DECISION and a.get("via") != "github"), None)
     def item_events(self, r):
         """The item's history as (ts, kind, html) tuples, one per change, newest first (item_log without the merge, the author and the plain text); → ([(ts, kind, html)], n_more)."""
         with _i18n.use(_i18n.DEFAULT):          # English whatever the viewer reads: the search index and the migration comment are not a page
@@ -121,7 +122,7 @@ class ItemMixin:
     @staticmethod
     def is_comment_answer(a) -> bool:
         """A record of metadata.answers that is a person's comment: typed in the board's box, or written on GitHub."""
-        return a.get("kind") == "comment" or a.get("via") == "github"
+        return a.get("kind") == AnswerKind.COMMENT or a.get("via") == "github"
     def comment_said(self, r, a) -> str:
         """A comment's line: GitHub's cut short beside its link, the board box's whole with its files."""
         e = esc
@@ -286,7 +287,7 @@ class ItemMixin:
                         if ch: ch = _ww.label(str(a.get("ask") or ""), ch)
                         if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])      # the letter the answer box drew beside the option
                         ev.append(("answer", _t("item.log.answer_via", owner=e(_members.recorded_by(a)), via=e(a.get('via') or _t("item.log.via_board"))) + (f"<b>{e(ch)}</b>" if ch else "") + (" — " if ch and tx else "")
-                                   + e(tx) + (f' <span class="dim">{_t("item.log.tag_comment")}</span>' if a.get("kind") == "comment" else f' <span class="dim">{_t("item.log.tag_step_note")}</span>' if a.get("kind") == "step-reply" else "") + self.files_html(r["gid"], a.get("files"))))
+                                   + e(tx) + (f' <span class="dim">{_t("item.log.tag_comment")}</span>' if a.get("kind") == AnswerKind.COMMENT else f' <span class="dim">{_t("item.log.tag_step_note")}</span>' if a.get("kind") == AnswerKind.STEPREPLY else "") + self.files_html(r["gid"], a.get("files"))))
                 for w in _work.legacy_changes(pm, m): ev.append(("work", e(w)))   # a line of the old work list added, moved, reassigned or removed, one line each (an item the migration has not reached)
                 new_said = _said.new_entries(pm, m)                          # the trailers: his words recorded by this version, a tag each
                 if new_said: ev.append(("said", e(_said.recorded_words([x for _n, x in new_said])) + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in new_said)))
@@ -402,7 +403,7 @@ class ItemMixin:
             except (TypeError, ValueError): continue
             drawn = self.files_html(r["gid"], a.get("files"))
             if at and drawn:
-                words = "" if a.get("kind") == "decision" else _one_line(a.get("text"))
+                words = "" if a.get("kind") == AnswerKind.DECISION else _one_line(a.get("text"))
                 out.append((at, _ptl.Raw(f'{esc(_members.recorded_by(a))}: ' + (esc(words) + " " if words else "") + drawn)))
         return out
 
@@ -497,7 +498,7 @@ class ItemMixin:
         wwords = {} if done else _wt.words_of(m)
         if waiting and w_:
             reason = wbasis or (wwords.get("quote") or "")
-            wtext = _ip.wait_what(w_, shown=shown, party=str(m.get("party") or ""), words=_words.tr(reason), mode=_ip.list_mode_words(mod))
+            wtext = _ip.wait_what(w_, shown=shown, words=_words.tr(reason), mode=_ip.list_mode_words(mod))
             wlab = _ip.wait_end_label(w_) if (w_.until or w_.backstop) else _t("wait.end.until")
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""

@@ -32,7 +32,7 @@ def plain_in(cache: dict) -> list[str]:
     return [k for k, v in cache["strings"].items() if isinstance(v, str) and tr._plain(v) and k not in cache["redo"]]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Mark the cached Korean strings in the plain register so that the translator makes them again: a dry run by default.")
     ap.add_argument("--apply", action="store_true", help="mark them in the caches (one item at a time, under the cache's lock)")
     a = ap.parse_args(argv)
@@ -85,4 +85,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(_sys.argv[1:]))
+    raise SystemExit(main())

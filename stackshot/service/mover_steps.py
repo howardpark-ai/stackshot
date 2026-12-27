@@ -101,7 +101,7 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
     No call names a state any more: an item stores alive or waiting directly, and a state word an older item still holds is only read (states.py). A step passed sets your-step and supplies blocked
     (`st`, from gates.gate_state_args), each needing what its state carries in the item as it is stored once this write is applied; the carry fields of the state it replaces go. A write that
     leaves a stored state alone and touches a field the state stands on (`touched`, against states.STANDS_ON) so that the item can no longer stand in it drops the state (the item reads from its
-    fields, as a hold always did), never refuses: no call can move or clear it. The fields of the retired inputs (party, chase, end, proof) are left as they are: readers still take them.
+    fields, as a hold always did), never refuses: no call can move or clear it. The fields of the retired inputs (party, chase, end, proof) are left as they are: only a close drops them.
     `withdraw` (step="none"): the item's stored step goes, and the your-step state with it; the mover he held goes back to `then` (_owner_state_mover) and his open step line leaves the checklist
     (_owner_steps_on_save), both on the same save. A closed item has no state."""
     was = meta.get("state") if isinstance(meta.get("state"), str) and meta.get("state") in _states.STATES else ""
@@ -121,7 +121,7 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
     today = _pages.zone_now().date()
     new = st or was
     if not new:
-        for k in _states.CARRY_FIELDS:                    # a leftover field with no state to own it (the retired inputs' fields stay for the readers)
+        for k in _states.CARRY_FIELDS:                    # a leftover field with no state to own it (not the retired inputs' fields)
             if k not in _states.RETIRED_INPUT_FIELDS:
                 meta.pop(k, None)
         return ""
@@ -139,7 +139,7 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
     if probs:
         if st:
             raise ToolError(f"Refused: {'step' if st == 'your-step' else 'supplies'} needs {'; '.join(probs)}. Add {'it' if len(probs) == 1 else 'them'} to this write")
-        for k in ("state", *[x for x in own if x not in _states.RETIRED_INPUT_FIELDS]):      # party, chase, end and proof stay for the readers
+        for k in ("state", *[x for x in own if x not in _states.RETIRED_INPUT_FIELDS]):      # party, chase, end and proof stay stored
             meta.pop(k, None)
         return f"\n(stored state {new} dropped: the item no longer stands on {_holders._STATE_STANDS_ON[new] or 'what it was written for'}; it reads from its fields)"
     if new != was:

@@ -117,6 +117,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.router import router as _router
 from stackshot.waits import held as _held       # a notice that asks nothing of a background agent is held for its next turn
 from stackshot.core import atomic as _atomic
+from stackshot.core.datewords import ordinal as _ordinal
 from stackshot.core.lines import append_record, records
 from stackshot.core.text import one_line as _one_line
 from stackshot.core import proc as _proc
@@ -1477,8 +1478,7 @@ def _digest_items(root: str, now: float, last: dict[str, dict[str, Any]], st: di
 
 def _when(ts: float) -> str:
     d = dt.datetime.fromtimestamp(float(ts), _cfg.tz())
-    sfx = "th" if 11 <= d.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(d.day % 10, "th")
-    return f"{d:%a %b} {d.day}{sfx} {d:%H:%M}"
+    return f"{d:%a %b} {d.day}{_ordinal(d.day)} {d:%H:%M}"
 
 
 def digest_text(root: str, rows: list[tuple[dict[str, Any], dict[str, Any]]], group: str, mark: bool, target: str = "") -> str:

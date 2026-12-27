@@ -18,10 +18,10 @@ subagent runs, quiet or unreadable ones included when it counts them; idle: neit
 Pure but for reading the one file: no ssh, no pane registry, no transcript (the caller may pass the sessions index's other name of the agent as an alias). Stdlib plus the repo's modules."""
 from __future__ import annotations
 
-import math
 from typing import Any, Iterable, NamedTuple
 
 from stackshot.service import agent_state as _svc
+from stackshot.core import nums as _nums
 
 MAX_AGE_S = 15 * 60.0        # a snapshot written longer ago than this says nothing: every agent reads unknown
 SKEW_S = 300.0               # a snapshot dated this far ahead of the clock is a skew of clocks, still read; dated further ahead it is no snapshot
@@ -56,21 +56,10 @@ def read_at(snap: Any = _UNSET) -> float | None:
     if not isinstance(snap, dict):
         return None
     for k in ("received", "written"):
-        t = _finite(snap.get(k))
+        t = _nums.finite_or_none(snap.get(k), NUMBER_MAX)
         if t is not None:
             return t
     return None
-
-
-def _finite(v: Any) -> float | None:
-    """`v` as a float when it is a number that is no bool, finite and no larger than `NUMBER_MAX` in size; else None (a huge integer cannot be converted: OverflowError, read as no number)."""
-    if not isinstance(v, (int, float)) or isinstance(v, bool):
-        return None
-    try:
-        f = float(v)
-    except OverflowError:
-        return None
-    return f if math.isfinite(f) and abs(f) <= NUMBER_MAX else None
 
 
 def _unknown(why: str) -> AgentState:
@@ -99,7 +88,7 @@ def feed_why(now: float, snap: Any = _UNSET) -> str:
         snap = snapshot()
     if not isinstance(snap, dict) or not isinstance(snap.get("agents"), dict):
         return FEED_NONE
-    written = _finite(snap.get("written"))
+    written = _nums.finite_or_none(snap.get("written"), NUMBER_MAX)
     if written is None:
         return FEED_NO_TIME
     age = now - written
@@ -134,9 +123,9 @@ def state_of(name: str, now: float, snap: Any = _UNSET, aliases: Iterable[str] =
         return _unknown("the agent's state is unknown" + (f": {a['why']}" if a.get("why") else ""))
     subs = a.get("subagents")
     since = a.get("since", 0)
-    if _finite(since) is None:
+    if _nums.finite_or_none(since, NUMBER_MAX) is None:
         return _unknown("the agent's entry holds a since that is no time")
-    return AgentState(st, str(a.get("why") or ""), str(a.get("pane") or ""), _finite(since) or 0.0,
+    return AgentState(st, str(a.get("why") or ""), str(a.get("pane") or ""), _nums.finite_or_none(since, NUMBER_MAX) or 0.0,
                       tuple(s for s in subs if isinstance(s, dict)) if st == BUSY and isinstance(subs, list) else ())
 
 
@@ -154,7 +143,7 @@ def subagents_of(st: AgentState) -> list[dict[str, Any]]:
     out = []
     for s in st.subagents:
         d, b = str(s.get("description") or ""), str(s.get("brief") or "")
-        e: dict[str, Any] = {"id": str(s.get("id") or ""), "description": d, "brief": b, "text": f"{d}\n{b}", "at": _finite(s.get("at")) or 0.0}
+        e: dict[str, Any] = {"id": str(s.get("id") or ""), "description": d, "brief": b, "text": f"{d}\n{b}", "at": _nums.finite_or_none(s.get("at"), NUMBER_MAX) or 0.0}
         if s.get("quiet") is True:
             e["quiet"] = True
         if s.get("unreadable") is True:

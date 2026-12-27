@@ -205,9 +205,8 @@ text is used as before (its uuid, its time); the structured form is unchanged; a
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.service import update as _update_svc
     from stackshot.waits import waiting as W; from stackshot.web import publish as _web_publish; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-    from stackshot.service import telling
     _env.no_publish()
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 
     def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
@@ -370,9 +369,8 @@ leave none; a refused write leaves none. Fixture data, no network, the transcrip
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.service import update as _update_svc
     from stackshot.waits import waiting as W; from stackshot.web import publish as _web_publish; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-    from stackshot.service import telling
     _env.no_publish()
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 
     def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
@@ -720,20 +718,13 @@ release runs is under Queued for release whether it read on an agent or waiting 
      the state kind of its row is the release's; an item on another member's move is not taken out of Waiting
 
     tests/run-suite said_lines        → exit 0 / 1"""
-    import datetime, json, os, re, sys, pathlib, logging
+    import datetime, json, os, sys, pathlib, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="saidwait-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Seoul")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True, rulebook=False, timezone="Asia/Seoul")
     for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     ZONE = datetime.timezone(datetime.timedelta(hours=9))
     NOW = datetime.datetime(2026, 11, 12, 11, 48, tzinfo=ZONE); now = NOW.timestamp()
