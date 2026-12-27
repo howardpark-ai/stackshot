@@ -734,14 +734,14 @@ class HomeMixin:
     @staticmethod
     def _closed_at() -> str:
         """The Closed card's address on a board page: the `/` shell's `/closed?board=<this board>` where the shell is offered (routes/my_boards.py), else this board's own `/closed`."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb.own_closed() if _mb.enabled() else under("/closed")
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        return _mbl.own_closed() if _mbl.enabled() else under("/closed")
 
     @staticmethod
     def _home_at() -> str:
         """Where the four list cards of a page that is not home go: `/?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py), else this board's own `under("/")`; `#your-move` and so on follow."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb.own_home() if _mb.enabled() else under("/")
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        return _mbl.own_home() if _mbl.enabled() else under("/")
 
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href="", home_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
