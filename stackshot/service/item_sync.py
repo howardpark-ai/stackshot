@@ -31,6 +31,7 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model import title_label as _title_label
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.field_gates import _close_reason_max, _fit, next_faults
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -266,7 +267,7 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     older one. A session's current step is never written over: the line that reads as the sent step is on his list beside it. The route's own older line is dropped, and no other line. The route's own step
     is the one it added to the list; a line that stood already without being its own stays the writer's. Steps are compared as the board stores them, his name off."""
     meta = item.get("metadata") or {}
-    if step.lower() in _update_svc._hooks().ask_none:
+    if step.lower() in _ASK_NONE:
         return {}
     checklist = _steps.view(meta)
     if meta.get(_hs.ANSWERED_KEY) or any(s["status"] == _steps.DONE and _steps.is_his(s["text"], unnamed_is_his=False) and _members.is_member(s["by"]) for s in checklist):
@@ -310,7 +311,7 @@ def _itemsync_open(found: list[tuple[str, str]], projects: list[str], marker: st
         _update_svc._update(gid, description=desc, sender=by, **(_itemsync_step_write(item, plan["step"]) if his else {}))      # one write: a step the board's gates refuse leaves the description, the list and the record as they were
         return 200, _itemsync_answer(gid, marker, "refreshed", True)
     step = plan["step"]
-    if step.lower() in _update_svc._hooks().ask_none:
+    if step.lower() in _ASK_NONE:
         return 400, {"error": f"step {step!r} is no step: a first open files the item with what he does (on a repeat open, none, clear and - set nothing)"}
     if projects.count(key) >= _ITEMSYNC_OPEN_MAX:
         return 400, {"error": f"{key} already has {projects.count(key)} open items filed by this route and the cap is {_ITEMSYNC_OPEN_MAX}: an open item must close before another is filed "

@@ -13,6 +13,7 @@ from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import cue_note as _cue_note
 from stackshot.service import update_notes as _notes
 from stackshot.service import update_waits as _waits
+from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import writes as _writes
 from stackshot.service.update_hooks import _hooks
 
@@ -65,6 +66,6 @@ def after_save(gid: str, item: dict[str, Any], item_was: dict[str, Any], *, keep
     except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
         print(f"update: {gid} language note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     pr_note = h.pr_anchor_note(gid, item, keeper)      # a pull URL an open step or work line names that no anchor lists is added scoped to this item, and said: a note, never a refusal
-    machine_note = h.machine_note(gid, item, keeper)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
+    machine_note = _wait_gates._machine_note(gid, item, keeper)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
     offer_note = _anchor_offers.item_line(gid, item, item_was)      # a relay wait this write set, or a source link it put in the description, that no anchor watches: one line with the ready anchors call, never a refusal
     return ReplyNotes(written=stale_wait + cue_note + dropped_note + goal_note, unwatched=machine_note + pr_note + offer_note)
