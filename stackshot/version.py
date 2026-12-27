@@ -11,14 +11,15 @@ after they move the checkout; the server, the CLI and the puller read it. Standa
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from stackshot import paths as _paths
 from stackshot.core.nowindow import quiet as _quiet
-from stackshot.core import atomic as _atomic
 
 FILE = "_version.txt"
 _LONG = re.compile(r"^(?P<tag>v[0-9].*)-(?P<n>[0-9]+)-g(?P<sha>[0-9a-f]{4,40})$")
@@ -85,7 +86,17 @@ def write(root: Path | str | None = None) -> str | None:
         if got is None:
             return None
         d = root / "stackshot"
-        _atomic.write_fresh(d / FILE, line + "\n", prefix=FILE + ".")
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=FILE + ".")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(line + "\n")
+            os.replace(tmp, d / FILE)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         return got[0]
     except Exception:  # noqa: BLE001  — a version file never blocks what called it
         return None

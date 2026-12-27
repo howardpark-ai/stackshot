@@ -40,7 +40,6 @@ import time
 from pathlib import Path
 
 from stackshot.core import config as _cfg
-from stackshot.core import atomic as _atomic
 
 EXPIRE_S = 300.0       # an entry counts this long after it was written. release.sh sends one every 60 s and a send is cut at 20 s, so a running release drops out only after three or more in a row were lost
 TAIL_BYTES = 8192      # of the release log's end an entry carries (audit/busy_hold.py reads the stage from its last lines)
@@ -166,7 +165,8 @@ def put(n: int, raw: str) -> str:
         if old is not None and old[1]["stamp"] >= new["stamp"]:
             return ""
         part = d / f".pr-{int(n)}.part"       # one writer at a time (the lock), so one name; a reader never sees half an entry
-        _atomic.write_text(p, json.dumps({**new, "first": _first(old)}), tmp=part)
+        part.write_text(json.dumps({**new, "first": _first(old)}), encoding="utf-8")
+        os.replace(part, p)
         for other in d.glob("pr-*"):          # what has expired is read by nobody
             try:
                 if time.time() - other.stat().st_mtime >= EXPIRE_S:
