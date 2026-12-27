@@ -5,20 +5,15 @@ Covers: a yes for the member marked admin and for no other; an unknown address; 
 bad bodies; the mark in `[[members]]`; the log line of every question; no line anywhere holding an address.
 
     tests/run-suite sign_in  -> exit 0 / 1"""
-import contextlib, hashlib, io, json, logging, os, pathlib, re, secrets, sys, time, types
+import contextlib, hashlib, io, json, logging, os, pathlib, secrets, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _form_pass
+import _scratch, _instance, _form_pass, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="signin-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, timezone=None)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet", "state/anchors", "brain/projects", "secrets", "touch"):
     (T / d).mkdir(parents=True)
 
