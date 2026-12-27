@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import http.client
 import json
 import re
 import shutil
@@ -100,7 +101,7 @@ def _api(method: str, path: str, bearer: str, body: dict[str, Any] | None = None
             out = json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         raise Failed(f"GitHub answered HTTP {e.code} to {method} {path}") from None
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:     # a cut answer (IncompleteRead) is no OSError
         raise Failed(f"GitHub could not be asked ({type(e).__name__}) for {method} {path}") from None
     if not isinstance(out, dict):
         raise Failed(f"GitHub's answer to {method} {path} is not an object")
@@ -155,13 +156,13 @@ def mint() -> dict[str, dict[str, Any]]:
 
 
 def answer(who: str) -> tuple[int, dict[str, Any]]:
-    """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line."""
+    """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line. While the route is off no line is written here, so a stranger cannot fill the log; the request log still has the request."""
     allowed = machine()
+    if not allowed:
+        return 404, {"error": "no such write"}
     status, out, said = 500, {"error": "the tokens could not be minted"}, "failed"
     try:
-        if not allowed:
-            status, out, said = 404, {"error": "no such write"}, "refused: not configured"
-        elif not who:
+        if not who:
             status, out, said = 401, {"error": "unauthorized: a machine token is required"}, "refused: not a machine token"
         elif who != allowed:
             status, out, said = 403, {"error": "this machine's token may not fetch these"}, "refused: not the configured machine"

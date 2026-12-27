@@ -26,7 +26,7 @@ def check(name, cond, got=None):
 ASKED: list = []            # (method, path, body)
 REVOKED: list = []
 MINTED: list = []
-MODE = {"wider": "", "account": "", "fail": ""}
+MODE = {"wider": "", "account": "", "fail": "", "cut": ""}
 INSTALLS = {11: "acme-org", 22: "acme"}
 
 
@@ -42,7 +42,11 @@ class GH(BaseHTTPRequestHandler):
         ASKED.append((self.command, self.path, body))
         bearer = self.headers.get("Authorization", "").removeprefix("Bearer ")
         if self.command == "DELETE":
-            REVOKED.append(bearer); return self._say(200, {})
+            REVOKED.append(bearer)
+            if not MODE["cut"]:
+                return self._say(200, {})
+            self.send_response(200); self.send_header("Content-Length", "100"); self.end_headers(); self.wfile.write(b"{")      # fewer bytes than promised, then the connection closes
+            return None
         iid = int(re.search(r"/installations/(\d+)", self.path)[1])
         if self.command == "GET":
             return self._say(200, {"account": {"login": MODE["account"] or INSTALLS[iid]}})
@@ -53,7 +57,7 @@ class GH(BaseHTTPRequestHandler):
         MINTED.append(tok)
         repos = [{"full_name": f"{owner}/{n}"} for n in body["repositories"]]
         perms = dict(body["permissions"])
-        if MODE["wider"] == "permissions": perms["administration"] = "write"
+        if MODE["wider"] == "permissions" or MODE["wider"] == owner: perms["administration"] = "write"
         if MODE["wider"] == "repositories": repos.append({"full_name": f"{owner}/extra"})
         self._say(201, {"token": tok, "expires_at": "2099-01-01T00:00:00Z", "permissions": perms, "repositories": repos})
 
@@ -131,7 +135,8 @@ for name, tok in (("the VM", VM), ("nobody", None)):
     st, _b, _h = call(tok)
     check(f"unconfigured: {name} gets 404", st == 404, st)
 check("unconfigured: GitHub is not asked", ASKED == [], ASKED)
-lines()
+said = lines()
+check("unconfigured: no line of its own", said == [], said)
 
 CONF = {"machine": "builder-vm", "app_dir": str(APP), "write": ["acme-org/site", "acme-org/app"], "read": ["acme/notes", "acme/tools"]}
 _cfg.CFG["vm_github"] = dict(CONF)
@@ -185,6 +190,14 @@ for label, key, value, want in (("wider permissions", "wider", "permissions", 50
     check(f"{label}: what was minted is revoked", REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
     check(f"{label}: one line, no token", len(said) == 1 and "machine=builder-vm failed: " in said[0] and "ghs_" not in said[0] and "must not travel" not in said[0], said)
     MODE[key] = ""
+
+# the second owner's answer is wider, and GitHub's answer to every revocation is cut off: each token is still revoked
+MODE["wider"], MODE["cut"] = "acme-org", "yes"; before, gone = len(MINTED), len(REVOKED)
+st, text, _h = call(VM); said = lines()
+check("a cut revocation: 502, nothing served", st == 502 and "ghs_" not in text, (st, text))
+check("a cut revocation does not stop the others", len(MINTED) - before == 2 and REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
+check("a cut revocation: each said, no token", sum("could not be revoked" in ln for ln in said) == 2 and "ghs_" not in "".join(said), said)
+MODE["wider"], MODE["cut"] = "", ""
 
 # ---- a config or a key that cannot be used
 for label, conf in (("one owner in both lists", {**CONF, "read": ["acme-org/other"]}), ("a repo that is no owner/name", {**CONF, "write": ["stackshot"]}),
