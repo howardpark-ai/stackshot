@@ -613,9 +613,8 @@ check("6d owner mover: a create's refusal offers only what a create can pass (ne
       and not any(w in r_cre for w in ("state=", "step=", "clear_mover", "your-call", "your-step")), r_cre)
 check("6d owner mover: …an update's keeps the three fixes (step, needs=decision + ask, mover=<session> / clear_mover=true) and names no state to set",
       all(w in r_upd for w in ("step=<one line", "needs=[\"decision\"]", "ask=", "mover=<session>", "clear_mover=true")) and "state=" not in r_upd, r_upd)
-writes.TERMINAL_ROW.on = True
-try: out_t = _wt_create._create(subject="[home] terminal row, owner mover", description=DESC, project="projects/alpha", owner="home-front", next=f"{OWN}: answer in the pane", mover=OWN)
-finally: writes.TERMINAL_ROW.on = False
+with writes.row_write():
+    out_t = _wt_create._create(subject="[home] terminal row, owner mover", description=DESC, project="projects/alpha", owner="home-front", next=f"{OWN}: answer in the pane", mover=OWN)
 check("6d owner mover: the terminal-prompt route's own create (mover the owner, state your-step set in its second write) is not refused", "created" in out_t, out_t)
 for pth in (T / "store").glob("*/*.json"):
     if pth.name != "projects.json" and json.loads(pth.read_text()).get("subject") == "[home] terminal row, owner mover": pth.unlink()

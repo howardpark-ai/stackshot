@@ -523,6 +523,9 @@ runs on every box.
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
                                 Exit 0 · 1 refused or not reached.
+  client.py vm-github-tokens [--out <path>]
+                                on the one VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
+                                <secrets>/github-tokens.json). A token lives one hour. On a failure the file is left as it was. Exit 0 written · 1 refused or not reached.
   client.py event --kind recycle|fleet_op [--machine M] [--verb V] [--sessions N] [--result R] [--text "<what happened>"]
                                 a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
                                 wait_event="fleet_op many", until=<backstop day>)). The server turns every open item whose event wait this
@@ -710,14 +713,14 @@ class HasToken(ValueError):
     """A mint of a name that has a token, without --rotate."""
 
 
-def _log_command_mint(name: str, reason: str = "") -> None:
-    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a rotate. The name only, never a token."""
+def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> None:
+    """The access log line of a command-line mint, in the client API's events (service/outside_reads.py): a refusal when `reason` is given, else a mint. The name only, never a token."""
     from stackshot.core import access_log, behind_door_settings      # at the call: this module runs on boxes with no server
     board = behind_door_settings.settings().board
     if reason:
         access_log.event("client_access_refused", "refused", actor="cli", board=board, reason=reason, tool="client-mint", detail={"name": name})
     else:
-        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": True})
+        access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
 
 
 def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
@@ -729,7 +732,7 @@ def command_mint(name: str, rotate: bool, member: str = "", operations: bool = F
     except ValueError as e:
         _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
         raise
-    if had: _log_command_mint(name)
+    _log_command_mint(name, rotated=had)
     return path, had
 
 
@@ -783,6 +786,15 @@ def revoke(machine: str) -> bool:
     try: os.remove(os.path.join(TOKENS, machine + ".token"))
     except FileNotFoundError: pass
     return True
+
+
+def command_revoke(machine: str) -> bool:
+    """`revoke` for a command line (`client.py revoke`, vm/keys.py), with its access log line when there was a token. The name only, never a token."""
+    had = revoke(machine)
+    if had:
+        from stackshot.core import access_log, behind_door_settings      # at the call, as in `_log_command_mint`
+        access_log.event("client_token_revoked", actor="cli", board=behind_door_settings.settings().board, detail={"machine": machine})
+    return had
 
 
 def server_url() -> str:
@@ -997,7 +1009,7 @@ def _activate(name: str, board) -> str:
 _ITEM_FORM = re.compile(r"(?:(?P<name>[a-z][a-z0-9-]*)#)?(?P<letter>[a-z]?)(?P<num>[1-9][0-9]*)|#(?P<hnum>[1-9][0-9]*)")
 SWITCHES = ("--apply", "--back", "--dry-run", "--failed", "--front", "--fyi", "--json", "--ok", "--question", "--test")     # the options that take no value: an argument after any other `--option` is its value
 ID_READS = ("item-record", "answer")     # the reads whose key is an item id (the one place a call names the board by an id)
-NO_BOARD_FLAG = ("register", "seen", "drain", "mint", "revoke", "forget", "list", "keys", "released")     # the hook verbs, the commands of this machine's own secrets, and `released` (it asks every board itself)
+NO_BOARD_FLAG = ("register", "seen", "drain", "mint", "revoke", "forget", "list", "keys", "released", "vm-github-tokens")     # the hook verbs, the commands of this machine's own secrets, and `released` (it asks every board itself)
 
 
 def _split_item(text: str) -> tuple[str, str, str] | None:
@@ -1366,6 +1378,24 @@ def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
                 else f"{d.get('proof') or 'live check passed at ' + opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
         out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
     return out
+
+
+def vm_github_tokens(argv: list[str], timeout: float = 90.0) -> int:
+    """`vm-github-tokens [--out <path>]`: fetch this VM's GitHub tokens (service/vm_github.py) and put them in one file, mode 0600, replaced whole. On any failure the file is left as it was. No token is printed."""
+    usage = "usage: client.py vm-github-tokens [--out <path>]   (default <secrets>/github-tokens.json)"
+    opt = _opts(argv, ("out",), usage)
+    if opt is None: return 1
+    out = os.path.abspath(os.path.expanduser(opt.get("out") or os.path.join(SECRETS, "github-tokens.json")))
+    status, d = post("vm-github-tokens", {}, timeout)
+    tokens = d.get("tokens") if status == 200 and isinstance(d, dict) else None
+    if not isinstance(tokens, dict) or not tokens:
+        why = d.get("error") if isinstance(d, dict) else d if status != 200 else "the answer holds no tokens"
+        print(_one_line(f"stackshot: GitHub tokens not fetched [{status}] {why}", _secret()), file=sys.stderr); return 1
+    try:
+        _write_private(out, json.dumps({"tokens": tokens}))
+    except OSError as e:
+        print(f"stackshot: GitHub tokens not written to {out} ({type(e).__name__})", file=sys.stderr); return 1
+    print(f"GitHub tokens for {', '.join(sorted(tokens))} written to {out}"); return 0
 
 
 def released_one(argv: list[str], timeout: float = 60.0) -> int:
@@ -2720,6 +2750,8 @@ def main(argv: list[str]) -> int:
     if cmd == "released-one":
         try: return released_one(argv[2:])
         except Exception as e: print(json.dumps({"status": 0, "error": f"{type(e).__name__}: {str(e)[:160]}"})); return 0
+    if cmd == "vm-github-tokens":
+        return vm_github_tokens(argv[2:])
     if cmd == "released":
         try: return released(argv[2:])
         except Exception as e: print(f"stackshot: items not settled ({type(e).__name__}: {str(e)[:160]})"); return 1
@@ -2896,7 +2928,7 @@ def main(argv: list[str]) -> int:
             print(str(e), file=sys.stderr); return 1
         print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
-        print("revoked" if revoke(argv[2]) else "no token for that machine"); return 0
+        print("revoked" if command_revoke(argv[2]) else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":

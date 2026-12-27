@@ -51,7 +51,8 @@ tools = {t.name for t in asyncio.run(mcp.list_tools())}
 check("every tool is listed in member_reach.TOOLS, or closed to members here", not tools - _reach.TOOLS - {"sessions"}, sorted(tools - _reach.TOOLS))
 check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions"}, sorted(_reach.TOOLS - tools))
 paths = {r.path for r in mcp._additional_http_routes}
-CLOSED_ROUTES = {"/audit/now"}      # routes closed to such a member on purpose
+# routes closed to such a member on purpose. /client/vm-github-tokens: the GitHub App is the instance's, not one board's, so a token that names such a member is refused even when [vm_github] machine names it
+CLOSED_ROUTES = {"/audit/now", "/client/vm-github-tokens"}
 check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.ROUTES - CLOSED_ROUTES, " ".join(sorted(paths - _reach.ROUTES - CLOSED_ROUTES)))
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
 CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session
@@ -212,7 +213,7 @@ from stackshot.web.routes import search_json as _search_route
 
 real = _app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed
 _signin._ui_open, _signin._auth_mode = (lambda: False), (lambda: "google")
-_search_route._own = lambda q, limit: drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
+_search_route._own = lambda q, limit, viewer="": drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
 _search_route._members.listed = lambda who: True
 for who, want in ((ADMIN, True), (MEMBER, False)):
     async def _owner(_request, v=who):

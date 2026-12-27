@@ -353,7 +353,7 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
             check("500: a failing canvas route carries the headers", False, e)
 
         # ---------------------------------------------------------------- 7. the standby serves reads and takes no write
-        _ro._RO = True
+        _ro._reload_for_test(True)
         try:
             before = tree()
             r = post(body(content=b"<p>s</p>", number=20))
@@ -369,7 +369,7 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
             headers_ok("standby write", r)
             check("standby: nothing written", not changed(before, tree()), changed(before, tree()))
         finally:
-            _ro._RO = False
+            _ro._reload_for_test(False)
 
         # ---------------------------------------------------------------- 8. a page in the frame cannot write the board
         routes = [(getattr(x, "path", ""), set(getattr(x, "methods", None) or ())) for x in c.app.routes]

@@ -221,7 +221,7 @@ A wait on a decision or an event names it: wait_event="item_answered <decision i
 box_online <machine> waits for a machine to be online (its puller checking in, within the minutes the server counts as
 online; not proof ssh reaches it): the server reads it itself and the item turns within a minute or two of the machine's return, so an item
 waiting on a date for an offline machine says wait_event="box_online <machine>" with that date as until instead; the
-machine must be one the fleet knows (an unknown name is refused with the known ones). The backstop must be after now,
+machine must be one the fleet knows (an unknown name is refused with the known ones), and only a caller who runs the instance may set this wait. The backstop must be after now,
 and a day (until=YYYY-MM-DD) falls due at 00:00 of that day in the instance timezone, so today's date is already
 past: give tomorrow at the earliest (a relay or event wait takes the day alone: a time of day is dropped). A step of his, or needs holding decision, makes him the mover: a
 write that names a session as mover beside it is refused (leave mover out, or mover={{OWNER}}, and put the session in

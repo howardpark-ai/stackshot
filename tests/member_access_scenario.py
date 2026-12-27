@@ -19,7 +19,8 @@ ROUTES = (("GET", "/client/{what}", "/client/whoami", None), ("GET", "/client/{w
           ("POST", "/client/for-you/seen", "/client/for-you/seen", {}), ("GET", "/client/items/{key}", ITEM_PATH, None),
           ("GET", "/client/canvases/{n}", "/client/canvases/1", None), ("GET", "/client/items/{key}/files/{id}/{name}", ITEM_PATH + "/files/x/y", None),
           ("GET", "/client/colors/combos", "/client/colors/combos", None), ("POST", "/client/colors/combos", "/client/colors/combos", {}),
-          ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}))
+          ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}),
+          ("POST", "/client/vm-github-tokens", "/client/vm-github-tokens", {}))
 
 
 def main():
@@ -53,6 +54,9 @@ def main():
     google = [""]
     signin._ui_http = lambda *a, **k: (200, {"access_token": google[0]})
     signin._ui_client_id = lambda: "board-client"
+    from stackshot.core import config as _cfg
+    # on, for a machine no token below belongs to (off, the route is 404 to everyone): a good token is 403, a bad one 401, and GitHub is never asked
+    _cfg.CFG["vm_github"] = {"machine": "box-vm", "app_dir": str(T / "no-app"), "write": ["acme/site"]}
     app = server.mcp.http_app()
     srv, th, sock, port = serve(app)
     base = f"http://127.0.0.1:{port}"

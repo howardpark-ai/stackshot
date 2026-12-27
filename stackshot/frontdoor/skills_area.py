@@ -1,30 +1,13 @@
 """skills_area.py: the shared skills area of a brain behind the front door: who may write it, where everyone else proposes, and whose name a change carries.
-
-A brain backend with `skills_owner` and/or `skills_editors` set has two page areas:
-
-  * `team-skills/<skill>[/...]`: the shared skills. Only the owner and the editors write there (a brain call that changes a page, with a slug or a page list under it).
-  * `skill-proposals/<skill>/<short name>`: any member writes there. A proposal is how a plain member asks for a change; the board's owner reads it and applies it.
-
-A brain with neither key is not touched by anything here: the call goes through exactly as it did.
+The rules: docs/front-door.md, *The shared skills area*.
 
 `SkillsArea.gate(brain, caller, tool, args)` is called by `DoorTool.run` before a brain call. It either raises a ToolError (the refusal, in words a client shows as it is) or
-returns the arguments to send, with the `edited_by` frontmatter of the pages written under the two areas set to the caller (the door sets it; whatever the caller wrote
-there is replaced), and a `Note` whose `finish(outcome)` writes the one log line of the write: caller, tool, slug, result and which carrier of the name was used
-(`log+frontmatter` for a put, `log` for a tool that changes a page in place: the git author of the page commit arrives with the board's publisher, which nothing calls yet).
+returns the arguments to send, with the `edited_by` frontmatter of the pages written under the two areas set to the caller, and a `Note` whose `finish(outcome)`
+writes the one log line of the write.
 
-Every brain tool is classified: READS (never refused), WRITES (a tool that changes a page, with the names of its arguments that hold a slug) or OTHER_WRITES (a change that
-names no page). A tool in none of the three is refused for any call that names a page under either area, the owner's included, so a tool a brain adds later fails closed.
-A slug that is not written exactly (`Team-Skills/x`, `team-skills/../x`, a leading or trailing slash, an encoded or look-alike slash) and that reads as a page under either area once
-it is normalized is refused for everyone.
-
-The rights are read from the config at the time of the write (`config_source`, which looks at the config file's signature and parses it again only when it changed), so an
-editor named or removed there changes at the next write with no restart. A file that cannot be read again, or that parses but no longer has the skills keys of a brain that had
-them, leaves the last good reading in force (the settings of the start when there has been none): a broken file never switches the area off and never gives a removed editor the
-right back. The area is turned off by editing the config and restarting.
-
-A write tool that takes a page list (`put_pages`) is refused whole when its `pages` is not a list of objects (a JSON string that holds a list, a string inside the list). In a call
-of an unclassified tool, a text that starts with `{` or `[` and parses as JSON is searched inside too, so a slug carried in a JSON string is not a way past.
-A text that is too deep (more than MAX_DEPTH levels), too long (more than MAX_JSON_CHARS) or too nested to parse is not searched, and the call of an unclassified tool that holds one is refused.
+Two things a change here must keep: a tool that is in none of READS, WRITES and OTHER_WRITES is refused for any call that names a page under either area
+(so a tool a brain adds later fails closed), and a config file that cannot be read, or lost its skills keys, leaves the last good reading in force (a broken
+file never switches the area off).
 """
 from __future__ import annotations
 

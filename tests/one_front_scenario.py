@@ -595,7 +595,7 @@ s, d = contacts._contact_after_agent((200, {"result": "background"}), "backgroun
 check("a pass for a session that is still a front agent moves nothing", s == 200 and "contact_moved" not in d and who(22) == CHIEF, d)
 
 # ---- the board's `back` field set and `[front] agent` an agent of another board: no page and no roster entry here names it, the session registry knows it, so it is the front of a project with none
-from stackshot.tools import page_agent_report
+from stackshot.audit import page_agents
 FAR, GONE = "far-desk", "far-old-desk"
 reg_file = T / "fleet/a/session-registry.json"
 reg_file.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-01-01T00:00:00Z", "sessions": {
@@ -605,7 +605,7 @@ was_links = cfg.CFG["client"].get("session_links"); cfg.CFG["client"]["session_l
 was_front = dict(cfg.CFG.get("front") or {})
 def void(n, name, back=SOLOB):
     _door.front({**was_front, "agent": name, **({"back": back} if back else {})})
-    flagged = [f for f in page_agent_report.scan(anchors.registry(), ({FAR, *(n for e in anchors.registry().values() for n in (e.get("agents") or {}))}, set()))["findings"] if f["line"] == "configured front"]
+    flagged = [f for f in page_agents.scan(anchors.registry(), ({FAR, *(n for e in anchors.registry().values() for n in (e.get("agents") or {}))}, set()))["findings"] if f["line"] == "configured front"]
     return ask(f"far{n}", "projects/void"), opened(f"far{n}", "projects/void"), flagged
 try:
     for n, (label, name, back) in enumerate((("without `back`", FAR, ""), ("a misspelled name", "far-dsk", SOLOB), ("a retired session", GONE, SOLOB), ("a background agent of this board", SOLOB, SOLO)), 1):

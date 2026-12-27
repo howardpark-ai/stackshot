@@ -503,18 +503,12 @@ for why in ("the Pro plan", "package.json", "a draft PR", "the billing plan", "a
     check(f"2 create: {why} needs no link and is accepted", created(out), out)
 # a script's question is never refused for a missing link (a script cannot add one); the same ask through the create tool is
 from stackshot.service import writes
-writes.QUESTION.on = True
-try:
+with writes.question_write():
     out = mk(ask=ask_of("approve the six-part home-brain design"))
-finally:
-    writes.QUESTION.on = False
 check("2 question route: a script's question about a design files without a link", created(out), out)
 refused("2 question route: …while the same ask through the create tool is refused", lambda: mk(ask=ask_of("approve the six-part home-brain design")), *DESIGN_WANT)
-writes.QUESTION.on = True
-try:
+with writes.question_write():
     refused("2 question route: …a second question on a script's question is still refused", lambda: mk(ask=ask_of("ship the fix, and say if members may be read-only")), *SECOND_WANT)
-finally:
-    writes.QUESTION.on = False
 for why, decide in FINE_D.items():
     check(f"2 matcher: {why} names no design", _dg._design_unlinked({"needs": ["decision"], "ask": ask_of(decide)}) == "", (why, _dg._design_unlinked({"needs": ["decision"], "ask": ask_of(decide)})))
 dm = lambda decide, ask=None, **meta: _dg._design_unlinked({"needs": ["decision"], "ask": ask if ask is not None else ask_of(decide), **meta})

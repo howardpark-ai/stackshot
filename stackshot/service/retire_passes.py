@@ -31,6 +31,7 @@ from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _legacy_hold, _legacy_needs
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import meta_of
 
 
 # ---------------------------------------------------------------------------------------------------------------- the retire pass: the stored state words and carry fields out of the open items (retire_fields.py)
@@ -52,7 +53,7 @@ def _retire_reading(gid: str, item: dict[str, Any]) -> dict[str, Any]:
     probe = {**json.loads(json.dumps(item)), "gid": gid}
     _legacy_hold(probe)
     _legacy_needs(probe)
-    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}), check=False)
+    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(meta_of(i_)), check=False)
     return {"pair": list(_model.shown_pair(shown)), "mover": shown.mover if shown.state == _model.ALIVE else "", "watched": bool(_watch.watches(probe))}
 
 

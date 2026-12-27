@@ -66,6 +66,7 @@ CHECKOUT = HERE.parents[1]
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402,F401  — the message tool's cap
 from stackshot.core import atomic as _atomic
+from stackshot.core import proc as _proc
 
 KEEPER = "my-keeper"
 NO_FILES_NOTE = "no [[rulebook_scan.files]] table in [rulebook_scan]: nothing is scanned"
@@ -257,7 +258,7 @@ def run_help(sala: str, verb: str = "", full: bool = False) -> str:
     if not exe:      # no sala here: nothing to run and nothing to say (scan_all names it once)
         return ""
     try:
-        r = subprocess.run([exe, *([verb] if verb else []), "--help", *(["--full"] if full else [])], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        r = _proc.run([exe, *([verb] if verb else []), "--help", *(["--full"] if full else [])], text=True, timeout=30, stdin=subprocess.DEVNULL)
         return (r.stdout or "") + (r.stderr or "")
     except Exception as e:  # noqa: BLE001
         print(f"rulebook_scan: {sala} {verb} --help not read: {e}", file=sys.stderr)

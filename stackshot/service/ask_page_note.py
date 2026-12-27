@@ -13,6 +13,7 @@ from stackshot.model import canvas_field as _cf
 from stackshot.model.needs import _needs_kinds
 from stackshot.service import canvas as _canvas
 from stackshot.service import store as _svcstore
+from stackshot.model.item import is_open, meta_of
 
 _LINK = re.compile(r"https?://|\]\(|<a\s", re.I)      # any link in the ask: a document, an artifact or a canvas address all count as its page
 
@@ -22,9 +23,9 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
     or the canvas store cannot be read."""
     try:
         it = item if item is not None else _svcstore._load(gid)
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         ask = str(meta.get("ask") or "").strip()
-        if it.get("status") != "open" or "decision" not in _needs_kinds(meta) or not ask or _LINK.search(ask):
+        if not is_open(it) or "decision" not in _needs_kinds(meta) or not ask or _LINK.search(ask):
             return ""
         if str(meta.get("draft") or "").strip() or meta.get("links") or _cf.current(meta):      # a draft, reference links and the canvas field are drawn beside the ask: something to open
             return ""

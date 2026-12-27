@@ -670,5 +670,33 @@ check("the next save removes the stale row from the file and the ids go on from 
 fp.write_text(json.dumps({"rows": [{"id": 50, "key": "k", "ts": 1, "kind": "release_failed", "what": "w"}], "flags": {}, "keys": {}, "seq": 0}), encoding="utf-8")
 check("a file whose only row is a release_failed one: an empty list, and a new row still gets an id above the dropped one", fy.rows() == [] and fy.add(key="n:2", kind="closed", what="z")["id"] == 51)
 
+# ---- 14. which items the due-date pass answers for, and which files it opens
+from stackshot.core import filecache as _fc
+for i, more in ((70, {}), (71, {"status": "on_hold"}), (72, {"test": True}), (73, {"status": "completed"})):      # 71: a hold in the old stored form
+    due_item(i, 0, mover="osprey-x", said=SAID, **more)
+due_item(76, 10, mover="osprey-x", said=SAID)
+(T / "store/a/74.json").write_text("{"); (T / "store/a/75.json").write_text("[1]")
+def tick14():
+    fyev._FORYOU_LAST[0] = 0.0
+    return [g for g in fyev._foryou_tick(end30 - 10 * 3600) if g.startswith("a7")]
+made14 = tick14()
+check("open items due within 24 h get a row, a held one in the old form too; a test, a closed, a far-off, an unreadable and a non-object file get none", made14 == ["a70", "a71"], made14)
+fresh14, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next passes are warm
+tick14()
+opened14, load14 = set(), json.load
+def counting(f, *a, **kw):
+    m = re.search(r"/store/a/(\d+)\.json$", str(getattr(f, "name", "")))
+    if m: opened14.add(int(m[1]))
+    return load14(f, *a, **kw)
+json.load = counting
+try:
+    again14 = tick14()
+finally:
+    json.load, _fc.FRESH_NS = load14, fresh14
+check("a warm pass opens no file of an item with no due date in the window (closed, far off, undated)", again14 == [] and not opened14 & {1, 2, 73, 76}, (again14, sorted(opened14)))
+due_item(76, 0, mover="osprey-x", said=SAID)
+made15 = tick14()
+check("a due date written since the last pass is seen by the next one", made15 == ["a76"], made15)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))
 sys.exit(1 if fails else 0)

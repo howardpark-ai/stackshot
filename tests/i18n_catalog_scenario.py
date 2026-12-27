@@ -6,7 +6,7 @@ Covers:
   * the module stackshot.web.i18n_catalog still exposes CATALOG, equal to the file, and i18n.EN holds every key of it;
   * the built wheel (`uv build --wheel`, into a scratch folder) holds stackshot/web/i18n_catalog.json, byte for byte the file in the tree: the module reads it at import, so a wheel without it cannot start;
   * the validator, in a throwaway tree, refuses: a file that is not JSON, a key written twice, a top level that is not an object, a value that is not text, an unbalanced brace, a positional field, a field name that is not an
-    identifier, a text whose fields differ from the ones a Python call or a page script passes (a missing, an extra and a renamed one); and lets through a call that spreads its fields or passes a variable.
+    identifier, a text whose fields differ from the ones a Python call or a page script (in a Python string or a .js file) passes (a missing, an extra and a renamed one); and lets through a call that spreads its fields or passes a variable.
 
     tests/run-suite i18n_catalog        → exit 0 / 1"""
 import json, os, pathlib, shutil, subprocess, sys, zipfile
@@ -31,7 +31,7 @@ check("the file is written as the converter writes it (2-space indent, UTF-8, tr
 check("the validator finds nothing wrong with the real tree", chk.check(pathlib.Path(STACK)) == [], chk.check(pathlib.Path(STACK))[:5])
 check("the module still exposes CATALOG, equal to the file", i18n_catalog.CATALOG == raw and list(i18n_catalog.CATALOG) == list(raw))
 check("the string table holds every key of the file", all(i18n.EN[k] == v for k, v in raw.items()))
-sites = [c for p in pathlib.Path(STACK, "stackshot").rglob("*.py") for c in chk.python_calls(p) + chk.script_calls(p)]
+sites = [c for p in chk.sources(pathlib.Path(STACK)) for c in chk.calls(p)]
 check("the validator reads call sites in Python and in page scripts (it is not passing for lack of looking)", len(sites) > 300 and any(f for _k, f, _l in sites if f), len(sites))
 
 tmp = _scratch.mkdtemp(prefix="i18ncat-"); T = pathlib.Path(tmp)
@@ -40,6 +40,7 @@ def tree(catalog, py="", name="mod.py"):
     shutil.rmtree(root, ignore_errors=True)
     (root / "stackshot/web").mkdir(parents=True)
     (root / chk.CATALOG).write_text(catalog if isinstance(catalog, str) else json.dumps(catalog), encoding="utf-8")
+    (root / "stackshot" / name).parent.mkdir(exist_ok=True)
     (root / "stackshot" / name).write_text(py, encoding="utf-8")
     return chk.check(root)
 
@@ -58,6 +59,7 @@ check("a call that renames a field is refused", any("mod.py:1" in p for p in tre
 check("a page script call is read: a missing and a renamed field are refused", any("a.b" in p for p in tree({"a.b": "Hi {who}"}, "X = \"SST('a.b')\"\n")) and any("a.b" in p for p in tree({"a.b": "Hi {who}"}, "X = \"SST('a.b',{whom:r.x})\"\n")))
 check("a page script call that passes the fields (shorthand, nested braces and strings in the values) passes",
       tree({"a.b": "Hi {who} {n}"}, "X = \"SST('a.b',{who:f({a:1,b:'}'}),n})\"\n") == [])
+check("a page script kept as a .js file is read: a renamed field is refused at its line", any("static/p.js:2" in p and "a.b" in p for p in tree({"a.b": "Hi {who}"}, "var x;\nSST('a.b',{whom:r.x})\n", "static/p.js")))
 check("a call that spreads its fields, or passes a variable, is not checked", tree({"a.b": "Hi {who}"}, 't("a.b", **d)\nX = "SST(\'a.b\',v)"\n') == [])
 check("a key with no literal call site gets the template check only", tree({"a.b": "Hi {who}"}, 't(k, who=1)\n') == [])
 check("the lang keyword is not a field", tree({"a.b": "Hi {who}"}, 't("a.b", lang="ko", who=1)\n') == [])
