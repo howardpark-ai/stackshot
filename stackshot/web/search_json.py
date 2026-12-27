@@ -20,10 +20,12 @@ from stackshot.core import readonly as _ro
 from stackshot.github import ghsync as _gh
 from stackshot.web import all_boards as _ab
 from stackshot.web import i18n as _i18n
+from stackshot.service import member_scope as _scope
 from stackshot.web import search as _s
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui import search as _page
 from stackshot.web.ui import under
+from stackshot.core.text import one_line
 
 log = logging.getLogger("stackshot.search_json")
 PATH = "/frontdoor/search"
@@ -33,7 +35,7 @@ _TEXTS = ("id", "title", "line", "href")
 
 
 def query_of(text: Any) -> str:
-    return " ".join(str(text or "").split())[:_s.MAX_Q]
+    return one_line(text)[:_s.MAX_Q]
 
 
 def limit_of(text: Any) -> int:
@@ -51,10 +53,15 @@ def problem_of(q: str) -> str:
     return "" if _s.long_enough(_s.words(q)) else "short"
 
 
-def own(board: Any, q: str, limit: int) -> dict[str, Any]:
+def held_viewer(who: str) -> str | None:
+    """`who` (the viewer's address or name, "" for nobody signed in) when a session's machine is not theirs to see (member_scope.restricted), else None."""
+    return who if _scope.restricted(who) else None
+
+
+def own(board: Any, q: str, limit: int, held: str | None = None) -> dict[str, Any]:
     """This board's answer: {total, results, building}; a result's `href` is the address on this board without the board's name (a session's: the fleet tool's view of it, "" with no live pane)."""
     ws = _s.words(q)
-    hits, rebuilding = _page.hits_of(board, ws)
+    hits, rebuilding = _page.hits_of(board, ws, held=held)
     top = sorted(hits, key=_page.newest_first)[:limit]
     snips = _s.snippets(ws, [h["rowid"] for h in top if h["kind"] != "session"])
     out = []

@@ -24,21 +24,12 @@ table; nothing starts `claude -p`. Covered:
     tests/run-suite migration        → exit 0 / 1"""
 import contextlib, datetime, importlib.util, io, json, os, re, shutil, subprocess, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles, _midnight
+import _scratch, _instance, _stored_roles, _midnight, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="migrtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^git = true', 'git = false', toml, count=1); assert n == 1        # the publisher never commits in a test
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the migration, its writes replace next wholesale; the checklist has its own suite: checklist
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
 for d in ("store/g", "store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
 NAMES = ("home-owner", "home-stew", "team-back", "home-front", "team-other", "home-gone")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -153,18 +144,17 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import wakes as wakes_svc, watching as watching_svc
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 from stackshot.tools import migrate_model as MM
 OLIVER = model.item_person().name
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 SENT: list[tuple[str, str, str, str]] = []
 FAIL_PUSH = [False]
 def _tell(gid, owner, note, tag="wake", result=None):
     if result is not None: result.update(ok=not FAIL_PUSH[0], why="push said: failed — session gone" if FAIL_PUSH[0] else "")
     if not FAIL_PUSH[0]: SENT.append((gid, owner, note, tag))
-telling.tell_woken = _tell
+_env.notices(_tell)
 CFG = _cfg.CFG.setdefault("model", {})
 def cfg(**kw):
     for k, v in kw.items(): CFG[k] = v
@@ -717,7 +707,17 @@ class OrderApp:
 try: MM.apply_writes(OrderApp(), plan.writes[:1], lambda res: [{"item": "board#36", "kind": "no_end", "fields": ["ask_by"]}], before_end=lambda pid, rows: order.append(("rows", pid, len(rows))))
 except RuntimeError: pass
 check("H3: the rows are written down before the end is called, even when the pass stops on an error", order == ["begin", "apply", ("rows", "20260101-000000-abcdef", 1), "end"], order)
-check("send-wake: it is a mode of its own (`--send-wake <dir>`), and a pass's end only keeps the texts", "--send-wake" in pathlib.Path(STACK, "stackshot/tools/migrate_model.py").read_text() and "none sent" in pathlib.Path(STACK, "stackshot/service/migrations.py").read_text(), None)
+_woken = []; _real_wake = MM.send_wake
+MM.send_wake = lambda folder, sender, note: _woken.append((folder, sender, note)) or 0
+try:
+    MM.main(["--send-wake", str(T / "wake-dir"), "--sender", SND, "--note", "a note"])
+    try:
+        with contextlib.redirect_stderr(io.StringIO()): MM.main(["--apply", "--send-wake", str(T / "wake-dir"), "--sender", SND]); _both = None
+    except SystemExit as e:
+        _both = e.code
+finally:
+    MM.send_wake = _real_wake
+check("send-wake: it is a mode of its own (`--send-wake <dir>`), not to be given with --apply", _woken == [(T / "wake-dir", SND, "a note")] and _both == 2, (_woken, _both))
 # H4: a row that asks for the post-wake mover is dropped once the item has one
 item(99, needs=[BACK], owner=UB, wait_kind="relay", wait_event="the notary", subject="[home] no post-wake mover yet")
 item(19, needs=[BACK], owner=UB, wait_kind="relay", wait_event="the notary", mover=BACK, subject="[home] a post-wake mover set")

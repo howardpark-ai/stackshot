@@ -17,11 +17,13 @@ import signal
 import subprocess
 import sys
 import syslog
+import time
 
 REFUSED = 127               # not 255 (ssh's own "no answer"), not 0 or 1 (answers git gives); the runners page reads it as "try the other form"
 TIMED_OUT = 124
 MAX_SECONDS = 120           # the longest one command may run here, whatever it asks for
-GIT_SECONDS = 10            # the released-live check asks for this much
+GIT_SECONDS = 10            # the released-live check asks for this much, for one command or for its whole script
+GIT_COMMANDS = 4            # the most the released-live script holds: HEAD, the asked commit, the log, the ancestor test
 MAX_LINE_BYTES = 64 << 20
 MAX_REQUEST = 1 << 20
 PING = "stackshot-reader-ping"          # the question "is this key the reader's?", asked before a key is relied on
@@ -56,7 +58,7 @@ def settings(path: str) -> dict:
             if key not in DEFAULTS or type(value) is not type(DEFAULTS[key]) or (isinstance(value, list) and not all(isinstance(v, str) for v in value)):
                 raise ValueError(key)
             out[key] = value
-    except (OSError, ValueError, AttributeError) as e:
+    except (OSError, ValueError, AttributeError, RecursionError) as e:      # RecursionError: JSON nested too deep
         raise Refused(f"the settings file is not usable ({e.__class__.__name__})") from e
     return out
 
@@ -107,6 +109,8 @@ def mirror(conf: dict, spec: dict) -> None:
     for pat in patterns:
         for f in sorted(glob.glob(os.path.join(glob.escape(root), pat))):
             rel = os.path.relpath(f, root)
+            if not inside(f, root):      # a link, or a folder that is one, that leads out of the listed folder
+                continue
             try:
                 st = os.stat(f)
                 if not os.path.isfile(f):
@@ -182,7 +186,7 @@ def fetch(conf: dict) -> int:
             return 0
         if mode == "lines":
             return lines(conf, spec)
-    except (ValueError, KeyError, TypeError, AttributeError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
         raise Refused(f"the request is not readable ({e.__class__.__name__})") from e
     raise Refused("the request has no known mode")
 
@@ -217,7 +221,7 @@ def git_batch(conf: dict, script: str) -> int:
     """released_live.foreign_ahead's one-session script, run here command by command: `h=$(git ...); printf ... "$h" "$?"; git ...; printf ... "$?"; ...`."""
     parts = script.split("; ")
     first = re.fullmatch(r"h=\$\((.*)\)", parts[0])
-    if not first or len(parts) < 2 or len(parts) % 2:
+    if not first or len(parts) < 2 or len(parts) % 2 or len(parts) > 2 * GIT_COMMANDS:
         raise Refused("this is not the released-live script")
     marks = [shlex.split(p) for p in parts[1::2]]
     end = re.fullmatch(r"%s\\n(end-[0-9a-f]{24}) %d\\n", marks[0][1] if len(marks[0]) == 4 else "")
@@ -227,11 +231,19 @@ def git_batch(conf: dict, script: str) -> int:
     rest = [shlex.split(p) for p in parts[2::2]]
     for words in rest:
         git_command(conf, words, "")      # all of them are judged before any of them runs
-    r = start(head_command, GIT_SECONDS, stdout=subprocess.PIPE)
+    until = time.monotonic() + GIT_SECONDS
+
+    def run(argv: list, **kw) -> subprocess.CompletedProcess:
+        left = until - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(argv, GIT_SECONDS)
+        return start(argv, left, **kw)
+
+    r = run(head_command, stdout=subprocess.PIPE)
     head = r.stdout.decode("utf-8", "replace").rstrip("\n")
     sys.stdout.write(f"{head}\n{end[1]} {r.returncode}\n")
     for words in rest:
-        code = start(git_command(conf, words, head), GIT_SECONDS).returncode
+        code = run(git_command(conf, words, head)).returncode
         sys.stdout.write(f"\n{end[1]} {code}\n")
     return 0
 

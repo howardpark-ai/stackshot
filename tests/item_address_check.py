@@ -12,7 +12,7 @@ shows. It runs the real server with the `/` shell (a members file, the sign-in o
 import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="itemaddrchk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ITEM_ADDRESS_SHOTS", "")
@@ -81,10 +81,10 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _ab.TIMEOUT_SECONDS = 60.0
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on a live host: it is what makes the server offer the shell
+_env.sign_in("google")      # the sign-in is asked for, as on a live host: it is what makes the server offer the shell
 _ui.PREFIX = "/main"
 with _writes.ITEM_LOCK:
     for i in ("a1", "a2"):

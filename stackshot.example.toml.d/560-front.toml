@@ -23,6 +23,7 @@ to_background_senders = []                          # the front agents that send
                                                     # that project's live background agent, with its marks and quoted words, and the router passes their messages to it too; with no live background agent, or one that cannot take it, it goes to the board's `back` where one is stored, else it is held for the
                                                     # front agent's next turn, and when it cannot be held either it goes as with the switch off. One that carries a decision or step for the owner and names no open item of the owner's is refused (put it on an
                                                     # item first). Their reply says, in one line, when a hand-off names no open board item. Empty (the default): nothing changes
+request_stand_in_page = ""                             # the project page whose keeper takes another board's hand-off on a board with no front agent, e.g. "projects/mine"; "" (the default) = none, and such a board refuses nothing (docs/handoffs.md)
 request_item_senders = []                           # the agents whose hand-off message files a board item by itself: the first line is the title, the recipient moves it, and its project is the one the
                                                     # board roster gives the recipient. The reply and the message carry the item's id, and `GET /client/requests` lists these items. No item for an fyi, a question, an answer (reply_to), a report, a
                                                     # message naming an open item, a message to a project, a front agent or an agent of another board; the same words to the same agent file one item. Empty (the default): no message files an item
@@ -47,6 +48,11 @@ request_item_senders = []                           # the agents whose hand-off 
 # health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)
 # token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
 # oauth = { client_id_file = "...", client_secret_file = "...", scopes = ["read", "write"] }   #   OAuth client credentials (one credential per backend, never both)
+
+# [frontdoor.members."kim"]                         # what one member is held to (docs/front-door.md, "What a member is held to"); the key is the member's key in the members file. Restart the front door and the sign-in service
+# withheld_tools = ["delete_page", "forget", "forget_fact"]   # tools not offered to them, on any connection
+# only_backends = ["main", "brain"]                 #   the backends a connection reaches unless its app is below
+# full_access_apps = ["claude.ai", "claude.com"]    #   hosts of the sign-in callback addresses that reach every backend of the member ("portal" = the portal's machine token)
 
 # [behind_frontdoor]                                # on a BOARD that sits behind the front door (docs/front-door.md, "A board behind the front door"); absent = the board as it always was. Each key works alone. Restart-only
 # identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # the secret the front door signs the caller's identity with: the same value as [frontdoor] identity_secret_file (private to the owner, mode 600): set = a call to /mcp without a valid signed identity is refused with HTTP 403

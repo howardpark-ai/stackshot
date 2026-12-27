@@ -1,5 +1,5 @@
 """retire_fields.py — the data change that takes the stored state words and their carry fields out of an open item's storage. Pure functions of an item's metadata, its description and the clock: no server
-import, so the server's retire pass (retire_passes._retire_one), tools/retire_fields_report.py and the tests share one copy.
+import, so the server's retire pass (retire_passes._retire_one) and the tests share one copy.
 
 What an open item stores of the old model, and where the value goes (the alive/waiting reading of the item does not change: the server refuses an item whose reading would):
 
@@ -26,6 +26,9 @@ import copy
 from typing import Any, Callable
 import re
 
+from stackshot.core.text import one_line as clean
+from stackshot.model.item import meta_of
+
 STATE_WORDS = ("doing", "your-call", "your-step", "outside", "blocked", "parked", "verifying")      # the seven (states.STATES); `queued` is read as doing and belongs to the rank queue
 MOVES = {"party": "wait_event", "chase": "ask_by", "end": "wake"}       # carry field → the home the readers already fall back to (model.derive)
 DROPPED = ("expected_by", "expected_reason")                            # retired already: nothing reads them
@@ -33,10 +36,6 @@ NEEDS_PREFIX = "- Needs: "
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 END_OF_DAY = "T23:59"          # the last minute a wake can name: a verifying item's end day becomes a wake at the end of that day
 ENTRY_KEYS = frozenset({"state", "party", "chase", "end", "proof", "supplies", "step", "expected_by", "expected_reason", "wait_event", "ask_by", "wake", "wait_basis", "description"})      # what an undo entry may name
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def empty(v: Any) -> bool:
@@ -146,7 +145,7 @@ def keys_of(plan: dict[str, Any]) -> list[str]:
 
 def snapshot(item: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     """The values `keys` hold on the item (a metadata key or `description`), None = absent."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return {k: (item.get("description") if k == "description" else meta.get(k)) for k in keys}
 
 

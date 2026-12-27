@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite consent_asks  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_consent_create():
@@ -30,17 +30,11 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     BOARD = "https://board.example.org"
     ADA, BEA = "member-a@example.org", "member-b@example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     # sessions: a-agent acts for member-a, b-agent for member-b, alpha-build is the project's builder (nobody's agent), alpha-main the project's session
     SESS = {"00000000-0000-4000-8000-00000000000%d" % i: n for i, n in enumerate(("member-a-agent", "member-b-agent", "alpha-build", "alpha-main"), 1)}
@@ -92,7 +86,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update, create as _wt_create
     from stackshot.model import consent as K
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
@@ -388,17 +382,11 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     BOARD = "https://board.example.org"
     ADA, BEA = "member-a@example.org", "member-b@example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     OWNER_S = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -493,7 +481,7 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line, how it was sent)
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))
@@ -677,17 +665,11 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     BOARD = "https://board.example.org"
     ADA, BEA = "member-a@example.org", "member-b@example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch", "locale"): (T / d).mkdir(parents=True)
     OWNER_S = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -749,7 +731,7 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     from stackshot.model import consent as K
     from stackshot.model import consent_step as CS
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda gid, owner, note, tag="wake": None
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
@@ -888,17 +870,11 @@ A shared board of two members; member-a has a personal board, member-b has none.
     BOARD = "https://board.example.org"
     ADA, BEA = "member-a@example.org", "member-b@example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     OWNER_S = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -987,7 +963,7 @@ A shared board of two members; member-a has a personal board, member-b has none.
     from stackshot.web.auth import signin as _signin
     from stackshot.fleet import client
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)
@@ -1182,18 +1158,13 @@ Covered:
     for d in ("store/a", "state/anchor-hub", "secrets", "touch", "repo", "brain/projects", "fleet/a"):
         (root / d).mkdir(parents=True, exist_ok=True)
     t = BASE
-    for key, val in (("repo", root), ("store", root / "store"), ("markdown", root / "board.md"), ("brain", root / "brain"), ("state", root / "state"), ("secrets", root / "secrets"), ("project_touch", root / "touch"),
-                     ("rules", root / "RULES.md"), ("timezone", "Asia/Dubai")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-    t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
     t, n = re.subn(r'(?m)^kind = "shared"[^\n]*\n', "", t, count=1); assert n == 1
-    (root / "stackshot.toml").write_text(t, encoding="utf-8")
+    _env.write(root, t, prefixes=True, rulebook=False)
     page = {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "name_line": "home-beta", "agents": {"home-beta-main": "talks"}, "status": "active", "board": [], "board_open": 0}
     (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page}}))
     (root / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
     (root / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (root / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(root / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(root / "fleet")); os.environ.pop("STACKSHOT_URL", None)
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
 
     from stackshot.core import config as cfg
@@ -1205,7 +1176,7 @@ Covered:
     from stackshot.web import server  # noqa: F401  (registers the tools)
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from stackshot.anchors.anchorhub import core
     from stackshot.tools import slack_channel_dryrun as dry
 

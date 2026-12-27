@@ -31,6 +31,8 @@ from stackshot.service import telling as _telling
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import admission as _rule
 from stackshot.waits import stall as _stall
+from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
 
 FILE = "admission.json"
 _LOCK = threading.Lock()
@@ -93,8 +95,7 @@ def stamp(name: str, at: float) -> None:
             p = path()
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps({"assigned": keep}), encoding="utf-8")
-            os.replace(tmp, p)
+            _atomic.write_text(p, json.dumps({"assigned": keep}), tmp=tmp)
     except OSError:
         pass
 
@@ -144,9 +145,9 @@ def _loads(items: dict[str, dict[str, Any]], now: float, same) -> dict[str, int]
 def _last_handed(items: dict[str, dict[str, Any]], name: str, same) -> float:
     best = 0.0
     for it in items.values():
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
-        r = (it.get("metadata") or {}).get("handoff")
+        r = (meta_of(it)).get("handoff")
         if isinstance(r, dict) and isinstance(r.get("at"), (int, float)) and not isinstance(r.get("at"), bool) and same(r.get("to"), name):
             best = max(best, float(r["at"]))
     return best

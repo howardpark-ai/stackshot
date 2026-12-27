@@ -46,7 +46,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.model import similar as _sim
 from stackshot.web.tools import create as _wt_create
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 MAIN, OTHER = "falcon-main", "home-other"
 STK, ATT, OTH = "projects/example", "projects/example/queue-notes", "projects/other"
 def create(subject, project=STK, owner=MAIN, goal="A thing"):
@@ -228,11 +228,11 @@ try:
     with contextlib.redirect_stderr(err): res = _at._silence_tick()
     check("tick: a failure in it is one stderr line and never escapes the tick", res is None and "the daily twin check not run: RuntimeError: twin bug" in err.getvalue(), err.getvalue())
     _tp.run = real_run
-    sent_to = []; real_fd = _at._wait_gates._filing_deliver
-    _at._wait_gates._filing_deliver = lambda to, text, fyi=False: sent_to.append((to, fyi)) or (True, "ok")
+    sent_to = []; real_fd = _at._messaging._filing_deliver
+    _at._messaging._filing_deliver = lambda to, text, fyi=False: sent_to.append((to, fyi)) or (True, "ok")
     r, fifth = create("[home] Car voice talk for driving", project=OTH, owner=OTHER, goal="Hands-free talk with the assistant while driving, hearing a short listening brief of roads")
     try: out = _at._twin_daily_tick(T0 + 4 * DAY)
-    finally: _at._wait_gates._filing_deliver = real_fd
+    finally: _at._messaging._filing_deliver = real_fd
     check("tick: the pass sends through the audit's own delivery, to the summary page, as a message that asks nothing", out is not None and sent_to == [(_cfg.audit_summary_to(), True)], (out, sent_to))
 finally:
     for n, f in real_t.items(): setattr(_at, n, f)

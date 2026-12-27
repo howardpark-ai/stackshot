@@ -116,6 +116,11 @@ from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
 from stackshot.router import router as _router
 from stackshot.waits import held as _held       # a notice that asks nothing of a background agent is held for its next turn
+from stackshot.core import atomic as _atomic
+from stackshot.core.datewords import ordinal as _ordinal
+from stackshot.core.lines import append_record, records
+from stackshot.core.text import one_line as _one_line
+from stackshot.core import proc as _proc
 
 BY = "stackshot (router)"           # the ruler's name in the routing log, and the sender of what the router delivers
 KINDS = _router.KINDS
@@ -325,7 +330,7 @@ def stashed(nid: str) -> str:
 
 
 def _log(line: dict[str, Any]) -> None:
-    _router._append(live_path(), line)
+    append_record(live_path(), line)
 
 
 def _owner_mark(target: str = "") -> str:
@@ -338,8 +343,8 @@ def deliver_via(push: list[str], target: str, text: str, timeout: float = 110.0,
     """Push `text` to `target` the way the server's relays do (push.py, the message source's queue) → push.py's last line
     ("delivered …", "queued …", "inbox …") or an error word. `kind` is the front gate's kind of the line (`exempt` for a result turn), stored on the queued line: the pane's digest never files an exempt one."""
     try:
-        r = subprocess.run([*_interp.resilient(push), "--from", BY, target, text], capture_output=True, text=True, timeout=timeout,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": kind} if kind else {}), **({"ANCHOR_PUSH_DOOR": "open"} if door_open else {})})
+        r = _proc.run([*_interp.resilient(push), "--from", BY, target, text], text=True, timeout=timeout,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": kind} if kind else {}), **({"ANCHOR_PUSH_DOOR": "open"} if door_open else {})})
         return (r.stdout.strip().splitlines() or [r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "no result"])[-1]
     except subprocess.TimeoutExpired:
         return "timed out"
@@ -426,7 +431,7 @@ def _page_owed_line(n: dict[str, Any], body: str, project: str) -> str:
     notice stand in: the writer owes the page update, and the notice is for the anchors scoped to the item."""
     parts = str(n.get("label") or "").split()
     ref, who = (parts[-1] if parts else ""), str(n.get("who") or "") or "a session"
-    what, _, subject = " ".join(str(n.get("text") or "").split()).partition(": ")
+    what, _, subject = _one_line(n.get("text")).partition(": ")
     url = str(n.get("url") or "")
     tail = body.rsplit(" — ", 1)[1].strip() if body.startswith("[board]") and " — " in body else ""
     tail = _held.one_line(tail or f"the writer owes the page update; this notice is for the anchors scoped to {ref or 'the item'}", 140)
@@ -780,7 +785,7 @@ def _last() -> dict[tuple[str, str], dict[str, Any]]:
     """The last live.jsonl line of each notice, by (project key, id) (two older six-hex notices may share an id), and (in `tries`) how many errors it has had, (in `rule_tries`) how many times writing
     its ruling to the routing log failed. A line with no id (a digest's) is no notice's."""
     out: dict[tuple[str, str], dict[str, Any]] = {}
-    for d in _router._read(live_path()):
+    for d in records(live_path()):
         i = str(d.get("id") or "")
         if not i:
             continue
@@ -934,7 +939,7 @@ def _judge(root: str, rows: list[tuple[str, dict[str, Any]]], cx: "_router.Conte
             attempts = _router._load_attempts()
             before = dict(attempts)
             got, rec = _router.call_project(agent_root(root, cx.reg), todo, cx, runner, attempts, offered)
-            _router._append(_router.calls_path(), rec)
+            append_record(_router.calls_path(), rec)
             if attempts != before:       # merge into the file as it is now: another pass may have saved its own meanwhile
                 cur = _router._load_attempts()
                 for key, n in todo:
@@ -976,7 +981,7 @@ def _note(base: dict[str, Any], root: str, nid: str) -> None:
     """After a ruling was written: a `note` on the ruling line goes to the project page's timeline, once (the line is the notice's last,
     `noted`), dated today in the instance timezone. A failure is kept on the line (`note_error`) and never blocks the ruling; it is not
     tried again. Never raises."""
-    note = " ".join(str(base.get("note") or "").split())[:NOTE_MAX]
+    note = _one_line(base.get("note"))[:NOTE_MAX]
     if not note or not notes_enabled():
         return
     from stackshot.projects import brains as _brains
@@ -1244,7 +1249,7 @@ TWIN_WINDOW = 30.0      # seconds: the notices one event makes for the pages tha
 
 def _twin_sig(n: dict[str, Any]) -> tuple[str, str, str, str]:
     a = str(n.get("anchor") or "")
-    return (_anc.anchor_id(a) or a, str(n.get("who") or "").strip().lower(), " ".join(str(n.get("text") or "").split()), str(n.get("url") or ""))
+    return (_anc.anchor_id(a) or a, str(n.get("who") or "").strip().lower(), _one_line(n.get("text")), str(n.get("url") or ""))
 
 
 def _about(key: str, n: dict[str, Any], root: str, cx: "_router.Context") -> int:
@@ -1440,8 +1445,7 @@ def _write_digest(st: dict[str, Any], now: float) -> None:
     st["sent"] = {i: t for i, t in st["sent"].items() if float(t) >= now - 30 * 86400}
     p = digest_path(); p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, sort_keys=True), encoding="utf-8")
-    tmp.replace(p)
+    _atomic.write_text(p, json.dumps(st, sort_keys=True), tmp=tmp)
 
 
 def _digest_items(root: str, now: float, last: dict[str, dict[str, Any]], st: dict[str, Any]) -> tuple[list[tuple[dict[str, Any], dict[str, Any]]], ...]:
@@ -1474,8 +1478,7 @@ def _digest_items(root: str, now: float, last: dict[str, dict[str, Any]], st: di
 
 def _when(ts: float) -> str:
     d = dt.datetime.fromtimestamp(float(ts), _cfg.tz())
-    sfx = "th" if 11 <= d.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(d.day % 10, "th")
-    return f"{d:%a %b} {d.day}{sfx} {d:%H:%M}"
+    return f"{d:%a %b} {d.day}{_ordinal(d.day)} {d:%H:%M}"
 
 
 def digest_text(root: str, rows: list[tuple[dict[str, Any], dict[str, Any]]], group: str, mark: bool, target: str = "") -> str:
@@ -1592,8 +1595,8 @@ def status(now: float | None = None) -> list[dict[str, Any]]:
     that digest went out (0 = none yet), the last error (text, when)."""
     now = time.time() if now is None else now
     rows = []
-    lines = _router._read(live_path())
-    calls = _router._read(_router.calls_path())
+    lines = records(live_path())
+    calls = records(_router.calls_path())
     last, st = _last(), _read_digest()
     for root in _anc.pilot_roots():
         mine = [d for d in lines if d.get("project") == root]

@@ -14,7 +14,7 @@ import json, logging, os, pathlib, re, sys, time
 from urllib.parse import urlsplit, parse_qs
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="no-board-picked-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -92,9 +92,9 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 with _writes.ITEM_LOCK:
     _writes.save("a1", _svcstore._load("a1"))
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}

@@ -415,6 +415,33 @@ jobs:
             if ! uv lock --script "$f" --check; then echo "stale lock: $f.lock (run: uv lock --script $f)"; fail=1; fi
           done
           exit $fail
+      # THE LINT RATCHET (tools/lint_ratchet.py): fails on a ruff finding the base commit does not have. The base by run: a pull request, HEAD^1 (the base tip of its merge
+      # commit); a merge-queue entry, the queue's base; a push to main, the tip before the push (all its commits count); a push to queue/** and a manual run, origin's main
+      # (a manual run on main compares main with itself: nothing is new). `--refmap=` writes no origin/main, which the selection below would take as its base.
+      - name: no new lint finding
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT:$REF" in
+            pull_request:*) want= ;;
+            merge_group:*) want=$QUEUE_BASE ;;
+            push:refs/heads/main) want=$BEFORE ;;
+            *) want=refs/heads/main ;;
+          esac
+          base=HEAD^1
+          if [ "$EVENT" != pull_request ]; then
+            deep=; if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deep=--unshallow; fi
+            git fetch --no-tags $deep --refmap= origin "${want:?no base commit for this run}" "$(git rev-parse HEAD)"
+            base=$(git rev-parse FETCH_HEAD)
+          fi
+          echo "RATCHET_BASE=$base" >> "${GITHUB_ENV:-/dev/null}"   # the type ratchet's step compares with the same commit
+          uv run --locked --only-group tests python tools/lint_ratchet.py check --base "$base"
+      # THE TYPE RATCHET (tools/type_ratchet.py): fails on a pyright error in stackshot/model that the base commit does not have.
+      - name: no new type error
+        run: uv run --locked --only-group tests python tools/type_ratchet.py check --base "$RATCHET_BASE"
       # The newest map, which the refresh saved to main's cache (a pull request and an entry read main's cache: a cache saved on a merge-queue ref is not readable from anywhere else): the one the selection steps below pick by.
       - name: the suite map
         uses: actions/cache/restore@v4
@@ -519,7 +546,7 @@ jobs:
           [ "$START_SET" = success ] || { echo "::error::the start set did not pass ($START_SET): see the job \"start set, real registry\""; exit 1; }
           [ "$PROBE" = success ] || { echo "::error::the client probe did not pass ($PROBE): see the client probe jobs"; exit 1; }
   # The tool's text changes in the same release as the tool: a pull request that changes the body of an MCP tool
-  # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot.json is unchanged fails here, unless its body has the line
+  # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot/ is unchanged fails here, unless its body has the line
   # `tool-text: unchanged: <reason>`. The other two gates run in the suites job as suites: tool_text (the live registry equals the snapshot) and retired_terms.
   # No model reads the text in CI: whether the words still say what the code does is read before the merge by the maintainer's reviewer subagent (CONTRIBUTING.md, "The tool-text gates", item 4).
   # It needs no token beyond the job's own: the body is read with `gh pr view` (so a re-run after the author added the line sees it; the event's copy, with a
@@ -558,7 +585,7 @@ jobs:
             printf '%s' "$PR_BODY" > "$body"
           fi
           uv run --no-project python tools/tool_text.py touched --base "$BASE_SHA" --head "$HEAD_SHA" --body-file "$body"
-  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot.json), and a pull request that edits one passes only when
+  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot/), and a pull request that edits one passes only when
   # the file is what its generator writes (tools/single_writer.py, tests/single_writer_scenario.py), and fails when it deletes or renames one. The checkout is the merge of the PR into its base, the tree
   # that lands; a listed file the PR does not touch is not looked at. A listed file with no generator is a configuration error, so only generated files go on the list.
   single-writer:

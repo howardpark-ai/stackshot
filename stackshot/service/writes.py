@@ -7,8 +7,8 @@ records the change where others read it (the For you list, the Landed list, the 
 means and is kept as it was in server.py.
 
 What a write must do differently from the usual one is the `WriteContext` passed to `save`: `settle`. It was a thread-local flag set around the save (`_NO_SETTLE`); it is an argument now, so
-nothing a save does depends on what else the thread did before it. The per-write flags the gates read (`SESSION_NEXT`, `CLOSE_TOOL`, `QUESTION`, `COLD_ASK`, `REFORMAT`, `TERMINAL_ROW`) live here too, as thread-locals the routes and tools set
-with `.on` around a write (`session_write` is the create and update tools' own); they are read by the create and update tools and the gates, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
+nothing a save does depends on what else the thread did before it. What the gates read about a write before it is saved (whose call it is) is here too, in one record per thread, `Marks`, which a route or tool adds to
+around a write with the managers below (`script_write`, `session_write` and the like, each restoring what it found); it is read by the create and update services, the gates and the telling, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
 `MENTIONED`, `HO_STATE`) are on service/telling.py. `RELEASED_READS` holds what one request, write or pass has read of another repository's checkout (released_live.reading sets it and restores it).
 
 The steps that still read server.py's own code (the mover's settling, his step, the ask record, the three hand-off steps, the phase, the search index, the
@@ -24,7 +24,7 @@ import json
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
@@ -53,100 +53,120 @@ from stackshot.service import foryou_events as _fyev
 from stackshot.service import measure_stamps as _measures
 from stackshot.service import recheck as _recheck
 from stackshot.service.store import _path
+from stackshot.model.item import is_completed, is_open, meta_of
 
 ITEM_LOCK = _xlock.XLock("item")      # a session's update and a failed delivery's record read, change and save an item under it
 
-# The per-write flags: set (`.on`) by a route or a tool around its write, read by the gates and the create and update services while that write runs. A flag is never rebound, so a name taken from this module stays the flag.
-SESSION_NEXT = threading.local()  # around the create and update tools' own calls: only a session's write is judged by the write checks of Next (N1, N3, N6; next_rules.py), and by the bare-URL check; a script's, the re-bullet route's and the minute loop's writes are not
-TERMINAL_ROW = threading.local()  # set by the terminal-prompt and job-gap routes around their writes: the row is a script's notification of its own, so it owes no page and no session is told of it (create_item, _update, the tell_* notices; a job-gap item's builder is told by the needs notice of its create, which this does not stop)
-QUESTION = threading.local()     # set by the script question route around its create: guard 11 (alarming words) does not judge a headless run's own question text, so it is never stranded on a wording refusal
-COLD_ASK = threading.local()     # set by the cold call's own write (service/handoff_cold.py, `cold_write`, in a try/finally) and by nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
-CLOSE_TOOL = threading.local()   # around the complete tool's own call: its close is a session's, so it ticks only the sender's own open steps (read by the update with `close_tool()`)
-REFORMAT = threading.local()    # set by the re-bullet route around its update: a description written in bullets with the same content is a filing edit, no state change
-KEY_ITEM = threading.local()     # set by the key enrollment's own close (service/caller_pass.py, `key_write`, in a try/finally around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
+@dataclass(frozen=True)
+class Marks:
+    """What a route or tool has marked the write it is making as: set around that write by the managers below, read by the gates, the telling and the create and update services while it runs. No save reads it."""
+    session_next: bool = False   # the create and update tools' own calls: only a session's write is judged by the write checks of Next (N1, N3, N6; next_rules.py), and by the bare-URL check; a script's, the re-bullet route's and the minute loop's writes are not
+    terminal_row: bool = False   # the terminal-prompt and job-gap routes' writes: the row is a script's notification of its own, so it owes no page and no session is told of it (create_item, _update, the tell_* notices; a job-gap item's builder is told by the needs notice of its create, which this does not stop)
+    question: bool = False       # the script question route's create: guard 11 (alarming words) does not judge a headless run's own question text, so it is never stranded on a wording refusal
+    cold_ask: bool = False       # the cold call's own write (service/handoff_cold.py, `cold_write`) and nothing else: the ask it writes links what it links, a script cannot make a decision page. No tool parameter reaches it
+    close_tool: bool = False     # the complete tool's own call: its close is a session's, so it ticks only the sender's own open steps
+    reformat: bool = False       # the re-bullet route's update: a description written in bullets with the same content is a filing edit, no state change
+    key_item: bool = False       # the key enrollment's own close (service/caller_pass.py, `key_write`, around that one write): an item that asks whether to trust a caller's key takes no other session's or script's write (`key_item_guard`)
+
+
+UNMARKED = Marks()
+MARKS = threading.local()            # `.now`: the Marks of the write running on this thread; unset = UNMARKED, so a new thread starts with none
 RELEASED_READS = threading.local()   # `.now`: what the request, write or pass running on this thread has read of the [released.repos] checkouts (released_live.reading sets it round that work and restores it)
+
+
+def marks() -> Marks:
+    """The marks of the write running on this thread."""
+    return getattr(MARKS, "now", UNMARKED)
 
 
 def session_next() -> bool:
     """Is this the create or update tool's own call (a session's write)?"""
-    return bool(getattr(SESSION_NEXT, "on", False))
+    return marks().session_next
 
 
 def close_tool() -> bool:
     """Is this the complete tool's own close?"""
-    return bool(getattr(CLOSE_TOOL, "on", False))
+    return marks().close_tool
 
 
 def question() -> bool:
     """Is this the script question route's create?"""
-    return bool(getattr(QUESTION, "on", False))
+    return marks().question
 
 
 def cold_ask() -> bool:
     """Is this the cold call's own write (the server's, in the cold call's thread)? Never a label a caller passes."""
-    return bool(getattr(COLD_ASK, "on", False))
+    return marks().cold_ask
 
 
 def reformat() -> bool:
     """Is this the re-bullet route's update?"""
-    return bool(getattr(REFORMAT, "on", False))
+    return marks().reformat
 
 
 def terminal_row() -> bool:
     """Is this the terminal prompt's or the job-gap route's write?"""
-    return bool(getattr(TERMINAL_ROW, "on", False))
+    return marks().terminal_row
 
 
 @contextlib.contextmanager
+def _marked(**on: bool):
+    """Adds marks for the thread running the block; on exit they are what they were, whatever the block does."""
+    was = marks()
+    MARKS.now = replace(was, **on)
+    try:
+        yield
+    finally:
+        MARKS.now = was
+
+
 def close_write():
-    """Marks the complete tool's own call (CLOSE_TOOL); restored on exit."""
-    was = getattr(CLOSE_TOOL, "on", False)
-    CLOSE_TOOL.on = True
-    try:
-        yield
-    finally:
-        CLOSE_TOOL.on = was
+    """Marks the complete tool's own call."""
+    return _marked(close_tool=True)
 
 
-@contextlib.contextmanager
 def cold_write():
-    """Marks the cold call's own write (COLD_ASK) for the thread running it; restored on exit, whatever the write does. Only service/handoff_cold.py uses it."""
-    was = getattr(COLD_ASK, "on", False)
-    COLD_ASK.on = True
-    try:
-        yield
-    finally:
-        COLD_ASK.on = was
+    """Marks the cold call's own write. Only service/handoff_cold.py uses it."""
+    return _marked(cold_ask=True)
 
 
-@contextlib.contextmanager
 def key_write():
-    """Marks the key enrollment's own write to the item that asks about a key (KEY_ITEM); restored on exit."""
-    was = getattr(KEY_ITEM, "on", False)
-    KEY_ITEM.on = True
-    try:
-        yield
-    finally:
-        KEY_ITEM.on = was
+    """Marks the key enrollment's own write to the item that asks about a key."""
+    return _marked(key_item=True)
+
+
+def session_write():
+    """Marks the create or update tool's own call as a session's write for the write checks of Next."""
+    return _marked(session_next=True)
+
+
+def script_write():
+    """Marks a script route's write: no alarm-word judgement, no page owed and no session told."""
+    return _marked(question=True, terminal_row=True)
+
+
+def question_write():
+    """Marks a create whose own words are not judged for alarming ones; the item is otherwise told of as usual."""
+    return _marked(question=True)
+
+
+def row_write():
+    """Marks a write of a script's or the server's own row: no page owed, no session told."""
+    return _marked(terminal_row=True)
+
+
+def reformat_write():
+    """Marks the re-bullet update."""
+    return _marked(reformat=True)
 
 
 def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
     """Refuse a write to an item that asks the owner whether to trust a caller's key (model/key_card.py), open or closed: Approve on it grants the key, so it says what the server wrote and stays on the
     owner's move until they answer. Every path a session or a script writes an item by calls it before it changes anything, and `save` calls it for whatever carries a writer."""
-    if _key_card.asks_about(item) and not getattr(KEY_ITEM, "on", False):
+    if _key_card.asks_about(item) and not marks().key_item:
         raise ToolError(f"Refused: {_gh.shown(gid)} asks {_members.first_name()} whether to trust a caller's key, and only the server writes it: no session rewords, hands on, confirms, closes or reopens it. "
                         f"{_members.first_name()} answers it with its buttons, and the server closes it. On the server box `stackshot client keys approve` or `keys revoke` settles the key too.")
 
-
-@contextlib.contextmanager
-def session_write():
-    """Marks the create or update tool's own call as a session's write for the write checks of Next (SESSION_NEXT); restored on exit."""
-    was = getattr(SESSION_NEXT, "on", False)
-    SESSION_NEXT.on = True
-    try:
-        yield
-    finally:
-        SESSION_NEXT.on = was
 
 SETTLE_NAMED = "named"      # settle: an update that names the mover itself: the save's mover settling leaves it as the write has it, and his step on the checklist still follows the stored fields
 SETTLE_QUIET = "quiet"      # settle: a write that only files, re-bullets or confirms: no mover is settled and no hand-off record is ended
@@ -211,7 +231,7 @@ def record_mover_write(item: dict[str, Any], before: dict[str, Any] | None, send
                 movers = [_model.raw_mover(x) for x in (before, item) if x]
                 own = any(_handoff.ho_same(sender, m) for m in movers)
                 if not own and any(_members.is_member(m) for m in movers):
-                    project = str((item.get("metadata") or {}).get("project") or "")
+                    project = str((meta_of(item)).get("project") or "")
                     own = _handoff.ho_same(sender, _anc.fallback_main(project) or _cfg.audit_main())
         if own:
             item["mover_wrote_at"] = time.time()
@@ -303,7 +323,7 @@ def _stamp_last_activity(item: dict[str, Any], before: dict[str, Any] | None, wr
         k = _activity.kind_of(writer, author, kind)
         real = _activity.counts(k, who, audit_writer_names())
         now = time.time()
-        extra = _update_signals(item, before, writer, now) if real and k == _activity.WRITE and item.get("status") == "open" else []
+        extra = _update_signals(item, before, writer, now) if real and k == _activity.WRITE and is_open(item) else []
         _lastact.stamp(item, before, now, real, extra)
     except Exception as e:  # noqa: BLE001  — groundwork for a later part; a write is never refused for it
         print(f"last activity: {item.get('id')} not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -312,7 +332,7 @@ def _stamp_last_activity(item: dict[str, Any], before: dict[str, Any] | None, wr
 def _settle_members(gid: str, item: dict[str, Any], before: dict[str, Any] | None, written: str) -> None:
     """steps.settle_members for an open item's save. A failure here never fails the write."""
     meta = item.get("metadata")
-    if item.get("status") != "open" or not isinstance(meta, dict):
+    if not is_open(item) or not isinstance(meta, dict):
         return
     try:
         _checklist.settle_members(meta, (before or {}).get("metadata"), written)
@@ -331,7 +351,7 @@ def _settle_stored(gid: str, item: dict[str, Any], before: dict[str, Any] | None
         steps.owner_steps(item, before, writer, author)      # an update that names the mover leaves the mover as written, but his step still follows the stored fields (a step= with a named mover in one call must leave a step of his for his note to tick); only a write that merely files or confirms (QUIET) leaves the checklist alone
     _settle_members(gid, item, before, written)      # once the checklist is final: whose each bare step is, on a board of several members
     if isinstance(item.get("metadata"), dict):
-        _cfield.settle(item["metadata"], None if before is None else before.get("metadata") or {})      # whether the kept canvas is still this question's: every save, the server's own included
+        _cfield.settle(item["metadata"], None if before is None else meta_of(before))      # whether the kept canvas is still this question's: every save, the server's own included
     _draft.settle(item, before)      # …and whether this write closed the last step of his the draft could serve: every save, the server's own included
 
 
@@ -343,10 +363,10 @@ JOB_STAGE_RECOVERED = "Stage 2 of 3, the job's run succeeded: the item stays ope
 
 def _job_stage(item: dict[str, Any]) -> None:
     """That line follows the item's status on every save, so it is true however the item was closed or opened again. A closed item filed before there were stages has its `To do:` line replaced; every other line is left as it is."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if not meta.get("job_alert"):
         return
-    closed = item.get("status") == "completed"
+    closed = is_completed(item)
     if closed:
         meta.pop("job_alert_recovered", None)
     stage = JOB_STAGE_CLOSED if closed else JOB_STAGE_RECOVERED if meta.get("job_alert_recovered") else JOB_STAGE_FIXING
@@ -421,7 +441,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     test = _cstore.is_test(item)      # a test item is in no search result, and has no issue on GitHub
     if not test:
         steps.search_touch(gid)                       # step 3: the search index takes the item a moment later, in its own thread (never in this write's time)
-    if item.get("status") == "completed":
+    if is_completed(item):
         try:
             steps.handback_drop(gid, "the item closed")      # the keeper hears the close alone
         except Exception as e:  # noqa: BLE001  — never fails a write

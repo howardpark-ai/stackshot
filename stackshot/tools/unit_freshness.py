@@ -1,24 +1,8 @@
 """unit_freshness.py: `python -m stackshot.tools.unit_freshness [--dry-run]`, the check that no server unit runs older code than the last release.
-Run every 10 minutes by units/stackshot-unit-freshness.timer on the server host.
 
-For stackshot.service and every `stackshot-board-*` unit that is active or failed, it reads the unit's age (ActiveEnterTimestampMonotonic) and the commit the
-running server reports at /healthz?format=json (`running_commit`, read once when the server started), and compares that with the last-good commit (the file
-<paths.state>/releases/last-good, the commit release.sh recorded as live). One line a unit, to the journal (stdout):
+How it works: docs/script-notes.md, "tools/unit_freshness.py".
 
-    unit_stale unit=<name> running=<sha> live=<sha> since=<time>     running code that is not the live commit and is not ahead of it, for over 10 minutes
-    unit_unreachable unit=<name> why=<reason> since=<time>           the unit's /healthz did not answer (refused, timed out, redirected, not JSON), for over 10 minutes
-    unit_unchecked unit=<name> why=no_running_commit                 the unit answers but runs code from before this check (no running_commit): a journal line, once a day, no alarm, no message
-    unit_missing unit=<name> board=<board> why=not_installed        a board's own minute runner or puller (core/boards.py board_units(): one of each per board of [board_create] boards_dir that asks for it) has no unit
-    unit_down unit=<name> board=<board> state=<state>               that unit is installed but is not running (failed, inactive)
-    unit_stale unit=<name> board=<board> why=older_than_stackshot.service   a board's minute runner entered "active" over 10 minutes before the main server unit did: a deploy restarts it with the server, so it was left behind
-    unit_fresh n=<count>                                             every unit runs the live commit; at most once a day, and only then
-
-A unit younger than 10 minutes is left alone (a deploy's restart window). A running commit AHEAD of last-good (a deploy whose main run has not passed yet) is
-not stale. A running commit BEHIND last-good is stale only if a file that differs between the two (`git diff --name-only <running> <last-good>`) is one deploy.sh restarts
-that unit for: `deploy.sh --restarts-for` (read-only; file names on stdin, the restart flags it sets on stdout) runs the deploy's own file rules, so a release of tests or docs, which
-deploy.sh deliberately restarts nothing for, leaves the unit fresh. When git or deploy.sh cannot answer, the unit is stale as before. A board's minute runner is expected only where install.sh makes it: the main board's [runner] process is "unit" and the host is not a read-only standby (on any other host a board folder gets no runner unit and none is reported missing). A board's puller has no healthz and reloads its own code, so it is checked for being installed and running only. A stale, unreachable, missing or down unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
-reason, again after 24 hours while it stays so. Exit 0 when every unit is fresh or in its window, 1 when one is stale or unreachable or last-good cannot be read.
-`--dry-run` prints the lines and sends and records nothing.
+A unit that is stale, unreachable, missing or down sends one message to [release] report_to. `--dry-run` prints the lines and sends and records nothing.
 """
 from __future__ import annotations
 

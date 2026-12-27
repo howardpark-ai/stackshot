@@ -49,7 +49,6 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import datetime as dt
 import fcntl
 import json
-import os
 import re
 import secrets
 import sys
@@ -59,7 +58,10 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.lines import MSG_MAX, newline_lines
+from stackshot.core.lines import MSG_MAX, records
+from stackshot.core import atomic as _atomic
+from stackshot.core.datewords import ordinal as _ordinal
+from stackshot.core.text import one_line as _one_line
 
 KINDS = ("closed", "changed", "queue", "page-owed", "fyi", "person")
 SHOWN_MAX = 8               # lines handed over at one turn start; the rest wait for the next turn
@@ -75,7 +77,6 @@ LEASE = 60.0                # s a line handed to a hook stays reserved for it un
 REACHED_KEEP = 86400.0      # s the words of a line that reached a session are kept (note_reached)
 REACHED_MAX = 200           # lines kept per session in that record; past it the oldest go
 CLIENT_DAYS = 30            # a session counts as fetching held lines for this long after its hook last asked
-_ORD = {1: "st", 2: "nd", 3: "rd"}
 
 
 def enabled() -> bool:
@@ -140,18 +141,7 @@ class _locked:
 
 
 def _read(path: Path) -> list[dict[str, Any]]:
-    out = []
-    try:
-        for ln in newline_lines(path.read_text(encoding="utf-8")):
-            try:
-                d = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(d, dict) and d.get("text"):
-                out.append(d)
-    except OSError:
-        pass
-    return out
+    return [d for d in records(path) if d.get("text")]
 
 
 def _write(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -162,12 +152,11 @@ def _write(path: Path, rows: list[dict[str, Any]]) -> None:
             pass
         return
     tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), tmp=tmp)
 
 
 def one_line(text: Any, n: int = LINE_MAX) -> str:
-    s = " ".join(str(text or "").split())
+    s = _one_line(text)
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
@@ -224,8 +213,7 @@ def mark_client(*refs: str, now: float | None = None) -> None:
                 d[k] = now
             d = {k: v for k, v in d.items() if now - float(v) <= 3 * CLIENT_DAYS * 86400}
             tmp = clients_file().with_name(".clients.json.tmp")
-            tmp.write_text(json.dumps(d), encoding="utf-8")
-            os.replace(tmp, clients_file())
+            _atomic.write_text(clients_file(), json.dumps(d), tmp=tmp)
     except Exception:  # noqa: BLE001
         pass
 
@@ -391,7 +379,7 @@ def _when(ts: float, now: float) -> str:
     if t.date() == n.date():
         return hm
     d = t.day
-    return f"{t.strftime('%a %b')} {d}{'th' if 10 <= d % 100 <= 20 else _ORD.get(d % 10, 'th')} {hm}"
+    return f"{t.strftime('%a %b')} {d}{_ordinal(d)} {hm}"
 
 
 # What the hook's text says above the lines. A person's own message is no notice of another session: it carries its own header, so an agent reads it as a person's words and does not set it aside.

@@ -1,30 +1,13 @@
 """standby_copy.py: `stackshot standby-copy`, one consistent copy of a running server's data, for a standby (docs/standby-copy.md describes it).
 
+How it works: docs/script-notes.md, "tools/standby_copy.py" (and docs/standby-copy.md).
+
     stackshot standby-copy [--out DIR] [--extra DIR]... [--lock-timeout SECONDS] [--max-hold SECONDS] [--output-timeout SECONDS]
     stackshot standby-copy --verify DIR
 
-The first form runs on the server box only. It writes a tar stream to standard output, or the same tree into DIR with `--out`: `state/` ([paths] state), `store/` ([paths] store), `settings/` ([paths] secrets),
-`extra/<n>/` (the directories of `--extra` and `[standby_copy] extra_dirs`) and, last, `manifest.json`. The second form checks a received copy against its manifest.
-
-How the picture is made, in order:
-  1. a first copy of the three folders into a private staging directory under the runtime directory, with no lock held, so that the next step has little left to do;
-  2. the locks: the publish lock, the project record's lock, the store locks (LOCKS, in the order of core/xlock.py), the push queue's and the item id counter's. No others: a writer with a lock of its own that is not taken here (the inbox, the client rows, the caller keys, the held list, the GitHub budget file and the like)
-     writes each record whole, a temporary file renamed over the old one, so a copy of it is consistent without its lock;
-  3. under them, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is appended to all the time, so it
-     is read again under the locks; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole;
-  4. the locks are let go; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
-
-Left out: in the state dir `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index,
-built again from the store) and the hand-made `backup-*.tar.gz` files; `.git` and the standby's `.synced-at` marker in the store; this box's own client files in the settings folder (CLIENT_FILES); lock
-files and `*.tmp` files everywhere but in an extra directory. A link to a file is copied as that file; a link to a directory, a dangling link and a special
-file are not copied and are listed in the manifest under `skipped`.
-
-One run at a time in a runtime directory, and the output has a time limit, so a receiver that stalls never leaves staged copies piling up.
-
-Messages name files and count them; they never hold a file's content. Exit codes: 0 done; 1 failed (no lock in time, a folder that kept changing or holds nothing, an earlier run still live, a write error or one too slow,
-a copy that does not match); 2 usage; 3 refused (not the server box, a read-only standby, the cross-process locks off, a terminal or the journal for the stream); 128 + n stopped by signal n.
-
-Stdlib only at import: the config is read only by the form that takes the copy, so `--verify` runs on a box that holds none of the server's settings."""
+The first form runs on the server box only. Messages name files and count them; they never hold a file's content.
+Stdlib only at import: the config is read only by the form that takes the copy, so `--verify` runs on a box that holds none of the server's settings.
+"""
 from __future__ import annotations
 
 import argparse
@@ -44,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from typing import Any, BinaryIO, Callable, Iterator, NamedTuple
 
@@ -53,6 +37,7 @@ except ModuleNotFoundError:      # Windows: no flock, and the server does not ru
     fcntl = None  # type: ignore[assignment]
 
 from stackshot import paths as _paths
+from stackshot.core import proc as _proc
 
 FORMAT = 1
 MANIFEST = "manifest.json"
@@ -77,17 +62,26 @@ LOCK_SLICE = 2.0                  # seconds, in all, to get every lock after the
 MAX_HOLD = 5.0                    # seconds the locks may be held, from the publish lock on
 OUTPUT_TIMEOUT = 600.0            # seconds to write the output
 JOURNAL_SOCKETS = "/run/systemd/journal/"          # a standard output connected to a socket there is the journal
-PASSES = 20                       # passes under the locks before a folder counts as never settling
+PASSES = 5                        # passes under the locks in one try; then they are let go, so that the server's writes get through
+TRIES = 6                         # tries before a copy that does not settle, or outlasts the longest hold, fails
 EXTRA_TRIES = 6
+HOT_TRIES = 20                    # reads of the changing files before a pass, until all of them hold still at one moment
 RACY_NS = 2_000_000_000           # a file written this shortly before the first copy read it is copied again under the locks, whatever its size and times say; a log written this shortly ago may be mid-line
 LOG_WHOLE_BELOW = 1 << 20         # a log this small is copied whole again under the locks; a larger one gets the lines written since the first copy
 TAIL = 1 << 16                    # bytes compared before lines are added to the first copy of a log
 CHUNK = 1 << 20
+# A git object, loose or packed: named by the hash of its content and made under that name whole, so the name never gets other content.
+GIT_OBJECT = re.compile(r"(?:^|/)objects/(?:[0-9a-f]{2}/[0-9a-f]{38}(?:[0-9a-f]{24})?|pack/pack-[0-9a-f]{40}(?:[0-9a-f]{24})?\.(?:pack|idx|rev))\Z")
 SIGNALS = ("SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT")
+STOP_AGAIN = 0.01       # seconds until a stop that Python dropped is sent again
 
 
 class CopyError(Exception):
     """The copy failed: the message is what is printed."""
+
+
+class Unsettled(CopyError):
+    """One try did not end: something changed in every pass, or the copy under the locks reached the longest hold."""
 
 
 class Refused(CopyError):
@@ -130,6 +124,8 @@ class Tree:
         self.dst = os.path.join(stage, name)
         self.staged: dict[str, Entry] = {}
         self.dirs: set[str] = set()
+        self.hot: set[str] = set()          # files a pass under the locks had to touch: collect() reads them before each pass
+        self.held: set[str] = set()         # those of them its last read found there: the pass after it leaves them as read
         self.skipped: dict[str, str] = {}
         self.other_roots: set[tuple[int, int]] = set()      # another folder of this copy that lies inside this one is copied once, as itself
 
@@ -143,8 +139,8 @@ def _temp_or_lock(name: str, is_dir: bool) -> bool:
     return name.endswith(".tmp") or (not is_dir and (name in ("lock", ".lock") or name.endswith(".lock")))
 
 
-def left_out(root: str) -> Callable[[str, str, bool], bool]:
-    """The rule of one of the three folders: (path inside it, name, is a directory) -> left out?"""
+def left_out(root: str, boards: str = "") -> Callable[[str, str, bool], bool]:
+    """The rule of one of the three folders: (path inside it, name, is a directory) -> left out? `boards`: the path of the hosted boards' folder inside the settings folder, "" for none."""
     def rule(rel: str, name: str, is_dir: bool) -> bool:
         top = rel == name
         if _temp_or_lock(name, is_dir):
@@ -153,8 +149,19 @@ def left_out(root: str) -> Callable[[str, str, bool], bool]:
             return top and (name in STATE_DIRS_LEFT_OUT if is_dir else any(fnmatch.fnmatchcase(name, p) for p in STATE_FILES_LEFT_OUT))
         if root == "store":
             return name == ".git" or (top and name == STORE_MARKER)
+        if is_dir and boards and rel.startswith(boards + "/"):
+            inside = rel[len(boards) + 1:].split("/")[1:]      # the path inside one board's folder
+            return inside == ["gbrain", ".gbrain", "audit"] or (len(inside) == 2 and inside[0] == "state" and name in STATE_DIRS_LEFT_OUT)
         return top and name in CLIENT_FILES
     return rule
+
+
+def boards_inside(cfg: Any, settings: str) -> str:
+    """The path of the hosted boards' folder ([board_create] boards_dir) inside the settings folder, "" when it is not there."""
+    from stackshot.core import board_create
+    folder = os.path.realpath(os.path.expanduser(str(cfg.get("board_create", "boards_dir") or board_create.DEFAULT_BOARDS_DIR)))
+    settings = os.path.realpath(settings)
+    return os.path.relpath(folder, settings) if folder != settings and _inside(folder, settings) else ""
 
 
 def nothing_left_out(rel: str, name: str, is_dir: bool) -> bool:
@@ -162,9 +169,9 @@ def nothing_left_out(rel: str, name: str, is_dir: bool) -> bool:
 
 
 # ---------------------------------------------------------------------------- scanning and copying
-def scan(tree: Tree, check: Callable[[], None] | None = None) -> tuple[dict[str, tuple[Sig, int]], set[str]]:
+def scan(tree: Tree, check: Callable[[], None] | None = None, staged: dict[str, Entry] | None = None) -> tuple[dict[str, tuple[Sig, int]], set[str]]:
     """The folder as it is now: ({path: (signature, mode)} of its files, {its directories}); `tree.skipped` is set to what cannot be copied. `check` is called before each directory is read and for each entry,
-    so that a slow tree under the locks stops at the longest hold and not at the end of the scan."""
+    so that a slow tree under the locks stops at the longest hold and not at the end of the scan. A git object with a trusted copy in `staged` is listed and not looked at again: its name says what it holds."""
     files: dict[str, tuple[Sig, int]] = {}
     dirs: set[str] = set()
     skipped: dict[str, str] = {}
@@ -184,6 +191,10 @@ def scan(tree: Tree, check: Callable[[], None] | None = None) -> tuple[dict[str,
             if check is not None:
                 check()
             rel = f"{base}/{e.name}" if base else e.name
+            have = staged.get(rel) if staged else None
+            if have is not None and have.trusted and GIT_OBJECT.search(rel) and e.is_file(follow_symlinks=False):
+                files[rel] = (have.sig, 0)
+                continue
             link = e.is_symlink()
             try:
                 st = os.stat(e.path)
@@ -284,16 +295,85 @@ def _stands(have: Entry | None, sig: Sig, log: bool) -> bool:
     return have.sig == sig
 
 
+def _drop(tree: Tree, rel: str) -> None:
+    tree.staged.pop(rel, None)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(tree.dst, rel))
+
+
+def _take(tree: Tree, rel: str, *, locked: bool, check: Callable[[], None]) -> None:
+    """Stage one file of the folder; one that is gone or changed while it was read is not staged."""
+    try:
+        got = copy_file(os.path.join(tree.src, rel), os.path.join(tree.dst, rel), log=rel.endswith(LOG_SUFFIXES), have=tree.staged.get(rel), locked=locked, check=check)
+    except (FileNotFoundError, NotADirectoryError):
+        got = None
+    if got is None:
+        _drop(tree, rel)
+    else:
+        tree.staged[rel] = got
+
+
+def _hot(tree: Tree, dirs: set[str]) -> list[str]:
+    """The changing files collect() reads: those whose directory the staged copy has. One in a directory that came or went, or that is a directory now, is left to the pass."""
+    return sorted(r for r in tree.hot if r not in dirs and (not os.path.dirname(r) or os.path.dirname(r) in dirs))
+
+
+def _heat(tree: Tree, rel: str) -> None:
+    """A pass under the locks had to touch `rel`. A git object never changes under its name, so it is not one of the changing files."""
+    if not GIT_OBJECT.search(rel):
+        tree.hot.add(rel)
+
+
+def _now(path: str) -> Sig | None:
+    """The signature of the file at `path`, None when there is no file there."""
+    try:
+        st = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return _sig(st) if stat.S_ISREG(st.st_mode) else None
+
+
+def collect(trees: list[Tree], check: Callable[[], None]) -> list[str]:
+    """Read the changing files until a second look finds each as the read left it, there or not -> the paths that never held still. The ones that are there were then all so at one moment, after the last
+    read and before that look, and go into `held`: a later write to one of them is not part of the picture. The pass that follows treats every other path as a pass always does, one that was not there
+    included: two looks that find no file cannot say there was none between them, so a staged copy is not dropped for them. One that a read dropped, the file having left as it was read, is returned
+    too: the copy changed, as when a pass drops one."""
+    hot = [(t, r, os.path.join(t.src, r), r.endswith(LOG_SUFFIXES)) for t in trees for r in _hot(t, t.dirs)]
+    moving: list[str] = []
+    had = [(t, r) for t, r, _, _ in hot if r in t.staged]
+    for _ in range(HOT_TRIES):
+        for t in trees:
+            t.held = set()
+        for t, rel, src, log in hot:
+            check()
+            sig = _now(src)
+            if sig is None:
+                continue
+            t.held.add(rel)
+            if not _stands(t.staged.get(rel), sig, log):
+                _take(t, rel, locked=True, check=check)
+        moving = []
+        for t, rel, src, log in hot:
+            check()
+            sig, there = _now(src), rel in t.held
+            if there if sig is None else not (there and _stands(t.staged.get(rel), sig, log)):
+                moving.append(f"{t.name}/{rel}")
+        if not moving:
+            break
+    return moving + [f"{t.name}/{r}" for t, r in had if r not in t.staged and f"{t.name}/{r}" not in moving]
+
+
 def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
-    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch."""
-    files, dirs = scan(tree, check)
+    """One pass: make the staged copy of `tree` what a scan finds now -> the paths it had to touch. Under the locks the files collect() holds are left as they are, and each file touched joins the changing ones."""
+    files, dirs = scan(tree, check, tree.staged if locked else None)
     os.makedirs(tree.dst, mode=0o700, exist_ok=True)
     touched: list[str] = []
-    for rel in [r for r in tree.staged if r not in files]:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(os.path.join(tree.dst, rel))
-        del tree.staged[rel]
+    collected = tree.held.intersection(_hot(tree, dirs)) if locked else set()
+    for rel in [r for r in tree.staged if r not in files and r not in collected]:
+        _drop(tree, rel)
         touched.append(rel)
+        if locked:
+            _heat(tree, rel)
     for rel in sorted(tree.dirs - dirs, reverse=True):
         shutil.rmtree(os.path.join(tree.dst, rel), ignore_errors=True)
         touched.append(rel)
@@ -303,35 +383,25 @@ def sync(tree: Tree, *, locked: bool, check: Callable[[], None]) -> list[str]:
     tree.dirs = dirs
     for rel in sorted(files):
         check()
-        sig, _ = files[rel]
-        log = rel.endswith(LOG_SUFFIXES)
-        have = tree.staged.get(rel)
-        if locked and _stands(have, sig, log):
+        if rel in collected or (locked and _stands(tree.staged.get(rel), files[rel][0], rel.endswith(LOG_SUFFIXES))):
             continue
-        dst = os.path.join(tree.dst, rel)
-        try:
-            got = copy_file(os.path.join(tree.src, rel), dst, log=log, have=have, locked=locked, check=check)
-        except (FileNotFoundError, NotADirectoryError):
-            got = None
         touched.append(rel)
-        if got is None:
-            tree.staged.pop(rel, None)
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(dst)
-        else:
-            tree.staged[rel] = got
+        _take(tree, rel, locked=locked, check=check)
+        if locked:
+            _heat(tree, rel)
     return touched
 
 
 def settle(trees: list[Tree], check: Callable[[], None]) -> None:
-    """Passes under the locks until one finds nothing to do: the staged copy is then the folders as they stand."""
+    """Passes under the locks until one finds nothing to do: the staged copy is then the folders as they stood at one moment, the one collect() found just before that pass."""
     touched: list[str] = []
     for _ in range(PASSES):
-        touched = [f"{t.name}/{r}" for t in trees for r in sync(t, locked=True, check=check)]
+        touched = collect(trees, check)
+        touched += [f"{t.name}/{r}" for t in trees for r in sync(t, locked=True, check=check)]
         if not touched:
             return
     names = ", ".join(touched[:5]) + (f" and {len(touched) - 5} more" if len(touched) > 5 else "")
-    raise CopyError(f"the folders kept changing under the locks ({PASSES} passes): {names}")
+    raise Unsettled(f"the folders kept changing under the locks ({PASSES} passes): {names}")
 
 
 def _shape(files: dict[str, tuple[Sig, int]], dirs: set[str]) -> tuple[dict[str, tuple[int, int]], set[str]]:
@@ -460,6 +530,38 @@ def _stop(signum: int, frame: Any) -> None:
     for s in _signals():
         signal.signal(s, signal.SIG_IGN)      # one stop is enough: a second signal must not cut the cleanup short
     raise Stopped(signum)
+
+
+@contextlib.contextmanager
+def _stops() -> Iterator[None]:
+    """A stop signal raises Stopped inside this block. Python drops whatever is raised in a finalizer (a `__del__`, a weakref callback) and goes on, so a Stopped dropped there is sent again: without this the signal
+    is lost, and the later ones are ignored (_stop)."""
+    old = {s: signal.signal(s, _stop) for s in _signals()}
+    report = sys.unraisablehook
+    again: list[threading.Timer] = []
+
+    def dropped(unraisable: Any) -> None:
+        stop = unraisable.exc_value
+        if not isinstance(stop, Stopped):
+            report(unraisable)
+            return
+        for s in old:
+            signal.signal(s, _stop)
+        timer = threading.Timer(STOP_AGAIN, signal.pthread_kill, (threading.main_thread().ident, stop.signum))
+        timer.daemon = True
+        again.append(timer)
+        timer.start()
+
+    sys.unraisablehook = dropped
+    try:
+        yield
+    finally:
+        sys.unraisablehook = report
+        for timer in again:
+            timer.cancel()
+            timer.join()          # one already firing has sent its signal before the old handlers come back
+        for s, handler in old.items():
+            signal.signal(s, handler)
 
 
 @contextlib.contextmanager
@@ -679,7 +781,7 @@ def _inside(path: str, root: str) -> bool:
 
 def _commit(repo: str, limit: float = 10.0) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, timeout=min(10.0, limit))
+        r = _proc.git(repo, "rev-parse", "--verify", "HEAD", timeout=min(10.0, limit), text=True)
     except (OSError, subprocess.SubprocessError):
         return None
     return (r.stdout.strip() or None) if r.returncode == 0 else None
@@ -760,28 +862,39 @@ def take(out_dir: str | None, extras: list[str], lock_timeout: float, max_hold: 
     queues = [os.path.join(push.A, d) for d in QUEUE_DIRS]
     abandoned: list[float] = []
     with staging(base, out_dir) as stage:
-        trees = [Tree(name, path, stage, left_out(name)) for name, path in roots.items()]
+        boards = boards_inside(cfg, roots["settings"])
+        trees = [Tree(name, path, stage, left_out(name, boards if name == "settings" else "")) for name, path in roots.items()]
         for t in trees:
             for other in trees:
                 if other is not t:
                     st = os.stat(other.src)
                     t.other_roots.add((st.st_dev, st.st_ino))
-        for t in trees:
-            sync(t, locked=False, check=lambda: None)
         next_id = os.path.join(roots["store"], "next-id")
-        with held_locks(cfg, xlock, queues, next_id, lock_timeout, max_hold, board_head, abandoned) as (since, head):
-            stop_at = since + max_hold
-
-            def check() -> None:
-                if time.monotonic() >= stop_at:
-                    raise CopyError(f"the copy under the locks did not finish within {max_hold:g} s of the first lock{_gave_up(abandoned)}")
-            next(t for t in trees if t.name == "store").staged.pop("next-id", None)      # rewritten in place: always read again under its lock
-            settle(trees, check)
+        pause = 0.1
+        for tries_left in reversed(range(TRIES)):      # each try is a whole run of its own: a copy is one moment of all three folders, whichever try took it
             for t in trees:
-                if t.name in SERVER_FOLDERS and not t.staged:
-                    raise CopyError(f"the {t.name} folder {t.src} holds nothing to copy: this would not be a copy of a server")
-            taken = dt.datetime.now(dt.timezone.utc)
-        held_ms = _ms(time.monotonic() - since)
+                sync(t, locked=False, check=lambda: None)
+            try:
+                with held_locks(cfg, xlock, queues, next_id, lock_timeout, max_hold, board_head, abandoned) as (since, head):
+                    stop_at = since + max_hold
+
+                    def check(stop_at: float = stop_at) -> None:
+                        if time.monotonic() >= stop_at:
+                            raise Unsettled(f"the copy under the locks did not finish within {max_hold:g} s of the first lock")
+                    next(t for t in trees if t.name == "store").staged.pop("next-id", None)      # rewritten in place: always read again under its lock
+                    settle(trees, check)
+                    for t in trees:
+                        if t.name in SERVER_FOLDERS and not t.staged:
+                            raise CopyError(f"the {t.name} folder {t.src} holds nothing to copy: this would not be a copy of a server")
+                    taken = dt.datetime.now(dt.timezone.utc)
+                held_ms = _ms(time.monotonic() - since)
+                break
+            except Unsettled as e:
+                abandoned.append(time.monotonic() - since)
+                if not tries_left:
+                    raise CopyError(f"{e}{_gave_up(abandoned)}") from None
+            time.sleep(pause)
+            pause = min(pause * 2, 1.0)
         extra_trees = [Tree(f"extra/{i}", p, stage, nothing_left_out) for i, p in enumerate(extra)]
         for t in extra_trees:
             copy_settled(t)
@@ -884,7 +997,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", metavar="DIR", help="write the tree into DIR (not there yet, or empty) instead of a tar stream")
     ap.add_argument("--extra", metavar="DIR", action="append", default=[], help="a further directory to copy, written outside the locks; may be given again; [standby_copy] extra_dirs adds to it")
     ap.add_argument("--lock-timeout", metavar="SECONDS", type=_seconds, default=LOCK_TIMEOUT, help=f"fail when the locks are not all free within this time (default {LOCK_TIMEOUT:g})")
-    ap.add_argument("--max-hold", metavar="SECONDS", type=_seconds, default=MAX_HOLD, help=f"fail when the locks would be held longer than this, counted from the first one (default {MAX_HOLD:g})")
+    ap.add_argument("--max-hold", metavar="SECONDS", type=_seconds, default=MAX_HOLD, help=f"let the locks go and try again when they would be held longer than this, counted from the first one; fail after {TRIES} tries (default {MAX_HOLD:g})")
     ap.add_argument("--output-timeout", metavar="SECONDS", type=_seconds, default=OUTPUT_TIMEOUT, help=f"fail when the output is not written within this time (default {OUTPUT_TIMEOUT:g})")
     ap.add_argument("--verify", metavar="DIR", help="check the copy in DIR against its manifest; exit 1 on a changed, missing or extra file; the entries the copy left out are named")
     a = ap.parse_args(argv)
@@ -909,13 +1022,8 @@ def main(argv: list[str] | None = None) -> int:
         stream = sys.stdout.buffer
         if a.out is None and to_journal(stream.fileno()):
             raise Refused("standard output is the journal: send the stream to a pipe or a file, or use --out DIR")
-        old = {s: signal.signal(s, _stop) for s in _signals()}
-        try:
-            with contextlib.redirect_stdout(sys.stderr):      # whatever an import or a library prints must not land in the stream
-                _say(take(a.out, a.extra, a.lock_timeout, a.max_hold, a.output_timeout, stream if a.out is None else None))
-        finally:
-            for s, handler in old.items():
-                signal.signal(s, handler)
+        with _stops(), contextlib.redirect_stdout(sys.stderr):      # whatever an import or a library prints must not land in the stream
+            _say(take(a.out, a.extra, a.lock_timeout, a.max_hold, a.output_timeout, stream if a.out is None else None))
         return 0
     except Stopped as e:
         _say(f"stopped by signal {e.signum}: nothing here is a whole copy")

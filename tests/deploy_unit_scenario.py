@@ -181,6 +181,11 @@ def checked_push(world):
     for name, args in (("a deploy request", (new, w.good)), ("a rollback request", (w.good, w.good))):
         r = sh(w.release, sys.executable, "tools/deploy_unit.py", "write", *args)
         check(f"{name} passes a pre-push check that reads only what refs hold", r.returncode == 0 and git(w.origin, "rev-parse", "refs/stackshot/deploy-request") == r.stdout.strip(), r.stderr)
+    copy = w.d / "copy/tools/deploy_unit.py"   # release.sh runs this file from a private copy of the engine, which is no git repository
+    copy.parent.mkdir(parents=True)
+    copy.write_text(UNIT.read_text())
+    r = sh(w.d, sys.executable, str(copy), "write", new, "-", str(w.release))
+    check("a request is written from the checkout named, by a script outside any repository", r.returncode == 0 and git(w.origin, "rev-parse", "refs/stackshot/deploy-request") == r.stdout.strip(), r.stderr)
     (w.d / "refuse-push").touch()
     r = sh(w.release, sys.executable, "tools/deploy_unit.py", "write", new, "-")
     check("a refused push: status 1, and everything the check said is shown", r.returncode == 1 and all(x in r.stderr for x in ("check: REFUSED this push", "check: the reason", "check: what to do")), r.stderr)

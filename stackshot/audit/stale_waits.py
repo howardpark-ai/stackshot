@@ -35,7 +35,7 @@ from typing import Any, Callable
 from stackshot.anchors import anchors as _anc
 from stackshot.core import board_fields as _fields
 from stackshot.core import config as _cfg
-from stackshot.core.lines import MSG_MAX
+from stackshot.core.lines import MSG_MAX, append_record
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
@@ -44,11 +44,13 @@ from stackshot.router import router as _router
 from stackshot.router import router_live as _live
 from stackshot.service import stale_wait_close as _swc
 from stackshot.waits import waiting as _wt
+from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line
+from stackshot.core.nums import number_or_zero as _f
 
 VERDICTS = ("DEFUNCT", "REWORD", "LIVE", "UNCLEAR")
 CACHE_DAYS = 7.0             # a verdict older than this is asked again
 CONFIRM_HOURS = _swc.CONFIRM_HOURS         # a closing board closes on a second DEFUNCT at least this long after the first
-MAX_CALLS = 10               # model calls one run makes at most ([stale_waits] max_calls)
 CAP_PER_HOUR = 30            # model calls an hour, for the whole board, across runs
 TIMEOUT = 120.0
 QUOTE_MIN = 8
@@ -76,12 +78,11 @@ mode, keeper = _swc.mode, _swc.keeper      # the settings live beside the server
 
 
 def max_calls() -> int:
-    v = _cfg.get("stale_waits", "max_calls")
-    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else MAX_CALLS
+    return _cfg.STALE_WAITS_MAX_CALLS.value()
 
 
 def model_name() -> str | None:
-    return str(_cfg.get("stale_waits", "model") or "").strip() or None
+    return _cfg.STALE_WAITS_MODEL.value() or None
 
 
 def log_path():
@@ -93,10 +94,7 @@ def cache_path():
 
 
 def _log(row: dict[str, Any]) -> None:
-    p = log_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    append_record(log_path(), row)
 
 
 def _load_cache() -> dict[str, Any]:
@@ -111,21 +109,16 @@ def _save_cache(c: dict[str, Any]) -> None:
     p = cache_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    _atomic.write_text(p, json.dumps(c, ensure_ascii=False), tmp=tmp)
 
 
 # ----------------------------------------------------------------------------- the items
-def _f(v: Any) -> float:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
-
-
 def _num(gid: str) -> str:
     return gid[1:]
 
 
 def _clip(text: Any, n: int) -> str:
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
@@ -249,7 +242,7 @@ def digest_of(pack: str) -> str:
 
 
 def _squash(s: str) -> str:
-    return " ".join(str(s or "").split()).lower()
+    return one_line(s).lower()
 
 
 def quote_in(quote: str, pack: str) -> bool:
@@ -267,7 +260,7 @@ def parse_verdict(text: Any) -> tuple[str, str, str] | None:
         except ValueError:
             continue
         if isinstance(d, dict) and str(d.get("verdict") or "").strip().upper() in VERDICTS:
-            return (str(d["verdict"]).strip().upper(), " ".join(str(d.get("quote") or "").split())[:QUOTE_MAX], " ".join(str(d.get("reason") or "").split())[:REASON_MAX])
+            return (str(d["verdict"]).strip().upper(), one_line(d.get("quote"))[:QUOTE_MAX], one_line(d.get("reason"))[:REASON_MAX])
     return None
 
 
@@ -328,8 +321,7 @@ def _allow() -> bool:
         return False
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"window": window, "n": n + 1}), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps({"window": window, "n": n + 1}), tmp=tmp)
     return True
 
 

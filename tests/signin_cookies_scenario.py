@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite signin_cookies  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_render_cookie():
@@ -60,7 +60,7 @@ Covers:
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.auth import signin as _signin
     from stackshot.web.auth import render_cookie as _rc
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
 
     EMAIL, DAY = "you@example.com", 86400
@@ -319,7 +319,7 @@ Covers:
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.auth import signin as _signin
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
 
     EMAIL, DAY = "you@example.com", 86400

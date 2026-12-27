@@ -24,7 +24,7 @@ import hashlib
 import re
 from typing import Any, Callable
 
-from stackshot.model import model_guards as _mg
+from stackshot.model import line_forms as _forms
 
 NONE_WORDS = ("none", "clear", "-")      # next="none" removes the sender's lines, as it does for due, wake, needs and ask
 _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
@@ -45,7 +45,7 @@ def split(text: Any) -> list[str]:
     raw_all = str(text or "")
     if not raw_all.strip():
         return []
-    masked = _mg._FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw_all).splitlines()
+    masked = _forms.BLOCK_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw_all).splitlines()
     raws = raw_all.splitlines()
     out: list[list[str]] = []
     for i, raw in enumerate(raws):
@@ -173,7 +173,7 @@ def write(meta: dict[str, Any], text: str, writer: str, keeper: str, same: Calla
                 last = (j, 0)
             elif last is None:
                 last = (first_own, 0)
-            spots.append((*last, x, n, writer, None))
+            spots.append((last[0], last[1], x, n, writer, None))
         spots.sort(key=lambda s: s[:3])
         out = [(n, w) for _j, _s, _x, n, w, _f in spots]
         src = [f for *_r, f in spots]

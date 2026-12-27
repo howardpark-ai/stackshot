@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite step_shapes  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_plan_steps():
@@ -27,17 +27,12 @@ Covers:
     BOARD = "https://board.example.org"
     EMAIL = "user@example.org"
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)      # never the host's sala store (session links off)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
     A, X, B, Y = ("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444",
                   "55555555-5555-4555-8555-555555555555")
@@ -135,23 +130,17 @@ keeps from an ask is refused, naming the ask; done and dropped keep their rules 
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's session store (session links off)
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-        toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                          (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml, person=True)      # never the host's session store (session links off)
 
 
     write_toml()
     (T / "github.token").write_text("test-token\n")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -196,11 +185,10 @@ keeps from an ask is refused, naming the ask; done and dropped keep their rules 
     from stackshot.web.tools import update as _wt_update
     from stackshot.web.ui import render as ui_render
     from stackshot.service import store as _service_store
-    from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._refuse_if_owing = lambda debtor: None        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -789,23 +777,17 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-        toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                          (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml, person=True)      # never the host's sala store (session links off)
 
 
     write_toml()
     (T / "github.token").write_text("test-token\n")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -847,6 +829,7 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     def mt(i): return rd(i)["metadata"]
 
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import steps as S; from stackshot.model import nextlines as NL; from stackshot.model import owner_steps as HS; from stackshot.web import itempage as IP; from stackshot.model import next_backfill as NB
+    from stackshot.model import line_forms as _forms
     from stackshot.service import answer as answer_svc
     from stackshot.service import store as _service_store
     from stackshot.core import instance as _core_instance
@@ -857,11 +840,10 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
         was = rd(i) if i is not None else None
         try:
@@ -1226,7 +1208,7 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
 
     # ---- 9. the pure helpers
     check("decide_of: the Decide part; a leading `Decide:` stripped; a watcher's ask cut at its first ` · `; plain words kept",
-          HS.decide_of(ASK) == D1 and HS.decide_of("Decide:   x   · Recommend: y") == "x" and HS.decide_of("is it there yet? · wake Fri") == "is it there yet?" and HS.decide_of("") == "", HS.decide_of(ASK))
+          _forms.decide_of(ASK) == D1 and _forms.decide_of("Decide:   x   · Recommend: y") == "x" and _forms.decide_of("is it there yet? · wake Fri") == "is it there yet?" and _forms.decide_of("") == "", _forms.decide_of(ASK))
     check("with_answer puts the arrow after the first line only, answer_words prefers the label", HS.with_answer("Oliver: a\n  more", "Ship") == "Oliver: a → Ship\n  more" and HS.answer_words("Ship", "x") == "Ship" and HS.answer_words("", "") == "")
 
     # ---- stage 5: the server's step is the item's member's (a list of two put where members() reads it)
@@ -1292,13 +1274,13 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/service/terminal_prompt.py:_terminal_open": (1, "marks every open line that is a terminal question"),
         "stackshot/service/released.py:named_prs": (1, "the open steps' text scanned as a bag for references"),
         "stackshot/service/proofs.py:proof_events": (1, "builds a set of (kind, number, key) the open steps wait on"),
-        "stackshot/audit/audit_run.py:already_satisfied": (1, "a test that some step cites an item"),
+        "stackshot/audit/send_recheck.py:already_satisfied": (1, "a test that some step cites an item"),
         "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),
         "stackshot/web/ui/releasing.py:step_prs": (1, "a set of numbers"),
-        "stackshot/tools/page_agent_report.py:workers": (1, "a set of names"),
+        "stackshot/audit/page_agents.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
-        "stackshot/service/update.py:update_unlocked": (17, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
+        "stackshot/service/update.py:update_unlocked": (16, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
         "stackshot/service/update_notes.py:_server_step_reworded": (2, "the step of a `reword` reference, resolved by its number"),
         "stackshot/service/proofs.py:step_proof_set": (2, "the steps of a step_proof reference, resolved by number or first line"),
         "stackshot/audit/audit_checks.py:check_step_handover": (1, "the number proof_gaps gave, which is the slot the message prints"),
@@ -1334,7 +1316,6 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/model/owner_steps.py:refuse_done": (5, "indexes the list by the numbers `done` gave, in the order the call gave them, and prints the number the call used"),
         "stackshot/service/wait_fixes.py:_wait_end_fix": (1, "the step at the number the plan holds (its slot), checked against the hash of its text"),
         # not a checklist
-        "stackshot/service/handoff.py:handoff_exec": (1, "`steps` there is the plan of a hand-off run, not a checklist"),
         "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),
         "stackshot/fleet/retired_recipient.py:_sender_session": (1, "`view` there is the session index, not a checklist"),

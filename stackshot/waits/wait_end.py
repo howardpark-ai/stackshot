@@ -40,6 +40,7 @@ from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _watch
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT = "item", "pr", "box", "url", "stored", "delivery", "event"
 KINDS = (ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT)
@@ -78,7 +79,7 @@ class Gap(NamedTuple):
 
 
 def _clip(text: Any, n: int = 80) -> str:
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
@@ -96,6 +97,15 @@ def token(kind: str, entity: str, text: Any) -> str:
 
 def kind_of_token(tok: str) -> str:
     return str(tok).split(":", 1)[0]
+
+
+def sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
+    """The mover sends a wait the server set back (clear_after, clear_wait, step_proof "none"): each token of the given kinds that server_fixes marks for WAIT_END is unmarked and declined, so the
+    server leaves that line alone until its words change."""
+    for tok in _sf.mark_tokens(meta, _sf.WAIT_END):
+        if kind_of_token(tok) in kinds:
+            _sf.unmark(meta, _sf.WAIT_END, tok)
+            _sf.decline(meta, _sf.WAIT_END, tok)
 
 
 # ---------------------------------------------------------------------------------------------------------------- which lines are read
@@ -353,7 +363,7 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
             return _g(ITEM, pos, text, entity, ev + "; other work is open on the item, so it cannot wait as a whole: split the wait into its own item or step", {})
         return _g(ITEM, pos, text, entity, ev, {"op": "after", "ids": [open_ids[0][1]], "shown": [_gh.as_shown(open_ids[0][0])]})
     # --- a pull request
-    if tag and not (_EV_RELEASED.search(whole := " ".join(str(text or "").split())) or _EV_MERGED.search(whole)) and _WAIT_WORD.search(whole):
+    if tag and not (_EV_RELEASED.search(whole := one_line(text)) or _EV_MERGED.search(whole)) and _WAIT_WORD.search(whole):
         pbody, pplain, implicit = whole, _mg._plain(whole), True      # a status line that waits for a pull request and names no event: a CI or review wait, which ends when the pull request merges or closes. Read whole: an opener such as "waiting:" is the wait word, not a name
     else:
         pbody, pplain, implicit = body, plain, False
@@ -783,7 +793,7 @@ _PR_NUM = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?|(?<![\w/#-])#)(\d+)\b", r
 def unread_wait_hint(read: str) -> str:
     """The hint for a status line that waits in words no event can be named for (CI or review only, or a person's word): what to set instead of leaving the wait in prose, "" when the line states no such wait. A CI or review wait ends at the pull request's merge:
     set it as an event wait (the number the line names is kept in the hint, to be written as owner/repo#N); a wait on a person is that person's to answer: needs and mover to them. A past or negated wait, a clause that says it is over, and a line with no waiting word give none."""
-    line = " ".join(str(read or "").split())
+    line = one_line(read)
     for clause in re.split(r"[.;!?\n,]", line):
         m = _WAIT_WORD.search(clause)
         if not m or _mg._negated(clause, m.start()) or _KO_NO_WAIT.search(clause):

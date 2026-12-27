@@ -67,7 +67,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 
 def live_tools():
@@ -75,12 +74,13 @@ def live_tools():
     sentences below name the owner as "the owner", so his name is put back to that form here; everything else is the live text, which is why a change to the shell sentences still fails these checks."""
     import asyncio
     return {t.name: {"description": (t.description or "").replace("Oliver", "the owner")} for t in asyncio.run(server.mcp.list_tools())}
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 get = lambda i: _wt_get.stackshot_get(f"a{i}")
 
+from stackshot.model import line_forms as _forms
 from stackshot.model import step_commands as SC; from stackshot.model import states
 GUARDS = _cfg.CFG.setdefault("model", {})
 HOW = dict(mover="Oliver", then="team-back", needs=["team-back"], state="your-step", next="team-back: check it")
@@ -133,7 +133,7 @@ t, c = SC.split_spans("Run `ssh -t box-a 'a b'` then `Get-Date -Format o` and `l
 check("2 parts: commands leave the line for 'command 1 below' placeholders, a lone word stays inline", c == ["ssh -t box-a 'a b'", "Get-Date -Format o"] and t == "Run command 1 below then command 2 below and `lone` word", (t, c))
 check("2 parts: one command is 'the command below'; a span after a colon at the line's end is dropped; a line of commands only has no text",
       SC.split_spans("Run `git a b` now")[0] == "Run the command below now" and SC.split_spans("In PowerShell: `git a b`") == ("In PowerShell:", ["git a b"]) and SC.split_spans("`git a` and `git c`") == ("", ["git a", "git c"]), None)
-check("2 parts: structured() is true for a numbered line or a fence, not for prose with a number in it", SC.structured("1. a") and SC.structured("x\n2) b") and SC.structured("```\nx y\n```") and not SC.structured("Step 1. do it") and not SC.structured("run 3. times"), None)
+check("2 parts: structured() is true for a numbered line or a fence, not for prose with a number in it", _forms.structured("1. a") and _forms.structured("x\n2) b") and _forms.structured("```\nx y\n```") and not _forms.structured("Step 1. do it") and not _forms.structured("run 3. times"), None)
 check("2 parts: an unclosed fence runs to the end; an empty one is dropped", SC.parse("```\nssh -t box-a 'a'")[0].text == "ssh -t box-a 'a'" and SC.parse("```\n```\n1. x")[0].kind == "ol", None)
 
 SUBTXT = "Do these in order:\n1. open the console\n  - press `ssh -t box-a 'uptime'` in the shell\n  - read the output\n2. then say done"
@@ -589,6 +589,13 @@ for k_, t_ in enumerate(["Run the update. Note: git is 'old' here", "Run the ins
 check("12 F4: …a colon that ends the cue clause within eight words counts; farther or past a stop it does not",
       SC.bare_command("Run this: ssh -t box-a 'x'") != "" and SC.bare_command("Run one two three four five six seven eight nine ten: ssh -t box-a 'x'") == "" and SC.bare_command("Run it. Then: ssh -t box-a 'x'") == "", None)
 # F5: only the command is quoted
+check("12 hosts: a command-only line goes inside the step that says it is below, else the worded one before it, else nowhere when there is none",
+      SC.command_hosts(["Sign in and open Settings", "Open the shell and run the command below", "`ls -la`"]) == {2: 1} and SC.command_hosts(["Open the page", "`ls -la`"]) == {1: 0}
+      and SC.command_hosts(["`ls -la`"]) == {}, (SC.command_hosts(["Sign in and open Settings", "Open the shell and run the command below", "`ls -la`"]), SC.command_hosts(["Open the page", "`ls -la`"])))
+for bare_ in ("then `approve`", "`Save`", "then `make`", "`uv sync` then `approve`"):
+    check(f"12 hosts: {bare_!r} has a span with no box, so it stays a line (moved, its words would vanish)", SC.command_hosts(["Open the page", bare_]) == {}, SC.command_hosts(["Open the page", bare_]))
+check("12 hosts: a command stays with the step before it, not a later one that says run", SC.command_hosts(["Restart the sync", "`ls -la`", "Then run the report in the app"]) == {1: 0}, SC.command_hosts(["Restart the sync", "`ls -la`", "Then run the report in the app"]))
+check("12 hosts: a command ahead of every worded line goes into the one after it", SC.command_hosts(["`ls -la`", "Check the list"]) == {0: 1}, SC.command_hosts(["`ls -la`", "Check the list"]))
 check("12 F5: the refusal quotes the command, not the sentence", SC.bare_command("Run cd ~/foo in PowerShell") == "cd ~/foo" and SC.bare_command("Run ssh -t box-a 'ls -la' and say done") == "ssh -t box-a 'ls -la'"
       and SC.bare_command("In PowerShell: sala op reauth box-a --from me --words go, then wait") == "sala op reauth box-a --from me --words go", SC.bare_command("In PowerShell: sala op reauth box-a --from me --words go, then wait"))
 refused_nw("12 F5: …in the step's refusal (it names the command alone)", 133, lambda: upd(133, step="Run cd ~/foo in PowerShell"), "step: it carries a command (`cd ~/foo`)")
@@ -884,6 +891,7 @@ check("stage 5 text: with one member the members note is empty and no placeholde
 
 # ================================================================ 16. a value he pastes is a copy box, a name he clicks is no command
 from stackshot.web import home as _home16
+import html as _html16
 URL16 = "https://stackshot.example.org/auth/callback"
 L795 = f"under Authorized redirect URIs click Add URI, paste `{URL16}`, click Save"
 SALA16 = "open the client named `sala gate` in the list and check its ID starts with `3dqp`"
@@ -906,7 +914,8 @@ check("16 value: a token the clause tells him to paste, enter, type or copy is a
 check("16 value: only the span the cue is for is a box ('paste `x` into `Field`')", SC.split_spans("paste `3dqp7x` into `field`") == ("paste the value below into `field`", ["3dqp7x"]), SC.split_spans("paste `3dqp7x` into `field`"))
 check("16 value: two values after one paste cue are both boxes, numbered", SC.split_spans("paste `a1b2c3` and `d4e5f6`") == ("paste value 1 below and value 2 below", ["a1b2c3", "d4e5f6"]), SC.split_spans("paste `a1b2c3` and `d4e5f6`"))
 check("16 value: a command and a value in one line are numbered together, each by its own word", SC.split_spans("run `git a b`, then paste `https://x.example/a`") == ("run command 1 below, then paste value 2 below", ["git a b", "https://x.example/a"]), SC.split_spans("run `git a b`, then paste `https://x.example/a`"))
-check("16 value: one URL in running text with no cue is a box (the shape is the cue); a spaced span that is no command stays inline", SC.split_spans("open `https://x.example/a` now")[1] == ["https://x.example/a"] and SC.split_spans("paste `read only` now")[1] == [], None)
+check("16 value: one URL in running text with no cue is a box (the shape is the cue); a spaced span that is no command stays inline, unless he is told to paste it",
+      SC.split_spans("open `https://x.example/a` now")[1] == ["https://x.example/a"] and SC.split_spans("set it to `read only` now")[1] == [] and SC.split_spans("paste `read only` now") == ("paste the value below now", ["read only"]), None)
 check("16 kind: span_kind says command, value, name or text, the one answer every call site uses",
       [SC.span_kind("ls -la /tmp", "run "), SC.span_kind(URL16, ""), SC.span_kind("sala gate", "click the client named "), SC.span_kind("Add URI", "click "), SC.span_kind("3dqp", "check its ID starts with ")] == ["command", "value", "name", "text", "text"],
       [SC.span_kind("ls -la /tmp", "run "), SC.span_kind(URL16, ""), SC.span_kind("sala gate", "click the client named "), SC.span_kind("Add URI", "click "), SC.span_kind("3dqp", "check its ID starts with ")])
@@ -914,6 +923,21 @@ check("16 home.copyables: the same decision (the item page's step field and the 
       _home16.copyables(f"Paste `{URL16}` into the console") == ("Paste the value below into the console", [URL16]) and _home16.copyables("click the client named `sala gate`") == ("click the client named `sala gate`", [])
       and _home16.copyables("run `git a b` then `git c d`") == ("run command 1 below then command 2 below", ["git a b", "git c d"]), _home16.copyables(f"Paste `{URL16}` into the console"))
 _w16 = lambda kind, n, total: f"<{kind}{n}/{total}>"
+# the particle after a box phrase follows the phrase, not the value it replaced
+def _k(x): return "".join(chr(int(c, 16)) if len(c) == 4 else c for c in x.split("."))
+def _box(kind, n, total): return _k("C544.B798. .AC12") + ("" if total == 1 else f" {n}")     # "the value below", numbered when there are two
+U1, U2 = "`https://x.example/a`", "`https://x.example/b`"
+for _was, _now in (("B97C", "C744"), ("AC00", "C774"), ("B294", "C740"), ("C640", "ACFC"), ("B85C", "C73C.B85C")):
+    _got = SC.split_spans(U1 + _k(_was) + " ok", words=_box)[0]
+    check(f"particle: {_was} after the phrase becomes {_now}", _got == _box("", 1, 1) + _k(_now) + " ok", _got)
+_got = SC.split_spans(U1 + _k("ACFC") + " " + U2 + _k("C744") + " ok", words=_box)[0]
+check("particle: a digit is read by its Korean sound (1 takes gwa, 2 takes reul)", _got == _box("", 1, 2) + _k("ACFC") + " " + _box("", 2, 2) + _k("B97C") + " ok", _got)
+from stackshot.model import josa as _josa
+_got = _josa.replace("X" + _k("B97C") + " Y" + _k("C744") + " ok", [(0, 1, _box("", 1, 2)), (3, 4, _box("", 2, 2))])
+check("particle: replace fits the particle after each of several spans", _got == _box("", 1, 2) + _k("C744") + " " + _box("", 2, 2) + _k("B97C") + " ok", _got)
+_got = SC.split_spans(U1 + _k("C774.C5D0.C694"), words=_box)[0]
+check("particle: a particle inside bold closing marks is fitted, and a word that starts like one is not", SC.split_spans("**" + U1 + "**" + _k("B97C") + " " + U2 + _k("AC00.B055") , words=_box)[0].startswith("**" + _box("", 1, 2) + "**" + _k("C744")), SC.split_spans("**" + U1 + "**" + _k("B97C"), words=_box)[0])
+check("particle: a copula after the phrase is left alone", _got == _box("", 1, 1) + _k("C774.C5D0.C694"), _got)
 check("16 span: a page hands split_spans its own box words (kind, n, total); the default stays English; a line of boxes alone is still dropped with them, whatever they say",
       SC.split_spans("run `git a b`, then paste `https://x.example/a`", words=_w16) == ("run <command1/2>, then paste <value2/2>", ["git a b", "https://x.example/a"])
       and SC.split_spans("paste `a1b2c3`", words=_w16)[0] == "paste <value1/1>" and SC.split_spans("`git a` and `git c`", words=_w16) == ("", ["git a", "git c"])
@@ -944,6 +968,82 @@ upd(161, sender="team-back", next="team-back: look again")
 check("16 guard: …nor a write of another session's own lines", "look again" in mt(161)["next"], mt(161)["next"])
 rep16 = mg.check({"status": "open", "subject": "[home] x", "metadata": {"project": "projects/alpha", "owner": U["home-front"], "next": f"Oliver: paste {URL16}"}}, mg.Ctx(), touched={"next"})[0]
 check("16 guard: it is a key of GUARDS with a label, and check names it", "paste_unboxed" in mg.GUARDS and "paste_unboxed" in mg.LABELS and [p.key for p in rep16] == ["paste_unboxed"], rep16)
+
+# ---- a value with a space in it (a name, a chat message) is a copy box of a value: no place heading and no word "command"; a real command keeps both
+NAME16, BUTTON16 = "stackshot box7", "+ Create new secret key"
+SAID16 = " ".join("".join(map(chr, w)) for w in ((0xB0B4,), (0xD56D, 0xBAA9, 0xB9CC), (0xBCF4, 0xC5EC), (0xC918,)))      # a Korean chat message
+CURL16 = f"curl -fsS {URL16}"
+CASES16 = (
+    ("a plain name", "Enter the name `{}`, leave the description empty", NAME16, "value"),
+    ("a URL", "paste `{}` in Connection", URL16, "value"),
+    ("a Korean sentence", "In a new chat, send `{}` (good: only the new items are listed)", SAID16, "value"),
+    ("a name after a colon", "paste this name: `{}`", NAME16, "value"),
+    ("a button name", "open the keys page, `{}`, then Create", BUTTON16, "text"),
+    ("a script with a path", "press Shell, run `{}`", "bash /path.sh arg", "command"),
+    ("an ssh command", "paste `{}`", "ssh box-a 'uptime'", "command"),
+    ("a command with no flag after 'run'", "run `{}`", "sala sign-in-link", "command"),
+    ("a command with no flag pasted into a shell", "open a shell and paste `{}`", "sala sign-in-link", "command"),
+    ("a URL with a command before it", "paste `{}`", CURL16, "command"),
+    ("a span called a command", "paste this command: `{}`", "git pull", "command"),
+    ("a system tool's command handed over with no word of a shell", "enter `{}`", "sudo reboot", "command"),
+)
+for what, line, span, kind in CASES16:
+    said, got = SC.split_spans(line.format(span))
+    if kind == "text":
+        ok = got == [] and said == line.format(span)
+    else:      # the sentence says which it is (a box that ends the line after a colon is dropped from it), and only a command names a place
+        want = line.replace(" `{}`", "") if line.endswith(": `{}`") else line.replace("`{}`", f"the {kind} below")
+        ok = got == [span] and said == want and (kind == "value") == (SC.runs_on(got[0]) == ("", False))
+    check(f"16 kinds: {what} is {kind}", ok, (said, got, got and SC.runs_on(got[0])))
+check("16 guard: a spaced value is no command: a step holding one is not refused for a command and needs no place it runs",
+      SC.step_carries_command(f"Enter the name `{NAME16}` in the form") == "" and SC.command_problem(f"Enter the name `{NAME16}` in the form", "next line") == "" and SC.step_carries_command("run `sala sign-in-link`") != "",
+      (SC.step_carries_command(f"Enter the name `{NAME16}` in the form"), SC.command_problem(f"Enter the name `{NAME16}` in the form", "next line")))
+check("16 guard: a line that only hands him a spaced value is no command-only line; a line that only runs a command is", not SC.only_command(f"paste `{NAME16}`") and SC.only_command("run `bash /path.sh arg`"), None)
+LINES16 = [line.format(span) for _w, line, span, _k in CASES16[:3]] + [CASES16[4][1].format(BUTTON16), CASES16[5][1].format("bash /path.sh arg")]
+item(166, needs=["team-back"], next="".join(f"Oliver: {ln}\n" for ln in LINES16) + "team-back: check it", state="your-step", step="Set up the connector")
+p166 = page(166)
+boxes16 = [(_html16.unescape(code), bool(place), label) for place, code, label in
+           re.findall(r'(<div class="cplace">(?:(?!</div>).)*</div>)?<div class="cmd"><pre><code>((?:(?!</code>).)*)</code></pre><button type="button" class="b copy" aria-label="([^"]*)"', p166, re.S)]
+check("16 page: the name, the URL and the Korean sentence are each a box in both places (Your step, Next) with no place heading and no word 'command' on the button",
+      all(len([b for b in boxes16 if b[0] == v]) == 2 and not any(place or "command" in label for t, place, label in boxes16 if t == v) for v in (NAME16, URL16, SAID16)), boxes16)
+check("16 page: the script keeps its heading in both places, and the button name is inline with no box",
+      [place for t, place, _l in boxes16 if t == "bash /path.sh arg"] == [True, True] and len(boxes16) == 8 and p166.count(f"<code>{BUTTON16}</code>") == 2, boxes16)
+
+# ---- a shell command stays a command when it is handed over: the way it is written (a path, a cmdlet, make <target>), or a line that names a shell, says so; the run words and shell names of another language count
+ko16 = lambda *cps: "".join(map(chr, cps))
+RUN16, THE16 = ko16(0xC2E4, 0xD589), ko16(0xC744)      # "run" and the object particle
+TERM16, SHELL16, AT16, NEXT16, PLEASE16 = ko16(0xD130, 0xBBF8, 0xB110), ko16(0xC178), ko16(0xC5D0, 0xC11C), ko16(0xB2E4, 0xC74C, 0xC744), ko16(0xD558, 0xC138, 0xC694)
+KW16 = _cfg.CFG.setdefault("keywords", {}).setdefault("step_commands", {}); WAS16 = dict(KW16)
+KW16.update(shell_names=WAS16.get("shell_names", []) + [TERM16, SHELL16], run_commands=WAS16.get("run_commands", []) + [RUN16], after_command=WAS16.get("after_command", []) + [RUN16, f"{THE16} {RUN16}"])
+BOXED16 = (      # (the line, the span): a box of a command, in the Your step block and on the Next list
+    ("paste `{}`", "./deploy.sh prod"), ("enter `{}`", "/usr/local/bin/backup now"), ("paste `{}`", "~/bin/sync all"), ("enter `{}`", "/usr/bin/systemctl restart nginx"),
+    (TERM16 + AT16 + " paste `{}`", "./deploy.sh prod"), ("type `{}`", "make deploy"), ("paste `{}`", "scripts/release.sh patch"), ("enter `{}`", "Restart-Service spooler"),
+    ("in the terminal, paste `{}`", "pm2 restart all"), ("in PowerShell, type `{}`", "ollama pull llama3"), ("in the Shell, enter `{}`", "brew install jq"), ("Type at box-a: enter `{}`", "pm2 delete all"),
+    (TERM16 + AT16 + " paste `{}`", "pm2 restart all"), ("paste `{}` into the terminal", "pm2 restart all"), ("paste this command: `{}`", "pm2 restart all"),
+)
+for line, span in BOXED16:
+    said, got = SC.split_spans(line.format(span))
+    check(f"16 handed: a command box for {span!r} in {line.format('…')!r}", got == [span] and not isinstance(got[0], SC.PasteValue), (said, got, [type(c).__name__ for c in got]))
+TYPED16 = (      # …and what is typed into a form stays a value, a shell named elsewhere or not
+    ("Enter the name `{}` in the form", "stackshot box7"), ("in the console, enter the name `{}`", "my test key"), ("In the Google Cloud Console, type `{}` in the Name field", "box seven"),
+    ("paste `{}` into the Name field, then open the terminal", "Dev Box"), ("open a terminal; paste `{}`", SAID16), ("run the check, then paste `{}`", "stackshot box7"),
+)
+for line, span in TYPED16:
+    said, got = SC.split_spans(line.format(span))
+    check(f"16 handed: a value box for {span!r} in {line.format('…')!r}", got == [span] and isinstance(got[0], SC.PasteValue), (said, got, [type(c).__name__ for c in got]))
+ASKED16 = (      # Next-list lines that ask to run with a run word of another language, or open with a place phrase
+    ("PowerShell" + AT16 + " `{}` " + RUN16, "ollama serve"), (NEXT16 + " " + RUN16 + ": `{}`", "pm2 restart all"),
+    (SHELL16 + AT16 + " `{}` " + THE16 + " " + RUN16 + PLEASE16, "pm2 restart all"), ("in PowerShell: `{}`", "ollama serve"),
+)
+TYPEDKO16 = (NEXT16 + " " + RUN16 + ": `{}`", "Dev Box")      # a name beside a run word of another language gets no box
+for n, (line, span) in enumerate((*ASKED16, TYPEDKO16)):
+    item(170 + n, needs=["team-back"], next=f"Oliver: {line.format(span)}\nteam-back: check it", state="your-step", step="Restart it")
+    shown = re.findall(r'<div class="cmd"><pre><code>((?:(?!</code>).)*)</code></pre>', page(170 + n), re.S)
+    if n < len(ASKED16):
+        check(f"16 next: {line.format('…')!r} boxes {span!r}", span in shown, shown)
+    else:
+        check("16 next: a name beside a run word stays inline", span not in shown, shown)
+KW16.clear(); KW16.update(WAS16)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": step scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

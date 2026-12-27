@@ -21,7 +21,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 
 from stackshot import paths as _paths, version as _version
 from stackshot.anchors import receiver_health as _rh
-from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp, behind_door_members as _bdm
+from stackshot.core import config as _cfg, readonly as _ro, readonly_standby as _standby, store as _store, interp as _interp, behind_door_members as _bdm
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_PATH, _item_gid
 from stackshot.service import translate as _translate
@@ -40,7 +40,7 @@ from stackshot.web import app_root_session as _app_root_session
 from stackshot.web.routes import sessions_proxy as _sessions_proxy
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATHS, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
-from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
+from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, links_open as _links_open, use_links_open as _use_links_open, use_viewer as _use_viewer, viewer as _viewer
 from stackshot.core import timing as _timing
 
 
@@ -55,7 +55,7 @@ def _healthz_body() -> str:
     One stat, no process."""
     st = _interp.interpreter_status()
     body = "ok" if st["exists"] else f"ok\ndelivery interpreter missing: {st['path']} (children start with {st['fallback'] or 'nothing: deliveries fail'})"
-    return body + "\n" + _ro.healthz_line(_store.STORE) if _ro.is_read_only() else body      # a standby adds `read-only: yes; data age: <s>s`; the first line stays "ok"
+    return body + "\n" + _standby.healthz_line(_store.STORE) if _ro.is_read_only() else body      # a standby adds `read-only: yes; data age: <s>s`; the first line stays "ok"
 
 
 def _head_commit() -> str | None:
@@ -67,7 +67,7 @@ _RUNNING_COMMIT = _version.head_short(_HERE)      # read once, when this module 
 
 
 def _healthz_json() -> dict:
-    return {**_ro.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE)), "running_commit": _RUNNING_COMMIT}
+    return {**_standby.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE)), "running_commit": _RUNNING_COMMIT}
 
 
 _SITE_DIR = _cfg.state("site")
@@ -320,12 +320,12 @@ def _board_home_kick() -> None:
     started = False
     try:
         now = time.time()
-        lang, who = _i18n.current(), _viewer()
+        lang, who, links = _i18n.current(), _viewer(), _links_open()
         slot = _board_home_slot(lang, who)
         if (slot["html"] is None or now - slot["at"] > _BOARD_HOME_TTL_S or slot.get("sig") != _home_sig()) and now - slot["failed"] >= _BOARD_FAIL_BACKOFF_S:
             def run() -> None:
                 try:
-                    with _i18n.use(lang), _use_viewer(who):       # a new thread has no request language or viewer: the draw is the one asked for
+                    with _i18n.use(lang), _use_viewer(who), _use_links_open(links):       # a new thread has no request language or viewer: the draw is the one asked for
                         _board_home_draw_locked()
                 finally:
                     _BOARD_HOME_LOCK.release()
@@ -475,7 +475,7 @@ def _home_stream(request: Request):
         else:
             async def kick():
                 _board_home_kick()
-            await _live.shared(("home-draw", _i18n.current(), _viewer()), 60.0, kick)
+            await _live.shared(("home-draw", _i18n.current(), _viewer(), _links_open()), 60.0, kick)
         ts, v = _board_home_stamp(), _board_home_version()
         key, extra = await panel_state(request)
         return (v or ts, key), {**({"ts": ts, "v": v} if ts is not None else {}), **extra}
@@ -550,8 +550,10 @@ async def site_file(request: Request):
         r = await run_in_threadpool(_ro_board)
         if not r:
             return PlainTextResponse("board not rendered yet", status_code=503)
-        return PlainTextResponse(_admin.board_md_for(r["full"], _admin.is_admin(request)), media_type="text/markdown")
-    if _admin_only_file(name) and not _admin.is_admin(request):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+        text = _admin.board_md_for(r["full"], _admin.is_admin(request), _admin.is_machine_admin(request))
+        return PlainTextResponse(text if _admin.may_open_sessions(request) else _admin.without_session_links(text), media_type="text/markdown")
+    if _admin_only_file(name) and not (_admin.is_admin(request) if name.startswith("receivers") else _admin.is_machine_admin(request)):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+        _admin.log_refusal(_signin._ui_email(request), name)
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if name == "receivers.json":          # anchor-hub's live receiver checks, read on each request (no render, no git)
         return _receivers_response()
@@ -559,9 +561,11 @@ async def site_file(request: Request):
         md = _cfg.path("paths", "markdown")
         if not md.exists():
             return PlainTextResponse("board.md not rendered yet", status_code=503)
-        if _admin.is_admin(request):
+        admin, machines, opens = _admin.is_admin(request), _admin.is_machine_admin(request), _admin.may_open_sessions(request)
+        if admin and machines and opens:
             return FileResponse(str(md), media_type="text/markdown")
-        return PlainTextResponse(_admin.board_md_for(md.read_text(encoding="utf-8"), False), media_type="text/markdown")     # the Machines and Anchor hub parts are the admin's
+        text = _admin.board_md_for(md.read_text(encoding="utf-8"), admin, machines)      # the Machines and Anchor hub parts are the admin's
+        return PlainTextResponse(text if opens else _admin.without_session_links(text), media_type="text/markdown")
     if name not in _PUBLIC_FILES and not _admin_only_file(name):      # the site dir is served by an allow-list, not a block-list
         return PlainTextResponse("not found", status_code=404)
     p = _SITE_DIR / name

@@ -4,7 +4,11 @@ The only reader on a request path is service/agent_keys.py: `verify` (the header
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
-    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>}}}
+    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>", "side": "front" | "back"}}}
+
+`member` marks the key as that member's own agent (vm/keys.py, or `tools/agent_keys.py issue AGENT --member`): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions, and at the front door
+it also reaches the personal brain of its board whose one member that is, while the agent is still theirs (agent_keys `sign_in`). An issue that names no member keeps it; only `revoke` drops it.
+`side` marks a member's VM key as the key of that member's cos front or cos back (vm/keys.py alone writes it): service/member_scope.py `vm_pair` lets the two write to each other. An issue that names none drops it.
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
@@ -43,6 +47,7 @@ from stackshot.fleet import sessions_registry as _sr
 FILE = "agent-keys.json"      # in <paths.state>
 SCHEMA = 1
 PREFIX = "ssk_"               # a key starts with this: a leaked one is found by a scan for it
+SIDES = ("front", "back")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,60}")     # the shape of a session name (an agent's written name)
 _LOCK = threading.Lock()
 _SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")      # a permanent session id
@@ -213,8 +218,9 @@ def _stopped(entry: dict[str, Any]) -> bool:
     return True
 
 
-def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. Raises StoreError."""
+def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None, side: str | None = None) -> str:
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `member` marks the key as that
+    member's own agent (None: the mark the earlier key had is kept); whether the board's personal brain is that member's is checked by the front door at each call. `side` ("front" or "back", vm/keys.py) is recorded as given and never kept from the earlier key. Raises StoreError."""
     name = _check_name(agent)
     key = PREFIX + secrets.token_urlsafe(32)
     entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
@@ -227,6 +233,10 @@ def issue(agent: str, *, board: str | None = None, machine: str | None = None, s
             entry["waiting"] = True
     with _Locked():
         keys = _load()
+        if kept := member or (keys.get(name.casefold()) or {}).get("member"):
+            entry["member"] = kept
+        if side in SIDES:
+            entry["side"] = side
         keys[name.casefold()] = entry
         _write(keys)
     return key
@@ -241,6 +251,19 @@ def revoke(agent: str) -> bool:
             return False
         _write(keys)
     return True
+
+
+def member_of(agent: str) -> str:
+    """The member the key of `agent` records; "" for a key with none, or no key. Raises StoreError."""
+    return str((_load_cached().get(agent.strip().casefold()) or {}).get("member") or "")
+
+
+def live_entry(agent: str) -> dict[str, Any] | None:
+    """The entry of the key `agent` holds for this board that still works, or None. Raises StoreError."""
+    e = _load_cached().get(agent.strip().casefold())
+    if not e or str(e.get("board") or "").casefold() != board_name().casefold() or _stopped(e):
+        return None
+    return e
 
 
 def match_key(key: Any) -> tuple[dict[str, Any] | None, bool]:
@@ -295,5 +318,5 @@ def holds(agent: Any, board: str, sid: str) -> bool:
 
 
 def listing() -> list[dict[str, Any]]:
-    """The agents that hold a key (name, board, created, machine), by name. Never a hash or a key. Raises StoreError."""
-    return [{k: e.get(k) for k in ("agent", "board", "created", "machine")} for _, e in sorted(_load().items())]
+    """The agents that hold a key (name, board, created, machine, member), by name. Never a hash or a key. Raises StoreError."""
+    return [{k: e.get(k) for k in ("agent", "board", "created", "machine", "member")} for _, e in sorted(_load().items())]

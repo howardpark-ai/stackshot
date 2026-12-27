@@ -43,6 +43,7 @@ The two parts set up two different instances (a base config with a fleet of sess
 
     tests/run-suite client        -> exit 0 / 1"""
 import contextlib as _cl, os, subprocess, sys
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("client", "caller_keys")
 
@@ -54,14 +55,8 @@ def part_client():
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="clienttest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)   # the session and machine state is a fixture under fleet/
+    _env.write(tmp, toml, prefixes=True)      # never the host's sala store (session links off); the fixtures' subjects; the machine state is a fixture under fleet/
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "sparrow", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": ""}}}))
@@ -118,7 +113,7 @@ def part_client():
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.core import store as _core_store
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     check("a valid token names its machine", _rt_client._client_machine("Bearer " + tok) == "box-far" and _rt_client._client_machine("bearer " + mine) == me)
     check("a replaced token is dead", _rt_client._client_machine("Bearer " + old) == "")
     for bad in ("", "Bearer ", "Bearer short", "Basic " + tok, tok, "Bearer " + tok + "x"):
@@ -166,11 +161,32 @@ def part_client():
     rc, out = _cli("mint", "box-help", "--jobs-only")
     check("--jobs-only on a name with an ordinary token is refused and changes nothing", rc == 1 and "revoke" in out and _kept() == _before, (rc, out))
     rc, out = _cli("mint", "box-help")
-    check("an ordinary re-mint of an ordinary name still works", rc == 0 and _kept() != _before, (rc, out))
-    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--jobs-only")
+    check("mint of a name that has a token is refused without --rotate and changes nothing", rc == 1 and "--rotate" in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help", "--rotate")
+    check("mint --rotate replaces an ordinary name's token", rc == 0 and _kept() != _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--jobs-only"); rc2, out2 = _cli("mint", "box-help-jobs", "--rotate", "--jobs-only")
     check("a jobs-only name is minted and re-minted with --jobs-only", rc == 0 and rc2 == 0 and client._clients()["box-help-jobs"].get("jobs_only") is True, (rc, out, rc2, out2))
+    client.mint("box-help-jobs", "Ann", True, True); _before = _kept()
+    for flags, printed in ((("--rotate", "--jobs-only"), "--rotate --member Ann --operations --jobs-only"),
+                           (("--rotate", "--jobs-only", "--member", "Ann"), "--rotate --member Ann --operations --jobs-only")):
+        rc, out = _cli("mint", "box-help-jobs", *flags)
+        check("a jobs-only name's refusal prints a command with --jobs-only", rc == 1 and printed in out and _kept() == _before, (rc, out))
+    rc, out = _cli("mint", "box-help-jobs", "--rotate", "--member", "Ann", "--operations", "--jobs-only")
+    check("…and the printed command replaces the token", rc == 0 and _kept() != _before, (rc, out))
+    _lines = [json.loads(x) for f in sorted(client._cfg.state("access").glob("*.jsonl")) for x in f.read_text().splitlines()]
+    _mine = [(x["event"], x["reason"]) for x in _lines if x["actor"] == "cli" and x.get("detail", {}).get("name") == "box-help-jobs"]
+    check("a command-line refusal and a rotate are each logged", ("client_access_refused", "refused") in _mine and ("client_token_minted", "") in _mine, _mine)
+    check("…with no token in a line", client._clients()["box-help-jobs"]["sha256"] not in json.dumps(_lines) and (pathlib.Path(client.TOKENS) / "box-help-jobs.token").read_text().strip() not in json.dumps(_lines))
+    rc, out = _cli("mint", "box-help")
+    check("a mint refused for a name that has a token is logged as name_taken", any(x["reason"] == "name_taken" and x["actor"] == "cli" for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines())), (rc, out))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
+    def _logged(event, key, name):
+        return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
+    rc, out = _cli("mint", "box-first")
+    check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
+    check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
     _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
     rc, out = _cli("revoke", "--", "-h")
@@ -900,10 +916,10 @@ def part_client():
     check("roster: no file asks for one sync, and 503 when that writes none", st == 503 and _syncs == [1], (st, _syncs, b))
     from stackshot.core import readonly as _ro_roster
     from stackshot.projects import project_registry as _pr_roster
-    _real_ro = _ro_roster.is_read_only; _real_rs = _pr_roster._roster_sync; _ro_roster.is_read_only = lambda: True
+    _real_rs = _pr_roster._roster_sync; _ro_roster._reload_for_test(True)
     _pr_roster._roster_sync = lambda *a: (ROF_.write_text(json.dumps(ROS_)), True)[1]       # a sync that would write the file, so a sync made on the standby shows
     try: ROF_.unlink(missing_ok=True); st, ct, b = cr._client_get("roster", {}); wrote_ro = ROF_.exists()
-    finally: _ro_roster.is_read_only = _real_ro; _pr_roster._roster_sync = _real_rs
+    finally: _ro_roster._reload_for_test(False); _pr_roster._roster_sync = _real_rs
     check("roster: on a read-only standby an absent file is 503 and nothing is written (a read never writes there, as roles does not)", st == 503 and not wrote_ro, (st, wrote_ro, b[:200]))
     ROF_.unlink(missing_ok=True)
     check("roster: the 404 text of an unknown read lists it", "roster" in cr._client_get("no-such-read", {})[2].split("answer?key")[0], cr._client_get("no-such-read", {})[2][:300])
@@ -1003,15 +1019,18 @@ def part_client():
 
     # the writes of /client/{what} are the table web/routes/client_api.py `_VERBS`: what the route and the held-caller check read off it is pinned here
     def _named(flag): return [n for n, v in _rt_client._VERBS.items() if getattr(v, flag)]
-    _listed = ("message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move project project-list question question-close "
-               "terminal-prompt job-gap job catch anchor-add item-open item-sync job-failed job-ok cap-words state rebullet bare-board-id register seen poll ack drain recycled recycle-due released sweep-released "
-               "sweep-step-proof page-debt backfill-contact repoint event setup-result agent-state machines canvas-import answer may-sign-in").split()
-    _unlisted = "keys-approve client-mint delivery-points consent-verdict consent-twin consent-stop consent-twin-end stale-wait-close migrate orphan-handover decision-canvas said-vouch".split()
-    check("client_post: the table holds these writes, and the 404 names the listed ones in this order", _named("listed") == _listed and set(_rt_client._VERBS) == set(_listed) | set(_unlisted)
-          and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_listed)}, list(_rt_client._VERBS))
+    _verbs = ("keys-approve client-mint delivery-points message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move "
+              "project project-list question question-close terminal-prompt job-gap job catch anchor-add consent-verdict consent-twin consent-stop consent-twin-end item-open item-sync job-failed job-ok "
+              "stale-wait-close cap-words state rebullet bare-board-id migrate register seen poll ack drain recycled recycle-due released sweep-released sweep-step-proof page-debt orphan-handover "
+              "backfill-contact decision-canvas repoint event setup-result agent-state machines owner canvas-import said-vouch answer may-sign-in").split()
+    check("client_post: the table holds these writes, and the 404 names every one in this order", list(_rt_client._VERBS) == _verbs
+          and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_verbs)}, list(_rt_client._VERBS))
+    st, _ct, body = client_reads_svc._client_get("no-such-read", {})
+    named = [re.match(r"[a-z-]+", f).group() for f in re.sub(r"<[^>]*>", "", body).split(": ", 1)[1].split(" | ")]
+    check("client_api: the 404 for an unknown read names every read the client offers, each once", st == 404 and sorted(named) == sorted([*client.READS, "requests"]), sorted(set(named) ^ set(client.READS)))   # `requests` is served, and client.py `get` does not take it
     check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
     check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
-          "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import")), _named("fleet_wide"))
+          "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import", "owner")), _named("fleet_wide"))
     check("client_post: what the held-caller check reads of a write", _named("own_host") == ["job-failed", "job-ok"] and sorted(_named("sources")) == ["anchor-add", "item-open", "project", "question"]
           and _named("own_sender") == ["message", "question", "question-close"] and {n: _rt_client._VERBS[n].labels for n in _named("labels")} == {"project": ("sala-web",), "project-list": ("sala-web",),
           "terminal-prompt": ("sala-stuck",), "job-gap": ("sala-unit-gaps",)}, _named("labels"))
@@ -1305,17 +1324,11 @@ def part_caller_keys():
     BOARD = "https://board.example.org"
     tmp = _scratch.mkdtemp(prefix="callerkeys-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]'), (r"(?m)^require_marks = true", "require_marks = false")):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/hub-x", "state/site", "secrets", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     now0 = time.time()
     NAMES = ("home-front", "team-back", "home-stew")
@@ -1356,7 +1369,7 @@ def part_caller_keys():
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _client_api_mod._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
 
@@ -1532,9 +1545,9 @@ def part_caller_keys():
             e = Caller(); r = enroll(e)
             check("a project that does not exist raises no item and still keeps the key (the command line is the way)", r.status_code == 200 and r.json()["item"] == "" and e.fp in K.pending(), r.text)
             _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
-            real = _ro.is_read_only; _ro.is_read_only = lambda: True
+            _ro._reload_for_test(True)
             try: stand = (enroll(Caller()).status_code, trade(d.claim()).status_code)
-            finally: _ro.is_read_only = real
+            finally: _ro._reload_for_test(False)
             check("a standby copy answers enroll and pass 503", stand == (503, 503), stand)
 
             # ---- 7. the claim
@@ -1770,7 +1783,7 @@ def part_caller_keys():
             web = "ask whether any email address may sign in"
             for who, in_ask, in_full, absent in (
                     ("sala", ("Approve as you", "record your words", "For you, colors"), (*anyone, *sala, "see, save and delete the saved colors"), (web,)),
-                    ("sala-web", ("Approve as you", "record your words", "who may sign in and names", "For you, colors"), (*anyone, *sala, web, "see, save and delete the saved colors"), ()),
+                    ("sala-web", ("it can only ask whether an address may sign in",), (web, "nothing else"), (*anyone, *sala, "saved colors")),
                     ("sala-ios", ("Approve as you", "record your words", "see colors"), (*anyone, *sala, "and see the saved colors"), (web, "delete the saved colors")),
                     ("alpha", ("read items", "see colors"), (*anyone, "and see the saved colors"), (web, *sala))):
                 wipe(); k2 = Caller(); enroll(k2, sender=who)

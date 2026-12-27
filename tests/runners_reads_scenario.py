@@ -5,17 +5,13 @@ behind runners._open, a fixed clock; no network, no ssh, no live store.
     tests/run-suite runners_reads         -> exit 0 / 1"""
 import datetime as dt, json, os, re, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnersreads-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai"),
-                 ("fleet_names", f"{tmp}/session-names.tsv"), ("mode_file", f"{tmp}/ci/mode"), ("hold_file", f"{tmp}/ci/hold"), ("gate_file", f"{tmp}/ci/halted")):
+for key, val in (("fleet_names", f"{tmp}/session-names.tsv"), ("mode_file", f"{tmp}/ci/mode"), ("hold_file", f"{tmp}/ci/hold"), ("gate_file", f"{tmp}/ci/halted")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^repos = \[\]', 'repos = ["salamander", "stackshot"]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, rulebook=False)
 for d in ("store/a", "fleet/a", "brain/projects", "ci"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
@@ -66,6 +62,17 @@ def quiet(limit=10):                       # every background read a call starte
         time.sleep(0.01)
     return False
 import threading
+
+# ---- 0. the runners page carries the GitHub-hosted section, and the schedule ticks it, only while it reads GitHub (hosted.LIVE)
+real = R.serve, R.refresh_if_due, R._vars_if_due, H.view, H.tick
+R.serve, R.refresh_if_due, R._vars_if_due = (lambda: {}), (lambda: None), (lambda: None)
+ticks = []; H.view, H.tick = (lambda: {"salamander": {"owner": "example-owner"}}), (lambda: ticks.append(1))
+try:
+    for live, want, n in ((True, {"salamander": {"owner": "example-owner"}}, 1), (False, None, 0)):
+        H.LIVE = live; ticks.clear(); R.tick()
+        check(f"the hosted section with LIVE {live}: on the page, and ticked by the schedule", R.serve_live().get("hosted") == want and len(ticks) == n, (R.serve_live(), ticks))
+finally:
+    R.serve, R.refresh_if_due, R._vars_if_due, H.view, H.tick = real; H.LIVE = True
 
 # ---- 1. page views and the side panel start no GitHub read, however old what is stored is
 R._serve_run(); quiet()

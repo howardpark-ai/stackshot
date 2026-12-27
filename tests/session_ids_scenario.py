@@ -15,7 +15,7 @@ run changes nothing, holds and roles.json follow).
     tests/run-suite session_ids        → exit 0 / 1"""
 import hashlib, json, os, re, shlex, sys, pathlib, tempfile, logging, subprocess, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sidtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
@@ -94,7 +94,7 @@ from stackshot.service import writes
 from stackshot.projects import project_registry as _projects_registry
 from stackshot.core import store as _core_store
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 def create(owner, **kw): return _wt_create.stackshot_create(subject="[home] a thing", description="- Goal: A thing\n- It lives here\n- Done when done", project="projects/alpha", owner=owner, **{"mover": owner, "next": f"{owner}: carry on", **kw})
 def item(gid): return json.loads(_service_store._path(gid).read_text(encoding="utf-8"))
 def meta(gid): return item(gid)["metadata"]
@@ -310,6 +310,24 @@ put_fleet({**FLEET, Tr["docs"]: "home-sparrow-notes"})
 check("write: a rename of the session leaves the stored item as it is", hashlib.sha256(_service_store._path(gw).read_bytes()).hexdigest() == before_w)
 check("write: after the rename every screen shows the new name", "home-sparrow-notes" in _wt_get.stackshot_get(gw) and "home-sparrow-docs" not in _wt_get.stackshot_get(gw), _wt_get.stackshot_get(gw))
 put_registry(); put_fleet(FLEET)
+
+# ---- 4c. a refusal on done, dropped or reword names a session by its name, never by the stored permanent id
+from stackshot.web.tools import update as _wt_update
+gq = create("home-sparrow-docs", next="home-sparrow-docs: keep the list\nsite-builder: build it").split()[1]
+def refusal(**kw):
+    try:
+        return "" + _wt_update.stackshot_update(gq, **kw)
+    except Exception as e:  # noqa: BLE001
+        return str(e)
+NAMED = [("no such step", {"done": [9]}), ("no such text", {"dropped": ["nothing reads so"]}), ("done and dropped at once", {"done": [1], "dropped": [1]}),
+         ("done and reworded at once", {"done": [1], "reword": {1: "home-sparrow-docs: keep the whole list"}}), ("a reword onto another step", {"reword": {1: f"{S['eng']}: build it"}}),
+         ("a close over another session's step", {"status": "completed", "outcome": "done", "reason": "r", "outcome_text": "- done", "done": [2]})]
+for what, kw in NAMED:
+    r = refusal(sender="site-builder" if "status" in kw else "home-sparrow-docs", **kw)
+    check(f"refusal, {what}: it names the sessions, not their ids", "Refused" in r and not any(x in r for x in S.values()) and ("site-builder" in r or "home-sparrow-docs" in r), r)
+check("…and nothing was written", [x["status"] for x in meta(gq).get("steps", [])] in ([], ["open", "open"]) and item(gq)["status"] == "open", meta(gq))
+r = refusal(sender="home-sparrow-docs", done=[1])
+check("the reply that says which step was marked names the session too", "step 1 done: home-sparrow-docs: keep the list" in r and not any(x in r for x in S.values()), r)
 
 # ---- 5. a fresh start left the owner pointing at a finished transcript
 gt = create("home-sparrow-docs").split()[1]; it = item(gt); it["metadata"]["owner"] = it["metadata"]["mover"] = Tr["main_a"]; writes.save(gt, it)       # an old item: owner stored as the first transcript of home-sparrow-main

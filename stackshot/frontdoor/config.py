@@ -57,6 +57,19 @@ def personal_faults(settings: Settings, members: dict[str, list[str]] | None = N
     return out
 
 
+def member_rule_faults(settings: Settings, members: dict[str, list[str]] | None = None) -> list[str]:
+    """One line for each `[frontdoor.members]` entry whose member the members file does not list (a misspelled key would hold nobody): the front door does not start with any.
+    `members` as for `personal_faults`."""
+    if not settings.members:
+        return []
+    if members is None:
+        try:
+            members = read_members(settings.members_file)
+        except FileError:
+            return []
+    return [f"[frontdoor.members.{m!r}] is no member of the members file: write the member's key there exactly" for m in settings.members if m not in members]
+
+
 def credentials(b: Backend) -> dict[str, str]:
     """The values of a backend's credential files, read now: {"token": ...} or {"client_id": ..., "client_secret": ..., "scopes": ...}. FileError when one cannot be used."""
     if b.oauth:

@@ -13,30 +13,23 @@ Covers:
     outcome tag, the id and subject (a link), the relative close time (exact time on hover), the close reason under it, a Clear button; Clear all at the top; nothing escaped wrongly; behind the sign-in;
   * Clear and Clear all refuse a visitor not signed in and a foreign origin; a close that lands after the page was drawn stays on the list;
   * a reopened item loses its record, and its next close is a new uncleared record whatever the first one's state;
-  * the For you list is untouched: still hidden (render._SHOW_FOR_YOU), its rows unchanged by a clear here;
+  * the For you list is untouched: not drawn on the board page, its rows unchanged by a clear here;
   * a landed.json that does not parse is moved aside and the list starts empty.
 
     tests/run-suite landed        → exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance, _stored_roles
+import _page_files, _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="landedtest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, person=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 A, X, B, Y = ("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444",
               "55555555-5555-4555-8555-555555555555")
@@ -534,7 +527,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     agree("a close by Oliver after a reopen", 0)
 
 # ---- 7. the For you list is untouched
-check("the For you list is still hidden and none of this made or took a row of it", render._SHOW_FOR_YOU is False and 'id="for-you"' not in board().html() and fy.rows() == [], fy.rows())
+check("the board page draws no For you section and none of this made or took a row of it", 'id="for-you"' not in board().html() and fy.rows() == [], fy.rows())
 
 
 # every page's title bar is the home h1 (logo and title) as a link to "/", and the side panel stands on it, pinned by default as on home

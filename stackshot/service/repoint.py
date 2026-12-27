@@ -33,6 +33,7 @@ from stackshot.service import proofs as _proofs
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open
 
 ONE_NAME = ("mover", "then")      # the fields that hold one session
 HOLDS = {*ONE_NAME, "needs", "next"}                        # a change of one of these gives the new session something to do
@@ -184,7 +185,7 @@ def repoint(frm: str, to: str, apply: bool = False) -> dict[str, Any]:
                     it = _svcstore._load(gid)
                 except Exception:  # noqa: BLE001
                     continue
-                if it.get("status") != "open":
+                if not is_open(it):
                     continue
                 meta = copy.deepcopy(it.get("metadata")) if isinstance(it.get("metadata"), dict) else {}
                 creator = str(meta.get("owner") or "")

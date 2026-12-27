@@ -22,7 +22,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
 import html, http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance, _look_assets, _live_stub
+import _page_files, _scratch, _instance, _look_assets, _live_stub, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="fragment-check-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -80,10 +80,10 @@ from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 from stackshot.github import ghsync as _gh
 
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
 _runners.enabled = lambda: False

@@ -11,7 +11,7 @@ import contextlib, hashlib, io, json, os, re, socket, subprocess, sys, pathlib, 
 BID_A = 9158
 BID_B = 9159
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="contracttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
@@ -438,7 +438,7 @@ push.send, push.resolve, push.SRC, push.Q = _send, _resolve, _src, _q
 
 # ================================================================= 5. the client API's writes, over HTTP
 from stackshot.fleet import client; from stackshot.web import server
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 tok_b = open(client.mint("box-far")).read().strip(); tok_me = open(client.mint(ME)).read().strip()
 from starlette.testclient import TestClient
 app = server.mcp.http_app()

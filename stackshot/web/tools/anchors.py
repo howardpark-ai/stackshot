@@ -13,12 +13,14 @@ from stackshot.core import access_log as _access, config as _cfg
 from stackshot.model import consent as _consent
 from stackshot.model.ids import _norm_id
 from stackshot.service import agent_keys as _agent_keys
+from stackshot.service import member_scope as _scope
 from stackshot.service import pr_anchor_auto as _pr_auto
 from stackshot.service import telling as _telling
 from stackshot.web.auth import oauth as _oauth
 from stackshot.service import gates as _gates
 from stackshot.web.publish import _publish
 from stackshot.web.tools.text import _ANCHOR_SHAPES, _GMAIL_TERMS, _lead, load_text, _CHANGES
+from stackshot.model.item import is_completed
 
 _T = load_text("anchors")
 
@@ -98,7 +100,12 @@ def _gmail_scope_args(urls: list[str] | None, boxes: dict[str, str], refuse: boo
 
 def _machine_args(add: list[str] | None, remove: list[str] | None) -> tuple[list[str], list[str]]:
     """The machines of an anchors call's add and remove (`machine:<name>`, the prefix in any case): (the fleet names to add, the names to remove). A name is a machine the fleet knows, by fleet name or hostname in any
-    case, stored under its fleet name; one it does not know is refused with the known ones. A removal of a name the fleet no longer knows is taken as written, so an anchor on a machine the table dropped can still go."""
+    case, stored under its fleet name; one it does not know is refused with the known ones. A removal of a name the fleet no longer knows is taken as written, so an anchor on a machine the table dropped can still go.
+    An add by a caller who does not run the instance (member_scope.restricted) is refused before any machine is looked up, a known name and an unknown one alike."""
+    who = _scope.CALLER.get()      # the caller of this call: a route passes a label for the write's author, which says nothing of who asks
+    if any(_ma.is_machine(u) for u in add or []) and _scope.restricted(who):
+        print(f"anchors: machine anchor refused to {who!r}", file=sys.stderr, flush=True)
+        raise ToolError("Refused: a machine anchor is added only by a caller who runs the instance. Nothing was stored")
     boxes = _evw_boxes()
     known = sorted({f for f, _r in boxes.values()}, key=str.lower)
     adds, rms = [], []
@@ -107,7 +114,8 @@ def _machine_args(add: list[str] | None, remove: list[str] | None) -> tuple[list
             name = _ma.name_of(u)
             hit = boxes.get(name.lower())
             if not name or hit is None:
-                raise ToolError(f"Refused: {u.strip()!r} names no machine of the fleet" + (f"; the machines are {', '.join(known)}" if known else "; the server knows no machine yet") + ". The form is machine:<name>, by fleet name or hostname")
+                listed = f"; the machines are {', '.join(known)}" if known else "; the server knows no machine yet"
+                raise ToolError(f"Refused: {u.strip()!r} names no machine of the fleet{listed}. The form is machine:<name>, by fleet name or hostname")
             if hit[0] not in adds:
                 adds.append(hit[0])
     for u in remove or []:
@@ -118,8 +126,12 @@ def _machine_args(add: list[str] | None, remove: list[str] | None) -> tuple[list
 
 
 def _machine_listing(entries: list[dict[str, Any]]) -> str:
-    """The machine anchors of a page for the anchors tool's list: each with whether the machine is online now."""
+    """The machine anchors of a page for the anchors tool's list, each with whether the machine is online now: only for a caller who runs the instance (member_scope.restricted)."""
     if not entries:
+        return ""
+    who = _scope.CALLER.get()
+    if _scope.restricted(who):
+        print(f"anchors: machine anchors withheld from {who!r}", file=sys.stderr, flush=True)
         return ""
     boxes = _evw_boxes()
     online = {e["machine"].lower(): _machine_state(e["machine"], boxes)[2] for e in entries if _machine_state(e["machine"], boxes)[0]}
@@ -173,7 +185,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
                 raise ToolError(f"Refused: no item {g}")
             if _anc.project_of(t) != key:
                 raise ToolError(f"Refused: {g} belongs to {_anc.project_of(t)}, not {key}")
-            if t.get("status") == "completed":
+            if is_completed(t):
                 raise ToolError(f"Refused: {g} is completed — scope an anchor to open items, or leave it project-wide")
             scope.append(g)
     mach_add, mach_rm = _machine_args(add, remove)       # `machine:<name>` entries are a machine of the fleet (machine_anchor.py), not a URL

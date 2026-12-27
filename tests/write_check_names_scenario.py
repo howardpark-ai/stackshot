@@ -53,6 +53,36 @@ tests/write_check_names_scenario.py pins the same sentences on a board of one.
         for lst in LISTS: v = v.replace(lst, "<members>")
         if k not in NO_ITEM and k not in OWNER_RULE and k not in NAMES_NONE:
             check(f"{k}: on an item of Eli's, names Eli", "Eli" in v and "Oliver" not in v and "Dana" not in v, v)
+    # an option says what happens: the member asked reads the card, so their name as its subject reads as some third person, and no person's name means an account
+    from stackshot.model import decision_gates as DG
+    def hits(label, line, ask=""):
+        return DG._actor_note({"ask": ask, "options": [{"label": label, "line": line, "recommended": True}, {"label": "Wait", "line": "Hold a week.", "recommended": False}]}, ask=False)
+    ME = "Oliver"      # nobody is named in the Decide part, so the first member is asked
+    for line in [f"{ME} connects on the Acme workspace", f"Connect, then {ME} approves it", f"Wait until {ME} answers", f"{ME}: connect it", f"Ship it; {ME.lower()} checks it", f"{ME}\uc774 \uc5f0\uacb0", f"{ME} \ub2d8\uc774 \uc5f0\uacb0", f"{ME}\ub294 \ud655\uc778"]:
+        lab, lab2 = hits("Connect it", line), hits(line, "Pat acts")
+        check(f"actor: \"{line}\" names the member asked as the one who acts", f"names {ME} as the one who acts" in lab and f"names {ME} as the one who acts" in lab2 and lab.count("(note:") == 1, (lab, lab2))
+    for line in ["Pat connects the Acme workspace", f"Pat asks {ME} first", f"Send {ME} the link", f"{ME}'s calendar stays as it is", f"{ME} and Pat stay listed", f"The {ME}son account stays", f"Reply \"{ME} agrees\" to Pat", f"Pat\uc774 {ME}\uc5d0\uac8c \ubcf4\ub0c4", "Dana connects it"]:
+        check(f"actor: \"{line}\" is no hit for the member asked", hits("Pat ships", line) == "", hits("Pat ships", line))
+    of_dana = "Decide: Dana: which \u00b7 Recommend: Connect"
+    check("actor: the member asked is the one the Decide part names, so another member's name is theirs to use",
+          "names Dana as the one who acts" in hits("Connect", "Dana connects it", of_dana) and hits("Connect", f"{ME} connects it", of_dana) == "", (hits("Connect", "Dana connects it", of_dana), hits("Connect", f"{ME} connects it", of_dana)))
+    for line in [f"Sign in with {ME}'s account", "Use Dana\u2019s ChatGPT account", f"Use the {ME} account", f"{ME} \uacc4\uc815 \uc0ac\uc6a9", f"{ME}\uc758 \uacc4\uc815 \uc0ac\uc6a9"]:
+        res = hits("Connect it", line)
+        check(f"actor: \"{line}\" names an account by a person's name", "name the service and the sign-in" in res and res.count("(note:") == 1, res)
+    for line in ["Sign in to the ChatGPT account dana@example.com", f"Use {ME}'s account dana@example.com on ChatGPT", f"Read {ME}'s reply about the account"]:
+        check(f"actor: \"{line}\" is no hit for an account", "name the service and the sign-in" not in hits("Connect it", line), hits("Connect it", line))
+    # three phrasings the option translation gets wrong in Korean, whoever the subject is: the note names a wording it gets right
+    for line, want in [("web-builder holds Notion", "leaves Notion alone"), ("Dana holds Slack for now.", "leaves Slack alone"), ("Pat holds the Acme workspace until Friday.", "leaves the Acme workspace alone"),
+                       ("Pat and Dana hold Google Drive", "leaves Google Drive alone"), ("Holds Notion", "leaves Notion alone"),
+                       ("web-builder connects on Notion", "does the connecting in Notion"), ("Dana connects on the Acme workspace.", "does the connecting in the Acme workspace"), ("Pat and Dana connect on Slack", "does the connecting in Slack"),
+                       ("web-builder makes the connector and adds it in Claude.", "adds the key to Claude"), ("Add it into the Acme workspace", "adds the key to the Acme workspace")]:
+        as_line, as_label = hits("Connect it", line), hits(line, "Pat acts")
+        check(f"actor: \"{line}\" names the wording that translates right", want in as_line and want in as_label and as_line.count("(note:") == 1, (as_line, as_label))
+    for line in ["Dana holds the signing keys", "Dana holds Google keys", "web-builder holds the release until the check passes", "Pat holds Friday for the review", "Pat holds Monday's slot", "Dana holds the Acme admin role",
+                 "web-builder holds the Notion token", "Pat holds the Slack licence", "The page holds the full list", "web-builder holds off until Friday", "Dana holds a lock on the file", "web-builder holds PR 12",
+                 "Pat holds Alex's seat", "Hold Slack", "Hold the release", "Connect on the workspace", "Dana connects on Monday", "Dana connects on the first run", "web-builder connects the two boards",
+                 "web-builder adds the key to Notion", "Pat adds it in March", "Reply \"we hold Notion\" to Pat", "Run `holds Notion`"]:
+        check(f"actor: \"{line}\" is no hit for a phrasing", hits("Pat ships", line) == "", hits("Pat ships", line))
     print(("FAIL " + ", ".join(fails)) if fails else f"ok write_check_names_members ({n_checks[0]} checks)"); sys.exit(1 if fails else 0)
 
 

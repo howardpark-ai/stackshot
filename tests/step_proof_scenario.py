@@ -1,26 +1,19 @@
 """Scenario test for a step that names the event which finishes it (step_proof.py, proofs_svc.proof_item / sweep_proofs / proof_tick, the step_proof parameter, client.py
-sweep-step-proof, tools/backfill_step_proof.py) — fixture data, no live store, no network (GitHub's answers are a table).
+sweep-step-proof) — fixture data, no live store, no network (GitHub's answers are a table).
 
 Covers: the patterns for a step's words (release / merge phrases, pure or with a follow-up, negations, gates, mentions that never match); the explicit form (update and create take
 step_proof, stored under the step, refused for a step that is not open, his own step, a release of another repository's PR, a bad proof); the events (a PR released: its merge in last-good
 and HEAD; a PR merged: in git or GitHub says so; one closed unmerged or unreadable ticks nothing); the settling (a pure step is ticked by the server and the History says so, the mover is told
 the next open step once, a follow-up or a gate tells the mover once and ticks nothing, the last open step closes the item as a release does, held / decision / other-session items are
-left alone, his own step is never ticked, an event seen twice ticks once); the dry run and the backfill tool, which write nothing; the client verb and the route.
+left alone, his own step is never ticked, an event seen twice ticks once); the dry run, which writes nothing; the client verb and the route.
 
     tests/run-suite step_proof        → exit 0 / 1"""
-import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib, shutil
+import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="stepprooftest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/releases", "brain/projects"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-builder", "home-other", "home-third"), 1)}
 now = time.time()
@@ -177,8 +170,8 @@ def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 def raw(i): return (T / f"store/a/{i}.json").read_text()
 def snap(): return {i: raw(i) for i in ALL}
 def same(s): return [i for i in s if raw(i) != s[i]]
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-released_svc._OWN_REPO[:] = [REPO]
+_env.no_publish()
+rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 GH = {key(39): ("merged", ""), key(40): ("dead", ""), key(41): ("err", "GitHub refused the read (404)"), key(7, OTHER): ("merged", "")}
 GH_CALLS = []; GH_TAGS = []
@@ -342,9 +335,8 @@ check("the first pass of the clock only logs: it writes and tells nothing, keeps
 check("…the pass after it acts: it settles what the sweep would (the ids of the closed, ticked and told)", proofs_svc.proof_tick(now + 2) == [] and not same(s_t))
 done = proofs_svc.proof_tick(now + 1 + proofs_svc.PROOF_EVERY + 1)
 check("…once its interval has passed", "a1" in done and "a2" in done and "a3" in done and rd(1)["status"] == "completed", done)
-_cfg_get = _cfg.get
 def with_switch(v):
-    _cfg.get = lambda *k, **kw: ({} if v is None else {"live": v}) if k == ("step_proof",) else _cfg_get(*k, **kw)
+    _cfg.CFG["step_proof"] = {} if v is None else {"live": v}
 fixtures(); (T / "state/step-proof.json").unlink(); s_t = snap()
 with_switch(False); proofs_svc.PROOF_LAST[0] = 0.0
 proofs_svc.proof_tick(now + 1); proofs_svc.PROOF_LAST[0] = 0.0; proofs_svc.proof_tick(now + 2)
@@ -517,27 +509,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
 check("usage, exit 1, nothing sent: an option it does not take", rc == 1 and len(sent) == n_sent)
 check("client.py's help names the verb", "client.py sweep-step-proof [--dry-run]" in client.__doc__ and "merge PR #N" in client.__doc__)
 
-# ---- 11. the backfill tool: a dry run on a copy, offline, writes nothing
-fixtures()
-copy = T / "copy"; shutil.copytree(T / "store", copy)
-cs0 = {p.name: p.read_text() for p in (copy / "a").glob("*.json")}
-env = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
-env["HOME"] = tmp; env["TMPDIR"] = tmp
-tool = [sys.executable, str(pathlib.Path(STACK, "stackshot", "tools", "backfill_step_proof.py")), "--config", str(T / "stackshot.toml"), "--store", str(copy), "--checkout", str(T / "repo"), "--state", str(T / "state")]
-p = subprocess.run(tool, capture_output=True, text=True, env=env, cwd=tmp)
-check("the tool's dry run exits 0, lists each item with what the server would do, and counts", p.returncode == 0 and "dry run: nothing written, nobody told" in p.stdout
-      and re.search(r"a9\s+would tick\s+\[PR #42 released\]", p.stdout) and re.search(r"a12\s+would close\s+\[PR #42 released\]", p.stdout) and re.search(r"a25\s+would close\s+\[PR #43 merged\]", p.stdout)
-      and re.search(r"a10\s+would tell the mover\s+\[PR #42 released\]", p.stdout), (p.stdout[-1500:], p.stderr[-800:]))
-check("…it makes no GitHub call: the merges only GitHub knows are listed as not read, and nothing about them is settled",
-      f"not read (git cannot say, no --github): {key(39)}, {key(40)}, {key(41)}, {key(7, OTHER)}" in p.stdout and "\na1 " not in p.stdout and "\na2 " not in p.stdout, p.stdout[-600:])
-check("…it wrote nothing: the copy and the real store are as they were, and no push was made", {q.name: q.read_text() for q in (copy / "a").glob("*.json")} == cs0 and not same(s0), same(s0))
-pj = subprocess.run([*tool, "--json"], capture_output=True, text=True, env=env, cwd=tmp)
-js = json.loads(pj.stdout) if pj.returncode == 0 else {}
-check("--json gives the counts and the rows", js.get("counts", {}).get("closed") == 2 and any(x["item"] == "a9" and x["action"] == "ticked" for x in js.get("items", [])) and js.get("unread"), (pj.stdout[:500], pj.stderr[-400:]))
-pa = subprocess.run([*tool, "--apply"], capture_output=True, text=True, env=env, cwd=tmp)
-check("--apply is refused together with the options that point a dry run at a copy", pa.returncode == 1 and "goes through the running server" in pa.stderr, (pa.stdout, pa.stderr))
 check("every PR the step-proof sweep read on GitHub was read under the 'step_proof' ledger tag (the one release call of the scenario reads under 'release') (and the tag is gone afterwards)", GH_TAGS and set(GH_TAGS) <= {"step_proof", "release"} and "step_proof" in GH_TAGS and GH_TAGS.count("release") == 1 and _gbud.current() == "", (GH_TAGS, _gbud.current()))
-check("the tool left no folder of its own behind (its temporary folder is made under the suite's own scratch folder)", not list(pathlib.Path(tmp).glob("stepproof-*")))
 
 # ---- 9. the real reader behind checks.pr_merged is shared with the done check and the event wait (pr_state.py): a read one of them made inside the pace is not made again by the sweep
 from stackshot.github import pr_state as _prs

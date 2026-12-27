@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
+from stackshot.core import agentbox as _ab
 from stackshot.core import readonly as _ro
 from stackshot.core import sala_app_config as _conf
 from stackshot.web import upstream_client as _upstream
@@ -122,7 +123,7 @@ class _Cut(Exception):
 async def relay(request: Request, path: str, route: Route = Route(), settings: _conf.Settings | None = None) -> Response:
     """Pass `request` on as `path` (starting with `/`, no query: the request's own query is kept) to the sala listener and stream its answer back. See the module's text."""
     s = settings or _conf.settings()
-    if not s.enabled:
+    if not s.enabled or _ab.withheld():      # the listener is on the owner's machine, and a member board shares the server's [sessions_proxy] table
         return _text(404, "not found")
     if request.method not in route.methods:
         return PlainTextResponse("method not allowed", status_code=405, headers={**_NO_STORE, "Allow": ", ".join(route.methods)})

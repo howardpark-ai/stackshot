@@ -41,7 +41,7 @@ check("the reader's command line is in the table as the code sends it", reader a
 # ---- the reader, asked by the server's own functions through a stub ssh
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="agentsreader-"); T = pathlib.Path(tmp)
-BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"
+BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"; SYSLOG = T / "syslog.log"
 toml = _instance.set_person(_instance.apply(_instance.base_toml()))
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
                  ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
@@ -54,13 +54,23 @@ for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "STACKSHOT_SALA"): os.envir
 def put(rel, text):
     p = BOX / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
 
+# The reader writes each request to the system log under its own tag. Run here, those lines would read as real reads and refusals of this machine, so every run of it goes through
+# STUBBED, which hands it a `syslog` that writes to SYSLOG. A wrapper and not PYTHONPATH: the reader is run with -I, as sshd runs it, which ignores the environment's paths.
+STUBBED = T / "reader_stubbed.py"
+STUBBED.write_text(f'''import runpy, sys, types
+def record(*args):
+    with open({str(SYSLOG)!r}, "a", encoding="utf-8") as f:
+        f.write(str(args[-1]) + "\\n")
+sys.modules["syslog"] = types.SimpleNamespace(LOG_WARNING=4, openlog=lambda *args: None, syslog=record)
+runpy.run_path({str(READER)!r}, run_name="__main__")
+''', encoding="utf-8")
 STUB = T / "stubbin"; STUB.mkdir()
 (STUB / "ssh").write_text(f'''#!/bin/sh
 while [ "$1" != "--" ]; do shift; done; shift; shift      # the options, then the host
 SSH_ORIGINAL_COMMAND="$*"; export SSH_ORIGINAL_COMMAND
 printf '%s\\n' "$*" >> "{CALLS}"
 HOME="{BOX}"; export HOME
-exec "{sys.executable}" -I "{READER}" "{CONF}"
+exec "{sys.executable}" -I "{STUBBED}" "{CONF}"
 ''', encoding="utf-8")
 (STUB / "ssh").chmod(0o755)
 os.environ["PATH"] = f"{STUB}{os.pathsep}{os.environ.get('PATH', '')}"
@@ -138,7 +148,7 @@ check("reader: the ping answers one exact line", (code.returncode, code.stdout, 
 
 # ---- what is no read
 def asks(command, stdin="", conf=CONF):
-    r = subprocess.run([sys.executable, "-I", str(READER), str(conf)], input=stdin, capture_output=True, text=True, timeout=60,
+    r = subprocess.run([sys.executable, "-I", str(STUBBED), str(conf)], input=stdin, capture_output=True, text=True, timeout=60,
                        env={**os.environ, "HOME": str(BOX), "SSH_ORIGINAL_COMMAND": command})
     return r.returncode, r.stdout, r.stderr
 
@@ -178,7 +188,49 @@ refused("another git command", shlex.join(["timeout", "10", "git", "-C", "work/a
 refused("shell text in the released-live script", shlex.join(["timeout", "10", "sh", "-c", f"h=$(git -C work/app rev-parse --verify --quiet 'HEAD^{{commit}}'); touch {PWNED}"]))
 (T / "bad.json").write_text('{"checkout": []}', encoding="utf-8")
 refused("everything when the settings file is wrong", wrapped("sala", "sessions", "--json"), conf=T / "bad.json")
+
+# ---- limits: nesting, links that lead out, the size and time of the released-live script
+deep = "[" * 200000
+refused("a request nested too deep", wrapped("python3", "-c", "import sys, json; spec = json.loads(sys.stdin.readline()); exec(sys.stdin.read())"), deep + "\n")
+(T / "deep.json").write_text(deep, encoding="utf-8")
+refused("everything when the settings file is nested too deep", wrapped("sala", "sessions", "--json"), conf=T / "deep.json")
+
+put("outside/sessions.json", "secret\n"); put("outside/key", "secret\n")
+store = BOX / ".local/state/fleet-store"
+(store / "linked-folder").symlink_to(BOX / "outside")
+(store / "c").mkdir(); (store / "c/sessions.json").symlink_to(BOX / "outside/key")
+(store / "d").mkdir(); (store / "d/sessions.json").symlink_to(store / "a/sessions.json")
+prompts = BOX / ".local/state/stackshot/prompts"; put(".local/state/stackshot/prompts/own", "x\n")
+(prompts / "leak").symlink_to(BOX / "outside/key")
+def read(root, *patterns):
+    out = asks(*request(mode="mirror", root=root, patterns=list(patterns), pid_key="", cap=1000))[1]
+    return {k: v[0] for k, v in json.loads(out or "{}").get("files", {}).items()}
+
+got = read("~/.local/state/fleet-store", "*/sessions.json", "*/session-registry.json")
+check("reader: a link or a linked folder that leads out of a listed folder is not read", sorted(got) == ["a/sessions.json", "d/sessions.json"], got)
+got = read("~/.local/state/stackshot/prompts", "*")
+check("reader: a link out of the prompts folder is not read", sorted(got) == ["own"], got)
+
+def batch(n):
+    end = "end-" + "0" * 24
+    rev = "git -C work/app rev-parse --verify --quiet 'HEAD^{commit}'"
+    script = [f"h=$({rev})", "printf " + shlex.quote(f"%s\\n{end} %d\\n") + ' "$h" "$?"']
+    for _ in range(n - 1):
+        script += [rev, "printf " + shlex.quote(f"\\n{end} %d\\n") + ' "$?"']
+    return shlex.join(["timeout", "10", "sh", "-c", "; ".join(script)])
+
+code, out, err = asks(batch(4))
+check("reader: a script of four git reads, the most the server sends, is answered", code == 0 and out.count("end-") == 4, (code, out, err))
+refused("a released-live script of five git reads", batch(5))
+put(".local/bin/git", "#!/bin/sh\nexec sleep 4\n").chmod(0o755)
+code, out, err = asks(batch(4))
+check("reader: the released-live script has one time limit for all its reads", code == 124 and err.startswith("agents reader: refused:"), (code, out, err))
+(BOX / ".local/bin/git").unlink()
+
 check("reader: the program sent with a request never ran", not PWNED.exists())
+logged = SYSLOG.read_text(encoding="utf-8") if SYSLOG.exists() else ""
+check("reader: its log lines went to the stub, not this machine's system log (sent as sshd does, and run directly)",
+      "answered 'stackshot-reader-ping' status 0" in logged and "refused 'bash -i'" in logged, logged[-400:])
 check("reader: its copy of the runners status command is the page's", runpy.run_path(str(READER))["status_command"]("~/.config/build-pool") == runners._sh_status())
 
 print(f"agents_box_commands: {'FAILED: ' + str(fails) if fails else 'passed'}")

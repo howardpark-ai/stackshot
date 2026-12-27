@@ -6,7 +6,7 @@ import re
 from stackshot.web.ui.render_js import (_ANSWER_JS, _APP_HEAD, _AUDIT_GROUPS, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _FOLD_JS, _HDR_JS, _HOME_JS, _LACT_JS,
     _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TICK_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _account_title, _audit_js, _audit_word, _frame_open, _panel_btn,
-    _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, panel_label)
+    _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, _viewer_is_machine_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
@@ -261,10 +261,10 @@ class PanelMixin:
             return (f'<div class="agw"><details class="audg"><summary><span class="agn"><b>{e(name)}</b></span><span class="anum">{_t("audit.n_audits", n=len(g["audits"]))}</span>{num}</summary>'
                     f'<ul class="aaud">{items}</ul></details>{about}</div>')
         groups_html = "".join(group(g) for g in ov["groups"])
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
         def finding(r):
             n = _ov.item_path(r["id"])
-            ref = f'<a href="{e(_mb.item_at(n) if _mb.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
+            ref = f'<a href="{e(_mbl.item_at(n) if _mbl.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
             return (f'<div class="af">{ref} {e(r["detail"])}<div class="am">{e(stamp(r["at"]))} · {e(_t("audit.source." + r["source"]) if r["source"] in _ov.SOURCES else (r["source"] or _t("audit.source_default")))} · {e(r["agent"])}</div></div>')
         if not ov["log"]:
             feed, fsub = f'<p class="aempty">{_t("audit.feed_off")}</p>', _t("audit.log_off")
@@ -329,15 +329,15 @@ class PanelMixin:
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        on = _mb.enabled()
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        on = _mbl.enabled()
         self.no_board = on      # the page belongs to no board: no search box over one board, no Projects panel of one board's
         return self.page_header(counts="" if on else None, account=on)
 
     def account_site(self) -> str:
         """What an account page's tab title names, already escaped: where the `/` shell is offered the account's title as the all-boards page's tab has it, `stackshot: <name>` (the name slot is filled per request, `with_account`), else the board's title."""
-        from stackshot.web.routes import my_boards as _mb
-        return f"stackshot: {_mb.acct_slot()}" if _mb.enabled() else esc(self.title)
+        from stackshot.web.routes import my_boards_links as _mbl
+        return f"stackshot: {_mbl.acct_slot()}" if _mbl.enabled() else esc(self.title)
 
     def panel_tail(self, blocks: dict | None = None) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
@@ -489,8 +489,10 @@ class PanelMixin:
                 cards.append(f'<a class="pc rc" href="{_view("/runners")}" target="_blank" rel="noopener"><b class="rn">{esc(c["box"])}</b>'
                              f'<span class="rv {t["cls"]}">{esc(t["text"])}</span><span class="go" aria-hidden="true">↗</span></a>')
             route = "".join(f'<p class="mnote">{esc(_t("panel.runners.route", repo=repo, where=_t("runners.route.local" if r["local"] else "runners.route.hosted")))}</p>'
-                            for repo, r in (snap.get("route") or {}).items() if r.get("ok"))      # where each repo's heavy jobs run now (runners.py _read_route; the /runners page has the rest)
+                            for repo, r in (snap.get("route") or {}).items() if r.get("ok"))      # where each repo's heavy jobs run now (runners.py route_view; the /runners page has the rest)
             return _top_fold("runners", head, f'{note}<div class="rlist">{"".join(cards)}</div>{route}', is_open=True)
+        def audit_html():
+            return _top_fold("audit-panel", f'<h2 class="hdr">{esc(panel_label("audit-panel"))}</h2>', self.audit_line() + self.gh_calls_card(), is_open=True)
         def projects_panel_html():
             """Projects (a sidebar section like Runners): one card per scope, the scopes the Projects page groups its projects under (the board's scopes, in their order, so a new
             scope appears here by itself), in the Runners cards' look: the scope's name and its count of projects, archived ones included (the card's hover text says how many of them are
@@ -513,6 +515,8 @@ class PanelMixin:
         # no card gets a separate alert card, in a column of its own at the end. The cards are the fleet's machines (the publisher, then the others by letter), or, while a machine list is drawn, the list's.
         if not _viewer_is_admin():      # the admin's sections (Machines, Runners, Anchor hub, Audit) are empty for everyone else, and nothing behind them is read (the routes that feed them refuse too: web/auth/admin.py)
             return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": "", "projects-panel": "" if self.no_board else projects_panel_html()}
+        if not _viewer_is_machine_admin():      # an admin of this board who does not run the instance: the Anchor hub and Audit, no Machines and no Runners (members.is_machine_admin_viewer)
+            return {"machines": "", "runners": "", "anchorhub": receivers_html(), "audit-panel": audit_html(), "projects-panel": "" if self.no_board else projects_panel_html()}
         _fleet_cards = [FLEET.get(L, _t("panel.mach.cloud") if L == "c" else L) for L in _COLS]
         _orphans = [c for L in sorted(self.mfacts) if L not in _COLS for c in orphan_alert_cards(L)]       # a failed machine the panel draws no card for
         _lv = _mpanel.view(now.timestamp())      # None: no fleet manager is paired, the panel is what it was
@@ -547,7 +551,7 @@ class PanelMixin:
         _mach = f'{self.recycle_html()}{_head}{matrix_html}{_foot}'
         return {"machines": _top_fold("machines", f'<h2 class="hdr">{esc(panel_label("machines"))}</h2>', f'\n{_mach}', is_open=True) if _mach else "",   # nothing to list: no section
                 "runners": runners_html(), "anchorhub": receivers_html(),
-                "audit-panel": _top_fold("audit-panel", f'<h2 class="hdr">{esc(panel_label("audit-panel"))}</h2>', self.audit_line() + self.gh_calls_card(), is_open=True),
+                "audit-panel": audit_html(),
                 "projects-panel": "" if self.no_board else projects_panel_html()}
 
     def project_agents(self, k):

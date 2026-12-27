@@ -21,17 +21,10 @@ and the project listing the picker reads is unchanged by the flag.
     tests/run-suite agent_views        → exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _stored_roles, _env
     tmp = _scratch.mkdtemp(prefix="livetest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)   # never the host's sala store (session links off)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -379,8 +372,8 @@ except pv.VerbError as e: print(json.dumps(e.status))
     put_dev({})
 
     # ---- 8. the audit: an agent of this board that another board lists too is one finding, for the builder
-    import types, inspect
-    from stackshot.tools import page_agent_report as PAR
+    import types
+    from stackshot.audit import page_agents as PAR
     from stackshot.audit import audit_run as AR
     def dup_findings(): return [f for f in PAR.two_boards()]
     dev_text = (dev / "stackshot.toml").read_text(encoding="utf-8")
@@ -444,7 +437,7 @@ except pv.VerbError as e: print(json.dumps(e.status))
     check("10: …the line names the agent, the project, the board and the expected prefix", f.get("line") == "agent name off its board's convention" and "projects/y" in f.get("fix", "") and "stackshot-dev-" in f.get("fix", ""), f)
     routed = PAR.route({"checked": True, "findings": [dict(f)] if f else []}, {}, ({"home-mine-main"}, set()))["findings"]
     check("10: …and it is addressed to nobody's page: the audit's builder gets it", len(routed) == 1 and routed[0]["to"] == "" and AR.par_target(routed[0], types.SimpleNamespace(role_map=lambda: {}), False) == (AR._cfg.audit_builder(), False), routed)
-    check("10: …and the audit counts it with the lines that need the builder", "agent name off its board's convention" in inspect.getsource(AR.page_agent_groups), PAR.LINE_NAME)
+    check("10: …and the audit counts it with the lines that need the builder", [g["gaps"] for g in AR.page_agent_groups({"findings": routed}, types.SimpleNamespace(role_map=lambda: {}), False).values()] == [1], routed)
     put_main(["ops-front-main", "ops-keep-name", "Stackshot-Dev-Mixed-Case"])
     check("10: with no `name_exempt` key the two off-name agents are findings (and a name that differs only in case is none)", sorted(off()) == ["ops-front-main", "ops-keep-name"], off())
     from stackshot.core import config as _c9
@@ -552,19 +545,12 @@ surface reading exactly as before; the `post project-agent` call end to end (the
 saying `slack agent`.
 
     tests/run-suite agent_views        → exit 0 / 1"""
-    import json, logging, os, pathlib, re, sys
+    import asyncio, json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles, _form_pass
+    import _scratch, _instance, _stored_roles, _form_pass, _env
     tmp = _scratch.mkdtemp(prefix="agentsurf-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)   # never the host's sala store (session links off)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/demo-one", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -817,7 +803,7 @@ saying `slack agent`.
     listing = sessions_tool._sessions_listing()
     check("sessions tool: a slack agent's role reads `slack agent`, a sala front agent's `front agent`", "demo-chat — https://link.test/n/a12 · box-a · slack agent of projects/demo" in listing and "demo-docs —" in listing and "· front agent of projects/demo" in listing, listing)
 
-    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in open(f"{STACK}/stackshot/web/tools/text/sessions.md", encoding="utf-8").read())
+    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in next(t.description for t in asyncio.run(server.mcp.list_tools()) if t.name == "sessions"))
 
     # ---- 8. the CLI shows the surface
     import subprocess

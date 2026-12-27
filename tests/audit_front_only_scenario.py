@@ -39,22 +39,16 @@ PARTS = ("audit_front_only", "audit_front_turn")
 # ================================================================ part audit_front_only: where the audit sends a front-only project's unmoved findings and its unmoved digest
 def part_audit_front_only():
     import contextlib, copy, datetime as dt, io, json, os, pathlib, re, sys, time
-    import _scratch, _instance
+    import _scratch, _env
     tmp = _scratch.mkdtemp(prefix="auditfo-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for key, val in (("agent", "falcon-audit"), ("builder", "falcon-engineer"), ("main", "falcon-main")):
         toml, n = re.subn(rf"(?m)^{key} = \"my-[a-z]+\"", f"{key} = \"{val}\"", toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, person=True, rulebook=False, home=True)   # never the host's sala store
     (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "brain/projects", "fleet/a", "state"): (T / d).mkdir(parents=True)
     (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -257,22 +251,16 @@ def part_audit_front_only():
 def part_audit_front_turn():
     import datetime as dt, json, os, pathlib, re, sys, time
 
-    import _scratch, _instance
+    import _scratch, _env
     tmp = _scratch.mkdtemp(prefix="auditfront-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for key, val in (("agent", "falcon-audit"), ("builder", "falcon-engineer"), ("main", "falcon-main")):
         toml, n = re.subn(rf"(?m)^{key} = \"my-[a-z]+\"", f"{key} = \"{val}\"", toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, person=True, rulebook=False, home=True)   # never the host's sala store
     (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "brain/projects", "fleet/a", "state"): (T / d).mkdir(parents=True)
     (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -389,11 +377,24 @@ def part_audit_front_turn():
     clear_state()
     res = AR.dates_pass(now=now, items=late, anchors={}, env=env(), dry=False)
     check("5 the dates pass: a past wake on such an item (`stale`) is held the same way, not marked", res.get("findings", 0) == 1 and msgs() == [("demo-main", False, True)], (res, sent))
-    import inspect
     from stackshot.audit import wait_loops as WL
-    check("5 the daily run gives its items to the delivery", 'deliver_findings(env, fresh, f"Board audit {label}", items)' in inspect.getsource(AR._run))
-    check("5 the wait-loop pass gives its items to the delivery", ', full) if fresh else' in inspect.getsource(WL))
-
+    def run_env(): return env(clock=lambda: 0.0, push=lambda to, text: (True, "[200] ok"), orphans=lambda apply: {"checked": True, "applied": apply, "read": 0, "found": 0, "moved": [], "left": []})
+    clear_state()
+    real_judge = AR.judge          # the model stage is stood in for: it adds one finding about the item, as a call of the judge would
+    def judged(*args, **kw):
+        found, entries, calls = real_judge(*args, **kw)
+        return found + [finding("wait-end", 9402, mover="demo-main")], entries, calls
+    AR.judge = judged
+    try:
+        res = AR.run(now=now, items=late, anchors={}, env=run_env(), rubric="rubric")
+    finally:
+        AR.judge = real_judge
+    check("5 the daily run gives its items to the delivery: its finding about an item that waits on nothing of his is held for the -main agent, not marked", ("demo-main", False, True) in msgs() and not any(mark for _to, mark, _fy in msgs()), (res, sent))
+    ring = written([item(9403, mover="demo-main", state="waiting", needs=["demo-main"], project="", after=["a9404"], next="demo-main: build it"),
+                    item(9404, mover="demo-main", state="waiting", needs=["demo-main"], project="", after=["a9403"], next="demo-main: test it")], 1)
+    clear_state()
+    res = WL.loop_pass(now=now, items=ring, env=run_env(), dry=False)
+    check("5 the wait-loop pass gives its items to the delivery: a ring of items that wait on nothing of his is held for the -main agent, not marked", res.get("fresh", 0) >= 1 and set(msgs()) == {("demo-main", False, True)}, (res, sent))
 
     for p in (T / "state/audit").glob("*.json"): p.unlink()
     return ran, fails

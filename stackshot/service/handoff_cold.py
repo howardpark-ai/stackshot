@@ -20,6 +20,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core.lines import append_record
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import cold_call as _cold
@@ -38,6 +39,7 @@ from stackshot.service.store import _load, _shown_ids
 from stackshot.waits import handoff as _ho
 from stackshot.waits import ladder as _ladder
 from stackshot.waits import stall as _stall
+from stackshot.model.item import is_open, meta_of
 
 
 HO_COLD_THREADS: list[threading.Thread] = []       # the cold calls started (a test joins them)
@@ -90,7 +92,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
     try:
         with _writes.ITEM_LOCK:
             item = _load(gid)
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         rec0 = _ho.record_of(item) or {}
         mover0 = str(rec0.get("to") or "")
         exclude = [x for x in (mover0, rec0.get("from"), rec0.get("origin"), *(rec0.get("tried") or [])) if x and not _members.is_member(x)]
@@ -100,7 +102,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
         msg = _cold.build_message(_gh.shown(gid), item, handoff_page_state(project), agents, _cfg.tz(), time.time(), _members.first_name())
         status, ans, note, res = _cold.run(msg, COLD_RUNNER, stall=stall)
         try:
-            _router._append(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
+            append_record(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
                                                    "duration_s": res.get("duration_s"), "usage": res.get("usage") or {}, "cost_usd": res.get("cost_usd"), "note": _clip_line(note, 200)})
         except Exception:  # noqa: BLE001  — the log is an extra
             pass
@@ -114,7 +116,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
             cur = _load(gid)
             r = _ho.record_of(cur)
             why = ""
-            if cur.get("status") != "open":
+            if not is_open(cur):
                 why = "it is no longer open"
             elif not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
                 why = "its hand-off record is no longer the one the call was asked about"
@@ -139,7 +141,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
                 return
             def write() -> None:                         # one attempt, built from the item as it stands now (a retry re-reads it), not as the call began
                 cur = _load(gid)
-                cmeta = cur.get("metadata") or {}
+                cmeta = meta_of(cur)
                 with _writes.cold_write():      # the cold call's own write, flagged by the server: its ask links what it links (a script cannot make a decision page); the flag is the thread's own, never a sender label a tool call passes
                     if ans["action"] == "hand_to":
                         kinds = [k for k in _needs_kinds(cmeta) if k != "decision"]
@@ -181,7 +183,7 @@ def stall_cold_kept(gid: str, cold_at: float, mover: str, reason: str) -> None:
         with _writes.ITEM_LOCK:
             item = _load(gid)
             r = _ho.record_of(item)
-            if item.get("status") != "open" or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
+            if not is_open(item) or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
                 return
             _ho.end_cold(item, "done", now, "the cold call named its mover as the one to keep it" + (f": {why}" if why else ""))
             meta = item.setdefault("metadata", {})
@@ -218,7 +220,7 @@ def stall_cold_no_taker(gid: str, cold_at: float, why: str, failed: bool) -> Non
         with _writes.ITEM_LOCK:
             item = _load(gid)
             r = _ho.record_of(item)
-            if item.get("status") != "open" or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
+            if not is_open(item) or not r or not isinstance(r.get("cold"), dict) or r["cold"].get("at") != cold_at:
                 return
             _ho.end_cold(item, "failed" if failed else "done", now, "the cold call named no taker" + (f": {reason}" if reason else ""))
             _stall.note(item.setdefault("metadata", {}), now, "the cold call named no taker" + (f" ({reason})" if reason else "") + ": to the builder")
@@ -256,7 +258,7 @@ def handoff_recover(gid: str, why: str) -> None:
         with _writes.ITEM_LOCK:
             item = _load(gid)
             r = _ho.record_of(item)
-            if item.get("status") != "open" or not r or r.get("taken_at") or r.get("recovery_at"):
+            if not is_open(item) or not r or r.get("taken_at") or r.get("recovery_at"):
                 return
             frm = str(r.get("to") or "")
         _handoff.handoff_exec([_ho.Step("recover", gid, why, frm)], now, verify=False)

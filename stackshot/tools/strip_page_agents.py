@@ -33,12 +33,12 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import argparse
 import json
 import re
-import subprocess
 import sys
 from typing import Any
 
 from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import proc as _proc  # noqa: E402
 from stackshot.projects import brains as _brains  # noqa: E402
 from stackshot.projects import pages as _pages  # noqa: E402
 from stackshot.projects import project_registry as _pr  # noqa: E402
@@ -260,7 +260,7 @@ def run_board(b: _boards.Board, apply: bool, seed: bool, only: list[str], drop: 
     """One board in a child process on its own config (the page store, the record and the brains are the config's)."""
     argv = [sys.executable, _os.path.abspath(__file__), "--here", "--json"] + (["--apply"] if apply else []) + (["--seed"] if seed else []) + (["--drop-unlisted"] if drop else []) + only
     env = {**_os.environ, **({"STACKSHOT_CONFIG": b.config} if b.config else {})}
-    r = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=3600)
+    r = _proc.run(argv, text=True, env=env, timeout=3600)
     try:
         res = json.loads(r.stdout)
         res["board"] = b.name
@@ -270,7 +270,8 @@ def run_board(b: _boards.Board, apply: bool, seed: bool, only: list[str], drop: 
         return {"board": b.name, "apply": apply, "pages": [], "counts": {STRIP: 0, STRIPPED: 0, SKIPPED: 0, FAILED: 0, "no_block": 0}, "error": f"exit {r.returncode}: {tail}"}
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("keys", nargs="*", help="only these pages (full keys)")
     ap.add_argument("--board", default="", metavar="NAME", help="one board only (`main` is this config's own; another name is a folder of the boards folder); default: every board")
@@ -318,4 +319,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

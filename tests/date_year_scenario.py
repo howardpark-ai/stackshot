@@ -14,19 +14,12 @@ process runs in UTC, so around the turn of the year the instance's year, UTC's y
 import datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 os.environ["TZ"] = "UTC"; time.tzset()                # the process's own zone is not the instance's
 tmp = _scratch.mkdtemp(prefix="dateyear-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Seoul")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, rulebook=False, timezone="Asia/Seoul")
 for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "touch", "locales"): (T / d).mkdir(parents=True)
 
 UTC = datetime.timezone.utc
@@ -72,7 +65,7 @@ def check(name, cond, got=None):
 
 logging.disable(logging.INFO)
 from stackshot.core import config as _cfg
-from stackshot.core import datewords, readonly, readonly_standby
+from stackshot.core import datewords, readonly_standby
 from stackshot.audit import audit as _audit
 from stackshot.audit import audit_overview as _ov
 from stackshot.service import job_alert
@@ -219,9 +212,9 @@ copy = T / "copy"; copy.mkdir()
 stamp = at(2026, 12, 31, 23, 30).timestamp()
 os.utime(copy / ".synced-at", (stamp, stamp)); os.utime(copy, (stamp, stamp))
 with clock(AFTER, readonly_standby):
-    stale = readonly.banner(copy, KST)
+    stale = readonly_standby.banner(copy, KST)
 with clock(BEFORE, readonly_standby):
-    fresh = readonly.banner(copy, KST)
+    fresh = readonly_standby.banner(copy, KST)
 check("the standby notice: data from last year says which year, data of this year reads as before",
       "Thu Dec 31 2026, 23:30 " in stale and "Thu Dec 31, 23:30 " in fresh, (stale[-200:], fresh[-200:]))
 

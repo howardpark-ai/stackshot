@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite item_marks  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_ref_links():
@@ -27,17 +27,9 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="ref-links-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-front", "team-back", "home-stew")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -80,7 +72,7 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
@@ -273,7 +265,8 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     check("7 clients: no module outside the web UI draws or sends a draft beside the ask (nothing to add the links to)", "mockup_link" not in src, None)
 
     # ================================================================ 6. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take links (the snapshot and the functions)", "links" in snap["create"]["parameters"] and "links" in snap["update"]["parameters"]
           and "links" in inspect.signature(_wt_create.stackshot_create).parameters and "links" in inspect.signature(_wt_update.stackshot_update).parameters, None)
     for tool in ("create", "update"):
@@ -308,15 +301,8 @@ is proved with a normal item beside it (the normal item is present, and unchange
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="testflag-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in ("store/s", "fleet/a", "state/anchor-hub", "state/site", "brain/projects"): (T / d).mkdir(parents=True)
     MAIN, BUILD = "home-delta-main", "home-delta-builder"
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, BUILD), 1)}
@@ -348,7 +334,7 @@ is proved with a normal item beside it (the normal item is present, and unchange
     from stackshot.anchors import anchors as _anc
     from stackshot.audit import wait_loops as _wl
     from stackshot.tools import next_report as _nr
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
     jobs = []                                                   # the GitHub mirror's jobs: recorded, never queued
@@ -505,18 +491,11 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="thenstands-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[zed] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     (T / "home/.claude/sessions").mkdir(parents=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml = _env.write(tmp, toml, require_marks=False, home=True)
     for d in ("store/a", "store/g", "fleet/a", "brain/projects", "transcripts/-zed"): (T / d).mkdir(parents=True)
     NAMES = ("zed-stew", "zed-back", "zed-helper", "zed-front")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -558,18 +537,18 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.service import telling
     from stackshot.service import answer_handover as handover_svc
-    from stackshot.service import wait_gates as wait_gates_svc, released as released_svc
+    from stackshot.service import wait_gates as wait_gates_svc, released_live as rlive_svc
     from stackshot.service import wait_fixes as _wait_fixes_svc
     from stackshot.fleet import liveness as LV
     from stackshot.web import home
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
     telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
     telling.front_sender = lambda who: False
-    released_svc._own_repo = lambda: "acme/widgets"
+    rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None
     evwaits_svc.evw_boxes = lambda: {}
     LV.puller_online = lambda rec: bool(rec)

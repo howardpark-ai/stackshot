@@ -34,6 +34,7 @@ from stackshot.core import release_stage as _rs       # the stage a release is i
 from stackshot.model import step_proof as _sp   # a step's stored proof ("pr_released owner/repo#n") and the kinds of event it names
 from stackshot.model import steps as _steps     # the checklist behind an item's next: which steps are open
 from stackshot.core import timing as _timing
+from stackshot.core import proc as _proc
 
 _UNIT_RX = re.compile(r"\bstackshot-release-(\d+)\.service\b")
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
@@ -47,7 +48,7 @@ _ROOT = _paths.ROOT
 
 def _run(argv: list[str]) -> str:
     """Run `argv`, its stdout, no shell. Replaced by a test with a stub."""
-    return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
+    return _proc.run(argv, text=True, timeout=5).stdout
 
 
 def _unit_prs() -> set[int] | None:
@@ -104,7 +105,7 @@ def own_repo() -> str:
     if not _OWN:
         try:
             with _timing.phase("gitorigin"):
-                url = subprocess.run(["git", "-C", str(_ROOT), "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
+                url = _proc.git(_ROOT, "remote", "get-url", "origin", text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             url = ""
         m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
@@ -121,10 +122,10 @@ def pr_of(url: str) -> int:
 
 
 def stage_of(n: int, started: float, now: float) -> _rs.Stage:
-    """The stage of the running release of PR `n` and since when, from the end of its log; key "" with when the release started if the log does not say."""
-    from stackshot.audit import busy_hold as _bh      # at the call: it reads the log release.sh keeps, or what a release box told this one
+    """The stage of the running release of PR `n` and since when, by the release's events, else by the end of its log; key "" with when the release started if neither says."""
+    from stackshot.audit import busy_hold as _bh      # at the call: it reads the events and the log release.sh keeps, or what a release box told this one
     log = _bh.release_log(n)
-    return (_rs.stage_of_log(log[1], now) if log else None) or _rs.Stage("", started)
+    return _rs.stage_of(_bh.release_events(n), log[1] if log else "", now) or _rs.Stage("", started)
 
 
 def queued_stages(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> dict[str, _rs.Stage]:

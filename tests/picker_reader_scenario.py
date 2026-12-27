@@ -49,7 +49,7 @@ does. So `clear_wait` and `clear_hold` leave the agent the item was handed to as
     tests/run-suite picker_reader        -> exit 0 / 1"""
 import datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 NAMES = ("zed-stew", "zed-back", "zed-helper", "zed-front")
@@ -62,21 +62,12 @@ def _setup(prefix, *, audit, home):
     RULES.md, the environment the server reads (home: the process gets a HOME of its own in the folder), the fleet, the project page and the registry. Returns (tmp, T, U, now0)."""
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[zed] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     if audit:
         toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    env = dict(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, transcripts=("no-such-root", "transcripts"), require_marks=False, home=home)      # never the host's transcripts
     if home:
-        (T / "home/.claude/sessions").mkdir(parents=True); env["HOME"] = str(T / "home")
-    os.environ.update(env); os.environ.pop("STACKSHOT_URL", None)
+        (T / "home/.claude/sessions").mkdir(parents=True)
     for d in ("store/a", "store/g", "fleet/a", "brain/projects", "transcripts/-zed"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
     now0 = time.time()
@@ -134,18 +125,18 @@ def part_picker_one_reader():
     from stackshot.service import writes
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.service import telling
-    from stackshot.service import wait_gates as wait_gates_svc, released as released_svc
+    from stackshot.service import wait_gates as wait_gates_svc, released_live as rlive_svc
     from stackshot.service import answer_handover as handover_svc
     from stackshot.fleet import liveness as LV
     from stackshot.web import home
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     telling.front_sender = lambda who: False
-    released_svc._own_repo = lambda: "acme/widgets"
+    rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None
     evwaits_svc.evw_boxes = lambda: {}
     LV.puller_online = lambda rec: bool(rec)
@@ -419,10 +410,10 @@ def part_mover_picker():
     from stackshot.web.tools import get as _wt_get
     from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     (T / "state").mkdir(parents=True, exist_ok=True); (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFG = _cfg.CFG.setdefault("model", {}); CFG.update(guards=False, watchers=True, pause=False)
     ZONE_HOURS = 4
@@ -558,18 +549,18 @@ def part_picker_stored_as_mover():
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.service import telling
     from stackshot.service import answer_handover as handover_svc
-    from stackshot.service import wait_gates as wait_gates_svc, released as released_svc
+    from stackshot.service import wait_gates as wait_gates_svc, released_live as rlive_svc
     from stackshot.service import wait_fixes as _wait_fixes_svc
     from stackshot.fleet import liveness as LV
     from stackshot.web import home
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     SENT = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     telling.front_sender = lambda who: False
-    released_svc._own_repo = lambda: "acme/widgets"
+    rlive_svc._own_repo = lambda: "acme/widgets"
     wait_gates_svc._evwait_preread = lambda kind, phrase: None
     evwaits_svc.evw_boxes = lambda: {}
     LV.puller_online = lambda rec: bool(rec)

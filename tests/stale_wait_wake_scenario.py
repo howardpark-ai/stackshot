@@ -58,7 +58,7 @@ try:
     from stackshot.health import stale_wait_wake as SW
 except ImportError:
     SW = None
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 telling.PUSH = [sys.executable, "-c", "pass"]
 class _Clock:
     t = None
@@ -138,9 +138,9 @@ def wipe():
     ANSWER[0] = "{\"action\": \"wait\"}"
 from stackshot.audit import audit_run as _arun
 _real_env = audit_ticks_svc._silence_env
-def _env(*a, **k):
+def _front_env(*a, **k):
     e = _real_env(*a, **k); e.front = lambda who, project="": str(who) == "home-main"; return e
-audit_ticks_svc._silence_env = _env
+audit_ticks_svc._silence_env = _front_env
 def settle():
     """Wait for the helper threads an item write starts (a late write of theirs must not land over the file the next step writes)."""
     import threading
@@ -215,7 +215,7 @@ def stop_child(who, out, port, hang):
             time.sleep(120 if hang else 1.0)
             with open(out, "a") as f: f.write(gid + "\n")
         th = threading.Thread(target=run, daemon=True); th.start(); return th
-    telling.tell_woken = slow_send
+    _env.notices(slow_send)
     real_swap = HST.stale_swap
     def marked(found):
         new = real_swap(found)

@@ -35,12 +35,14 @@ whose `started` is two hours old or more is a crashed run, not a running one: it
                               It then runs the daily analysis (refusals and retries of every tool's calls, 24 hours and 7 days, tokens, the kinds that repeat with a hint each), once per day, to the same place; `refusals daily` runs that alone.
     audit.py catches [--dry-run] [--force] [--day DATE]  the daily count of a hook's catches (tools/catch_report.py): yesterday, per source, beside the day before, with the panes and senders caught most, sent once to
                               [catch_report] to (default [audit] summary_to) as a message that asks nothing; [catch_report] enabled gates it, --dry-run only prints. The timer's unit runs it after the run. No model, no tokens.
+    audit.py crossings [--dry-run] [--force] [--day DATE]  the daily line of cross-board requests, requests that could not be filed, and board-rule refusals (tools/crossing_report.py): yesterday, over every board's access log, sent once to
+                              [crossing_report] to (default [audit] summary_to) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
     audit.py next-check [--line|--json]   the open items that break the Next rules N1 to N7 (tools/next_report.py): read only, the
                               audit agent lists each as a finding of the category `next rules`. Closed items are left as they are. No model, no tokens.
     audit.py board-check [--line|--json]  the open items that are held for no concrete reason or carry the wrong state (tools/board_report.py):
                               read only, the audit agent lists each as a finding of the category `board checks`, naming the item's mover. No model, no tokens.
     audit.py page-agents [--line|--json]  the lines of a project page's `agents:` map, `agent:` and `display-name:` that name a session sala no longer knows
-                              (tools/page_agent_report.py): read only, nothing is sent. The daily run (audit_run.py, script mode) sends each page's -main agent one message
+                              (audit/page_agents.py): read only, nothing is sent. The daily run (audit_run.py, script mode) sends each page's -main agent one message
                               listing its page's leftovers. Nothing is flagged when sala's session list cannot be read or is empty. No model, no tokens.
     audit.py registry [--line|--json]  what is wrong with the project record and the pages it points at, each problem with the command that fixes it (tools/registry_report.py): a page with no project, a
                               project whose page is gone, page lines that differ from the record, an agent on no live session, items whose project id or key no project has, two live projects on one page.
@@ -73,7 +75,9 @@ from stackshot import paths as _paths
 REGISTRY_ENV = "STACKSHOT_AUDIT_REGISTRY"      # "1" in the environment of a run the registry-level audit starts for one board (all_boards.py): a board with no [audit] enabled is audited too
 HERE = _paths.ROOT
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
+from stackshot.core import proc as _proc  # noqa: E402
 
 FINDINGS_LOG = "findings-log.jsonl"   # <audit state>/findings-log.jsonl: audit_run.log_findings appends to it, audit_overview reads it
 RUNNING_MAX = 2 * 3600            # s: an unfinished record older than this is a crashed run
@@ -215,8 +219,8 @@ def _push(agent: str, text: str) -> tuple[bool, str]:
     """One line to the agent through push.py (the message source, as the wake pass sends). → (delivered, push.py's answer:
     its last stdout line, and its last stderr line when there is one)."""
     try:
-        r = subprocess.run([*_interp.resilient(PUSH), "--from", "stackshot audit", agent, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
+        r = _proc.run([*_interp.resilient(PUSH), "--from", "stackshot audit", agent, text], text=True, timeout=110,
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg"})
         out = (r.stdout.strip().splitlines() or [""])[-1]
         err = (r.stderr.strip().splitlines() or [""])[-1]
     except subprocess.TimeoutExpired:
@@ -228,8 +232,7 @@ def _push(agent: str, text: str) -> tuple[bool, str]:
 
 def _log(reason: str, code: int, text: str, now: float) -> None:
     try:
-        with open(state_dir() / "cues.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"ts": now, "reason": reason, "code": code, "text": text}, ensure_ascii=False) + "\n")
+        append_record(state_dir() / "cues.jsonl", {"ts": now, "reason": reason, "code": code, "text": text})
     except Exception as e:  # noqa: BLE001
         print(f"audit: cue log not written: {e}", file=sys.stderr, flush=True)
 
@@ -318,7 +321,8 @@ def cue(reason: str, now: float | None = None, inline: bool = False) -> tuple[in
     return code, text
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if len(argv) == 2 and argv[0] == "cue":
         code, text = cue(argv[1], inline=True)
         print(text)
@@ -350,6 +354,9 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["catches"]:
         from stackshot.tools import catch_report  # noqa: PLC0415 — only the catches verb needs it
         return catch_report.main(["run", *argv[1:]])
+    if argv[:1] == ["crossings"]:
+        from stackshot.tools import crossing_report  # noqa: PLC0415 — only the crossings verb needs it
+        return crossing_report.main(["run", *argv[1:]])
     if argv[:1] == ["next-check"]:
         from stackshot.tools import next_report  # noqa: PLC0415 — only the next-check verb needs it
         return next_report.main(argv[1:])
@@ -357,14 +364,14 @@ def main(argv: list[str]) -> int:
         from stackshot.tools import board_report  # noqa: PLC0415 — only the board-check verb needs it
         return board_report.main(argv[1:])
     if argv[:1] == ["page-agents"]:
-        from stackshot.tools import page_agent_report  # noqa: PLC0415 — only the page-agents verb needs it
-        return page_agent_report.main(argv[1:])
+        from stackshot.audit import page_agents  # noqa: PLC0415 — only the page-agents verb needs it
+        return page_agents.main(argv[1:])
     if argv[:1] == ["registry"]:
         from stackshot.tools import registry_report  # noqa: PLC0415 — only the registry verb needs it
         return registry_report.main(argv[1:])
     if argv[:1] == ["orphans"] and set(argv[1:]) <= {"--apply"}:
         return orphans("--apply" in argv)
-    print("usage: audit.py cue <reason> | boards [--after-scans] [--dry-run] | run [--dry-run] | status | red-minutes | scan [--weekly] [--dry-run] | refusals [--dry-run] [--force] [--week DATE] | catches [--dry-run] [--force] [--day DATE] | next-check [--line|--json] | board-check [--line|--json] | page-agents [--line|--json] | registry [--line|--json] | orphans [--apply]", file=sys.stderr)
+    print("usage: audit.py cue <reason> | boards [--after-scans] [--dry-run] | run [--dry-run] | status | red-minutes | scan [--weekly] [--dry-run] | refusals [--dry-run] [--force] [--week DATE] | catches [--dry-run] [--force] [--day DATE] | crossings [--dry-run] [--force] [--day DATE] | next-check [--line|--json] | board-check [--line|--json] | page-agents [--line|--json] | registry [--line|--json] | orphans [--apply]", file=sys.stderr)
     return 2
 
 
@@ -393,4 +400,4 @@ def orphans(apply: bool) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

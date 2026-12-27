@@ -33,9 +33,12 @@ from typing import Any
 
 from stackshot.core import members as _members
 from stackshot.core import config as _cfg
+from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.model import owner_steps as _os
 from stackshot.model import steps as _steps
+from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, meta_of
 
 MAX = 20000                                  # a draft is at most this many characters (a sane total, not a line cap)
 NONE = ("none", "clear", "-")                # a whole value of these clears the field, as for ask and due (draft="" is the default and means "not passed")
@@ -78,10 +81,6 @@ _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
 _NOT_DOC = re.compile(r"https?://(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:issues|pull|pulls|commit|commits)(?:/|$|[?#])", re.I)
 
 
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
-
-
 def normalize(text: Any) -> str:
     """The draft as stored: its line breaks as \\n and its blank lines before and after dropped, nothing else touched (the indentation and spaces inside stay as written)."""
     t = str(text if text is not None else "").replace("\r\n", "\n").replace("\r", "\n")
@@ -95,9 +94,9 @@ def is_clear(text: Any) -> bool:
 
 def kept(item: dict[str, Any]) -> str:
     """The draft text an open item holds, offered or retired; "" when it has none or is closed."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return ""
-    v = (item.get("metadata") or {}).get("draft")
+    v = (meta_of(item)).get("draft")
     return v if isinstance(v, str) and v.strip() else ""
 
 
@@ -118,20 +117,20 @@ def _checklist(meta: dict[str, Any]) -> list[dict[str, Any]]:
 
 def his_open(item: dict[str, Any]) -> set[str]:
     """The keys (steps.owner_key) of what stands open for him on an item: the open `<member>:` lines of its checklist, the step of a your-step item, the question of a decision."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return set()
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     keys = {_steps.owner_key(s["text"]) for s in _checklist(m) if s["status"] == _steps.OPEN}
     if owner_steps(item) and clean(m.get("step")):
         keys.add(_steps.owner_key(_os.line_of(m.get("step"), m)))
     if _asks_decision(m) and clean(m.get("ask")):
-        keys.add(_steps.owner_key(_os.line_of(_os.decide_of(m.get("ask")), m)))
+        keys.add(_steps.owner_key(_os.line_of(_forms.decide_of(m.get("ask")), m)))
     return keys
 
 
 def _waits(item: dict[str, Any]) -> bool:
     """Does anything stand open for him: a key of his_open, or a your-step or a decision with no words of its own."""
-    return bool(his_open(item)) or owner_steps(item) or (item.get("status") != "completed" and _asks_decision(item.get("metadata") or {}))
+    return bool(his_open(item)) or owner_steps(item) or (not is_completed(item) and _asks_decision(meta_of(item)))
 
 
 def _keys(v: Any) -> set[str]:
@@ -141,7 +140,7 @@ def _keys(v: Any) -> set[str]:
 
 def standing(item: dict[str, Any]) -> bool:
     """Does a decision stand open on the item (an ask with a decision in needs): the card that asks it shows the draft it rests on."""
-    return item.get("status") != "completed" and _asks_decision(item.get("metadata") or {}) and bool(clean((item.get("metadata") or {}).get("ask")))
+    return not is_completed(item) and _asks_decision(meta_of(item)) and bool(clean((meta_of(item)).get("ask")))
 
 
 def retired(item: dict[str, Any]) -> bool:
@@ -155,7 +154,7 @@ def _closed(item: dict[str, Any]) -> bool:
     """The record's own reading of `retired`, before a standing decision overrides it: the guards that make a session pass the new text still ask this."""
     if not kept(item):
         return False
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     if CLOSED not in m:                      # stored before the record: read from the item as it stands
         return not _waits(item) and any(s["status"] != _steps.OPEN for s in _checklist(m))
     return m.get(RETIRED) is True and not his_open(item) & _keys(m[CLOSED])
@@ -182,7 +181,7 @@ def to_send(item: dict[str, Any]) -> bool:
     before the record is read from the item: it does not stand in his your-step, and a decision answer of his ticked a step on its checklist."""
     if not kept(item):
         return False
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     if m.get(ANSWERED) is True:
         return True
     if CLOSED in m or owner_steps(item):
@@ -196,7 +195,7 @@ def pin(meta: dict[str, Any], before: dict[str, Any]) -> None:
     draft back."""
     if CLOSED in meta or not kept(before):
         return
-    old = before.get("metadata") or {}
+    old = meta_of(before)
     keys: set[str] = set()
     if CLOSED not in old and _closed(before):
         keys = {_steps.owner_key(s["text"]) for s in _checklist(old) if s["status"] != _steps.OPEN}
@@ -211,7 +210,7 @@ def pin(meta: dict[str, Any], before: dict[str, Any]) -> None:
 
 def _all_ticked(keys: set[str], before: dict[str, Any], item: dict[str, Any]) -> bool:
     """Did this write tick every one of the steps `keys` (as against dropping or rewording any)."""
-    now, was = (Counter(_steps.owner_key(s["text"]) for s in _checklist(i.get("metadata") or {}) if s["status"] == _steps.DONE) for i in (item, before))
+    now, was = (Counter(_steps.owner_key(s["text"]) for s in _checklist(meta_of(i)) if s["status"] == _steps.DONE) for i in (item, before))
     return all(any(_ticked(d, k) for d in now - was) for k in keys)
 
 
@@ -224,11 +223,11 @@ def settle(item: dict[str, Any], before: dict[str, Any] | None) -> None:
         for k in RECORD:
             m.pop(k, None)
         return
-    if before is None or m.get(CLOSED) is True or (before.get("metadata") or {}).get("draft") != m.get("draft"):
+    if before is None or m.get(CLOSED) is True or (meta_of(before)).get("draft") != m.get("draft"):
         m[CLOSED] = []; m.pop(RETIRED, None); m.pop(ANSWERED, None)      # a draft this write set: nothing has closed under it, and he has answered nothing on it
         return
     pin(m, before)
-    old = before.get("metadata") or {}
+    old = meta_of(before)
     if of(before) and len(_picks(m)) > len(_picks(old)) and (_offer(old) or not owner_steps(before)):
         m[ANSWERED] = True                           # his answer to a decision it was offered under (beside a your-step the text is that step's, unless an option of the question offered it)
     if m.get(RETIRED) is True:
@@ -297,9 +296,9 @@ def has_link(*texts: Any) -> bool:
 
 def owner_steps(item: dict[str, Any]) -> bool:
     """Does the item stand in your-step with the owner as the mover (a stored mover other than the owner is an agent's move, not his)?"""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return False
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     if m.get("state") != "your-step":
         return False
     mover = _model.norm_who(m.get("mover"))
@@ -312,7 +311,7 @@ def problem(item: dict[str, Any], saved: dict[str, Any] | None = None) -> str:
     saved = item if saved is None else saved
     if not owner_steps(item):
         return ""
-    step = (item.get("metadata") or {}).get("step")
+    step = (meta_of(item)).get("step")
     hit = names_text(step)
     if not hit or of(saved) or has_link(step, item.get("description")):
         return ""
@@ -323,15 +322,15 @@ def problem(item: dict[str, Any], saved: dict[str, Any] | None = None) -> str:
 
 def question(item: dict[str, Any]) -> tuple[Any, Any, bool]:
     """The decision an item asks, as a write can change it: the ask, the options, and whether its needs hold a decision."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     return m.get("ask"), m.get("options"), _asks_decision(m)
 
 
 def offer_problem(item: dict[str, Any], saved: dict[str, Any]) -> str:
     """Why a write that asks or rewords a decision is refused ("" = fine): an option's label offers to post, send or paste a text while the draft the item holds is retired as the save will leave it
     (`saved`), so his page would make the offer with no text, and the ask and description link no document."""
-    m = item.get("metadata") or {}
-    if item.get("status") == "completed" or not _asks_decision(m) or not _closed(saved):
+    m = meta_of(item)
+    if is_completed(item) or not _asks_decision(m) or not _closed(saved):
         return ""
     hit = _offer(m)
     answered = to_send(saved)      # he answered a decision on this text: a new question beside it is about another text, or none, whatever its options say

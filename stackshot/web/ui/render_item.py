@@ -1,16 +1,15 @@
-"""ui/render_item.py — the item page: its History and log, the answer, files, For you and Sent blocks, the owner and mover rows, the page itself and its wait and more blocks. ItemMixin is one of the mixins of Board (render.py): its methods are moved here unchanged and read the module-level helpers this module imports."""
+"""ui/render_item.py — the item page: its History and log, the answer, files, Sent blocks, the owner and mover rows, the page itself and its wait and more blocks. ItemMixin is one of the mixins of Board (render.py): its methods are moved here unchanged and read the module-level helpers this module imports."""
 import datetime
 import json
 import os
 import re
-import subprocess
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _top_fold, _view
+from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _view
 from stackshot.anchors import anchor_scope as _ascope
-from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl, under
+from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
-from stackshot.service import client_words as _client_words, foryou as _fy, memo_files as _memo_files, watching as _watching
+from stackshot.service import memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
@@ -20,16 +19,19 @@ from stackshot.model import actor_names as _actors
 from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
-from stackshot.model import consent_step as _cstep
+from stackshot.model import consent_step as _cstep, step_commands as _scmd
 from stackshot.web.ui.render_state import (one_read, _vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
     needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
-from stackshot.web.ui.render_text import badge, esc, esc_dq, md_block
+from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, esc_dq, md_block
 from stackshot.web.render import icon_href
 from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
+from stackshot.core import proc as _proc
+from stackshot.core.text import one_line as _one_line
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 class ItemMixin:
@@ -50,7 +52,7 @@ class ItemMixin:
         d = self.data_dir; rel = os.path.relpath(r["_path"], d)
         legacy = _lo.name_from_owner(_cfg.owner())     # an old commit keeps the old needs value for good: it reads as `decision`, as the live store now holds it
         def git(*args, inp=None):
-            return subprocess.run(["git", "-C", d, *args], input=inp, capture_output=True, timeout=10)
+            return _proc.git(d, *args, input=inp, timeout=10)
         try:
             got = _ihist.commits(d, rel)              # git log --follow, kept per item with the HEAD it was read at (item_history.py)
             if got is None: return []
@@ -113,7 +115,7 @@ class ItemMixin:
         owner_name, else today's when it is the same owner) resolved as a session name; "" when the version names no owner. `v`: a stored version of the item
         (item_versions); None reads the item as it is now."""
         v = r if v is None else v
-        m = v.get("metadata") or {}; o = m.get("owner") or v.get("owner") or ""
+        m = meta_of(v); o = m.get("owner") or v.get("owner") or ""
         x = self.sess_of(o, m.get("owner_name") or (r["metadata"].get("owner_name", "") if o == r["owner"] else "")) or {}
         return x.get("name") or x.get("id") or ""
     @staticmethod
@@ -170,17 +172,17 @@ class ItemMixin:
         def mover_show(w): return _t("item.log.no_one") if (not w or w == 'no one') else (w if _members.is_member(w) else "")      # a session is no name a member reads: "" (the line that would name it is left out)
         def whose(v):
             if is_held(v): return _t("item.log.on_hold")
-            return _t("item.log.completed_word") if v.get("status") == "completed" else list_word((v.get("metadata") or {}).get("state"), needs_kind({"metadata": v.get("metadata") or {}}))
-        def due(v): return due_of({"metadata": v.get("metadata") or {}})
+            return _t("item.log.completed_word") if is_completed(v) else list_word(meta_of(v).get("state"), needs_kind({"metadata": meta_of(v)}))
+        def due(v): return due_of({"metadata": meta_of(v)})
         def step_word(w): return {"done": _t("item.log.step_word.done"), "dropped": _t("item.log.step_word.dropped")}.get(w, w)     # the mark a step took, as the History says it
         def proj(v):
-            k = proj_key({"metadata": v.get("metadata") or {}})
+            k = proj_key({"metadata": meta_of(v)})
             return self.proj_label(k) if k in self.proj else (k or _t("item.no_project"))
         out = []
         groups = {}          # a step's key -> the status updates written on it while it was open (folded under its one line); a closed group stays here only for the line it made
         vs = self.item_versions(r); prev = None
         for vi, (ts, v) in enumerate(vs):
-            m = v.get("metadata") or {}; ev = []
+            m = meta_of(v); ev = []
             if prev is None:
                 ev.append(("created", ((_t("item.log.created_mover_bare" if by_session(v) else "item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v)))) if mover_of(v) and mover_show(mover_of(v))
                                   else _t("item.log.created_bare" if by_session(v) else "item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
@@ -188,7 +190,7 @@ class ItemMixin:
                 rl = _gh.refile_line(None, m)          # "Refile itself": filed under another project, moved to the owner's
                 if rl: ev.append(("project", e(rl)))
             else:
-                pm = prev.get("metadata") or {}
+                pm = meta_of(prev)
                 ps, s_ = str(prev.get("status") or "open"), str(v.get("status") or "open")
                 ph, h_ = is_held(prev), is_held(v)          # a hold is a property of an open item (legacy versions: status on_hold), not a status
                 if ps != s_ or ph != h_:
@@ -257,7 +259,7 @@ class ItemMixin:
                     rl = _gh.refile_line(pm, m)        # "Refile itself": the server moved it to its owner's project
                     ev.append(("project", e(rl) if rl else _t("item.log.project", old=e(proj(prev)), new=f"<b>{e(proj(v))}</b>")))
                 if prev.get("subject") != v.get("subject"): ev.append(("edit", _t("item.log.subject_edited", old=e(_tl.bare(prev.get('subject'))))))
-                who_ = shown_ref(" ".join(str(v.get("written_by") or "").split()))
+                who_ = shown_ref(_one_line(v.get("written_by")))
                 for te in _work.tag_events(pm, m):          # a step's status line set, moved or cleared: folded under the step's one line (below), not a line of its own
                     g = groups.get(te["key"])
                     if g is None or g["closed"]:
@@ -299,7 +301,7 @@ class ItemMixin:
                     except (TypeError, ValueError): at = None
                     said = self.comment_said(r, a)
                     ev.append(("comment", said, at, _members.recorded_by(a)))
-            who = shown_ref(" ".join(str(v.get("written_by") or "").split()))          # the revision's author (model.py: every save records it); older revisions carry none
+            who = shown_ref(_one_line(v.get("written_by")))          # the revision's author (model.py: every save records it); older revisions carry none
             chg = [x for x in ev if x[0] != "comment"]
             if not merge:                                                    # one entry per change, as before (item_events)
                 out += [(vi, j, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": x[0], "html": x[1], "who": who, "what": _ip.plain(x[1]), "comment": x[0] == "comment"}) for j, x in enumerate(ev)]
@@ -365,7 +367,7 @@ class ItemMixin:
         POST that the page's script (_ANSWER_JS) sends as a fetch, so the answer replaces the page in history; the form itself
         holds no script and works without it (the cards are radio inputs; Send is then always on). A picked card also sends what the note holds, as a note to the choice.
         comment_only (an item he does not move, whose box takes the answer box's slot on the item model's page, and on a board of several members the box of a member the item does not ask): the same form with the comment button alone."""
-        if not answer or r.get("status") == "completed": return ""
+        if not answer or is_completed(r): return ""
         e = esc
         where = self.where_tip(r, answer, brief)
         if comment_only:
@@ -400,7 +402,7 @@ class ItemMixin:
             except (TypeError, ValueError): continue
             drawn = self.files_html(r["gid"], a.get("files"))
             if at and drawn:
-                words = "" if a.get("kind") == "decision" else " ".join(str(a.get("text") or "").split())
+                words = "" if a.get("kind") == "decision" else _one_line(a.get("text"))
                 out.append((at, _ptl.Raw(f'{esc(_members.recorded_by(a))}: ' + (esc(words) + " " if words else "") + drawn)))
         return out
 
@@ -416,25 +418,6 @@ class ItemMixin:
             else:
                 out.append(f'<a class="mfile" href="{esc(href)}" download rel="noopener">{esc(_t("page.file_download", name=name, size=_memo_files.size_words(int(f.get("size") or 0))))}</a>')
         return f'<div class="mfiles"><span class="dim">{_t("page.files")}</span> {" ".join(out)}</div>' if out else ""
-    def for_you_html(self) -> str:
-        """The board's For you section: what he should see, newest first, one row each: the item (linked), what
-        happened, when (the board's zone) and a "seen" button that clears it (POST /for-you/seen; the page script sends it as a fetch
-        and drops the row, the form itself works without script). Always drawn, so the block set of the page stays the same."""
-        rows = _fy.rows(); e = esc
-        words = _client_words.Words(_i18n.current())      # a Korean page gives the item's own words inside a row's line in the Korean stored for them (English: the line as stored)
-        def row(r):
-            gid = str(r.get("gid") or "")
-            who = (f'<a class="fy-id" href="{e(id_href(gid))}" target="_blank" rel="noopener">{e(shown(gid))}</a>' if gid else f'<span class="fy-id dim">{e(str(r.get("kind") or "").replace("_", " "))}</span>')
-            urgent = f' <span class="badge due">{_t("foryou.urgent")}</span>' if r.get("urgent") else ""
-            return (f'<li class="fy-row{" urgent" if r.get("urgent") else ""}" id="fy-{int(r["id"])}"><span class="fy-main">{who}'
-                    f'<span class="fy-what">{e(str(words.within(gid, str(r.get("what") or ""))))}{urgent}</span></span>'
-                    f'<span class="fy-when" title="{e(str(r.get("kind") or ""))}">{e(self.when(float(r.get("ts") or 0)))}</span>'
-                    f'<form class="fy-seen" method="post" action="{under("/for-you/seen")}"><input type="hidden" name="id" value="{int(r["id"])}">'
-                    f'<button type="submit" class="b" title="{esc(_t("foryou.seen_tip"))}">{_t("foryou.seen_btn")}</button></form></li>')
-        allb = (f'<form class="fy-seen fy-all" method="post" action="{under("/for-you/seen")}"><input type="hidden" name="id" value="all">'
-                f'<button type="submit" class="b">{_t("foryou.all_seen")}</button></form>') if len(rows) > 1 else ""
-        body = (f'<ul class="fy-list">{"".join(row(r) for r in rows)}</ul>{allb}' if rows else f'<p class="empty fy-empty">{_t("foryou.empty")}</p>')
-        return _top_fold("for-you", f'<h2>{_t("watch.for_you")} <span class="count">{len(rows)}</span></h2>', body)
     def sent_html(self, answer, taken_by="") -> str:
         """The short notice after a POST (?sent=<code>): sent, or why nothing was. After Done or a note on the step `taken_by` is who moves the item now."""
         k = str((answer or {}).get("sent") or "")
@@ -445,7 +428,7 @@ class ItemMixin:
         return f'<p class="isent {cls}" role="status">{esc(msg)}</p>'
     def contact_name(self, r, contact=None) -> str:
         """The item's contact as the side column's first row names it: `contact` as the server derived it (an open item's live contact, contacts._contact_label), else the stored metadata.contact as the session's name now; "" when none."""
-        stored = str((r.get("metadata") or {}).get("contact") or "").strip()
+        stored = str(meta_of(r).get("contact") or "").strip()
         return str(contact).strip() if contact is not None else (self.mover_name(stored) if stored else "")
     def owner_row(self, r, contact=None) -> tuple:
         """The side column's first row → (the "Owner" label with its hover text, the value), or ("", "") when the item has no contact (no row). The value is the contact's session
@@ -487,7 +470,7 @@ class ItemMixin:
         contact: the item's contact as the server derives it (contacts._contact_label), the sidebar's second row, "Owner" (after Mover); None reads the stored one; no contact, no row.
         parts: a dict the item brief passes (ui/brief.py): it is filled with this page's own state line, ask, step, answer box, draft, wait and notice, and "" comes back, so what the brief shows to whom is what this page shows."""
         r = self.item(gid); m = r["metadata"]; e = esc
-        done = r.get("status") == "completed"
+        done = is_completed(r)
         L = lambda x: self.linkify(x, r["gid"])       # session-written free text: links, and item and session mentions
         M = lambda t: self.mentions(e(t), r["gid"])   # a plain sentence: escaped, then the sessions and items it names linked
         tnow = self.now.timestamp()
@@ -519,7 +502,7 @@ class ItemMixin:
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
         # ---- the History (what changed), and apart from it the Comments (what people said)
-        evs, more = self.item_log(r) if (parts is None or self.PANEL_READS_LOG) else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
+        evs, more = self.item_log(r) if parts is None else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
         changes = [x for x in evs if not x["comment"]]
         said_ = self.comments_log(r) if parts is None else []
         li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
@@ -534,8 +517,9 @@ class ItemMixin:
         # his decisions on the board (option picks, Approve/Decline/Yes/No/Done) are drawn among the finished rows by time, as rows of their own: not steps, nothing stored, no position in get
         sl, sl_at = _steps.view_rows(m, closed=done)
         checklist = _steps.drawn_order(sl, self.decision_rows(r, sl), sl_at)      # the open steps in the order of their lines in next
+        boxes = {}
         def cli(x):
-            x = self.pick_step(r, x)
+            row, x = x, self.pick_step(r, x)
             if x["status"] == "decided":
                 return (f'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">{_t("item.sr", word=_t("item.step.decided"))}</span><span class="cl-t">{self.md_line(x["text"], r["gid"])}</span>'
                         f'<span class="cl-by"><b>{_t("item.stamp.decided")}</b>{" · " + e(self.when(float(x["at"]))) if x.get("at") else ""}</span></div></li>')
@@ -543,7 +527,10 @@ class ItemMixin:
             nl.text = _actors.drop_opener(nl.text)      # a bare bullet is a step of its own (nextlines) and reads as a sub-step: no mover put in front of it
             st = x["status"]; fmt = self.cmd_step if st == _steps.OPEN else (lambda t_, g_, f_: f_(t_, g_))      # a command block (with Copy) only on a step still to do
             subs = "".join(f"<li class=\"icode\"><div class=\"md\">{self.md_html(s_, r['gid'])}</div></li>" if _ip.is_fence(s_) else f"<li>{fmt(s_, r['gid'], self.md_line)}</li>" for s_ in nl.subs)
-            body = fmt(nl.text, r['gid'], self.md_line) if nl.text else ''
+            box = boxes.get(id(row), "")
+            at = next((i for i, s_ in enumerate(nl.subs) if _scmd.says_below(s_)), None) if box else None      # under the sub-line that says "the command below", else under the step's line
+            if at is not None: subs = "".join(f"<li class=\"icode\"><div class=\"md\">{self.md_html(s_, r['gid'])}</div></li>" if _ip.is_fence(s_) else f"<li>{fmt(s_, r['gid'], self.md_line)}{box if i_ == at else ''}</li>" for i_, s_ in enumerate(nl.subs))
+            body = (fmt(nl.text, r['gid'], self.md_line) if nl.text else '') + (box if at is None else "")
             who = e(_actors.label(shown_ref(str(x.get("by") or "")))); when_ = e(self.when(float(x["at"]))) if x.get("at") else ""
             stamp = " · ".join(b_ for b_ in ((f"<b>{_t('item.stamp.done') if st == _steps.DONE else _t('item.stamp.dropped')}</b>" + (" " + _t("item.by", who=who) if who else "")), when_) if b_)      # the verb opens the byline, done and dropped alike
             word = {_steps.OPEN: _t("item.step.todo"), _steps.DONE: _t("item.step.done"), _steps.DROPPED: _t("item.step.dropped")}[st]
@@ -554,6 +541,15 @@ class ItemMixin:
             return (f'<li class="cl-{st}"><span class="cb" aria-hidden="true">{glyph}</span><div class="cl-b"><span class="sr">{_t("item.sr", word=word)}</span><span class="cl-t">{body}</span>' + tag
                     + (f"<ul>{subs}</ul>" if subs else "") + (f'<span class="cl-by">{stamp}</span>' if st != _steps.OPEN and stamp else "") + "</div></li>")
         opens = [x for x in checklist if x["status"] == _steps.OPEN]; earlier = [x for x in checklist if x["status"] != _steps.OPEN]
+        his_ = [x for x in opens if _steps.is_his(x["text"])]      # a line of theirs that is a command alone is drawn inside the step that runs it, never as a row of its own
+        inside_ = set()
+        for who_ in dict.fromkeys(x["text"].partition(":")[0] for x in his_):      # one person's lines at a time
+            rows_ = [x for x in his_ if x["text"].partition(":")[0] == who_]
+            texts_ = [_steps.strip_owner(x["text"]) for x in rows_]
+            for a_, h_ in _scmd.command_hosts(texts_).items():
+                boxes[id(rows_[h_])] = boxes.get(id(rows_[h_]), "") + _cmd_blocks(_scmd.commands_of(texts_[a_]), context=texts_[h_])
+                inside_.add(id(rows_[a_]))
+        opens = [x for x in opens if id(x) not in inside_]
         if checklist:
             # one list: the open steps always show; of the finished ones only the newest done (or decided) step shows above them, and the rest fold behind one line that opens to one line per step
             newest = next((x for x in reversed(earlier) if x["status"] in (_steps.DONE, "decided")), None)
@@ -707,7 +703,7 @@ class ItemMixin:
         except ValueError: return str(v or "")
     def matches_rows(self, r, w) -> list:
         """The row of an open anchor wait that says how the watch is going: the notices logged for its anchor since the wait's own stamp (service/watching.anchor_matches), "none since <day>" when there are none; [] for any other wait."""
-        if w.kind != "anchor" or r.get("status") != "open": return []
+        if w.kind != "anchor" or not is_open(r): return []
         try: got = _watching.anchor_matches(r, getattr(self, "anchors", None))
         except Exception: return []      # the page never fails over a count
         if got is None: return []

@@ -13,36 +13,31 @@ Covers, through stackshot_update and stackshot_create (a session's write):
   out of scope  a wait on another item, on his decision, a stored wait_kind, a hold with its wait_basis, a hand-off, a wake the item already carries, a step it already carried,
                 a sender that is not the mover, and a create with no mover= of its own make no call
   a create      mover=<the sender> with a dated step is judged like an update
+  park line     a park writes its line once; a later write that leaves the wait as it was writes none and does not park the item again
   units         dated_wait, parse_answer and the call's message
 
     uv run tests/self_wait_scenario.py        → exit 0 / 1"""
 import contextlib, datetime as dt, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="selfwaittest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 
 
 def write_toml():
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                      (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml)
 
 
 write_toml()
 (T / "github.token").write_text("test-token\n")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 OWNER = "00000000-0000-4000-8000-000000000001"
 AGENT = "00000000-0000-4000-8000-000000000002"
@@ -88,7 +83,7 @@ from stackshot.waits import waiting as _WT  # the wait is stored as one date, un
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 def _no_claude(*a, **k): raise AssertionError("the real model was called")
 R.run_call = _no_claude
@@ -531,6 +526,30 @@ passes("park line: a plain edit adds no line", lambda: upd(98, description=DESC 
 check("park line: …none", not tl(98), tl(98))
 passes("park line: a later write of a parked item adds no second park line", lambda: upd(91, work="soak still running"), 0)
 check("park line: …still two", len(tl(91)) == 2, tl(91))
+
+# a write to an item that already waits on a bare until: the wait did not change, so the History gets no park line
+def waiting_item(i, day=None, **meta):
+    day = day or D(5)
+    item(i, until=day, mover="home-agent", **{"wait_reason": {"text": REASON, "wake": day}, **meta})
+for i, (field, kw) in enumerate((("subject", {"subject": "[home] a clearer title"}), ("description", {"description": DESC + " (edited)"}), ("priority", {"priority": "p1"}),
+                                 ("due", {"due": D(30)}), ("work", {"work": "soak still running"}), ("next", {"next": "home-agent: read the log once the soak ends"}),
+                                 ("needs", {"needs": ["home-agent"]}), ("observers", {"observers": ["home-here"]}), ("until, the same date", {"until": D(5)}),
+                                 ("wait_kind, the same wait", {"wait_kind": "time"}), ("wait_reason", {"wait_reason": "the vendor moved the build back a little"})), 300):
+    waiting_item(i)
+    passes(f"park line: {field} alone on a parked item is accepted", lambda i=i, kw=kw: upd(i, **kw), 0)
+    check(f"park line: {field} alone on a parked item adds no park line", not tl(i) and mt(i).get("until") == D(5), (tl(i), mt(i).get("until")))
+waiting_item(320)
+_wt_update.stackshot_update("a320", sender="home-here", subject="[home] a clearer title")
+check("park line: a title edit by a session that is not the mover adds no park line", not tl(320), tl(320))
+soon = D(2) + "T08:00"
+timed = "home-agent: at 08:00 run the nightly check and report"
+for i, (case, nxt) in enumerate((("the same timed step", timed), ("another timed step", timed + " and file the result")), 330):
+    waiting_item(i, day=soon, next=timed)
+    out = upd(i, next=nxt)
+    check(f"park line: next with {case} on a parked item does not park it again", not tl(i) and "(parked: until" not in out and "wait_basis" not in mt(i) and mt(i).get("until") == soon, (tl(i), mt(i).get("wait_basis"), out[-300:]))
+waiting_item(340)
+upd(340, until=D(6), description=DESC + " (the vendor slipped a day)")
+check("park line: moving the date of a parked item still writes one line, with the new date", len(tl(340)) == 1 and D(6) in tl(340)[0], tl(340))
 
 from stackshot.waits import park_step as _PS
 _m = {"next": f"home-agent: check back on {D(12)} (soak)\nhome-agent: write the docs"}

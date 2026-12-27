@@ -51,12 +51,15 @@ def file_is_test(p: Path) -> bool:
     return found
 
 
+def _letter_dirs(root: Path) -> "list[Path]":
+    """The one-letter folders of the store, sorted. A store that cannot be listed (missing, unreadable, not a folder) raises OSError: it is no empty board."""
+    return sorted(d for d in root.iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
+
+
 def _item_files(test: bool = False) -> list[tuple[str, Path]]:
     """Every item file in the store as (gid, path), across all letter dirs. A test item's file is left out (`test` True: kept, for the passes that move an item along and the id counter), so a list built from this one never shows it."""
     out = []
-    for d in sorted(STORE.iterdir()):
-        if not (d.is_dir() and len(d.name) == 1 and d.name.isalpha()):
-            continue
+    for d in _letter_dirs(STORE):
         for p in d.glob("*.json"):
             if p.name.startswith(".") or not p.stem.isdigit():
                 continue
@@ -66,14 +69,15 @@ def _item_files(test: bool = False) -> list[tuple[str, Path]]:
     return sorted(out, key=lambda t: (t[0][0], int(t[0][1:])))
 
 
-def read_items(store: "Path | None" = None, *, test: bool = False, open_only: bool = False, skipped: "list[Path] | None" = None, cached: bool = True) -> "dict[str, dict[str, Any]]":
+def read_items(store: "Path | None" = None, *, test: bool = False, open_only: bool = False, skipped: "list[Path] | None" = None, cached: bool = True, must_list: bool = False) -> "dict[str, dict[str, Any]]":
     """The items of the store (`STORE`, or the folder `store`) by id, each as its file holds it, in the order of the sorted paths: the reader every read of the whole board takes. A file that was not written since
     this process last read it is not opened again (core/filecache.py `read_json_dir`); each call gives new objects, the caller's own to change. `test`: the test items too. `open_only`: the files that store
     status "completed" are left out without being unpacked (the caller still judges the status of the rest: an item of a retired status is open). A file that cannot be read or parsed, or holds no JSON object,
-    is left out; with `skipped` given its path is appended there. `cached` False reads every file: for a reader whose answer decides a write, or that runs under a lock."""
+    is left out; with `skipped` given its path is appended there. `cached` False reads every file: for a reader whose answer decides a write, or that runs under a lock. A store that cannot be listed reads as empty, as the reports' walk always did; `must_list`: it raises OSError."""
     out: "dict[str, dict[str, Any]]" = {}
     bad: list[Path] = []
-    for folder in sorted((STORE if store is None else Path(store)).glob("[a-z]")):
+    root = STORE if store is None else Path(store)
+    for folder in _letter_dirs(root) if must_list else sorted(root.glob("[a-z]")):
         failed: list[str] = []
         for name, item in _filecache.read_json_dir(folder, "completed" if open_only else "", failed, cached):
             p = Path(name)
@@ -87,6 +91,20 @@ def read_items(store: "Path | None" = None, *, test: bool = False, open_only: bo
         bad.extend(p for p in map(Path, failed) if _ITEM_REF.fullmatch(folder.name + p.stem))
     if skipped is not None:
         skipped.extend(sorted(bad))
+    return out
+
+
+def load_dir(d: "str | os.PathLike[str]", test: bool = False, skip_status: str = "") -> "dict[str, dict[str, Any]]":
+    """Every item file of one letter folder by the id it holds, each with `_path`, through the cached reader; a file that fails or holds no item is left out. A test item (metadata.test) is left out unless `test` is True, so no
+    board list, count or page of the board reads it. `skip_status`: items of that status are left out too."""
+    out = {}
+    for p, t in _filecache.read_json_dir(d, skip_status):     # parsed once per written file; each call gets its own dicts, which the renderers write into
+        if not isinstance(t, dict) or "id" not in t:
+            continue
+        if not test and is_test(t):
+            continue
+        t["_path"] = p
+        out[str(t.get("id"))] = t
     return out
 
 

@@ -17,6 +17,8 @@ import re
 import subprocess
 import sys
 
+from stackshot.core import proc as _proc
+
 MIN_CADDY = (2, 11, 8)       # why this one: docs/front-door.md, "Caddy in front"
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z][0-9A-Za-z.+~-]*)?")
 CADDY_TIMEOUT = 20.0
@@ -27,7 +29,7 @@ def caddy_problem(path: str) -> str:
     (a pre-release of MIN_CADDY counts as older)."""
     need = ".".join(map(str, MIN_CADDY))
     try:
-        r = subprocess.run([path, "version"], capture_output=True, text=True, timeout=CADDY_TIMEOUT)
+        r = _proc.run([path, "version"], text=True, timeout=CADDY_TIMEOUT)
     except (OSError, subprocess.SubprocessError, UnicodeError) as e:
         return f"{path} could not be run ({e.__class__.__name__}): the splitter needs Caddy {need} or later"
     words = (r.stdout or "").split()

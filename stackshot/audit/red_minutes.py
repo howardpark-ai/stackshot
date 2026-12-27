@@ -32,6 +32,7 @@ from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.waits import waiting as _wt
+from stackshot.core import atomic as _atomic
 
 FILE = "red-minutes.json"      # <paths.state>/red-minutes.json
 KEEP_DAYS = 30                 # days kept in the file
@@ -90,8 +91,7 @@ def load(path: Path) -> dict[str, Any]:
 def _write(path: Path, st: dict[str, Any]) -> None:
     os.makedirs(path.parent, exist_ok=True)
     tmp = path.with_name("." + path.name + ".tmp")
-    tmp.write_text(json.dumps(st, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(st, sort_keys=True), tmp=tmp)
 
 
 def sample(path: Path, items: dict[str, dict[str, Any]], now: float, queue: dict[str, str] | None = None) -> dict[str, Any]:

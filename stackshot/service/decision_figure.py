@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -19,6 +17,8 @@ from stackshot.core import interp as _interp
 from stackshot.core import members as _members
 from stackshot.service import decision_time as _decision_time
 from stackshot.service import jobs as _jobs_svc
+from stackshot.core import atomic as _atomic
+from stackshot.core import proc as _proc
 
 log = logging.getLogger("stackshot.decision_figure")
 
@@ -55,15 +55,14 @@ def refresh() -> bool:
     """One run of the tool; True when its record replaced the last one."""
     global DATA, FAILED
     try:
-        r = subprocess.run(_interp.resilient([sys.executable, str(TOOL), "--all-boards"]), capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(_paths.ROOT))
+        r = _proc.run(_interp.resilient([sys.executable, str(TOOL), "--all-boards"]), text=True, timeout=TIMEOUT_S, cwd=str(_paths.ROOT))
         got = json.loads(r.stdout) if r.returncode == 0 else None
         if not _valid(got):
             raise RuntimeError(((r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or [""])[-1] or f"exit {r.returncode}")[:200])
         p = path()
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(got), encoding="utf-8")
-        os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(got), tmp=tmp)
     except Exception as e:  # noqa: BLE001  (the page keeps the last record)
         log.warning("decision-to-live figure not counted: %r", e)
         FAILED = True
@@ -98,7 +97,8 @@ def seen_by(record: dict[str, Any], viewer: str) -> dict[str, Any] | None:
     unreadable = [u for u in record["unreadable"] if _member_of(u["config"], viewer)]
     if not boards and not unreadable:
         return None
-    return {"generated": record["generated"], **_decision_time.recent(boards, unreadable, record["merged"], record["generated"] - _decision_time.PAGE_HOURS * 3600)}
+    return {"generated": record["generated"], **_decision_time.recent(boards, unreadable, record["merged"], record["generated"] - _decision_time.PAGE_HOURS * 3600),
+            "series": _decision_time.daily(boards, record["generated"])}
 
 
 def _site_admins() -> list[_members.Person]:

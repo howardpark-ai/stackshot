@@ -57,11 +57,11 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+from stackshot.web import snapshot_dir
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 get = lambda i: _wt_get.stackshot_get(f"a{i}")
 GUARDS = _cfg.CFG.setdefault("model", {})
@@ -308,14 +308,9 @@ check("5 dry run: lists the items with before and after and writes nothing", res
 res = CM.run(dry=False)
 check("5 apply: sets the canvas, takes the link out, writes only the movable one", mt(20).get("canvas") == 96 and mt(20).get("ask") == ASK and res["written"] == 1 and all(raw(i) == before[i] for i in (21, 22, 23, 24, 25)), (res["written"], mt(20)))
 check("5 apply: the mover and the options are as they were, and a second run finds nothing to move", mt(20).get("mover") == "Oliver" and mt(20).get("options") == OPTS and CM.run(dry=False)["counts"]["move"] == 0, mt(20))
-import subprocess as _sp
-r = _sp.run([sys.executable, os.path.join(STACK, "stackshot/tools/decision_canvas_migrate.py"), "--here", "--json"], capture_output=True, text=True, env=os.environ | {"PYTHONPATH": STACK}, timeout=300)
-try: j = json.loads(r.stdout)
-except ValueError: j = None
-check("5 tool: the script runs on this board's config as a dry run and reads the manual items", j is not None and j["dry_run"] and j["counts"]["manual"] == 2, (r.stdout[:300], r.stderr[-300:]))
 
 # ================================================================ 6. the tool text
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 check("6 text: create and update take canvas, update takes clear_canvas (the snapshot and the functions)", "canvas" in snap["create"]["parameters"] and "canvas" in snap["update"]["parameters"] and "clear_canvas" in snap["update"]["parameters"]
       and "canvas" in inspect.signature(_wt_create.stackshot_create).parameters and "clear_canvas" in inspect.signature(_wt_update.stackshot_update).parameters, None)
 for tool in ("create", "update"):

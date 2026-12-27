@@ -29,24 +29,9 @@ Fixture data, no live store, no network, no server socket.
 import hashlib, html.parser, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _instance
+import _page_files, _scratch, _instance, _env
 sys.path.insert(0, STACK)
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
-
-
-def _paths(toml, tmp):
-    """The instance's toml with every path inside the part's scratch folder (the host's sala store off) and the fixtures' timezone."""
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    return toml
-
-
-def _environ(tmp, T):
-    """The rulebook and the environment the server modules read when they are imported."""
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 
 
 def _checker():
@@ -65,18 +50,16 @@ def part_brief():
     EMAIL, EMAIL2 = "oliver@example.org", "pat@example.org"
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = _paths(toml, tmp)
         toml = _instance.set_person(toml)
         for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^ui_open = true', 'ui_open = false')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
         toml = _instance.drop_members(toml) + f'\n[[members]]\nname = "Oliver"\nemails = ["{EMAIL}"]\n\n[[members]]\nname = "Pat"\nemails = ["{EMAIL2}"]\n'
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml)
 
 
     write_toml()
-    _environ(tmp, T)
     for d in ("store/a", "store/g", "fleet/a", "state", "brain/projects", "secrets", "locale"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     now = time.time()
@@ -192,16 +175,16 @@ def part_brief():
     from stackshot.web import server, i18n, uiprefs
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.github import ghsync as G
-    from stackshot.service import answer as answer_svc, telling
+    from stackshot.service import answer as answer_svc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, answers as _web_answers
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import brief as ui_brief, answer_frame as ui_frame, explain as _explain, render as ui_render
     from stackshot.core import config as _cfg, members as _members
     from stackshot.model import ids as _ids
     from starlette.testclient import TestClient
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     delivered = []
     answer_svc._answer_deliver = lambda *a, **k: delivered.append(a) or []
 
@@ -277,8 +260,7 @@ def part_brief():
         def brief(key, query="", **kw):
             r = get(f"/items/{key}/brief{query}", **kw); return r, Doc(article(r.text)) if r.status_code == 200 else None
 
-        real_mode = _signin._auth_mode
-        _signin._auth_mode = lambda: "oauth"
+        restore_mode = _env.sign_in("oauth")
         snap = digest()
 
         # ---- 2. the address, the sign-in
@@ -753,7 +735,7 @@ def part_brief():
         check("another viewer's stays English", "XX-" not in article(brief("a1", cookie=SECOND)[0].text))
         home2 = get("/", cookie=ME, headers=NAV).text
         check("the home panel's bar words follow it too, and the rows carry no button", 'aria-label="XX-close"' in home2 and "item contents" not in home2, [x for x in re.findall(r'aria-label="[^"]*"', home2.split('<aside id="brief"', 1)[-1][:900])])
-        _signin._auth_mode = real_mode
+        restore_mode()
     return ran, fails
 
 
@@ -762,13 +744,8 @@ def part_item_brief():
     tmp = _scratch.mkdtemp(prefix="itembrief-"); T = pathlib.Path(tmp); _made.append(tmp)
     check, fails, ran = _checker()
     toml = _instance.apply(_instance.base_toml(), keywords=True)
-    toml = _paths(toml, tmp)
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml = _instance.set_person(toml)
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    _environ(tmp, T)
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("store/a", "store/s", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-front", "team-back", "home-stew")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -792,12 +769,12 @@ def part_item_brief():
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.model import brief_text as BT
-    from stackshot.service import update as _update_svc, telling
+    from stackshot.service import update as _update_svc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create, get as _wt_get, update as _wt_update
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     H = "asked about the export, because it needs a call"
     upd = lambda i, sender="team-back", **kw: _update_svc._update(i, sender=sender, **({"happened": H, **kw} if "brief" in kw else kw))      # a write that gives a brief gives its timeline sentence too, unless the check passes happened="" itself
     ASK = "Decide: whether to ship it · Recommend: yes · Stakes: none · By: no date"
@@ -870,7 +847,8 @@ def part_item_brief():
 
     # ================================================================ 4. the tool text
     import inspect
-    check("4 text: the create tool takes brief and the update tool takes brief and clear_brief", "brief: Annotated" in inspect.getsource(_wt_create) and "brief: Annotated" in inspect.getsource(_wt_update) and "clear_brief" in inspect.getsource(_wt_update))
+    create_args, update_args = (inspect.signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update))
+    check("4 text: the create tool takes brief and the update tool takes brief and clear_brief", "brief" in create_args and {"brief", "clear_brief"} <= set(update_args), (list(create_args), list(update_args)))
 
     # ================================================================ 5. the refusal: a session's write that puts a decision carries its brief
     from stackshot.service import writes as _writes

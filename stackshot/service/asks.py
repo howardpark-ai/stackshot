@@ -46,6 +46,8 @@ from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.core.text import one_line
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 
@@ -188,9 +190,9 @@ def _ask_stamp(item: dict[str, Any], before: dict[str, Any] | None, writer: str)
 
 def _ask_stands(item: dict[str, Any]) -> str:
     """The ask that stands on the owner's move now ("" when none): the open item's ask line with a decision in needs, never a watcher's own ask."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return _askl.standing(meta, _needs_kinds(meta), bool(_watch.asked_of(meta)))
 
 
@@ -204,8 +206,8 @@ def _ask_lookup(ref: str) -> "tuple[str, str, float, str] | None":
     except Exception:  # noqa: BLE001
         return None
     chain, seen = [], {gid}
-    while it.get("status") == "completed" and (it.get("metadata") or {}).get("outcome") == "superseded":
-        nxt = str((it.get("metadata") or {}).get("superseded_by") or "")
+    while is_completed(it) and (meta_of(it)).get("outcome") == "superseded":
+        nxt = str((meta_of(it)).get("superseded_by") or "")
         if not nxt:
             return None
         try:
@@ -221,7 +223,7 @@ def _ask_lookup(ref: str) -> "tuple[str, str, float, str] | None":
         closed = float(it.get("state_updated") or it.get("updated") or 0)
     except (TypeError, ValueError):
         closed = 0.0
-    outcome = str((it.get("metadata") or {}).get("outcome") or "")
+    outcome = str((meta_of(it)).get("outcome") or "")
     how = f"superseded by {_gh.shown(chain[0])}, and the replacement chain ended in {_gh.shown(chain[-1])}, which was {outcome}" if chain else outcome
     return str(it.get("status") or ""), outcome, closed, how
 
@@ -232,7 +234,7 @@ def _ask_when(ts: float) -> str:
 
 def _ask_authors(item: dict[str, Any]) -> "list[str]":
     """The sessions whose own word about the ask counts: the author the record names, else (an ask stored before the record) the session that moves the item and the one that created it."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     by = str(_askl.rec_of(meta).get("by") or "")
     if by:
         return [by]
@@ -304,7 +306,7 @@ def _in_progress(work: Any) -> bool:
 
 def _names_session(item: dict[str, Any], who: str) -> bool:
     """Is `who` a session the item names to move it: its mover or `then`, a session in its needs, or the one a hand-off record names?"""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     rec = _ho.record_of(item) or {}
     named = [meta.get("mover"), meta.get("then"), rec.get("to"), rec.get("to_id"), *_needs_sessions(meta)]
     return any(_handoff.ho_same(who, str(n)) for n in named if n and not _members.is_member(str(n)))
@@ -316,8 +318,8 @@ def _ask_moved(pre: "dict[str, Any]", item: dict[str, Any], now_ask: str, who: s
     call passed: with a text that differs from the one that stood, or beside a changed draft, options or links (the same words asked again for the new ones). It puts the question back on his move, so the caller keeps the item there (`_ask_after_write`)."""
     if not pre.get("ask"):
         return "", False
-    meta = item.get("metadata") or {}
-    norm = lambda t: " ".join(str(t or "").split())      # noqa: E731
+    meta = meta_of(item)
+    norm = lambda t: one_line(t)      # noqa: E731
     asked = norm(now_ask) != norm(pre.get("ask"))
     parts = (["ask"] if asked else []) + _askl.moves_ask(meta, pre.get("meta") or {})
     fresh = bool(ask.strip()) and (asked or bool(parts))      # an ask passed beside a changed draft, options or links is the question asked again for them, its words the same or not
@@ -356,7 +358,7 @@ def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bo
         with _writes.ITEM_LOCK:
             item = _svcstore._load(gid)
         now_ask = _ask_stands(item)
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         if not now_ask or clear_ask:
             return ""
         who = sender.strip()      # a write with no sender is nobody's own word: it takes no ask off his move and gets no reminder

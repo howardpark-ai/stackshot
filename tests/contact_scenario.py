@@ -7,7 +7,7 @@ and a renamed one is followed; get shows `contact:` (not the brief); the client 
 the same through the retire and rename endpoints; a front agent of another project that created the item stays its contact; the item page through the routes; no notice is sent; the item page's side column: the Owner row right after Mover, the hover text as a title, the value linked to the fleet tool's view, no explanatory line, no row without a contact.
 
     tests/run-suite contact        → exit 0 / 1"""
-import json, os, re, sys, pathlib, time, logging
+import json, os, re, subprocess, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _form_pass, _env
 import _stored_roles
@@ -68,11 +68,12 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
+from stackshot.web import snapshot_dir
 sh = _gh.shown
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
-telling.tell_woken = lambda *a, **k: told.append((a, k))
+_env.notices(lambda *a, **k: told.append((a, k)))
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 OWNER = _own_members.first_name()
 
@@ -281,6 +282,11 @@ rows = {r["item"]: r for r in out["items"]}
 check("backfill dry run: one row per item that would change, naming the rule and the contact",
       rows[sh("a20")]["rule"] == "creator_front" and rows[sh("a20")]["to"] == SIDE and rows[sh("a21")]["to"] == MAIN and rows[sh("a23")]["rule"] == "retired_contact" and rows[sh("a23")]["to"] == MAIN
       and rows[sh("a26")]["rule"] == "creator_front" and rows[sh("a26")]["to"] == ECHO and sh("a22") not in rows and sh("a24") not in rows, rows)
+# the script: its own dry run on a copy of this store, in a process of its own
+p = subprocess.run([sys.executable, os.path.join(STACK, "stackshot", "tools", "backfill_contact.py"), "--config", str(T / "stackshot.toml"), "--store", str(T / "store")],
+                   capture_output=True, text=True, env={**{k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}, "HOME": tmp, "TMPDIR": tmp})
+check("backfill tool: the dry run exits 0, prints the counts and writes nothing", p.returncode == 0 and "dry run: nothing written, nobody told" in p.stdout and "counts by rule: " in p.stdout
+      and all(bytes_of(f"a{i}") == snap[i] for i in range(20, 29)), (p.returncode, p.stdout[-600:], p.stderr[-600:]))
 out = _contacts._contact_backfill(dry=False)
 check("backfill: written", out["written"] == 4 and ct(20) == SIDE and ct(21) == MAIN and ct(22) == SIDE
       and ct(23) == MAIN and ct(26) == ECHO and "contact" not in rd(27)["metadata"] and "contact" not in rd(24)["metadata"], out)
@@ -387,7 +393,7 @@ with TestClient(server.mcp.http_app(), base_url="http://localhost") as c:
 _cfg.CFG["client"]["session_view"] = ""; _cfg.CFG["fleet"]["tool_name"] = ""
 
 # ---- the tool text says it
-snap_s = json.dumps(json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8")))
+snap_s = json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot")))
 check("tool text: create and update carry the contact parameter and its rule (snapshot)", snap_s.count('"contact": {') >= 2 and snap_s.count("any other name is refused, and the refusal lists the project's front agents with their mandates") >= 2, snap_s[:200])
 check("tool text: get names the contact line", "`contact:`" in snap_s)
 

@@ -46,6 +46,7 @@ from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 STOP_FIELDS = ("item", "consent", "sender")
 END_FIELDS = ("board", "active", "sender")
@@ -101,7 +102,7 @@ def stop(machine: str, body: dict[str, Any], words: Words) -> tuple[int, dict[st
             it = None
         if it is None:
             return _cross._refused(f"{gid_raw} is not an open item", 404)
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         c = _consent.of(meta)
         if c is None or _cross._id(c["item"]) != gid or _cross._id(cid) != gid:
             return _cross._refused("no such consent on this item: the id must be the one the item's own consent record names")
@@ -133,7 +134,7 @@ def _waits_on(anchor: str, besides: str) -> bool:
             it = _svcstore._load(gid)
         except ToolError:
             continue
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
         try:
             keys = {_watching.anchor_key(a) for a in _watching.watched_anchors(dict(it, gid=gid))}
@@ -149,7 +150,7 @@ def _end_one(gid: str, meta: dict[str, Any], sender: str, remove_anchor: RemoveA
     pointer = str(meta.get(_twin.MARK) or "")
     outcome = _terminal._terminal_bullets(words("consent.twin.end.what", pointer=pointer), words("consent.twin.end.why"))
     reason = _fit(words("consent.twin.end.why"), _close_reason_max())
-    steps = _steps.view(_svcstore._load(gid).get("metadata") or {}, keeper=str(meta.get("owner") or ""))
+    steps = _steps.view(meta_of(_svcstore._load(gid)), keeper=str(meta.get("owner") or ""))
     drop = list(range(1, len(_steps.open_order(steps)) + 1))      # the twin's own open lines (its wait) go with it: nothing of anyone else's is on a twin
     with _writes.close_write():
         _update_svc._update(gid, outcome_text=outcome, status="completed", outcome="done", reason=reason, dropped=drop or None, sender=f"{sender} (a script on a client machine)")
@@ -200,10 +201,10 @@ def end_twins(machine: str, body: dict[str, Any], remove_anchor: RemoveAnchor, w
                 it = _svcstore._load(gid)
             except Exception:  # noqa: BLE001
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             pointer = str(meta.get(_twin.MARK) or "")
             head, _, tail = pointer.partition("#")
-            if it.get("status") != "open" or head != board or not tail or _cross._id(tail) in keep:
+            if not is_open(it) or head != board or not tail or _cross._id(tail) in keep:
                 continue
             cand.append((gid, meta))
         out: dict[str, Any] = {"live": live, "would_end": [_gh.shown(g) for g, _m in cand], "ended": [], "anchors_dropped": 0, "failed": []}

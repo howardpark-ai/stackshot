@@ -28,7 +28,7 @@ type project, a bad display-name, a bad scope or name (400), a missing page (404
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, threading
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
 
@@ -36,14 +36,7 @@ def _setup(prefix):
     """The part's scratch folder with its instance (every path inside it, the page store a plain markdown folder), RULES.md, the environment the server reads, the fleet and the id counter. Returns (tmp, T)."""
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/ops", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -639,9 +632,6 @@ def part_project_verbs():
     check("off the server box: migrate_project_record --apply is refused, nothing written", rc == 1 and recsha() == rb and "ssh record-host 'python3 ~/stackshot/stackshot/tools/migrate_project_record.py --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/tools/migrate_project_record.py", "--store", f"{tmp}/store")
     check("off the server box: migrate_project_record --store DIR (a copy) is not refused for being off the server box", "not the server host" not in err, (rc, err[:300]))
-    for mod, name in (("stackshot/projects/keeper_mark.py", "keeper-mark"),):
-        rc, out, err = tool_cfg(elsewhere, mod, "--apply")
-        check(f"off the server box: {name} --apply is refused with the bin/stackshot ssh form, nothing written", rc == 1 and recsha() == rb and f"ssh record-host '~/stackshot/bin/stackshot {name} --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/projects/projects.py", "rename", "projects/alpha", "projects/alpha-new")
     check("off the server box: projects rename is refused with the ssh form, nothing written", rc == 1 and recsha() == rb and "ssh record-host '~/stackshot/bin/stackshot projects rename projects/alpha projects/alpha-new'" in err, (rc, out[:200], err[:500]))
 

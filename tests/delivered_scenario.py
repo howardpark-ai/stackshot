@@ -50,7 +50,6 @@ from stackshot.web import server  # noqa: F401  — wires the hooks the services
 from stackshot.anchors import anchors as _anc
 from stackshot.service import checks as checks_svc
 from stackshot.service import update as _update_svc
-from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
@@ -60,10 +59,10 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from fastmcp.exceptions import ToolError
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((tag, gid, owner, note))
+_env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((tag, gid, owner, note)))
 def refused(name, f, *want):
     try:
         out = f(); check(name, False, out)

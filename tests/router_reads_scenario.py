@@ -6,7 +6,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
 import os, sys
 import _stored_roles
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_router_gate():
@@ -84,6 +84,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+    from stackshot.core import lines as _jl
     from stackshot.service import gates
     from stackshot.web import server
     from stackshot.web import wiring
@@ -93,7 +94,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     from stackshot.service import wakes as wakes_svc
     from stackshot.anchors.anchorhub import core
     os.makedirs(core.ADIR, exist_ok=True)      # the listener keeps its own state folder under the configured state directory
-    _web_publish._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _cfg.CFG["router"] = {"timeout_seconds": 20}
     for _bg in ("al-builder", "al-docs", "ch-eng", "de-eng"): held.mark_client(_bg)      # the rollout gate: these background agents' hooks fetch held lines
     PUSHED, FYI = [], []
@@ -126,7 +127,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
         return out
     def one(anchor, who, text, **kw): return list(post(anchor, who, text, **kw).values())[0]
     def rec(i, key="projects/alpha"): return next(n for n in routing.read(key) if n["id"] == i)
-    def lines(): return router._read(live.live_path())
+    def lines(): return _jl.records(live.live_path())
     class _NoLine(dict):
         """What lv() gives for a notice with no ruling line: every field reads None, so a check on it fails by name instead of the run stopping on an IndexError."""
         def __missing__(self, k): return None

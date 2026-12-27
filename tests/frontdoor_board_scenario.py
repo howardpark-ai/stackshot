@@ -43,14 +43,9 @@ def setup(part):
     """The instance of a part: a config file, the store fixture and the environment, as client_scenario makes them; → (T, the secret writer, the paths)."""
     import json, pathlib, re
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="doorboard-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 
     def secret(name, value, mode=0o600):
         p = T / name
@@ -69,9 +64,7 @@ def setup(part):
         toml, n = re.subn(r'(?m)^portal_identity = ""', 'portal_identity = "owner@example.test"', toml); assert n == 1
         toml += f'\n[behind_frontdoor]\nidentity_secret_file = "{paths["secret"]}"\nverify_secret_file = "{paths["verify"]}"\n'
     if part != "off": toml = _instance.drop_members(toml)      # a board that reads its members from the front door lists none of its own
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for d in ("store/a", "fleet/a", "state", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "sparrow", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": ""}}}))
@@ -509,6 +502,22 @@ def part_on():
                 return tools, got.content[0].text
         tools_d, text_d = asyncio.run(through_door(door_settings(paths["secret"]), ALICE))
         check("front door: what the front door's transport sends (its signed identity, its bearer) is accepted by the board and the call is the member's", "get" in tools_d and "door fixture item" in text_d, (tools_d, text_d[:120]))
+        from stackshot.service import member_scope as scope_
+        from stackshot.web import member_reach as reach_
+        closed_list, reach_.TOOLS = reach_.TOOLS, reach_.TOOLS | {"probe_held"}      # a member is refused a tool not listed: the probe is allowed for this check alone
+        @server.mcp.tool
+        def probe_held(sender: str = "") -> str:      # `sender`: the board writes a signed-in member's own into every call
+            return json.dumps([oauth._who(), scope_.OWN_ONLY.get()])
+        async def probed(signed_as):
+            b = fdback.Backends(door_settings(paths["secret"])); b.signed_as = signed_as
+            async with b.client("main", ALICE) as c:
+                return json.loads((await c.call_tool("probe_held", {})).content[0].text)
+        try:
+            check("front door: a held connection reaches the board as the member, marked held", asyncio.run(probed(ident.own_only)) == [ALICE, True])
+            check("front door: ... and any other is not marked", asyncio.run(probed(None)) == [ALICE, False])
+        finally:
+            server.mcp.local_provider.remove_tool("probe_held")
+            reach_.TOOLS = closed_list
         e = raises(lambda: asyncio.run(through_door(door_settings(secret("wrong.key", OTHER)), ALICE)))
         check("front door: a front door that signs with another secret is refused by the board", e is not None, e)
         async def call_through_door(settings_, caller):

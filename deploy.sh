@@ -30,13 +30,14 @@
 # after the checkout moves, `python3 -m stackshot.version --write` stores `git describe` in stackshot/_version.txt (not tracked) for the restarts to read.
 # A checkout with no tag shows "untagged-<sha>"; a failed write is a WARNING line and the deploy goes on.
 
-# What restarts, by the files the fast-forward changed:
+# What restarts, by the files the fast-forward changed (the list itself is units/restart-map.toml):
 #   stackshot.service        any module the server imports (every *.py but the hub's, the clients' and the one-off scripts; the paths are the package's, stackshot/<area>/<module>.py),
 #                            its unit, icons/* (their URLs carry a version read at the start, render.py ICON_V), fonts/*
 #                            (the code font's, render.py font_href), shared/* (the shared color tool, read at import by ui/colortool.py), or
 #                            stackshot/web/tools/text/*.md (the tools' text files, read at import by web/tools/textfile.py), or
 #                            stackshot/web/i18n_catalog.json (the pages' copy, read at import by web/i18n_catalog.py), or
-#                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py)
+#                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py), or
+#                            stackshot/web/ui/static/* (the pages' scripts and styles, read at import by web/ui/__init__.py asset)
 #   stackshot-minute.service whatever restarts stackshot.service for its code or data (it imports the server's modules: the same files, but not the unit files of the server and of its reload watcher),
 #                            install.sh, or its unit; and only when that unit is installed, the instance's config still says [runner] process = "unit" (install.sh installs it only then and
 #                            removes it at "inline") and the box is not a read-only standby (install.sh removes it there too: units/scope.sh standby()), so at "inline" (set in the config: "unit" is the default) it is never in the plan
@@ -52,8 +53,8 @@
 #                            A runner that does not show is one WARNING line (the unit, its state, what was seen of the heartbeat, and the systemctl and journalctl commands to run) and the deploy still exits 0, like a failed
 #                            republish: the server runs the new code and the deploy is done by then, and a nonzero exit would read to release.sh as "merged, not live" and pause its queue for a runner that is only slow to start.
 #                            The server's runner watchdog and `stackshot doctor` flag a runner that stays down. At "inline" (no unit restarted) there is no check and no wait.
-#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py (all under stackshot/), or its unit
-#   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, or its unit
+#   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py, core/datewords.py, core/proc.py (all under stackshot/), or its unit
+#   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, stackshot/core/proc.py, or its unit
 #   stackshot-frontdoor.service, stackshot-signin.service (docs/front-door.md): whatever restarts stackshot.service, or the unit's own template; and only a unit its
 #                            owner has turned on (installed, and enabled or running: installing one turns nothing on, and a failed unit that is not enabled is off, since `disable --now`
 #                            leaves that state behind). Restarted after the server, by name, with `reset-failed` first;
@@ -82,41 +83,19 @@
 # removed mode ([units] scope = "system", a legacy [client] value) stops config.py, and so this script, before anything changes.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
-# The restart rules: which units the files named on stdin (one per line) restart. Sets the flags server, minute, hub, puller, door, signin and splitter to 1; the deploy below and
-# `./deploy.sh --restarts-for` (read-only, used by stackshot/tools/unit_freshness.py) both run this one table. A server restart is a restart of stackshot.service and of every board unit.
+# The restart rules: which units the files named on stdin (one per line) restart, as units/restart-map.toml says. Sets the flags server, minute, hub, puller, door, signin and splitter to 1; the deploy below and
+# `./deploy.sh --restarts-for` (read-only, used by stackshot/tools/unit_freshness.py and by release.sh's follow_local) both read that one map. A server restart is a restart of stackshot.service and of every board unit.
 classify_files() {
-    local f
-    while IFS= read -r f; do
-        case "$f" in
-            units/stackshot.service.in|units/stackshot-reload.*) server=1 ;;
-            install.sh) server=1; minute=1 ;;      # it renders the minute unit as well
-            units/stackshot-minute.service.in) minute=1 ;;
-            units/anchor-hub.service.in) hub=1 ;;
-            units/stackshot-puller.service.in) puller=1 ;;
-            units/stackshot-frontdoor.service.in) door=1 ;;
-            units/stackshot-signin.service.in) signin=1 ;;
-            units/stackshot-splitter.*) splitter=1 ;;
-            stackshot/core/frontdoor_splitter_config.py) splitter=1; server=1; minute=1 ;;      # it renders the splitter's Caddyfile (the app-only block), and the splitter has no reload: only a restart takes the new file; the server and the minute runner import it too
-            stackshot/anchors/anchor_hub.py|stackshot/anchors/anchorhub/*|stackshot/fleet/push.py) hub=1 ;;
-            stackshot/anchors/merge_log.py) server=1; minute=1; hub=1 ;;      # the hub writes the merge log and the server reads it: both read the file at their start
-            stackshot/anchors/event_log.py) server=1; minute=1; hub=1 ;;      # the same for the event log (events.jsonl): the hub writes it, the server's last-activity pass reads it
-            pyproject.toml|uv.lock) server=1; minute=1; hub=1 ;;      # the units' pinned dependencies (uv run --project --locked): a new pin takes effect at the restart
-            stackshot/cli.py) server=1; minute=1; hub=1 ;;      # the units start the server and the hub through it (the audit's oneshot reads it fresh)
-            stackshot/web/tools/text/*.md) server=1; minute=1 ;;      # the tools' text files: read once at import by stackshot/web/tools/textfile.py
-            stackshot/web/i18n_catalog.json) server=1; minute=1 ;;      # the pages' copy: read once at import by stackshot/web/i18n_catalog.py
-            stackshot/core/theme.css) server=1; minute=1 ;;      # the pages' colors: read once at import by stackshot/core/theme.py
-            icons/*) server=1; minute=1 ;;             # a new icon is a new ?v= in the manifest and the pages' links, read at the start
-            fonts/*) server=1; minute=1 ;;             # the code font's ?v= is in the pages' stylesheet, read at the start (render.py font_href)
-            shared/*) server=1; minute=1 ;;            # the shared color tool (shared/colortool.js) is read at import and inlined in every page (stackshot/web/ui/colortool.py)
-            stackshot/fleet/puller.py|stackshot/fleet/client.py) puller=1 ;;
-            stackshot/core/config.py|stackshot/core/config_notes.py|stackshot/core/config_audit.py|stackshot/core/config_health.py) server=1; minute=1; hub=1; puller=1 ;;
-            stackshot/core/retired_inputs.py) server=1; minute=1; puller=1 ;;      # client.py imports it: the puller's source
-            stackshot/core/nowindow.py) server=1; minute=1; puller=1 ;;      # the no-window flags: version.py, clients.py, versions.py and the puller import it
-            stackshot/__init__.py|stackshot/__main__.py|stackshot/paths.py) server=1; minute=1; hub=1; puller=1 ;;      # every program finds the checkout's files through it
-            stackshot/anchors/anchors.py|stackshot/projects/project_registry.py|stackshot/projects/projects.py|stackshot/fleet/fleet.py|stackshot/fleet/front_door.py|stackshot/fleet/liveness.py|stackshot/router/routing.py|stackshot/fleet/inbox.py|stackshot/fleet/sessions_registry.py|stackshot/core/interp.py) server=1; minute=1; hub=1 ;;
-            *.py) case "$f" in tests/*|stackshot/projects/rename_page.py|stackshot/anchors/anchor_hub_google_auth.py) ;; *) server=1; minute=1 ;; esac ;;
-        esac
-    done
+    local k flags
+    flags="$(python3 -I -c '
+import fnmatch, sys, tomllib
+with open("units/restart-map.toml", "rb") as f: rules = tomllib.load(f)["rule"]
+for name in sys.stdin.read().split("\n"):
+    for rule in rules:
+        if any(fnmatch.fnmatchcase(name, g) for g in rule["globs"]):
+            print(*rule["units"]); break
+')"
+    for k in $flags; do printf -v "$k" 1; done
 }
 
 if [ "${1:-}" = "--restarts-for" ]; then   # read-only: file names on stdin, one per line; prints the flags the rules set (server, minute, hub, puller, door, signin, splitter), one per line, nothing else
@@ -133,37 +112,40 @@ G="git"
 MAIN_REF=refs/remotes/origin/main   # the full name: the fetch brings tags, and a tag named origin/main would win over the short name
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"     # a transient unit (release.sh) has no ~/.local/bin on its PATH
 python3 stackshot/core/config.py check || exit 1; . "$HERE/units/scope.sh"      # server_ctl (systemctl --user), xdg_repair
-if [ -n "$($G status --porcelain --untracked-files=no)" ]; then echo "deploy refused: the production checkout has local changes ($HERE); work happens on a branch in a worktree, not here" >&2; exit 1; fi
-if [ -n "$FROM" ] && [ -z "$ROLLBACK" ]; then echo "deploy refused: DEPLOY_ROLLED_BACK_FROM is only for the second step of a rollback (DEPLOY_ROLLBACK=1)" >&2; exit 1; fi
-if [ -n "$ROLLBACK" ] && [ $DRY = 0 ]; then   # the lock must be held by someone: release.sh holds it for its children, by hand `flock <file> env ... ./deploy.sh`
-    LOCKF="${DEPLOY_LOCK_FILE:-$(python3 stackshot/core/config.py state releases)/deploy.lock}"; mkdir -p "$(dirname "$LOCKF")"
-    if flock -n "$LOCKF" true 2>/dev/null; then echo "deploy refused: a rollback needs the deploy lock held; by hand: flock $LOCKF env DEPLOY_ROLLBACK=1 DEPLOY_TO=<sha> ./deploy.sh" >&2; exit 1; fi
-fi
+preflight() {   # refusals that need nothing from origin
+    if [ -n "$($G status --porcelain --untracked-files=no)" ]; then echo "deploy refused: the production checkout has local changes ($HERE); work happens on a branch in a worktree, not here" >&2; exit 1; fi
+    if [ -n "$FROM" ] && [ -z "$ROLLBACK" ]; then echo "deploy refused: DEPLOY_ROLLED_BACK_FROM is only for the second step of a rollback (DEPLOY_ROLLBACK=1)" >&2; exit 1; fi
+    if [ -n "$ROLLBACK" ] && [ $DRY = 0 ]; then   # the lock must be held by someone: release.sh holds it for its children, by hand `flock <file> env ... ./deploy.sh`
+        LOCKF="${DEPLOY_LOCK_FILE:-$(python3 stackshot/core/config.py state releases)/deploy.lock}"; mkdir -p "$(dirname "$LOCKF")"
+        if flock -n "$LOCKF" true 2>/dev/null; then echo "deploy refused: a rollback needs the deploy lock held; by hand: flock $LOCKF env DEPLOY_ROLLBACK=1 DEPLOY_TO=<sha> ./deploy.sh" >&2; exit 1; fi
+    fi
+}
 fetch_main() {   # release.sh's main_green fetches in this checkout too, outside the deploy lock: two fetches racing fail one ("incorrect old value
     local try    # provided"), and a second try finds the ref the other one set
     for try in 1 2 3 4 5; do $G fetch --quiet --tags origin main 2>/dev/null && return 0; [ $try = 5 ] || sleep 1; done
     return 1
 }
-if ! fetch_main; then       # no remote, or a remote without main: say which, not git's raw error
-    url="$($G remote get-url origin 2>/dev/null | sed -E 's#//[^/@]*@#//#' || true)"   # never a credential that sits in the URL
-    echo "deploy refused: cannot fetch main from origin (${url:-no origin remote})" >&2; exit 1
-fi
-OLD="$($G rev-parse HEAD)"; NEW="$($G rev-parse "$MAIN_REF")"; target="origin/main"
-if [ -n "$ROLLBACK" ] && [ -z "${DEPLOY_TO:-}" ]; then echo "deploy refused: DEPLOY_ROLLBACK needs DEPLOY_TO=<the commit to go back to>" >&2; exit 1; fi
-if [ -n "${DEPLOY_TO:-}" ]; then
-    if ! $G cat-file -e "$DEPLOY_TO^{commit}" 2>/dev/null; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not a commit this checkout knows" >&2; exit 1; fi
-    NEW="$($G rev-parse "$DEPLOY_TO^{commit}")"; target="$(git rev-parse --short "$NEW") (DEPLOY_TO)"
-    if ! $G merge-base --is-ancestor "$NEW" "$MAIN_REF"; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not on origin/main" >&2; exit 1; fi
-    if [ -n "$FROM" ]; then   # the second step: the checkout was reset to NEW by the script that came before this one (the commit's own deploy.sh)
-        if [ "$OLD" != "$NEW" ] || ! $G cat-file -e "$FROM^{commit}" 2>/dev/null || ! $G merge-base --is-ancestor "$NEW" "$FROM"; then
-            echo "deploy refused: DEPLOY_ROLLED_BACK_FROM=$FROM does not fit a checkout at $NEW" >&2; exit 1
-        fi
-        OLD="$($G rev-parse "$FROM^{commit}")"
+resolve_target() {   # fetch, then OLD, NEW, target and files (the changed paths); exits here when there is nothing to deploy or the request is refused
+    if ! fetch_main; then       # no remote, or a remote without main: say which, not git's raw error
+        url="$($G remote get-url origin 2>/dev/null | sed -E 's#//[^/@]*@#//#' || true)"   # never a credential that sits in the URL
+        echo "deploy refused: cannot fetch main from origin (${url:-no origin remote})" >&2; exit 1
     fi
-    if [ -n "$ROLLBACK" ]; then
-        if [ -z "$FROM" ]; then   # a reset to the target overwrites an untracked file that stands where the target tracks a path (or a folder over a file, or the reverse): those, and only those, are refused
-            # NUL-separated and unquoted throughout (git's default quoting turns a non-ASCII name into octal escapes); a git that fails is a refusal, never "no clash"
-            clash="$(python3 - "$NEW" <<'PYEOF'
+    OLD="$($G rev-parse HEAD)"; NEW="$($G rev-parse "$MAIN_REF")"; target="origin/main"
+    if [ -n "$ROLLBACK" ] && [ -z "${DEPLOY_TO:-}" ]; then echo "deploy refused: DEPLOY_ROLLBACK needs DEPLOY_TO=<the commit to go back to>" >&2; exit 1; fi
+    if [ -n "${DEPLOY_TO:-}" ]; then
+        if ! $G cat-file -e "$DEPLOY_TO^{commit}" 2>/dev/null; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not a commit this checkout knows" >&2; exit 1; fi
+        NEW="$($G rev-parse "$DEPLOY_TO^{commit}")"; target="$(git rev-parse --short "$NEW") (DEPLOY_TO)"
+        if ! $G merge-base --is-ancestor "$NEW" "$MAIN_REF"; then echo "deploy refused: DEPLOY_TO=$DEPLOY_TO is not on origin/main" >&2; exit 1; fi
+        if [ -n "$FROM" ]; then   # the second step: the checkout was reset to NEW by the script that came before this one (the commit's own deploy.sh)
+            if [ "$OLD" != "$NEW" ] || ! $G cat-file -e "$FROM^{commit}" 2>/dev/null || ! $G merge-base --is-ancestor "$NEW" "$FROM"; then
+                echo "deploy refused: DEPLOY_ROLLED_BACK_FROM=$FROM does not fit a checkout at $NEW" >&2; exit 1
+            fi
+            OLD="$($G rev-parse "$FROM^{commit}")"
+        fi
+        if [ -n "$ROLLBACK" ]; then
+            if [ -z "$FROM" ]; then   # a reset to the target overwrites an untracked file that stands where the target tracks a path (or a folder over a file, or the reverse): those, and only those, are refused
+                # NUL-separated and unquoted throughout (git's default quoting turns a non-ASCII name into octal escapes); a git that fails is a refusal, never "no clash"
+                clash="$(python3 - "$NEW" <<'PYEOF'
 import subprocess, sys
 def z(*a):
     return subprocess.run(["git", *a], capture_output=True, check=True).stdout.split(b"\0")[:-1]
@@ -178,23 +160,21 @@ if others:
 print(" ".join(x.decode("utf-8", "replace") for x in bad[:3]))
 PYEOF
 )" || { echo "deploy refused: cannot tell whether an untracked file stands where the target commit tracks a path (git failed), and a reset could overwrite one" >&2; exit 1; }
-            if [ -n "$clash" ]; then echo "deploy refused: an untracked file stands where the target commit tracks a path, and a reset would overwrite it: $clash" >&2; exit 1; fi
+                if [ -n "$clash" ]; then echo "deploy refused: an untracked file stands where the target commit tracks a path, and a reset would overwrite it: $clash" >&2; exit 1; fi
+            fi
+            if ! $G merge-base --is-ancestor "$OLD" "$MAIN_REF"; then echo "deploy refused: a rollback starts from a commit on origin/main, and $OLD is not" >&2; exit 1; fi
+            if [ "$OLD" != "$NEW" ] && ! $G merge-base --is-ancestor "$NEW" "$OLD"; then
+                echo "deploy refused: DEPLOY_ROLLBACK=1 but $target is not older than HEAD ($OLD)" >&2; exit 1
+            fi
         fi
-        if ! $G merge-base --is-ancestor "$OLD" "$MAIN_REF"; then echo "deploy refused: a rollback starts from a commit on origin/main, and $OLD is not" >&2; exit 1; fi
-        if [ "$OLD" != "$NEW" ] && ! $G merge-base --is-ancestor "$NEW" "$OLD"; then
-            echo "deploy refused: DEPLOY_ROLLBACK=1 but $target is not older than HEAD ($OLD)" >&2; exit 1
+        if [ -z "$ROLLBACK" ] && [ "$OLD" != "$NEW" ] && $G merge-base --is-ancestor "$NEW" "$OLD"; then
+            echo "already contains $target (at $(git rev-parse --short HEAD), a later deploy); nothing to deploy"; exit 0
         fi
     fi
-    if [ -z "$ROLLBACK" ] && [ "$OLD" != "$NEW" ] && $G merge-base --is-ancestor "$NEW" "$OLD"; then
-        echo "already contains $target (at $(git rev-parse --short HEAD), a later deploy); nothing to deploy"; exit 0
-    fi
-fi
-if [ "$OLD" = "$NEW" ]; then echo "already at $target ($(git rev-parse --short HEAD)); nothing to deploy"; exit 0; fi
-if [ -z "$ROLLBACK" ] && ! $G merge-base --is-ancestor "$OLD" "$NEW"; then echo "deploy refused: $target does not contain HEAD ($OLD); this checkout has commits of its own" >&2; exit 1; fi
-files="$($G diff --name-only "$OLD" "$NEW")"
-if [ -n "$ROLLBACK" ]; then echo "rolling back $(git rev-parse --short "$OLD") to $(git rev-parse --short "$NEW"), taking out:"; $G log --oneline "$NEW..$OLD" | sed 's/^/  /'
-else echo "deploying $(git rev-parse --short "$OLD")..$(git rev-parse --short "$NEW"):"; $G log --oneline "$OLD..$NEW" | sed 's/^/  /'; fi
-server=0; minute=0; hub=0; puller=0; door=0; signin=0; splitter=0
+    if [ "$OLD" = "$NEW" ]; then echo "already at $target ($(git rev-parse --short HEAD)); nothing to deploy"; exit 0; fi
+    if [ -z "$ROLLBACK" ] && ! $G merge-base --is-ancestor "$OLD" "$NEW"; then echo "deploy refused: $target does not contain HEAD ($OLD); this checkout has commits of its own" >&2; exit 1; fi
+    files="$($G diff --name-only "$OLD" "$NEW")"
+}
 front_on() {   # a front door unit its owner has turned on: installed (install.sh), and enabled or running now
     [ -f "$HOME/.config/systemd/user/$1" ] || return 1
     case "$(systemctl --user is-enabled "$1" 2>/dev/null || true)" in enabled|enabled-runtime) return 0 ;; esac
@@ -205,6 +185,10 @@ front_running() {   # an installed front door unit that runs now
     case "$(systemctl --user is-active "$1" 2>/dev/null || true)" in active|activating|reloading) return 0 ;; esac
     return 1
 }
+signin_accepted() {   # the boards that take the sign-in service's signature now, asked before anything is restarted: the front door check fails a refusal only for these (any other is a WARNING, as a board down before is);
+    front_on stackshot-signin.service || return 0      # one that cannot be asked, or a tree without this question, names none
+    timeout 180 "$UV" run --project "$HERE" --locked --extra server python -m stackshot.frontdoor.signin --accepted-boards 2>/dev/null || true
+}
 board_units() {   # the per-board server units systemd lists as active now, one per line; none (or no user manager) prints nothing and returns 0
     { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-board-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-board-.+\.service$/ {print $1}'
 }
@@ -212,7 +196,6 @@ board_minute_units() {   # the per-board minute runner units systemd lists as ac
     { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-minute-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-minute-.+\.service$/ {print $1}'
 }
 MINUTE_UNIT="$HOME/.config/systemd/user/stackshot-minute.service"      # there only when install.sh put it there: [runner] process = "unit"
-MINUTE_DROP=0; [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && [ -f "$MINUTE_UNIT" ] && ! $G cat-file -e "$NEW:units/stackshot-minute.service.in" 2>/dev/null && MINUTE_DROP=1     # a rollback's first step to a commit from before the unit: its own deploy.sh knows nothing of the unit, so this one takes it out before it hands over
 runner_mode() {   # [runner] process as the instance's config reads it ("inline" or "unit"), "unreadable" when the config cannot be read
     python3 -c 'from stackshot.core import config as c; print(c.runner_process())' 2>/dev/null || echo unreadable
 }
@@ -223,25 +206,52 @@ minute_on() {   # the unit is installed, is not on its way out (a rollback to a 
 minute_gone() {   # the unit is installed and the config reads "inline": install.sh is about to remove it, while a server started at "unit" (the setting is read at a start only) runs no runner of its own
     [ $MINUTE_DROP = 0 ] && [ -f "$MINUTE_UNIT" ] && [ "$(runner_mode)" = inline ]
 }
-classify_files <<< "$files"
-swap=0; if minute_gone; then server=1; swap=1; fi   # the unit goes at "inline" and the server that ran without a runner (started at "unit") gets its own at its restart: in this same deploy, never left to a later one
-if [ $server = 1 ]; then door=1; signin=1; fi   # the door and the sign-in service restart with the board
 board_puller_units() {   # the per-board puller units systemd lists as active now (stackshot-puller-<board>.service, made by install.sh from core/boards.py board_units()), one per line; the main stackshot-puller.service is not one of them
     { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-puller-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-puller-.+\.service$/ {print $1}'
 }
-plan=""; [ $server = 1 ] && plan="$plan stackshot.service"; [ $minute = 1 ] && minute_on && plan="$plan stackshot-minute.service"; [ $hub = 1 ] && plan="$plan anchor-hub.service"; [ $puller = 1 ] && plan="$plan stackshot-puller.service"
-if [ $door = 1 ] && front_on stackshot-frontdoor.service; then plan="$plan stackshot-frontdoor.service"; fi
-if [ $signin = 1 ] && front_on stackshot-signin.service; then plan="$plan stackshot-signin.service"; fi
-if [ $splitter = 1 ] && front_running stackshot-splitter.service; then plan="$plan stackshot-splitter.service"; fi
-boards=""; if [ $server = 1 ]; then boards="$(board_units)"; for u in $boards; do plan="$plan $u"; done; fi
-bminutes=""; if [ $server = 1 ] || [ $minute = 1 ]; then bminutes="$(board_minute_units)"; for u in $bminutes; do plan="$plan $u"; done; fi   # a board's own runner imports the server's modules, so it follows whatever restarts the server or the main runner
-bpullers=""; if [ $puller = 1 ]; then bpullers="$(board_puller_units)"; for u in $bpullers; do plan="$plan $u"; done; fi
-echo "restarts:${plan:- none}"
-if [ $swap = 1 ]; then echo "note: stackshot-minute.service is installed but [runner] process reads \"inline\": install.sh removes it, and the server restarts in this deploy, since one started at \"unit\" runs no runner of its own"; fi
-if [ $MINUTE_DROP = 1 ]; then echo "note: $target predates stackshot-minute.service, whose removal this deploy runs first (install.sh minute-off): its own deploy.sh knows nothing of it, and the older server's runner starts with its restart"; fi
-if [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && ! $G show "$NEW:deploy.sh" 2>/dev/null | grep DEPLOY_ROLLED_BACK_FROM >/dev/null; then   # not grep -q: it stops at its first match, git show then gets SIGPIPE on the rest of the file, and pipefail turns that into a false refusal; so grep reads to the end
-    echo "deploy refused: the deploy.sh of $target predates the rollback's second step; roll back by hand" >&2; exit 1
-fi
+RESTARTS=()   # "<policy> <unit>", in the order restart_all restarts them
+add_restart() { RESTARTS+=("$1 $2"); }
+due() {   # due <policy> <unit>: the policy's own condition, asked when the plan is printed and again when the unit is restarted (install.sh runs in between)
+    case "$1" in
+        minute) minute_on ;;
+        front) front_on "$2" ;;
+        splitter) front_running "$2" ;;
+    esac
+}
+plan() {   # what this deploy changes and restarts: sets the flags and RESTARTS and prints both; changes nothing
+    local u entry line bpuller_line
+    if [ -n "$ROLLBACK" ]; then echo "rolling back $(git rev-parse --short "$OLD") to $(git rev-parse --short "$NEW"), taking out:"; $G log --oneline "$NEW..$OLD" | sed 's/^/  /'
+    else echo "deploying $(git rev-parse --short "$OLD")..$(git rev-parse --short "$NEW"):"; $G log --oneline "$OLD..$NEW" | sed 's/^/  /'; fi
+    server=0; minute=0; hub=0; puller=0; door=0; signin=0; splitter=0
+    MINUTE_DROP=0; [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && [ -f "$MINUTE_UNIT" ] && ! $G cat-file -e "$NEW:units/stackshot-minute.service.in" 2>/dev/null && MINUTE_DROP=1     # a rollback's first step to a commit from before the unit: its own deploy.sh knows nothing of the unit, so this one takes it out before it hands over
+    classify_files <<< "$files"
+    swap=0; if minute_gone; then server=1; swap=1; fi   # the unit goes at "inline" and the server that ran without a runner (started at "unit") gets its own at its restart: in this same deploy, never left to a later one
+    if [ $server = 1 ]; then door=1; signin=1; fi   # the door and the sign-in service restart with the board
+    if [ $server = 1 ]; then add_restart server stackshot.service; fi
+    if [ $minute = 1 ]; then add_restart minute stackshot-minute.service; fi
+    if [ $hub = 1 ]; then add_restart hub anchor-hub.service; fi
+    if [ $puller = 1 ]; then
+        add_restart puller stackshot-puller.service
+        for u in $(board_puller_units); do add_restart bpuller "$u"; done      # a board's own puller follows the main one (same file rules)
+    fi
+    if [ $door = 1 ]; then add_restart front stackshot-frontdoor.service; fi
+    if [ $signin = 1 ]; then add_restart front stackshot-signin.service; fi
+    if [ $splitter = 1 ]; then add_restart splitter stackshot-splitter.service; fi
+    if [ $server = 1 ]; then for u in $(board_units); do add_restart board "$u"; done; fi
+    if [ $server = 1 ] || [ $minute = 1 ]; then for u in $(board_minute_units); do add_restart bminute "$u"; done; fi   # a board's own runner imports the server's modules, so it follows whatever restarts the server or the main runner
+    line=""; bpuller_line=""      # the board pullers are named last
+    for entry in "${RESTARTS[@]}"; do
+        due "${entry% *}" "${entry#* }" || continue
+        if [ "${entry% *}" = bpuller ]; then bpuller_line="$bpuller_line ${entry#* }"; else line="$line ${entry#* }"; fi
+    done
+    line="$line$bpuller_line"
+    echo "restarts:${line:- none}"
+    if [ $swap = 1 ]; then echo "note: stackshot-minute.service is installed but [runner] process reads \"inline\": install.sh removes it, and the server restarts in this deploy, since one started at \"unit\" runs no runner of its own"; fi
+    if [ $MINUTE_DROP = 1 ]; then echo "note: $target predates stackshot-minute.service, whose removal this deploy runs first (install.sh minute-off): its own deploy.sh knows nothing of it, and the older server's runner starts with its restart"; fi
+    if [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && ! $G show "$NEW:deploy.sh" 2>/dev/null | grep DEPLOY_ROLLED_BACK_FROM >/dev/null; then   # not grep -q: it stops at its first match, git show then gets SIGPIPE on the rest of the file, and pipefail turns that into a false refusal; so grep reads to the end
+        echo "deploy refused: the deploy.sh of $target predates the rollback's second step; roll back by hand" >&2; exit 1
+    fi
+}
 locale_gate() {   # the language files (outside the repository, [ui] locale_dir) must give every key of the catalog the deploy brings: 0 when they do, none is set, or NEW has no such check (an older tree), 1 on a gap (the keys are printed),
     # and anything the check could not read or run is a WARNING only. It runs on NEW's own tree (git archive), so the catalog it compares is the one about to go live, and the checkout is not touched
     $G cat-file -e "$NEW:stackshot/tools/locale_gap.py" 2>/dev/null || return 0
@@ -256,11 +266,7 @@ locale_gate() {   # the language files (outside the repository, [ui] locale_dir)
     if [ $rc = 2 ] || [ $rc -gt 2 ]; then echo "  WARNING: the language files could not be checked (the deploy goes on)" >&2; return 0; fi
     return $rc
 }
-if [ -z "$ROLLBACK" ] && [ $server = 1 ]; then
-    locale_gate || { echo "deploy refused: a language file lacks a key of the catalog this deploy brings (the lines above name them); add the keys to the file, then release again; the checkout is unchanged" >&2; exit 1; }
-fi
-[ $DRY = 1 ] && exit 0
-if [ -n "$ROLLBACK" ] && [ -z "$FROM" ]; then   # step one: the checkout goes back, and the commit's own deploy.sh does the rest (its file map, its units, its restarts)
+hand_over() {   # a rollback's first step (does not return): the checkout goes back, and the commit's own deploy.sh does the rest (its file map, its units, its restarts)
     if [ $MINUTE_DROP = 1 ]; then   # the minute unit would run on against the older server and checkout, and the older deploy.sh will never stop it: out first (stopped, disabled, removed), and a failure of that stops the rollback with the checkout untouched
         ./install.sh minute-off | sed 's/^/  /' || { echo "rollback stopped: stackshot-minute.service could not be stopped; the checkout is unchanged" >&2; exit 1; }
     fi
@@ -271,37 +277,40 @@ if [ -n "$ROLLBACK" ] && [ -z "$FROM" ]; then   # step one: the checkout goes ba
     fi
     $G reset --hard --quiet "$NEW"
     exec env DEPLOY_ROLLED_BACK_FROM="$OLD" "$HERE/deploy.sh"
-fi
-server_ctl stop stackshot-reload.path
-trap 'server_ctl start stackshot-reload.path' EXIT
-[ -n "$ROLLBACK" ] || $G merge --ff-only --quiet "$NEW"   # a rollback (second step) is at NEW already
-python3 -m stackshot.version --write | sed 's/^/  version: /' || echo "  WARNING: the version file was not written; healthz and --version show no release version (the deploy goes on)" >&2   # the restarts below read it; a failure never stops the deploy
-./install.sh units --force-host | sed 's/^/  /'      # deploy.sh runs on the server host only (the deploy lock and the restart below are of this box), so the server-host check of `units` has nothing to refuse here: a refusal after the merge would leave a half-done deploy
-if [ $server = 1 ]; then server_ctl restart stackshot.service; echo "  restarted stackshot.service"; fi
+}
+move() {   # the checkout moves to NEW and the units are reinstalled; the reload watcher is held until the script ends
+    export DEPLOY_SIGNIN_ACCEPTED_BEFORE="$(signin_accepted)"      # before the merge and every restart
+    server_ctl stop stackshot-reload.path
+    trap 'server_ctl start stackshot-reload.path' EXIT
+    [ -n "$ROLLBACK" ] || $G merge --ff-only --quiet "$NEW"   # a rollback (second step) is at NEW already
+    python3 -m stackshot.version --write | sed 's/^/  version: /' || echo "  WARNING: the version file was not written; healthz and --version show no release version (the deploy goes on)" >&2   # the restarts below read it; a failure never stops the deploy
+    ./install.sh units --force-host | sed 's/^/  /'      # deploy.sh runs on the server host only (the deploy lock and the restart below are of this box), so the server-host check of `units` has nothing to refuse here: a refusal after the merge would leave a half-done deploy
+}
+try_restart() {   # past a start limit a plain restart is refused, hence reset-failed first. A restart that fails is a WARNING line, never a failed deploy here (returns 1): the checks in verify say what does not answer
+    systemctl --user reset-failed "$1" 2>/dev/null || true
+    if systemctl --user restart "$1"; then echo "  restarted $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; return 1; fi
+}
 beat_since=""   # set when the minute unit was restarted here: the moment, for the check of its heartbeat after the health check
-if [ $minute = 1 ] && minute_on; then beat_since="$(python3 -c 'import time; print(time.time())')"; systemctl --user reset-failed stackshot-minute.service 2>/dev/null || true; systemctl --user restart stackshot-minute.service; echo "  restarted stackshot-minute.service"; fi   # after the server (it waits for /healthz at its own start); not installed: [runner] process is not "unit"
-if [ $hub = 1 ] && [ -f "$HOME/.config/systemd/user/anchor-hub.service" ]; then systemctl --user restart anchor-hub.service; echo "  restarted anchor-hub.service"; fi   # not installed: [anchor_hub] enabled is off
-if [ $puller = 1 ]; then systemctl --user restart stackshot-puller.service; echo "  restarted stackshot-puller.service"; fi
-for u in $bpullers; do systemctl --user reset-failed "$u" 2>/dev/null || true; if systemctl --user restart "$u"; then echo "  restarted $u"; else echo "  WARNING: $u could not be restarted: systemctl --user status $u"; fi; done      # a board's own puller follows the main one (same file rules); a failed restart is a WARNING, never a failed deploy
-front_restart() {   # past a start limit a plain restart is refused, hence reset-failed first. A restart that fails does not stop the deploy here: the front door check below says what does not answer
-    systemctl --user reset-failed "$1" 2>/dev/null || true
-    if systemctl --user restart "$1"; then echo "  restarted $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
-}
-if [ $door = 1 ] && front_on stackshot-frontdoor.service; then front_restart stackshot-frontdoor.service; fi
-if [ $signin = 1 ] && front_on stackshot-signin.service; then front_restart stackshot-signin.service; fi
-if [ $splitter = 1 ] && front_running stackshot-splitter.service; then front_restart stackshot-splitter.service; fi
 BOARDS_DONE=""   # the board units this deploy restarted, for the health check below
-board_restart() {   # like front_restart: a restart that fails is a WARNING line and the deploy goes on
-    systemctl --user reset-failed "$1" 2>/dev/null || true
-    if systemctl --user restart "$1"; then echo "  restarted $1"; BOARDS_DONE="$BOARDS_DONE $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
-}
-for u in $boards; do board_restart "$u"; done
 BMINUTES_DONE=""; bmin_since=""   # the per-board minute runners this deploy restarted, and the moment, for the heartbeat check below
-bminute_restart() {   # after the board servers (a runner waits for its server's /healthz at its own start); a restart that fails is a WARNING line and the deploy goes on
-    systemctl --user reset-failed "$1" 2>/dev/null || true
-    if systemctl --user restart "$1"; then echo "  restarted $1"; BMINUTES_DONE="$BMINUTES_DONE $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
+restart_all() {   # every unit in RESTARTS, in order. server, minute, hub and puller: a restart that fails stops the deploy; every other unit: a WARNING line
+    local entry unit
+    for entry in "${RESTARTS[@]}"; do
+        unit="${entry#* }"
+        due "${entry% *}" "$unit" || continue
+        case "${entry% *}" in
+            server) server_ctl restart "$unit"; echo "  restarted $unit" ;;
+            minute) beat_since="$(python3 -c 'import time; print(time.time())')"; systemctl --user reset-failed "$unit" 2>/dev/null || true; systemctl --user restart "$unit"; echo "  restarted $unit" ;;   # after the server (it waits for /healthz at its own start)
+            hub) if [ -f "$HOME/.config/systemd/user/$unit" ]; then systemctl --user restart "$unit"; echo "  restarted $unit"; fi ;;   # not installed: [anchor_hub] enabled is off
+            puller) systemctl --user restart "$unit"; echo "  restarted $unit" ;;
+            board) if try_restart "$unit"; then BOARDS_DONE="$BOARDS_DONE $unit"; fi ;;
+            bminute)   # after the board servers (a runner waits for its server's /healthz at its own start)
+                [ -n "$bmin_since" ] || bmin_since="$(python3 -c 'import time; print(time.time())')"
+                if try_restart "$unit"; then BMINUTES_DONE="$BMINUTES_DONE $unit"; fi ;;
+            *) try_restart "$unit" || true ;;
+        esac
+    done
 }
-if [ -n "$bminutes" ]; then bmin_since="$(python3 -c 'import time; print(time.time())')"; for u in $bminutes; do bminute_restart "$u"; done; fi
 board_cfg() {   # the config of a board unit: the one its unit names (STACKSHOT_CONFIG), else the board folder's default place
     local n="${1#stackshot-board-}" cfg; n="${n%.service}"
     cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
@@ -357,11 +366,6 @@ board_wiring() {   # `stackshot board check --live` for each board this deploy r
     done
     return 0
 }
-port="$(python3 stackshot/core/config.py get server.port)"
-sock="$(python3 stackshot/core/config.py get server.socket)"
-# Wait up to 180 s: a start reads thousands of files in turn, and on a busy disk (a weekly fstrim, for one)
-# it can take a minute while the server comes up fine; 60 s would call that a failed release.
-HEALTH_WAIT=180; deadline=$((SECONDS + HEALTH_WAIT))
 # The minute unit is Type=simple, so a restart that succeeds says nothing of the process: it can fail at its own start (a lock held, an import error) after the server's /healthz is fine. After the health check,
 # for a unit this deploy restarted: wait up to MINUTE_WAIT seconds (DEPLOY_MINUTE_WAIT; 0 looks once and does not wait) for the unit to be active AND for a heartbeat (status.json under <state>/minute/, what the runner writes at
 # the top of each round, read through runner_files.status_read) that is the unit's own process (its pid is the unit's MainPID or a descendant of it: `uv run` stays the parent of the runner) and newer than the restart.
@@ -410,22 +414,43 @@ minute_check() {   # minute_check <since> [unit [config]]: waits for the runner 
     echo "  WARNING: $unit is ${st:-unknown} and shows no runner heartbeat after the restart (${seen:-no heartbeat seen, the unit is not active}; waited up to ${MINUTE_WAIT} s); the deploy is done and the server is up, but the runner is not: systemctl --user status $unit, journalctl --user -u $unit -n 50 (the server's runner watchdog and stackshot doctor flag a runner that stays down)"
     return 0
 }
-while [ $SECONDS -lt $deadline ]; do
-    if health_ok "$port" "$sock"; then
-        echo "healthz ok at $(git rev-parse --short HEAD)"
-        if [ $server = 1 ]; then      # the live board was rendered by the old code until now: one publish, so a release never lags its own deploy
-            # This is a command, so on a server that [release] deploy_ssh names by an address or an ssh alias it is refused (it reads as another box) and the warning says so; the running server asks nothing
-            # about the host, so its timer still publishes.
-            if out="$("$UV" run --project "$HERE" --locked --extra server stackshot publish publish 2>&1)"; then echo "  republished: $(echo "$out" | tail -1)"
-            else echo "  WARNING: the republish failed ($(echo "$out" | tail -1)); the deploy itself is done and the server publishes on its own at its next timer mark ([publish] every_minutes, 10 min by default)"; fi
+verify() {   # healthz, the republish and every check of what was restarted; ends the script
+    local u
+    port="$(python3 stackshot/core/config.py get server.port)"
+    sock="$(python3 stackshot/core/config.py get server.socket)"
+    # Wait up to 180 s: a start reads thousands of files in turn, and on a busy disk (a weekly fstrim, for one)
+    # it can take a minute while the server comes up fine; 60 s would call that a failed release.
+    HEALTH_WAIT=180; deadline=$((SECONDS + HEALTH_WAIT))
+    while [ $SECONDS -lt $deadline ]; do
+        if health_ok "$port" "$sock"; then
+            echo "healthz ok at $(git rev-parse --short HEAD)"
+            if [ $server = 1 ]; then      # the live board was rendered by the old code until now: one publish, so a release never lags its own deploy
+                # This is a command, so on a server that [release] deploy_ssh names by an address or an ssh alias it is refused (it reads as another box) and the warning says so; the running server asks nothing
+                # about the host, so its timer still publishes.
+                if out="$("$UV" run --project "$HERE" --locked --extra server stackshot publish publish 2>&1)"; then echo "  republished: $(echo "$out" | tail -1)"
+                else echo "  WARNING: the republish failed ($(echo "$out" | tail -1)); the deploy itself is done and the server publishes on its own at its next timer mark ([publish] every_minutes, 10 min by default)"; fi
+            fi
+            if [ -n "$beat_since" ]; then minute_check "$beat_since"; fi      # only when this deploy restarted the minute unit (so never at "inline": it is not installed there)
+            board_check || { echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
+            for u in $BMINUTES_DONE; do minute_check "$bmin_since" "$u" "$(minute_cfg "$u")"; done      # each per-board runner this deploy restarted: after its board's /healthz (a WARNING line when it shows no heartbeat, never a failed deploy)
+            front_check || { echo "the front door check failed after the deploy (the lines above say which part)" >&2; exit 1; }
+            board_wiring
+            exit 0
         fi
-        if [ -n "$beat_since" ]; then minute_check "$beat_since"; fi      # only when this deploy restarted the minute unit (so never at "inline": it is not installed there)
-        board_check || { echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
-        for u in $BMINUTES_DONE; do minute_check "$bmin_since" "$u" "$(minute_cfg "$u")"; done      # each per-board runner this deploy restarted: after its board's /healthz (a WARNING line when it shows no heartbeat, never a failed deploy)
-        front_check || { echo "the front door check failed after the deploy (the lines above say which part)" >&2; exit 1; }
-        board_wiring
-        exit 0
-    fi
-    sleep 2
-done
-echo "healthz did not answer within ${HEALTH_WAIT} s after the deploy" >&2; exit 1
+        sleep 2
+    done
+    echo "healthz did not answer within ${HEALTH_WAIT} s after the deploy" >&2; exit 1
+}
+
+# The deploy, stage by stage.
+preflight
+resolve_target
+plan
+if [ -z "$ROLLBACK" ] && [ $server = 1 ]; then
+    locale_gate || { echo "deploy refused: a language file lacks a key of the catalog this deploy brings (the lines above name them); add the keys to the file, then release again; the checkout is unchanged" >&2; exit 1; }
+fi
+[ $DRY = 1 ] && exit 0
+if [ -n "$ROLLBACK" ] && [ -z "$FROM" ]; then hand_over; fi
+move
+restart_all
+verify

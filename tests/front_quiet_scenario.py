@@ -28,21 +28,13 @@ and the agent touched the item in its current conversation. Fixture data, no liv
     tests/run-suite front_quiet        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging, subprocess
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontquiet-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai"), ("fleet_names", f"{tmp}/names.tsv")):
+for key, val in (("fleet_names", f"{tmp}/names.tsv"),):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
-toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False)
 os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")      # the git case below commits into the temp store only
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/clients", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
 NAMES = ("home-front", "team-back", "home-docs", "home-peer", "home-send", "home-beta-front", "home-stew", "home-beta-stew")
@@ -92,11 +84,9 @@ from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -106,7 +96,6 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 handoff_svc.CLI_SESSIONS = T / "cli"
 def cli_row(who, started=STARTED, status="idle"):
@@ -360,7 +349,6 @@ held_cases = {"fyi/absent": quiet_log(41), "fyi/untouched": quiet_log(42), "clos
 check("8 board: every held case left it too", all(held_cases.values()), held_cases)
 
 # ================================================================ 9. the senders are wired to the gate, and nothing returns an item to a front agent behind its back
-import inspect
 # (a) written_at: a write by a session stamps it; a server save leaves it (and so "touched") alone
 d71 = {"metadata": {}}
 writes.record_writer(d71, U["home-front"], None)
@@ -371,11 +359,17 @@ check("9 written_at: …a server write (no writer) leaves the stamp and written_
 item(71, writer="home-front", updated=STARTED - 75); d = rd(71); d["written_at"] = STARTED - 75; (T / "store/a/71.json").write_text(json.dumps(d))
 it71 = _service_store._load("a71"); it71["updated"] = time.time(); writes.save("a71", it71)      # a server save: `updated` moves, the writer stamp does not
 check("9 written_at: …so a server save after the pane started is no touch by the agent whose earlier write predates it", rd(71)["updated"] > STARTED and rd(71)["written_at"] == STARTED - 75 and telling.touched("a71", "home-front", STARTED) is False, rd(71))
-# (b) every sender of a close or a stuck notice gives the gate its kind
-src = lambda fn: inspect.getsource(fn)
-for name in ("tell_owner_close", "tell_owner_check_closed", "close_owner_notice", "_close_notices"):   # (the sending half tell_close_mentions and tell_close_names share)
-    check(f"9 wiring: {name} tells a close as kind close", 'tell_kind("close"' in src(getattr(telling, name)) or 'tell_kind("close" if' in src(getattr(telling, name)), name)
-check("9 wiring: tell_wait_failed tells a stuck item as kind stuck", 'tell_kind("stuck"' in src(telling.tell_wait_failed))
+# (b) a close the server makes on a done check, and the fallback for a close with his words, take a turn under presence plus touched (the other senders: "10 reply" and "8 board: a stuck notice")
+CLOSE_SENDERS = {"tell_owner_check_closed": lambda g, it: telling.tell_owner_check_closed(g, it, []),
+                 "close_owner_notice": lambda g, it: telling.close_owner_notice(g, it, "home-front", "projects/alpha", "home-send", "home-send", "approved")}
+for n_, (name, send) in enumerate(CLOSE_SENDERS.items()):
+    stamp("home-front", 60); item(120 + n_, mover="home-front", writer="home-front", status="completed", outcome="done")
+    p0 = len(pushes()); send(f"a{120 + n_}", _service_store._load(f"a{120 + n_}")); drain()
+    check(f"9 close: {name}, Oliver there and the item touched: the front mover is pushed the close", [x[0] for x in pushes()[p0:]] == [U["home-front"]], pushes()[p0:])
+    unstamp("home-front"); item(122 + n_, mover="home-front", writer="home-front", status="completed", outcome="done")
+    p0 = len(pushes()); send(f"a{122 + n_}", _service_store._load(f"a{122 + n_}")); drain()
+    check(f"9 close: {name}, Oliver away: nothing is pushed", pushes()[p0:] == [], pushes()[p0:])
+telling.OWNER_HEARD.clear()
 # (c) tag coverage: a tag passed to tell_woken / tell_kind is in the map (owner and observer are mapped to progress, no exemption by name), so a new tag is a decision
 sv = pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")
 tags = set(re.findall(r'tag="([a-z_]+)"', sv))
@@ -412,17 +406,20 @@ finally:
     telling._router_live.is_live = _il
 
 # ================================================================ 10. the review round
-import inspect as _insp
 from stackshot.core import config as _config
 # (1) the owner-change fallback: progress, so the gate applies
-check("10 fallback: tell_owner_change's last resort (the notice could not be recorded for the router) is a progress notice, not exempt", 'tell_kind("progress", gid, kept or stew' in _insp.getsource(telling.tell_owner_change) and 'tell_kind("exempt"' not in _insp.getsource(telling.tell_owner_change))
 _saved = (telling.stand_in_keeper, _anc.pilot_root, routing.record)
 try:
     telling.stand_in_keeper = lambda *a, **k: U["home-front"]; _anc.pilot_root = lambda p, *a, **k: "projects/alpha"; routing.record = lambda *a, **k: ""      # the page's stand-in is the front agent home-front; the routing record fails (no nid)
     unstamp("home-front"); item(75, mover="home-beta-front", writer="home-send", next="home-beta-front: do the thing"); it = _service_store._load("a75"); telling.OWNER_HEARD.clear()
     p0, h0 = len(pushes()), held.count(U["home-front"])
     reply = telling.tell_owner_change("a75", it, {**it["metadata"], "next": "home-beta-front: the old thing"}, "home-send", False, False); drain()
-    check("10 fallback: …with Oliver away from the keeper's pane it is held (no push), not sent as an exempt notice", pushes()[p0:] == [] and held.count(U["home-front"]) == h0 and telling.gate_result()[0] == "held", (reply, pushes()[p0:], telling.gate_result()))      # the routing log line is not asserted here: record is patched out
+    check("10 fallback: tell_owner_change's last resort (the notice could not be recorded for the router), with Oliver away from the keeper's pane, is held (no push), not sent as an exempt notice", pushes()[p0:] == [] and held.count(U["home-front"]) == h0 and telling.gate_result()[0] == "held", (reply, pushes()[p0:], telling.gate_result()))      # the routing log line is not asserted here: record is patched out
+    stamp("home-front", 60); item(78, mover="home-beta-front", writer="home-front", next="home-beta-front: do the thing"); it = _service_store._load("a78"); telling.OWNER_HEARD.clear(); held.take(U["home-front"])
+    p0, h0 = len(pushes()), held.count(U["home-front"])
+    reply = telling.tell_owner_change("a78", it, {**it["metadata"], "next": "home-beta-front: the old thing"}, "home-send", False, False); drain()
+    check("10 fallback: …with Oliver there and the item touched by the keeper, it is progress: no push, one held line for its next turn", pushes()[p0:] == [] and held.count(U["home-front"]) == h0 + 1 and telling.gate_result()[0] == "fyi", (reply, pushes()[p0:], telling.gate_result()))
+    held.take(U["home-front"])
 finally:
     (telling.stand_in_keeper, _anc.pilot_root, routing.record) = _saved
 
@@ -503,17 +500,24 @@ set_presence()
 # ================================================================ 11. a stall summary to -main asks nothing: news, never a turn of its own
 # The idle hand-over's and the balancer's summary to the project's -main agent say "Nothing is asked of you and no reply is owed" (tag stall_summary); the busy-stretch notice and the notice
 # to a quiet mover ask for action (tag stall). The first is progress for the gate, the others stay exempt.
-from stackshot.service import audit_ticks as _audit_ticks, ladder as _ladder
+from stackshot.service import ladder as _ladder
 SUMMARY = lambda g: f"{telling._FOR_OWNER}\n[stackshot] {g} \"[home] item\" (projects/alpha): no activity for an hour and nothing the audit could verify, and no builder was free to take it, so it stays with home-peer.\nNothing is asked of you and no reply is owed; nothing here is for Oliver. \u2192 https://x/items/{g}"
 check("11 summary: the tag is mapped to progress in FRONT_TAG_KIND", telling.FRONT_TAG_KIND.get("stall_summary") == "progress", telling.FRONT_TAG_KIND)
 check("11 summary: …and the two tags that ask for action stay exempt (the busy-stretch and quiet-mover notices send tag stall; the cold call and the balancer's disregard line keep theirs)", telling.FRONT_TAG_KIND.get("stall") == "exempt" and telling.FRONT_TAG_KIND.get("balance") == "exempt", telling.FRONT_TAG_KIND)
-# the senders: the two -main summaries use the progress tag, the busy-stretch and quiet-mover notices the exempt one
-src_ = lambda fn: inspect.getsource(fn)
-check("11 wiring: the idle hand-over's and the balancer's -main summaries are sent as stall_summary", 'tag="stall_summary"' in src_(_audit_ticks._hand_idle_tick) and 'tag="stall_summary"' in src_(_audit_ticks._balance_tick)
-      and 'tag="stall")' not in src_(_audit_ticks._balance_tick) and src_(_audit_ticks._hand_idle_tick).count('tag="stall")') == 1)
-check("11 wiring: the idle hand-over's one other notice, the hourly one to the mover of an item no builder was free to take, is tag stall (it asks the holder to act)", 'tag="stall")' in src_(_audit_ticks._hand_idle_tick) and "told_mover" in src_(_audit_ticks._hand_idle_tick))
-check("11 wiring: the busy-stretch notice stays tag stall (it asks the holder to look)", 'tag="stall")' in src_(_audit_ticks._busy_tell_tick) and "stall_summary" not in src_(_audit_ticks._busy_tell_tick))
-check("11 wiring: the notice to a quiet mover stays tag stall", 'tag="stall")' in src_(_ladder.ladder_main_tell) or 'tag="stall")' in src_(_ladder.ladder_enter_quiet) or 'tag="stall")' in src_(_ladder.ladder_quiet_look), None)
+# the senders: the two -main summaries (hand_idle "2 -main gets ONE message", balance "7 the message to -main"), the hourly notice to a mover (hand_idle) and the busy-stretch notice (audit_runs)
+# check their tag in their ticks' own suites; the ladder's two notices to and about a quiet mover are checked here
+ladder_sent: list = []
+_real_woken = telling.tell_woken
+telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: ladder_sent.append((gid, tag))
+try:
+    item(112, mover="team-back")
+    _ladder.ladder_quiet_look("a112", "team-back", time.time(), 10.0)
+    item(113, mover="team-back")
+    _ladder.ladder_main_tell("home-front", [("a113", "a113 line")], {"a113": {"subject": "item 113", "project": "projects/alpha", "mover": "team-back", "since": "today", "span": "an hour", "told": ""}})
+finally:
+    telling.tell_woken = _real_woken
+check("11 ladder: the notice sent again to a quiet mover is tag stall", ("a112", "stall") in ladder_sent, ladder_sent)
+check("11 ladder: …and so is the one to -main about a silent mover", ("a113", "stall") in ladder_sent, ladder_sent)
 # the gate: -main (a front agent) is the receiver, the owner is away: no push, no turn, a board line and a held-log line
 unstamp("home-front"); item(110, writer="home-front")
 p, h = tell("a110", "home-front", SUMMARY("a110"), tag="stall_summary")

@@ -17,24 +17,18 @@ create and update (against the canvas that shows the item). None when the letter
 for the item, or when the page cannot be read.
 
     tests/run-suite page_upkeep        -> exit 0 / 1"""
-    import inspect, json, os, pathlib, re, sys, time
+    import json, os, pathlib, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="canvasoptions-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True, rulebook=False)
     for d in ("store/g", "fleet/a", "state", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     now = time.time()
@@ -164,7 +158,13 @@ for the item, or when the page cannot be read.
     check("update with options: the reply carries the notice", "options are A, B but canvas" in r and "shows B, A" in r, r[-400:])
     r = _wt_update.stackshot_update("g23", sender="home-agent", description="- Goal: A thing\n- It lives here\n- Finished when it works")
     check("update without options: no notice", "options are" not in r, r)
-    check("create's reply is built with the notice", "_page_marks_note.for_item(gid, item)" in inspect.getsource(_create), "")
+    real_note = _create._page_marks_note.for_item
+    _create._page_marks_note.for_item = lambda gid, item: "\n(marks notice stand-in)"
+    try:
+        _gid, r = _create.create_item(subject="[home] add a thing", description="- Goal: A thing\n- It lives here\n- Finished when it works", project="projects/alpha", owner=OWNER, needs="decision", ask=ASK, options=opts(2))
+    finally:
+        _create._page_marks_note.for_item = real_note
+    check("create's reply carries the notice", bool(_gid) and "(marks notice stand-in)" in r, r[-500:])
 
     # trouble gives no line
     rec = _canvas.for_item("g20")[0]

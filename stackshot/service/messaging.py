@@ -1,6 +1,6 @@
 """messaging.py: the message tool's relay between sessions.
 
-`_message` is the one function the message tool, the `message` route of the client API and the passes that send from inside the server (filing, dates) call: it checks the target (a session by name or id, a cloud
+`_message` is the one function the message tool, the `message` route of the client API and the passes that send from inside the server (filing, dates, through `_filing_deliver`) call: it checks the target (a session by name or id, a cloud
 session, a project page), refuses a message nobody can take (a retired or paneless session, a front agent's pane without the owner's mark), handles a message a front agent's pane is not woken for in the way that fits it and tells the sender (a background agent's
 plain status report is written onto the item it names instead of delivered, `_builder_report`; a message marked for the owner that names an open item of his in the agent's project, when he is not talking with the agent, is written onto that item, `_written_unwoken`, and held for the agent's next turn when no item can take it; a message not for the owner goes to the project's background agent, `_Pass`; a done or no-action note is held for the agent's next turn, `_Hold`), reads a page key written another way (case, `-` for `/`, `projects/` for the directory) as the one page it matches, `_resolve_page_key`, pushes the envelope (or holds it for the router when it is addressed to a project), logs it to `MSG_LOG` and names the working
 agent on the items a handover names (agent_names.py). The helpers are its refusals' and labels' own: `_gate_front`, `_dead_recipient`, `_project_of_name`, `_project_takes`, `_pane_dead`, `_reachable`, `_msg_label`,
@@ -69,6 +69,7 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
 from stackshot.waits import quiet as _quiet
 from stackshot.waits import reports as _reports
+from stackshot.model.item import is_completed, is_open, meta_of
 
 _FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent names the member that agent acts as (`_front_member(name)`) and carries that member's mark (`_members.for_mark(...)`)
 def _marks_said() -> str:
@@ -233,9 +234,11 @@ _CSE_ID = re.compile(r"cse_[0-9A-Za-z]{20,}")
 
 
 def _reachable(who: str, idx: dict[str, Any]) -> bool:
-    """Could a message addressed to this sender be delivered: a real cse_ id, or a pane the fleet view holds by id or by
+    """Could a message addressed to this sender be delivered: a real cse_ id (not on a board the agents' box is withheld from, where no sign-in reaches it), or a pane the fleet view holds by id or by
     name and still expects (running, or gone for less than the grace; a retired session's identity record is not a pane)."""
-    return bool(_CSE_ID.fullmatch(who) or (who in idx and _lv.present(idx[who]))
+    if _CSE_ID.fullmatch(who):
+        return not _ab.withheld()
+    return bool((who in idx and _lv.present(idx[who]))
                 or any(r.get("name") == who and _lv.present(r) for r in idx.values()))
 
 
@@ -390,9 +393,9 @@ def _note_onto(target: str, gids: list[str], text: str, kind: str) -> list[str]:
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                if it.get("status") != "open" or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
+                if not is_open(it) or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
                     continue
-                meta = dict(it.get("metadata") or {})
+                meta = dict(meta_of(it))
                 if _quiet.note(meta, time.time(), text):
                     it["metadata"] = meta
                     _writes.save(gid, it, note=text[:120], activity=kind)
@@ -481,7 +484,7 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
             return ""
         tid = _session_id(target)
         for gid in gids:                                  # an item that waits on his decision, or names the front agent in its needs, is the front agent's business
-            m_ = _svcstore._load(gid).get("metadata") or {}
+            m_ = meta_of(_svcstore._load(gid))
             if "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):
                 return ""
         line, cut = _history(f"{sname} reported to {target}", body)
@@ -676,9 +679,9 @@ def handed_to(front: str, sender: str, idx: dict[str, dict[str, Any]], text: str
         for gid in _agent_names._item_refs(text)[:REPORT_ITEMS_MAX]:
             try:
                 it = _svcstore._load(gid)
-                m_ = it.get("metadata") or {}
+                m_ = meta_of(it)
                 rec = m_.get("handoff")
-                if it.get("status") != "open" or not isinstance(rec, dict):
+                if not is_open(it) or not isinstance(rec, dict):
                     continue
                 if not _anc.same_session(front, str(rec.get("from") or "").strip()):
                     continue
@@ -967,6 +970,65 @@ def _request_item(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]
         return "", ""
 
 
+# The request from another board that this call carries (`_cross_board`), filed by `_file_cross` once nothing can refuse the send, and the front agent with no back session whose turn it starts. A send inside the call reads the same.
+_CROSS: "contextvars.ContextVar[dict[str, Any] | None]" = contextvars.ContextVar("message_cross_request", default=None)
+_CROSS_TURN: "contextvars.ContextVar[str]" = contextvars.ContextVar("message_cross_turn", default="")
+
+
+def _file_cross(cross: dict[str, Any]) -> None:
+    """File the item of a request from another board, once per call: `cross` gets the envelope's `line` and the reply's `said`, both "" when none is filed. Called only where the send has passed every check that can refuse it."""
+    if "line" in cross:
+        return
+    cross["line"] = cross["said"] = ""
+    gid, repeat = _request_item_svc.for_handoff(cross["to"], cross["raw"], cross["by"], _MSG_ID.get(), cross["idx"], board=cross["board"])
+    if gid:
+        cross["line"] = _request_item_svc.envelope_line(gid, repeat)
+        cross["said"] = _request_item_svc.reply_line(gid, repeat, _anc.past_door(cross["to"]))
+
+
+def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bool, question: bool, reply_to: str) -> tuple["dict[str, Any] | None", str, str]:
+    """A hand-off (no fyi, question, reply, done or no-action note, report, and no open item of this board named) from another board's agent: to this board's front desk (or the front agent whose back session is that desk) it is to be filed as an item (`_file_cross`; nothing is filed here) ->
+    (what to file, "", the front agent whose turn it starts, "" when none, when its back session takes it or when the request is already recorded); to any other agent or page of this board it raises Refused, or before `request_item.REFUSED_FROM` returns only a reply line that warns of it. (None, "", "") for every
+    other message. A check that cannot be made lets the message through, with one log line."""
+    none = (None, "", "")
+    if origin or auth == "server" or fyi or question or reply_to.strip() or not raw or len(raw) > _hooks().msg_max():
+        return none
+    try:
+        board = _request_item_svc.asker_board(sender)
+        if not board or not _hands_off_unrecorded(raw, _anc.session_roles()) or _only_informs(raw):
+            return none
+        idx = _sr._sessions_index()
+        target = _sr.delivery(_prj.to_key(to))
+        page = bool(re.match(_cfg.page_dirs_re() + "/", target, re.IGNORECASE))
+        target = target.rstrip("/").removesuffix(".md") if page else str((idx.get(target) or {}).get("name") or target)
+        if page and target not in _anc.registry():
+            return none
+        desk = _request_item_svc.skipped_front(target, page)
+        refused = bool(desk) and _request_item_svc.refusing()
+        if desk:
+            _request_item_svc.note_skipped(sender, board, target, desk, refused)
+        else:
+            door = _request_item_svc.front_desk()
+            if page or not door or not _anc.same_session(_anc.past_door(target), _anc.past_door(door)):
+                return none
+            target = door      # a request to the front agent behind a back session is that session's: filed for it, and the door (_gate_front) moves the message there
+    except Exception as e:  # noqa: BLE001  — a check that cannot be made never costs a message
+        print(f"request item: another board's request not checked, sent as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return none
+    if desk:
+        here = _agent_keys.load_world().board
+        why = f"this hands work to {target} on the {here} board from the {board} board, and another board's request goes to one agent of this board, {desk}"
+        how = (f"Send it to {desk} (message(to={desk!r}, board={here!r}, …)), which files the item there. A note that asks nothing takes fyi=true, and an answer takes reply_to, "
+               "the id of the message it answers.")
+        if refused:
+            raise Refused("cross-board-skips-front", f"Refused: {why}. {how}")
+        return None, f"\nFrom {_request_item_svc.REFUSED_FROM_SAID} this is refused: {why}. {how}", ""
+    roles = _anc.session_roles()
+    turn = target if (_anc.past_door(target) == target and roles.get(_sr._role_name(roles, target), {}).get("role") == "front"
+                      and not _request_item_svc.recorded(target, raw, sender, board)) else ""      # a repeat starts no turn past the front gate
+    return {"to": target, "raw": raw, "by": sender, "board": board, "idx": idx}, "", turn
+
+
 def _no_item_line(text: str, sender: str, origin: str, fyi: bool) -> str:
     """The one line a listed sender's reply ends with (`[front] to_background_senders`) when its message hands work off (no fyi, no done, taken or no-action note) and names no open board item; "" otherwise. Never raises."""
     try:
@@ -1027,8 +1089,8 @@ def answer_route(front: str, project: str, sender: str, raw: str, idx: dict[str,
             ok = True
             for gid in gids:
                 it_ = _svcstore._load(gid)
-                m_ = it_.get("metadata") or {}
-                if it_.get("status") == "completed" or "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):      # a closed item is read by nobody: the answer is held for the agent instead
+                m_ = meta_of(it_)
+                if is_completed(it_) or "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):      # a closed item is read by nobody: the answer is held for the agent instead
                     ok = False
             if ok:
                 sname = _sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or "")) or _msg_label(sender, idx)
@@ -1541,7 +1603,12 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     notes: list[str] = []
     token = _NOTES.set(notes)
     id_tokens = (_MSG_ID.set("m-" + secrets.token_hex(4)), _REPLY_TO.set((reply_to or "").strip())) if outer else None      # one id for the call, whatever it is passed on through
+    cross_tokens = None
+    cross, warned = None, ""
     try:
+        if outer and not (no_self and sender == to.strip()):
+            cross, warned, turn = _cross_board(to.strip(), text.strip(), sender.strip(), auth, origin, fyi and not _members.is_member(sender), question, reply_to or "")
+            cross_tokens = (_CROSS.set(cross), _CROSS_TURN.set(turn))
         try:
             out = _message_body(to, text, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
         except _AsSwitchedOff:          # nothing was delivered or held: the same call once more, as with the reroute switch off
@@ -1552,7 +1619,13 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
             finally:
                 _SWITCHES_OFF.reset(off)
         mid = _MSG_ID.get()
+        if cross:
+            _file_cross(cross)      # a send that was held never reached the envelope: the call was not refused, so the request is recorded now
+            out += cross["said"]
+        out += warned
     finally:
+        if cross_tokens:
+            _CROSS_TURN.reset(cross_tokens[1]); _CROSS.reset(cross_tokens[0])
         _NOTES.reset(token)
         if id_tokens:
             _REPLY_TO.reset(id_tokens[1]); _MSG_ID.reset(id_tokens[0])
@@ -1580,6 +1653,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record), marked or not, whether or not the person is there, at most `[front] result_turn_cap_per_hour` times an hour per sender; `fyi` never is. The row of such a message carries `"result_turn": true`."""
     # g7 → for what is delivered and logged only: the gates, the length cap and the handover's naming
     # read the text as the sender wrote it (`raw`), so a message is refused, passed and names items exactly as it did before
+    pair = False
+    if _scope.held_member(auth) and not (pair := _scope.vm_pair(auth, sender.strip(), to.strip())):      # a member who is no admin of the instance, by any door (member_scope.py): no session takes their words, whatever `to`, `sender` or `reply_to` say
+        raise Refused("member-no-message", "Refused: a member's message reaches no session. Put it on a board item instead: the one it concerns, or a new one.")
     to, raw, sender = to.strip(), text.strip(), sender.strip()
     to = _prj.to_key(to)                            # phase A: a project's id addresses it as its key does (an unknown id stays as written and is refused below)
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
@@ -1597,7 +1673,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if len(raw) > _hooks().msg_max():
         raise Refused("message-too-long", f"Refused: message longer than {_hooks().msg_max()} characters — put the long form somewhere both sessions can read (a gbrain page, a file in the repo) and send the pointer")
     idx = _sr._sessions_index()
-    scoped = _scope.restricted(auth)      # a member who is no admin of the instance: only this board's own sessions are looked up, listed or written to (member_scope.py)
+    scoped = _scope.restricted(auth)      # here only an admin of the instance on a held connection: only this board's own sessions are looked up, listed or written to (member_scope.py)
     if scoped and not _scope.may_send_as(auth, sender):
         mine = _scope.own_name_of(auth)
         raise Refused("not-own-sender", "Refused: you send under your own name" + (f" (sender={mine!r})" if mine else "") + " or an agent listed as yours")
@@ -1609,7 +1685,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                           + _alone_or(f"{_members.first_name()}'s", "a member's") + " own messages carry no such mark")
         if fyi:
             raise Refused("question-with-fyi", "Refused: question=true and fyi=true together: a question asks something and an fyi asks nothing; send it with one of them")
-    fixed_to = _resolve_page_key(to)           # a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
+    fixed_to = to if pair else _resolve_page_key(to)      # a paired agent's name is never read as a page. Else a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
     if fixed_to != to:
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")
@@ -1618,7 +1694,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         if re.match(_cfg.page_dirs_re() + "/", to):
             return _to_page_as_member(to, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
         if not _scope.own(ref):      # one text whether or not such a session exists
-            raise Refused("not-own-session", f"Refused: {_clip_line(ref, 80)!r} is not a session of this board. A member's message goes only to one of this board's own sessions (the sessions tool lists them) "
+            raise Refused("not-own-session", f"Refused: {_clip_line(ref, 80)!r} is not a session of this board. A message on this connection goes only to one of this board's own sessions (the sessions tool lists them) "
                                              f"or to a page of this board (projects/<slug>).")
     if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
         raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")
@@ -1627,12 +1703,13 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     result_turn_ = False            # the front gate found the message the result of work the front agent handed over: pushed as a line of kind exempt, logged with the mark
     hold_say = False          # a message that could not be rerouted: the reply says why (_Hold.say_why)
     reported: "str | _Hold | _Pass | _Turn | None" = None
+    request_turn_ = bool(_CROSS_TURN.get()) and _CROSS_TURN.get() == to      # another board's request filed for a front agent with no back session: the message is the push for its item, past the front gate
     hold_why = hold_project = hold_tail = hold_kind = ""            # why a message to a front agent that is no fyi is held for its next turn all the same (_gate_front's _Hold), and the kind of refusal that hold replaces
     front_fyi = bool(fyi) and not re.match(_cfg.page_dirs_re() + "/", to) and bool(_front_fyi_name(to, raw, idx))      # an fyi for a front agent is not refused for its missing mark: the front gate below takes it
     if not re.match(_cfg.page_dirs_re() + "/", to):
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message
         skip_ = front_fyi and not (not origin and _to_background_sender(sender, idx)) and not _door_back(to, raw, "" if origin else sender)          # an fyi of a sender that sends nothing to front agents is rerouted by the gate like any other message
-        reported = None if skip_ else _gate_front(to, raw, idx, "" if origin else sender, f"{sender} (a script on {origin})" if origin else "", fyi)     # a front agent is given a turn only by what needs the person: the rest is passed to its builder, written onto an item, held, or refused (_gate_front)
+        reported = None if skip_ or request_turn_ else _gate_front(to, raw, idx, "" if origin else sender, f"{sender} (a script on {origin})" if origin else "", fyi)     # a front agent is given a turn only by what needs the person: the rest is passed to its builder, written onto an item, held, or refused (_gate_front)
         if isinstance(reported, _Turn):          # the result of work the front agent handed over, or a listed script's message: delivered below as a turn, past every hold
             result_turn_, script_turn_, reported = not reported.script, reported.script, None
     elif not origin:
@@ -1813,7 +1890,10 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     first_one = _members.first_name()      # an agent-to-agent text names no member of a board of several: it is read by a session that may belong to any of them
     runs_for, works_for = _alone_or(f"for {first_one}", "for this board"), _alone_or(f"working for {first_one}", "working on this board")
     his_word, surface_to = _alone_or(f"{first_one}'s", "a member's"), _alone_or(first_one, "the member the work is for")
-    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
+    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() or _CROSS.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
+    if (cross_ := _CROSS.get()) and not origin:      # another board's request: every refusal but a failed push is behind, so it is filed now and its line rides the message
+        _file_cross(cross_)
+        item_line = cross_["line"]
     if item_line:
         text = f"{text}\n{item_line}"
     envelope = (
@@ -1836,7 +1916,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             _router_live.stash(nid, envelope); outcome, err = "held for the router", ""
         else:
             r = subprocess.run([*_interp.resilient(_telling.PUSH), "--from", who, ref, envelope], capture_output=True, text=True, timeout=110,
-                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_DOOR": "open", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
+                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_DOOR": "open", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ or request_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
             outcome = (r.stdout.strip().splitlines() or [""])[-1]
             err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
     except subprocess.TimeoutExpired:
@@ -1883,3 +1963,12 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if outcome.startswith("queued"):
         return f"{outcome} — the session is not live right now; anchor-hub delivers the queue when it comes back{(' (' + err + ')') if err else ''}" + named
     raise Refused("delivery-failed", f"Delivery failed: {outcome or 'no result'}{(' — ' + err) if err else ''}")
+
+
+def _filing_deliver(to: str, text: str, fyi: bool = False) -> "tuple[bool, str]":
+    """The ten-minute passes' message (filing and dates), sent from inside the server as a script's message to a session (the same function the `message` route calls); a refusal is a failed delivery, as the route's 400 is."""
+    _ar = _hooks().audit_mod("audit_run")
+    try:
+        return True, _message(to, text, _ar.SENDER, "server", os.uname().nodename, fyi)
+    except ToolError as e:
+        return False, str(e)

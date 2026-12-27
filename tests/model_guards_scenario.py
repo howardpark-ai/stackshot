@@ -88,9 +88,9 @@ from stackshot.waits import waiting as _WT  # the wait is stored as one date, un
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda gid, owner, note, tag="wake": None
+_env.notices()
 telling.front_sender = lambda who: False      # kept stubbed: this suite sets a reminder wake on an alive item another session moves, as home-front, to touch a state field; the real front test would refuse it (suite watch covers the rule)
 ST = T / "state/waiting.json"
 ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -373,7 +373,7 @@ check("6d wake: a stored ask that does not parse still gets the generic question
 # a decision open on an item that is parked and wakes again comes back as that decision, never as an unrelated question
 SDRAFT = "Hi Sam,\n\nThursday works for me.\n\nOliver"
 SOPTS = [{"label": "Send", "line": "Send the reply as written", "recommended": True}, {"label": "Change it", "line": "Change the wording first", "recommended": False},
-         {"label": "Don't send", "line": "Drop the reply", "recommended": False}]
+         {"label": "Leave it unsent", "line": "Drop the reply", "recommended": False}]
 item(501, needs=[OWN], mover=OWN, next=f"{OWN}: send the reply to Sam (the text is in the draft)", draft=SDRAFT)
 upd(501, wake=day(3), **PARK, next=f"{BACK}: wait for Thursday")
 check("6g park: a send step with its draft and no ask parks (setup)", not mt(501).get("ask") and mt(501).get("draft") == SDRAFT, mt(501))
@@ -381,8 +381,8 @@ wake_all()
 w501 = rd(501)
 check("6g wake: a send step closed by the park comes back as a decision that names the reply draft, not as the generic question about the item",
       mt(501)["needs"] == ["decision"] and "what to do with" not in mt(501)["ask"] and "draft" in mt(501)["ask"].lower(), mt(501))
-check("6g wake: ...with Send, Change it and Don't send, and the draft shown again (not retired)",
-      [o["label"] for o in mt(501).get("options") or []] == ["Send", "Change it", "Don't send"] and bool(_draft.of(w501)), mt(501))
+check("6g wake: ...with Send, Change it and Leave it unsent, and the draft shown again (not retired)",
+      [o["label"] for o in mt(501).get("options") or []] == ["Send", "Change it", "Leave it unsent"] and bool(_draft.of(w501)), mt(501))
 item(504, needs=[OWN], mover=OWN, next=f"{OWN}: send the reply to Sam (the text is in the draft)", draft=SDRAFT)
 upd(504, wake=day(3), **PARK, next=f"{BACK}: wait for Thursday")
 r504 = rd(504); r504["metadata"]["draft_answered"] = True      # he picked Send and the session has not sent the text yet
@@ -613,9 +613,8 @@ check("6d owner mover: a create's refusal offers only what a create can pass (ne
       and not any(w in r_cre for w in ("state=", "step=", "clear_mover", "your-call", "your-step")), r_cre)
 check("6d owner mover: …an update's keeps the three fixes (step, needs=decision + ask, mover=<session> / clear_mover=true) and names no state to set",
       all(w in r_upd for w in ("step=<one line", "needs=[\"decision\"]", "ask=", "mover=<session>", "clear_mover=true")) and "state=" not in r_upd, r_upd)
-writes.TERMINAL_ROW.on = True
-try: out_t = _wt_create._create(subject="[home] terminal row, owner mover", description=DESC, project="projects/alpha", owner="home-front", next=f"{OWN}: answer in the pane", mover=OWN)
-finally: writes.TERMINAL_ROW.on = False
+with writes.row_write():
+    out_t = _wt_create._create(subject="[home] terminal row, owner mover", description=DESC, project="projects/alpha", owner="home-front", next=f"{OWN}: answer in the pane", mover=OWN)
 check("6d owner mover: the terminal-prompt route's own create (mover the owner, state your-step set in its second write) is not refused", "created" in out_t, out_t)
 for pth in (T / "store").glob("*/*.json"):
     if pth.name != "projects.json" and json.loads(pth.read_text()).get("subject") == "[home] terminal row, owner mover": pth.unlink()
@@ -1263,6 +1262,20 @@ check("14 paste_unboxed: a bare path after enter and a bare id after type are re
 check("14 paste_unboxed: another session's line is not judged", _pu(f"team-back: paste {_PU_URL}") == [], None)
 check("14 paste_unboxed: only the lines this write sets: windows_text '' (a write that leaves next alone) judges none, the lines it sets are judged",
       _pu(f"{_OWN}: paste {_PU_URL}", windows="") == [] and len(_pu("team-back: x", windows=f"{_OWN}: paste {_PU_URL}")) == 1, None)
+
+# ---- the order of the text rules: one write that breaks every one of them gets them in this order, ahead of the state rules, and a line next_defers refused is not the line next_wait names
+def _all(next_, **extra):
+    it_ = {"status": "open", "subject": "[home] the leak", "description": "word " * 70,
+           "metadata": {"project": "projects/alpha", "owner": U["home-front"], "goal": "TBD", "ask": "Decide: TBD · Recommend: stop the leak · Stakes: low · By: no date", "next": next_, **extra}}
+    return mg.check(it_, mg.Ctx(), gid="a1", named_open=lambda r: "a5" if r.endswith("#5") else "", work_text="waiting on Robin")
+_probs, _flags = _all(f"home-front: ship it once board#5 lands\nhome-front: waiting on Robin about the leak\nhome-front: TBD\n{_OWN}: ! gh pr merge 1\n{_OWN}: paste {_PU_URL}\ndo the thing", wait_event="?")
+_got = [(p.key, p.field) for p in _probs]
+_WANT = [("alarm", ""), ("alarm", ""), ("alarm", ""), ("description", ""), ("filler", "goal"), ("filler", "next"), ("filler", "ask"), ("filler", "wait_event"), ("next_windows", ""), ("paste_unboxed", ""),
+         ("next_unnamed", ""), ("next_defers", ""), ("next_wait", ""), ("work_wait", "")]
+check("15 text rules: every one of them, in this order, before any state rule", _got[:len(_WANT)] == _WANT, _got)
+check("15 text rules: alarm reads subject, then ask, then next", [p.text.split()[0] for p in _probs if p.key == "alarm"] == ["subject", "ask", "next"], [p.text[:40] for p in _probs if p.key == "alarm"])
+check("15 text rules: next_wait names the line next_defers did not take", any(p.key == "next_wait" and "waiting on Robin about" in p.text and "board#5" not in p.text for p in _probs), [p.text for p in _probs if p.key == "next_wait"])
+check("15 text rules: the broad words are flagged only where no line is refused as a wait", _flags == [] and _all("home-front: run it when ready")[1] == ["when"], (_flags, _all("home-front: run it when ready")[1]))
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

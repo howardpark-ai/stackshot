@@ -61,7 +61,7 @@ if __name__ == "__main__":      # a reload signal before the loop's handler is u
 
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg  # noqa: E402  — stackshot.toml: every path, identity, rule and label of this instance
-from stackshot.core import local_socket, readonly as _ro  # noqa: E402  — the read-only mode of a warm standby copy: STACKSHOT_READ_ONLY=1, read once at start (readonly.py)
+from stackshot.core import local_socket, readonly as _ro, readonly_backstop as _backstop  # noqa: E402  — the read-only mode of a warm standby copy: STACKSHOT_READ_ONLY=1, read once at start (readonly.py)
 
 # ----------------------------------------------------------------------------- the start takes its port before the store
 # A server started from a checkout with no STACKSHOT_CONFIG must not read the instance's config or run its start-time passes
@@ -146,7 +146,7 @@ from stackshot.projects import projects as _prj  # noqa: E402  — the project r
 from stackshot.projects.project_registry import _roles_sync_safe  # noqa: E402  — roles.json, with projects.json beside it, made at the start (projects/project_registry.py)
 if _ro.is_read_only():
     # a warm standby copy changes nothing: no directory is made, and any file write under the instance's own directories is refused
-    _ro.install_backstop([_store.STORE, _cfg.state(), *(_cfg.path("paths", k) for k in ("repo", "markdown", "brain", "project_touch") if _cfg.get("paths", k))])
+    _backstop.install_backstop([_store.STORE, _cfg.state(), *(_cfg.path("paths", k) for k in ("repo", "markdown", "brain", "project_touch") if _cfg.get("paths", k))])
 else:
     (_store.STORE / _store.LETTER).mkdir(parents=True, exist_ok=True)
     _create_svc.REQUESTS.parent.mkdir(parents=True, exist_ok=True)
@@ -277,7 +277,7 @@ def _start_background() -> list[str]:
         print("stackshot: read-only standby copy (STACKSHOT_READ_ONLY): no start-time passes, no background threads; writes go to the live board", file=sys.stderr, flush=True)
         return []
     try:
-        print(_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot.json"), file=sys.stderr, flush=True)     # a start is a release; a change in the tools' text since the last one becomes the brief's what-changed line
+        print(_wc.record(_paths.ROOT / "tests" / "tool_text.snapshot"), file=sys.stderr, flush=True)     # a start is a release; a change in the tools' text since the last one becomes the brief's what-changed line
     except Exception as e:
         print(f"what changed: not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     _lap("tools text record")

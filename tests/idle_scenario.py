@@ -74,8 +74,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import text as _wt_text
-from stackshot.service import telling
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _cfg.CFG.setdefault("fleet", {})["operator_session"] = "home-fleet"      # the fleet's builder, asked at the last rung
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
 told = []
@@ -83,7 +82,7 @@ HOLD = [False]                                           # True: the send is hel
 def _tw(gid, owner, note, tag="wake"):
     told.append((tag, gid, owner, note))
     return None if HOLD[0] else object()
-telling.tell_woken = _tw
+_env.notices(_tw)
 clock = [now0]
 # ---- 2b. a raise stored before the last rung existed: his button answers still apply (the item page's form posts them through answer_svc._answer)
 # The server raises no question any more, so the stored raises of items 3, 6 and 7 are set up by hand, in the shape the old pass wrote them.

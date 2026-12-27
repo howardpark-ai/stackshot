@@ -23,22 +23,17 @@ Covers:
 import json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="fmem-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA = "mina@example.org"
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml, _n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert _n == 1
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{MINA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 A, X = "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
 (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
@@ -70,7 +65,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.ui import render as r2
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 search.sync(__import__("stackshot.web.render", fromlist=["_"]).Board(str(T / "store")))
 
 PAGES = [("home", "/"), ("item", "/items/a1"), ("project", "/projects/alpha"), ("projects", "/projects"), ("closed", "/closed"), ("audits", "/audits"), ("search", "/search?q=item")]
@@ -207,7 +202,7 @@ const PANEL = new Set(data.panel);
     const st = makeStore(false); const r = await load(n, st); const drawn = {};
     parse(data.pages[n]).querySelectorAll('details.fold').forEach(d => drawn[d.attrs['data-fold']] = d.open);
     out.defaults[n] = JSON.stringify(r.folds()) === JSON.stringify(drawn);
-    out.untouched[n] = st.log.every(([k, v]) => v === (drawn[k.slice('stackshot.fold.'.length)] ? '1' : '0'));
+    out.untouched[n] = st.log.length === 0;
   }
   // a toggle writes the key and a reload applies it, on each page kind; a panel section and a main-column fold
   out.toggle = {}; out.reload = {}; out.headOnly = {}; out.bodyOnly = {}; out.rest = {}; out.panelShared = {};
@@ -351,7 +346,7 @@ else:
         o = json.loads(sp.stdout)
         pg = [n for n, _p in PAGES]
         check("untouched: an empty store draws every page as the page renders it", all(o["defaults"][n] for n in pg), o["defaults"])
-        check("untouched: a page nobody touched writes no choice that differs from the page's own defaults", all(o["untouched"][n] for n in pg), o["untouched"])
+        check("untouched: a page nobody touched stores nothing (the toggles the page's own load fires are not choices)", all(o["untouched"][n] for n in pg), o["untouched"])
         check("a toggle writes the key (1 open, 0 closed), for a main-column fold and a side-panel section, on every page",
               all(o["toggle"][n][0] and o["toggle"][n][1] for n in pg), o["toggle"])
         check("a reload applies what was left, on every page: the two folds as left, every other fold at its default", all(o["reload"][n] and o["rest"][n] for n in pg), (o["reload"], o["rest"]))

@@ -19,13 +19,11 @@ from typing import Any, Callable
 class Hooks:
     """What these service modules still reach outside service/, by the names they have there without the leading underscore. web/wiring.py builds one and gives it to `install`. A hook that reads a value is a function with no argument."""
     anchor_shapes: Callable[[], Any]  # web.tools.text._ANCHOR_SHAPES
-    answer_deliver: Callable[..., Any]  # service.answer._answer_deliver
     answer_note: Callable[..., Any]  # web.answers._answer_note
     answers_mod: Callable[[], Any]  # web.answers (the answer form's lock, limits, pending file and words; service/answer.py reads them on the module each time)
     answers_of: Callable[..., Any]  # web.render.answers_of
     ask_form: Callable[[], Any]  # web.render.ASK_FORM
     ask_max: Callable[[], Any]  # web.render.ASK_MAX
-    ask_none: Callable[[], Any]  # web.tools.text._ASK_NONE
     audit_mod: Callable[[str], Any]  # the audit module of that name (audit/ sits outside the layers: it is imported when the hook runs)
     gmail_terms: Callable[[], Any]  # web.tools.text._GMAIL_TERMS
     msg_max: Callable[[], Any]  # web.tools.text.MSG_MAX

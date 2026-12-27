@@ -19,6 +19,7 @@ from stackshot.model import step_commands as _sc, steps as _steps
 from stackshot.service import translate as _translate
 from stackshot.web import home as _home, i18n as _i18n
 from stackshot.web.ui.render_text import esc
+from stackshot.model.item import meta_of
 
 COOKIE = "ss_orig"          # the ids of the items this browser reads in the original, joined by "|"
 KEEP = 40                   # the newest ones kept, so the cookie stays small
@@ -51,14 +52,14 @@ def _cached(item: dict[str, Any]) -> dict[str, str]:
 
 def _index(item: dict[str, Any]) -> Mapping[str, str]:
     """{a source string of the item, or a piece of one as a page draws it: its Korean}."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     stepped = frozenset(str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s)
     return _forms(tuple(_cached(item).items()), stepped, _i18n.signature())
 
 
-def _drawn(line: str) -> str:
-    """`line` as a page draws it: its boxed spans out, the words left in their place in the line's own language."""
-    return _sc.split_spans(line, _home.box_words_for(line))[0]
+def _drawn(line: str, source: str = "") -> str:
+    """`line` as a page draws it: its boxed spans out, the words left in their place in the line's own language. `source`: the line that `line` translates, whose boxes it keeps."""
+    return _sc.split_spans(line, _home.box_words_for(line), source)[0]
 
 
 @functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
@@ -84,8 +85,8 @@ def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str], cat
             add(_steps.key(x), _steps.key(y))
             if source in stepped:
                 add(_steps.strip_owner(bx), _steps.strip_owner(by))
-                add(_drawn(_steps.strip_owner(bx)), _drawn(_steps.strip_owner(by)))
-            add(_drawn(bx), _drawn(by))
+                add(_drawn(_steps.strip_owner(bx)), _drawn(_steps.strip_owner(by), _steps.strip_owner(bx)))
+            add(_drawn(bx), _drawn(by, bx))
     return {**pieces, **whole}
 
 

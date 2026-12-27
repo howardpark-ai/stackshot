@@ -5,23 +5,25 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 from fastmcp import FastMCP
 from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 
 from stackshot import version as _version
-from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, store as _store
-from stackshot.core import timing as _timing
+from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, readonly_standby as _standby, store as _store
+from stackshot.core import behind_door as _door, frontdoor_identity as _ident, timing as _timing
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
-from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
+from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope
 from stackshot.web.compress import gzipped as _gzipped
-from stackshot.web.auth import oauth as _oauth, signin as _signin
+from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.ui import search as _ui_search
-from stackshot.web.board_home import _board_home_drop, use_viewer as _use_viewer
+from stackshot.web.board_home import _board_home_drop, use_links_open as _use_links_open, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import brief as _tool_brief
@@ -59,6 +61,7 @@ from stackshot.web.routes import app_links as _routes_app_links
 from stackshot.web.routes import app_signin_start as _routes_app_signin_start
 from stackshot.web.routes import app_root_calls as _routes_app_root_calls
 from stackshot.web import app_root_session as _app_root
+from stackshot.web import sala_owner as _sala
 from stackshot.web.routes import push_redirects as _routes_push_redirects
 from stackshot.web.routes import ui_api as _routes_ui_api
 from stackshot.web.routes import board_pages as _routes_board_pages
@@ -106,6 +109,16 @@ def _request_viewer(request) -> str:
     except Exception as e:  # noqa: BLE001  — a viewer that cannot be worked out reads the shared page, never a refused one
         print(f"home viewer not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
+
+
+def _links_for(request) -> bool:
+    """Whether this request is signed in as an admin of the instance whom its home viewer does not say so of (no viewer on a write, or an admin who is no member of this board): their session links stay."""
+    try:
+        email = _signin._ui_email(request)
+        return bool(email) and not _scope.restricted(email) and not _scope.opens_sessions(_request_viewer(request))
+    except Exception as e:  # noqa: BLE001  (an admin who cannot be told reads the names alone)
+        print(f"session links not opened: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
 
 
 def _refused_page(request, missing: bool = False):
@@ -247,7 +260,7 @@ def _ro_with_banner(resp):
         return resp
     try:
         raw = Path(resp.path).read_bytes() if isinstance(resp, FileResponse) else bytes(resp.body)
-        page = _ro.with_banner(raw.decode("utf-8", "replace"), _store.STORE, ZONE)
+        page = _standby.with_banner(raw.decode("utf-8", "replace"), _store.STORE, ZONE)
     except Exception:  # noqa: BLE001  — a page that cannot carry the banner is served without it, never refused for it
         return resp
     drop = {"content-length", "content-type", "etag", "last-modified", "content-encoding"}
@@ -257,7 +270,46 @@ def _ro_with_banner(resp):
 _custom_route_plain = None      # set by build: the route decorator FastMCP made, which the wrapper below calls
 
 
+async def _held_request(request) -> bool:
+    """Whether the request proves a caller who is held (service/member_scope.py `restricted`), by any of the ways a custom route takes one: the board's sign-in cookie, a machine token or a key pass
+    as the bearer, the front door's signed identity, or else the sala app's cookie as sala's verify answers it (web/sala_owner.py, kept a minute)."""
+    if (email := _signin._ui_email(request)) and _scope.restricted(email):
+        return True
+    auth = request.headers.get("authorization", "")
+    if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.restricted(_scope.MACHINE + machine):
+        return True
+    signed = request.headers.get(_ident.HEADER)
+    if signed and (who := _door.check(signed).who) and _scope.restricted(who):
+        return True
+    if email or not _sala.enabled() or not (cookie := _sala.cookie_of(request)):
+        return False
+    verdict = await _sala.verify(cookie)
+    return verdict.kind == "ok" and _scope.restricted(verdict.email)
+
+
+async def _member_refusal(request, route: str):
+    """The 403 for a member who is no admin of the instance on a route not opened to them (web/member_reach.py), else None. The log line names the route as declared, never
+    the address asked for."""
+    if route in _reach.ROUTES or not await _held_request(request):
+        return None
+    print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
+    words = _admin.REFUSED if route == "/audit/now" else "not open to members"      # an admin route keeps the admin guard's sentence
+    return PlainTextResponse(words, status_code=403, headers={"Cache-Control": "no-store"})
+
+
+async def _log_member_403(request, route: str, resp) -> None:
+    """The log line of a 403 a route's own guard gave a member who is no admin of the instance. The client API's one-segment route writes its own (web/routes/client_api.py).
+    A `GET /client/...` that takes a machine's token alone answers a member's key pass 401: that refusal leaves its line here."""
+    if resp.status_code == 401 and request.method == "GET" and route.startswith("/client/"):
+        if (pm := _caller_pass.pass_machine(request.headers.get("authorization", ""))) and _caller_pass.held(pm):
+            print(f"member refused: GET {route}", file=sys.stderr, flush=True)
+        return
+    if resp.status_code == 403 and route != "/client/{what}" and await _held_request(request):
+        print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
+
+
 def _custom_route_ro(path, methods, **kw):
+    route = path
     if _ro.is_read_only():       # on the standby every write method reaches the wrapper and is answered 503 with the sentence, not 405 (route table made once, at start)
         methods = list(dict.fromkeys([*methods, "POST", "PUT", "PATCH", "DELETE"]))
     deco = _custom_route_plain(path, methods=methods, **kw)
@@ -267,6 +319,8 @@ def _custom_route_ro(path, methods, **kw):
 
         @functools.wraps(fn)
         async def guarded(request):
+            if refused := await _member_refusal(request, route):
+                return refused
             path = request.url.path
             _timing.page(fn.__name__)
             if not _ro.is_read_only():
@@ -274,8 +328,9 @@ def _custom_route_ro(path, methods, **kw):
                 cookie = _app_root.begin(request, grant)
                 tok = _i18n.set_current(_request_lang(request))      # the page handler draws in the person's language (i18n.current)
                 try:
-                    with _use_viewer(_request_viewer(request)):      # …and the home as the signed-in member's (board_home.viewer)
+                    with _use_viewer(_request_viewer(request)), _use_links_open(_links_for(request)):      # …and the home as the signed-in member's (board_home.viewer)
                         resp = await fn(request)
+                        await _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
@@ -289,8 +344,9 @@ def _custom_route_ro(path, methods, **kw):
                 return PlainTextResponse("this page reads GitHub and the other machines; on a read-only standby copy (STACKSHOT_READ_ONLY) it is on the live board.", status_code=503, headers={"Cache-Control": "no-store"})
             tok = _i18n.set_current(_request_lang(request))
             try:
-                with _use_viewer(_request_viewer(request)):
+                with _use_viewer(_request_viewer(request)), _use_links_open(_links_for(request)):
                     resp = await fn(request)
+                    await _log_member_403(request, route, resp)
             finally:
                 _i18n.reset_current(tok)
             return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))
@@ -563,7 +619,7 @@ def build(
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
             f"{NAME} — {_BOARD_OF} task board (web UI: {_inst.BOARD_URL}). {_cfg.kind_line()} Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
-            f"input {_WHO} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
+            f"input {_WHO} must give, a blocker on someone outside, a handoff — never a working step. Subject = the work that closes the item, worded as a task and never as a finished state, with no tag (the group comes from the item's project); the finished outcome is the description's `Goal:` bullet. "
             f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
             f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {_WHO} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
             f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder or fallback agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {_WHO}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "

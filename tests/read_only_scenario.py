@@ -105,7 +105,7 @@ ROOTS = [T / d for d in ("inst", "state", "brain", "touch", "secrets")]
 before = tree(*ROOTS)
 threads_before = {t.name for t in threading.enumerate()}
 
-from stackshot.core import readonly
+from stackshot.core import readonly, readonly_standby
 from stackshot.core import store as _core_store
 from stackshot.web import server
 from stackshot.web import publish as _web_publish
@@ -123,6 +123,20 @@ for val, want in (("0", False), ("", False), ("true", False), ("yes", False), ("
 os.environ.pop("STACKSHOT_READ_ONLY", None)
 check("unset: normal", readonly._reload_for_test() is False)
 os.environ["STACKSHOT_READ_ONLY"] = "1"; readonly._reload_for_test()
+# each of the three modules works as the first one a process imports: the switch reaches /healthz's answer and the file-write backstop
+FIRST = """import importlib, pathlib, sys, tempfile
+importlib.import_module("stackshot.core." + sys.argv[1])
+from stackshot.core import readonly, readonly_backstop, readonly_standby
+with tempfile.TemporaryDirectory() as d:
+    readonly_backstop.install_backstop([d])
+    try: pathlib.Path(d, "x").write_text("x"); refused = False
+    except readonly.ReadOnlyError: refused = True
+    print(readonly_standby.healthz_json(d)["read_only"], refused)
+    readonly._reload_for_test(False)
+"""
+for first in ("readonly", "readonly_backstop", "readonly_standby"):
+    r = subprocess.run([sys.executable, "-c", FIRST, first], capture_output=True, text=True, timeout=60, env={**os.environ, "PYTHONPATH": STACK})
+    check(f"{first} imported first: the standby switch reaches healthz_json and the write backstop", r.stdout.split() == ["True", "True"], (r.returncode, r.stdout, r.stderr[-600:]))
 check("the server started with no state directory made and no thread of its own", not (T / "state").exists() and {t.name for t in threading.enumerate()} == threads_before,
       sorted({t.name for t in threading.enumerate()} - threads_before))
 
@@ -243,7 +257,7 @@ with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
     check("the health answers are public (no sign-in)", "healthz" in _signin._UI_PUBLIC and "healthz.json" in _signin._UI_PUBLIC)
 
     # the data age
-    check("data age is None for a store that cannot be read", readonly.data_age(T / "no-such-store") is None and "unknown" in readonly.healthz_line(T / "no-such-store"))
+    check("data age is None for a store that cannot be read", readonly_standby.data_age(T / "no-such-store") is None and "unknown" in readonly_standby.healthz_line(T / "no-such-store"))
 
     # the arrival record: the served app is not wrapped on the standby, and a wrapper built over it anyway still writes no arrival line (the switch is read at each write)
     from stackshot.web import requestlog as _wr
@@ -286,7 +300,7 @@ def ask(port, method="GET", path="/", body=None, tries=1):
     return (0, f"no answer: {last}", None)
 
 
-srv = readonly.standby_hook_server(0)
+srv = readonly_standby.standby_hook_server(0)
 try:
     port = srv.server_address[1]
     for m, path, body in (("GET", "/", None), ("GET", "/anything/at/all", None), ("POST", "/hook/slack", b'{"x": 1}'), ("PUT", "/", b"y"), ("DELETE", "/", None)):

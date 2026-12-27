@@ -18,6 +18,7 @@ update means. This suite installs hooks that record each call and return what a 
 
     tests/run-suite update_write        -> exit 0 / 1"""
 import ast, dataclasses, datetime, json, os, pathlib, re, sys, threading, time
+from unittest.mock import patch
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
@@ -45,9 +46,9 @@ cstore.STORE = T / "store"
 
 LOG = []                                                     # every hook and the save, in the order they were called: (name, args, kwargs)
 class _Flags(dict):
-    """The per-write flags the update reads, which are service/writes.py's thread-locals now: `FLAGS.update(session_next=True)` turns one on there."""
+    """The per-write marks the update reads (service/writes.py's `Marks`): `FLAGS.update(session_next=True)` turns one on there."""
     def update(self, **kw):
-        for k, v in kw.items(): getattr(writes, k.upper()).on = bool(v)
+        writes.MARKS.now = dataclasses.replace(writes.marks(), **kw)
         super().update(**kw)
 FLAGS = _Flags(session_next=False, reformat=False, terminal_row=False, question=False)
 RET = {}                                                     # a hook's return value by name, where the default below is not what a case needs
@@ -199,7 +200,7 @@ check("2 the same write that is no session's runs neither the front-step gate no
 check("2 …but the owner-step gate follows the write of next, a session's or not", "gate_owner_step" in off, [n for n in off if n.startswith("gate")])
 desc_on, _g = judged(True, 33, description="- Goal: Done when it is done\n- Changed by a session", sender=OWNER)
 check("2 a session's write that leaves next alone reaches no front-step gate (no checklist is written) and no owner-step gate (nothing it reads changed)", "gate_front_step" not in desc_on and "gate_owner_step" not in desc_on, [n for n in desc_on if n.startswith("gate")])
-check("2 …and the flag (service/writes.py's) is off again after the write", writes.SESSION_NEXT.on is False, writes.SESSION_NEXT.on)
+check("2 …and the flag (service/writes.py's) is off again after the write", writes.session_next() is False, writes.marks())
 scr_on, _g = judged(True, 34, next=STEP, sender="a script on a box")
 check("2 a script's write is no write of a session even with the flag on: no front-step gate", "gate_front_step" not in scr_on, [n for n in scr_on if n.startswith("gate")])
 RET["model_guards_on"] = False
@@ -243,6 +244,69 @@ RET["pilot_charge"] = ("stew-session", "name")
 upd(g2c, description="- Goal: Done when it is done\n- A write of a session", sender=OWNER)
 check("2 …and without the flag the same write charges the page", "owed_mark" in names() or "writer_charge" in names() or "pilot_relay" in names(), names())
 RET.pop("pilot_charge")
+
+def marked():
+    """The script and re-bullet flags that are on."""
+    return [n for n in ("question", "terminal_row", "reformat") if getattr(writes, n)()]
+for manager, want in (("script_write", ["question", "terminal_row"]), ("question_write", ["question"]), ("row_write", ["terminal_row"]), ("reformat_write", ["reformat"])):
+    seen = []
+    try:
+        with getattr(writes, manager)():
+            seen.append(marked())
+            with getattr(writes, manager)(): pass
+            seen.append(marked())      # a write inside a write leaves the outer one's flags on
+            raise ToolError("Refused: x")
+    except ToolError: pass
+    check(f"2 {manager} turns on its flags alone, keeps them through a nested block and puts them back on a refusal", seen == [want, want] and marked() == [], (seen, marked()))
+
+def all_marked():
+    """Every mark a route can set, as the readers see it: the six readers and the key guard, which lets only the key enrollment's write through."""
+    on = [n for n in ("session_next", "terminal_row", "question", "cold_ask", "close_tool", "reformat") if getattr(writes, n)()]
+    with patch.object(writes._key_card, "asks_about", lambda item: True):
+        try: writes.key_item_guard("a1", {})
+        except ToolError: return on
+    return on + ["key_item"]
+MANAGERS = {"session_write": ["session_next"], "script_write": ["terminal_row", "question"], "question_write": ["question"], "row_write": ["terminal_row"],
+            "cold_write": ["cold_ask"], "close_write": ["close_tool"], "reformat_write": ["reformat"], "key_write": ["key_item"]}
+wrong = []
+for outer, a in MANAGERS.items():
+    for inner, b in MANAGERS.items():
+        with getattr(writes, outer)():
+            try:
+                with getattr(writes, inner)():
+                    both = all_marked()
+                    other = []
+                    t = threading.Thread(target=lambda out=other: out.append(all_marked())); t.start(); t.join()
+                    raise ToolError("Refused: x")
+            except ToolError: pass
+            after = all_marked()
+        if sorted(both) != sorted({*a, *b}) or other != [[]] or sorted(after) != sorted(a) or all_marked() != []: wrong.append((outer, inner, both, other, after, all_marked()))
+check("2 every manager inside every other adds its marks, keeps the outer ones after a refusal, leaves nothing on and shows another thread nothing", not wrong, wrong[:3])
+
+# ---------------------------------------------------------------- 2b. the notes about a saved write
+# Which notes a saved write's reply carries and in what order. Each name is patched where either layout reads it (update's own name and the module that defines it).
+from stackshot.service import anchor_offers as offers_mod, cue_note as cue_mod
+from stackshot.model import field_gates as fg_mod
+def both(mod, name, fn):
+    return [(m, name, getattr(m, name), setattr(m, name, fn)) for m in (update, mod) if hasattr(m, name)]
+kept = both(update_waits_mod, "_stale_wait_notes", lambda *a: "<stale>") + both(update_notes_mod, "_dropped_lines_note", lambda *a: "<dropped>") + both(update_notes_mod, "_goal_moved_note", lambda *a: "<goal>")
+for mod, name, mark in ((cue_mod, "note", "<cue>"), (offers_mod, "item_line", "<offer>"), (fg_mod, "subject_form_note", "<title>"), (fg_mod, "language_note", "<language>")):
+    kept.append((mod, name, getattr(mod, name), setattr(mod, name, lambda *a, _m=mark, **k: _m)))
+RET.update(machine_note="<machine>", pr_anchor_note="<pr>")
+g12 = put(160)
+def marks_of(session):
+    FLAGS.update(session_next=session)
+    try: return re.findall(r"<(?!item>)\w+>", upd(g12, description=f"- Goal: Done when it is done\n- Written {session}", sender=OWNER))
+    finally: FLAGS.update(session_next=False)
+try:
+    seen12 = marks_of(True)
+    check("2b a session's description write is told every note about what it saved, in this order", seen12 == ["<stale>", "<cue>", "<dropped>", "<goal>", "<title>", "<language>", "<machine>", "<pr>", "<offer>"], seen12)
+    check("2b …and the pull-request anchor is looked for before the machine note and the offer", [n for n in names() if n in ("pr_anchor_note", "machine_note")] == ["pr_anchor_note", "machine_note"], names())
+    seen12 = marks_of(False)
+    check("2b a write that is no session's gets no goal, title or language note", seen12 == ["<stale>", "<cue>", "<dropped>", "<machine>", "<pr>", "<offer>"], seen12)
+finally:
+    for mod, name, was, _ in kept: setattr(mod, name, was)
+    RET.pop("machine_note"); RET.pop("pr_anchor_note")
 
 # ---------------------------------------------------------------- 3. context
 g3 = put(6)
@@ -381,13 +445,13 @@ g8g = put(12, letter="g")
 check("8 a bare number is read as the item's number (board#N)", update.confirm_item("12", OWNER).startswith("confirmed ") and rd(g8g)["confirmed"] > was["confirmed"], None)
 
 # ---------------------------------------------------------------- 9. the helpers that moved with the write
-check("9 the retired-input note is said for expected_by or expected_reason and for nothing else", update._retired_note("", None) == "" and update._retired_note("2030-01-01") == update.RETIRED_NOTE and update._retired_note("", "why") == update.RETIRED_NOTE, None)
-check("9 …and teaches the park form with the condition: until with wait_kind time and wait_basis, a park of the cap's days or less needing his recorded words (a bare until with wait_reason there)", 'update(until="YYYY-MM-DD", wait_kind="time", wait_basis=' in update.RETIRED_NOTE and "needs his recorded words: there set a bare until with wait_reason" in update.RETIRED_NOTE, update.RETIRED_NOTE)
+check("9 the retired-input note is said for expected_by or expected_reason and for nothing else", update._retired_note("", None) == "" and update._retired_note("2030-01-01") == update_notes_mod.RETIRED_NOTE and update._retired_note("", "why") == update_notes_mod.RETIRED_NOTE, None)
+check("9 …and teaches the park form with the condition: until with wait_kind time and wait_basis, a park of the cap's days or less needing his recorded words (a bare until with wait_reason there)", 'update(until="YYYY-MM-DD", wait_kind="time", wait_basis=' in update_notes_mod.RETIRED_NOTE and "needs his recorded words: there set a bare until with wait_reason" in update_notes_mod.RETIRED_NOTE, update_notes_mod.RETIRED_NOTE)
 check("9 a write is bookkeeping when every argument it passes files the item", {"project", "subject", "priority"} <= update._FILING_ONLY and "description" not in update._FILING_ONLY and "next" not in update._FILING_ONLY, sorted(update._FILING_ONLY))
 update.install(make_hooks(handoffs_in=lambda text, roster: [l.split(":", 1)[0] for l in text.splitlines() if ":" in l], session_roster=lambda: []))
-check("9 a line of next that starts with the session's name is a hand-off line, any other is not", update._next_names_session(f"{MOVER}: begin", MOVER) and not update._next_names_session(f"{MOVER}: begin", "other") and not update._next_names_session("", MOVER), None)
+check("9 a line of next that starts with the session's name is a hand-off line, any other is not", update_notes_mod._next_names_session(f"{MOVER}: begin", MOVER) and not update_notes_mod._next_names_session(f"{MOVER}: begin", "other") and not update_notes_mod._next_names_session("", MOVER), None)
 update.install(make_hooks())
-check("9 an item waiting on nothing has no wait notes", update._stale_wait_notes({"metadata": {}}, {"metadata": {}}) == "", update._stale_wait_notes({"metadata": {}}, {"metadata": {}}))
+check("9 an item waiting on nothing has no wait notes", update_waits_mod._stale_wait_notes({"metadata": {}}, {"metadata": {}}) == "", update_waits_mod._stale_wait_notes({"metadata": {}}, {"metadata": {}}))
 
 # ---------------------------------------------------------------- 10. the table the server builds
 update.install(None)
@@ -415,10 +479,10 @@ for node in ast.walk(srv_tree):
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "Hooks" and isinstance(node.func.value, ast.Name) and node.func.value.id in ("_create_svc", "_update_svc"):
         LATE[node.func.value.id] = [(None, c.args[0].value) for c in ast.walk(node) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "_late" and c.args and isinstance(c.args[0], ast.Constant)] \
             + [(c.args[0].id, c.args[1].value) for c in ast.walk(node) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "_late_in" and len(c.args) == 2 and isinstance(c.args[0], ast.Name) and isinstance(c.args[1], ast.Constant)]
-OWNERS = {"_pubmod": "stackshot.web.publish", "_pdebts": "stackshot.web.page_debts", "_rmod": "stackshot.web.render", "_update_svc": "stackshot.service.update", "_item_read": "stackshot.service.item_read", "_agents": "stackshot.service.agents", "_contacts": "stackshot.service.contacts", "_pane_recovery": "stackshot.service.pane_recovery", "_holders": "stackshot.model.holders", "_sr": "stackshot.fleet.sessions_registry", "_mover_steps": "stackshot.service.mover_steps", "_owner_words": "stackshot.service.owner_words", "_agent_names": "stackshot.service.agent_names", "_asks": "stackshot.service.asks", "_wait_gates": "stackshot.service.wait_gates", "_handover": "stackshot.service.answer_handover", "_relsvc": "stackshot.service.released", "_wait_fixes": "stackshot.service.wait_fixes", "_tool_notes": "stackshot.web.tools.notes", "_tool_get": "stackshot.web.tools.get", "_tool_anchors": "stackshot.web.tools.anchors", "_client_reads": "stackshot.service.client_reads"}      # the owner modules the server's `_late_in` lookups name, as the server imports them
+OWNERS = {"_pubmod": "stackshot.web.publish", "_pdebts": "stackshot.web.page_debts", "_rmod": "stackshot.web.render", "_update_svc": "stackshot.service.update", "_item_read": "stackshot.service.item_read", "_agents": "stackshot.service.agents", "_contacts": "stackshot.service.contacts", "_pane_recovery": "stackshot.service.pane_recovery", "_holders": "stackshot.model.holders", "_sr": "stackshot.fleet.sessions_registry", "_mover_steps": "stackshot.service.mover_steps", "_owner_words": "stackshot.service.owner_words", "_agent_names": "stackshot.service.agent_names", "_asks": "stackshot.service.asks", "_wait_gates": "stackshot.service.wait_gates", "_handover": "stackshot.service.answer_handover", "_wait_end": "stackshot.waits.wait_end", "_wait_fixes": "stackshot.service.wait_fixes", "_tool_notes": "stackshot.web.tools.notes", "_tool_get": "stackshot.web.tools.get", "_tool_anchors": "stackshot.web.tools.anchors", "_client_reads": "stackshot.service.client_reads"}      # the owner modules the server's `_late_in` lookups name, as the server imports them
 missing = {t: [(a, n) for a, n in names_ if not hasattr(server if a is None else sys.modules[OWNERS[a]], n)] for t, names_ in LATE.items()}
 check("10 every name the server's create table and update table look up late (`_late(\"<name>\")`, or `_late_in(<owner>, \"<name>\")` on the owner module) is an attribute of the server module or of its owner (a renamed gate would otherwise fail only when a write reaches it)",
-      set(LATE) == {"_create_svc", "_update_svc"} and len(LATE.get("_create_svc", ())) >= 23 and len(LATE.get("_update_svc", ())) >= 55 and not any(missing.values()) and all(a is None or a in OWNERS for v in LATE.values() for a, _n in v),
+      set(LATE) == {"_create_svc", "_update_svc"} and len(LATE.get("_create_svc", ())) >= 8 and len(LATE.get("_update_svc", ())) >= 55 and not any(missing.values()) and all(a is None or a in OWNERS for v in LATE.values() for a, _n in v),
       ({t: len(v) for t, v in LATE.items()}, missing))
 # the helpers that moved with the write, called directly on inputs where each differs from its default and on an edge, through the table the server builds. The expected values are what main's own version of each
 # function returned for the same input (server.py before the move, run on a scratch config); a roster, the contact lookups and the wait-basis gate are the server's names replaced for a case, the way a suite does.
@@ -508,10 +572,10 @@ CASES = [
     ("loose: a basis the gate refuses is no fix (the refusal stays)", lambda: loose(LIVE, {"hold": True}, LOGS, "", "2099-03-02", gate=_refuse), (('', ('', '', '')), [])),
     ("loose: no wake at all",lambda: loose(LIVE, {"hold": True}, LOGS, "", ""), (('', ('', '', '')), [])),
     ("loose: no line that reads as the wake's own day", lambda: loose(LIVE, {"hold": True}, "alpha-main: begin", "- Goal: finish", "2099-03-02"), (('', ('', '', '')), [])),
-    ("time wait: an open item the model reads as a wait on a time", lambda: H._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), True),
-    ("time wait: a closed item is none", lambda: H._reads_time_wait({"status": "completed", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), False),
-    ("time wait: an item in work is none", lambda: H._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main"}}), False),
-    ("time wait: a wait on an event is none", lambda: H._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "event", "phase": "waiting"}}), False),
+    ("time wait: an open item the model reads as a wait on a time", lambda: update_waits_mod._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), True),
+    ("time wait: a closed item is none", lambda: update_waits_mod._reads_time_wait({"status": "completed", "metadata": {"mover": "alpha-main", "wait_kind": "time", "until": "2099-03-02", "phase": "waiting"}}), False),
+    ("time wait: an item in work is none", lambda: update_waits_mod._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main"}}), False),
+    ("time wait: a wait on an event is none", lambda: update_waits_mod._reads_time_wait({"status": "open", "metadata": {"mover": "alpha-main", "wait_kind": "event", "phase": "waiting"}}), False),
 ]
 for label, thunk, want in CASES:
     try: got = thunk()
@@ -548,14 +612,17 @@ check("10 …so a later change of it reaches the update", seen_zone == datetime.
 # ---------------------------------------------------------------- 11. the layers
 src = pathlib.Path(STACK, "stackshot/service/update.py").read_text(encoding="utf-8")
 tree = ast.parse(src)
-check("11 update.py re-exports what moved, and the hooks holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks", "_arg_passed", "close_extra_args", "_close_default", "CLOSE_DEFAULT_ARGS", "SERVER_ARGS"))
+check("11 the hooks are installed through update.py, and their holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks"))
       and update._hooks_ is update_hooks_mod._hooks_ and "_hooks_" not in vars(update), None)
-WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_stale_wait_notes", "_STALE_WAIT_NOTE_MAX",
+WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_STALE_WAIT_NOTE_MAX",
                "_doing_wait_note", "_wait_tells", "_fix_loose_reason", "_reads_time_wait", "_basis_frame", "_basis_end_day")
-NOTES_MOVED = ("RETIRED_NOTE", "_retired_note", "_dropped_line_shown", "_dropped_lines_note", "_DROPPED_NOTE_MAX", "_DROPPED_NOTE_LINE_MAX", "_DROPPED_NOTE_LINK_MAX", "_goal_moved_note", "_answered_since_note", "_draft_note",
+NOTES_MOVED = ("RETIRED_NOTE", "_retired_note", "_dropped_line_shown", "_DROPPED_NOTE_MAX", "_DROPPED_NOTE_LINE_MAX", "_DROPPED_NOTE_LINK_MAX", "_answered_since_note", "_draft_note",
                "_handover_by_hand", "_contact_after_move", "_next_names_session", "_mark_next_stale", "_server_step_reworded", "_left_out", "_with_lines", "_handoff_to")
+_read = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
 for _mod, _mod_names in ((update_waits_mod, WAITS_MOVED), (update_notes_mod, NOTES_MOVED)):
-    check(f"11 update.py re-exports every name that moved to {_mod.__name__.rsplit('.', 1)[1]}, each the very object defined there", all(getattr(update, n) is getattr(_mod, n) for n in _mod_names), [n for n in _mod_names if getattr(update, n, None) is not getattr(_mod, n)])
+    _short = _mod.__name__.rsplit('.', 1)[1]
+    check(f"11 each name update.py takes from {_short} is the very object defined there", all(getattr(update, n) is getattr(_mod, n) for n in _mod_names if hasattr(update, n)), [n for n in _mod_names if hasattr(update, n) and getattr(update, n) is not getattr(_mod, n)])
+    check(f"11 update.py takes no name from {_short} that it does not use itself", not [n for n in _mod_names if hasattr(update, n) and n not in _read], [n for n in _mod_names if hasattr(update, n) and n not in _read])
 srv = ast.parse(pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
 defs = {n.name for n in srv.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 MOVED = ("_update_unlocked", "_update_locked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs",

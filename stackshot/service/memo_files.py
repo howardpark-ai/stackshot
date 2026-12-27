@@ -29,6 +29,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.core import imagetiles as _imagetiles
 from stackshot.github import ghsync as _gh
+from stackshot.model.item import meta_of
 
 MAX_FILE = 10 * 1024 * 1024          # bytes of one file
 MAX_IMAGE = 5 * 1024 * 1024          # bytes of an image (png, jpeg, gif, webp by its first bytes): kept as uploaded, photo location data included, so a bigger one is refused, not shrunk
@@ -39,7 +40,6 @@ NAME_CHARS = 120
 NAME_BYTES = 240                     # a file name is at most 255 bytes on disk
 PENDING_HOURS = 24
 KEEP_DAYS = 30
-PIECE = 1 << 20                      # bytes written at a time
 PARTIAL = "upload.tmp"
 ROOT_NAME = "memo-files"
 PENDING = "pending"
@@ -314,7 +314,7 @@ def words(files: Any) -> str:
 def listing(item: dict[str, Any]) -> list[dict[str, Any]]:
     """Every file recorded on an item's answers, oldest first."""
     out = []
-    for a in (item.get("metadata") or {}).get("answers") or []:
+    for a in (meta_of(item)).get("answers") or []:
         if isinstance(a, dict) and isinstance(a.get("files"), list):
             out += [f for f in a["files"] if isinstance(f, dict) and valid_id(f.get("id"))]
     return out
@@ -341,17 +341,6 @@ def path_of(gid: str, item: dict[str, Any], fid: str) -> tuple[Path, dict[str, A
         if p is not None and _inside(p):
             return p, rec
     return None
-
-
-def delete_for(gid: str) -> bool:
-    """Remove every file of item `gid` (its whole folder). → whether there was one."""
-    if not valid_gid(gid):
-        return False
-    d = root() / gid
-    if not d.is_dir() or not _inside(d):
-        return False
-    shutil.rmtree(d, ignore_errors=True)
-    return True
 
 
 def newest(path: Path) -> float:

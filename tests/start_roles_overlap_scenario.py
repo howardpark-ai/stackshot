@@ -12,18 +12,12 @@ Fixture data, no network, no real sala, no server socket. `_roles_sync_safe` is 
                  (and the hand-off repair still runs in the start, before the wake pass), and a pass that raises does not stop the other; the first draw is called there too
 
     tests/run-suite start_roles_overlap        → exit 0 / 1"""
-import json, os, pathlib, re, sys, threading, time
+import json, os, pathlib, re, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="startroles-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml)
 for k in ("STACKSHOT_URL", "STACKSHOT_READ_ONLY"): os.environ.pop(k, None)
 for d in ("store/a", "fleet/a", "state", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
@@ -159,13 +153,51 @@ finally:
 stopped, took = run_start(raises=True)
 check("4: a roles step that raised does not end the start: the runner is still reached", stopped and at("runner start") is not None and at("roles failed") is not None, events)
 
-# ---- 5. the order in the source
-src = open(f"{STACK}/stackshot/web/server.py").read().split("def _start_background")[-1]
-check("5: the project-id stamp, then the roles step's start, then the migrations, then the wait for the step, then the runner",
-      src.index("_prj.stamp_registry()") < src.index("_roles_sync_safe(rows_of=_SALA_ROWS)") < src.index("_migrations.migrate_holds()") < src.index("_roles_start.join()") < src.index("_runner.record_server_start()"))
-full = open(f"{STACK}/stackshot/web/server.py").read()
-check("6: the sala read begins in the run of the file itself, after the port is taken and before the app build, and not on a standby copy",
-      full.index("_LISTEN = _take_port()") < full.index("_anchors.sala_rows_later()") < full.index("mcp = _wiring.build()") and "if not _ro.is_read_only():\n        # The one slow read" in full)
+# ---- 5. the order of the start: here the roles step outlasts the passes, so the runner can only find it ended if the start waited for it
+kept = SLOW, PASS
+SLOW, PASS = 3.0, 0.0
+try: stopped, took = run_start()
+finally: SLOW, PASS = kept
+names = [e[0] for e in events]
+check("5: the project-id stamp has run before the roles step begins (check 1 holds the step to run beside the migrations)",
+      "stamp" in names and "roles begin" in names and names.index("stamp") < names.index("roles begin"), events)
+r = at("runner start")
+check("5: a roles step that outlasts the passes has ended when the runner starts", stopped and r is not None and r[2] == "done", events)
+# the sala read's place in a run of the file itself: the file runs as the program in a child, with the read and the app build swapped for notes of what had happened by then; the build ends the child
+PROGRAM = """
+import faulthandler, json, runpy, socket, sys
+faulthandler.dump_traceback_later(60, exit=True)
+stack = sys.argv[1]; sys.path.insert(0, stack)
+from stackshot.anchors import anchors
+from stackshot.core import config
+from stackshot.web import wiring
+seen = []
+def port_held():
+    s = config.CFG["server"]
+    with socket.socket() as probe:
+        try: probe.bind((s["host"], int(s["port"])))
+        except OSError: return True
+        return False
+def sala_read(*a, **k):
+    seen.append(["sala read", port_held()])
+    return lambda: None
+def app_build():
+    seen.append(["app build", port_held()]); print("SEEN " + json.dumps(seen)); sys.exit(0)
+anchors.sala_rows_later, wiring.build = sala_read, app_build
+runpy.run_path(stack + "/stackshot/web/server.py", run_name="__main__")
+"""
+def run_program(**env):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    text, n = re.subn(r'(?m)^(\[server\]\n(?:(?!\[).*\n)*?port = )\d+', rf'\g<1>{port}', (T / "stackshot.toml").read_text(encoding="utf-8")); assert n == 1, "port"
+    (T / "program.toml").write_text(text, encoding="utf-8")
+    done = subprocess.run([sys.executable, "-c", PROGRAM, STACK], env={**os.environ, "STACKSHOT_CONFIG": f"{tmp}/program.toml", **env}, capture_output=True, text=True, timeout=300)
+    line = next((l for l in done.stdout.splitlines() if l.startswith("SEEN ")), None)
+    return json.loads(line[5:]) if line else (done.returncode, done.stderr[-600:])
+got = run_program()
+check("6: the sala read begins in the run of the file itself, after the port is taken and before the app build", got == [["sala read", True], ["app build", True]], got)
+got = run_program(STACKSHOT_READ_ONLY="1")
+check("6: …and not on a standby copy", got == [["app build", True]], got)
 
 print(f"start_roles_overlap: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

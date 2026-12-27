@@ -11,6 +11,8 @@ Covers:
     the board lacks is a 404 with nothing set;
   * the app's cold start (app token, no Referer, GET of exactly `/`, no query, a session or the grant): a 302 to /chat with no-store, the grant's stackshot_ui on that same answer; with a Referer, a browser,
     a query, HEAD, another path, no session, the edge's sign-in or no [sala_app] it is the page or the sign-in as ever (web/app_root_session.py chat_start);
+  * the answer frame, asked as the app's iframe asks it: the same session for the owner and a line for granted or refused, none for a member who is no owner, a look-alike path, a script's fetch or a POST
+    with the app cookie alone; a pick sent from the frame is recorded under the owner;
   * the sidebar's other pages (/closed, /projects, a project's page, /search, /runners, /audits, /canvas/<n> and its versions), at the root address and, in the child run of this file, under the board's name
     (`/bd/...`, which asks for the grant before its own sign-in check): the same session; with no cookie, a non-admin's, a refused one, a script's fetch, a POST/PUT/DELETE, HEAD aside, or any API, data or
     machine path, none;
@@ -20,11 +22,11 @@ Covers:
 
     tests/run-suite app_root_session       -> exit 0 / 1"""
 import asyncio, datetime, http.server, io, json, logging, os, pathlib, re, secrets, ssl, subprocess, sys, threading, time
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlencode
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="app-root-session-"); T = pathlib.Path(tmp)
 NAME = "sala.example.test"
@@ -126,10 +128,6 @@ KEYF.write_text(secrets.token_hex(24) + "\n", encoding="utf-8"); os.chmod(KEYF, 
 
 # ---------------------------------------------------------------- the board's config: two members (ada runs the board), the sign-in on (ui_open false), one item
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
@@ -137,9 +135,7 @@ toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
 PREFIX = "/bd" if os.environ.get("APP_ROOT_PREFIX") else ""      # the child run of this file serves the board under its name too: an import-time setting needs a process of its own
 if PREFIX:
     toml += '\n[web]\npath_prefix = "bd"\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
@@ -174,7 +170,7 @@ from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{PORT}", "host": NAME, "key_file": str(KEYF)}
 _cfg.CFG["sala_app"] = {}
 app = server.mcp.http_app()
@@ -184,7 +180,7 @@ _signin._ui_now = lambda: _real_now() + CLOCK[0]
 PAGE = (("accept", "text/html"), ("sec-fetch-mode", "navigate"))
 
 
-def asgi(method, raw_path, headers=()):
+def asgi(method, raw_path, headers=(), body=b""):
     """One request as a server hands it to the app. -> (status, [(name, value)], body)"""
     target, _, query = raw_path.partition("?")
     hdrs = [(b"host", BOARD_HOST.encode())] + [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers]
@@ -199,7 +195,7 @@ def asgi(method, raw_path, headers=()):
                 await asyncio.sleep(0.05)
                 return {"type": "http.disconnect"}
             sent = True
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.request", "body": body, "more_body": False}
 
         async def send(m):
             if m["type"] == "http.response.start":
@@ -345,7 +341,7 @@ check("an item the board lacks: 404 and nothing set", st == 404 and not ui_cooki
 # ---------------------------------------------------------------- only these two paths and methods
 CK_ELSE = sala("else", expires=int(NOW + HOUR))
 for method, path in (("POST", "/"), ("POST", "/items/a1"), ("POST", "/api/call-record"), ("POST", "/api/push/unsubscribe"), ("GET", "/api/call-record"), ("GET", "/api/anything"), ("POST", "/api/x"),
-                     ("GET", "/client/items/a1"), ("GET", "/ui/login"), ("GET", "/ui/logout"), ("GET", "/ui/callback"), ("GET", "/items/a1/brief"), ("GET", "/items/a1/answer-frame"),
+                     ("GET", "/client/items/a1"), ("GET", "/ui/login"), ("GET", "/ui/logout"), ("GET", "/ui/callback"), ("GET", "/items/a1/brief"), ("POST", "/items/a1/answer-frame"),
                      ("POST", "/items/a1/answer"), ("POST", "/items/a1/files"), ("GET", "/items/a1/"), ("GET", "/items/a1/x/y"), ("GET", "/index.html"), ("GET", "/render-stamp"),
                      ("GET", "/boards"), ("GET", "/healthz"), ("GET", "/app-signin/verify"), ("GET", "/some/page"), ("DELETE", "/"), ("PUT", "/items/a1")):
     st, rh, bd, ver = call(method, path, CK_ELSE)
@@ -499,7 +495,7 @@ for form in FORMS:
         st, rh, bd, ver = nav_call("HEAD", path, fresh())
         check(f"HEAD {path} ({where}) with the sala cookie: sala asked once, not the sign-in", not is_login(st, rh) and len(ver) == 1, (st, location(rh), ver))
     for other in ("/runners.json", "/landed", "/routing/a1", "/audit/status", "/client/items/a1", "/client/canvases/7", "/api/x", "/keys/x", "/app-signin/start", "/canvas/7/raw", "/canvas/7/revision",
-                  "/projects/some-page.html", "/projects/", "/projects/x.json", "/projects/x.md", "/projects//x", "/items/a1/brief", "/items/a1/answer-frame", "/closed/x", "/ui/logout", "/prefs/lang"):
+                  "/projects/some-page.html", "/projects/", "/projects/x.json", "/projects/x.md", "/projects//x", "/items/a1/brief", "/closed/x", "/ui/logout", "/prefs/lang"):
         st, rh, bd, ver = nav_call("GET", form + other, fresh())
         check(f"GET {form + other} ({where}) with the sala cookie: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver, all_cookies(rh)))
     if form:      # the board's home under its name and an item, through the same check
@@ -520,6 +516,75 @@ else:
     child = subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, "APP_ROOT_PREFIX": "1"}, capture_output=True, text=True, timeout=900)
     out = (child.stdout + child.stderr).strip().splitlines()
     check("the same file run again with the board served under its name passes", child.returncode == 0, "\n".join([l for l in out if l.startswith("FAIL") or "Error" in l][:12] + out[-2:]))
+
+# ---------------------------------------------------------------- the answer frame: the iframe a page of the app holds (web/routes/answer_frame.py)
+from stackshot.core import members as _members
+from stackshot.web import uiprefs as _uiprefs
+from stackshot.web.answers import _answer_token
+
+_uiprefs.set_frame_origins(ADA, [BOARD]); _uiprefs.set_frame_origins(BEA, [BOARD])      # the frame exists only for a person with origins of their own
+for i, who, word in ((2, "bea", "BEAWORD"), (3, "ada", "ADAWORD")):
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"item a{i}", "description": "- A fixture item.", "status": "open", "updated": NOW - HOUR, "state_updated": NOW - HOUR,
+        "confirmed": NOW - HOUR, "metadata": {"mover": who, "needs": ["decision"], "ask": f"Decide: ship {word} · Recommend: yes · Stakes: low · By: Fri",
+                                              "options": [{"label": "Ship it", "line": "Ship it.", "recommended": True}, {"label": "Hold it", "line": "Wait.", "recommended": False}]}}))
+IFRAME = [("accept", "text/html"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "iframe"), ("sec-fetch-site", "same-origin"), ("referer", f"{BOARD}{PREFIX}/chat"), APP_UA]
+
+
+def frame_get(path, sala_cookie):
+    """The app's iframe request; under a board's name the old root address moves once, and the browser follows with the cookie that answer set."""
+    st, rh, bd = asgi("GET", path, IFRAME + [("cookie", f"__Host-sala_app={sala_cookie}")])
+    EVERY.append((rh, bd)); first = ui_cookies(rh)
+    if st == 302 and (location(rh) or "").startswith(PREFIX + "/items/") and first:
+        st, rh, bd = asgi("GET", location(rh), IFRAME + [("cookie", f"__Host-sala_app={sala_cookie}; stackshot_ui={parts(first[0])[0]}")])
+        EVERY.append((rh, bd))
+    return st, rh, bd, first
+
+
+def lines_of(text):
+    return logbuf.getvalue().count(text)
+
+
+def answers(i):
+    return json.loads((T / f"store/a/{i}.json").read_text(encoding="utf-8"))["metadata"].get("answers") or []
+
+
+GRANTED, REFUSED = "app_root_session: answer frame session granted", "app_root_session: answer frame session refused"
+for form in FORMS:
+    where = f"under {form}" if form else "at the root"
+    g, r, o = lines_of(GRANTED), lines_of(REFUSED), lines_of("item=a3 state=open")
+    st, rh, bd, first = frame_get(form + "/items/a3/answer-frame", fresh())
+    check(f"the app's iframe request ({where}): the frame, with the question and one fix session for the owner", st == 200 and b"ADAWORD" in bd and len(first) == 1 and payload(first[0]).get("email") == ADA
+          and payload(first[0]).get("fix") == 1, (st, location(rh), first, bd[:200]))
+    check(f"a granted frame request ({where}) leaves a line for the grant and one for the frame", lines_of(GRANTED) > g and lines_of("item=a3 state=open") > o and lines_of(REFUSED) == r)
+    st, rh, bd, first = frame_get(form + "/items/a2/answer-frame", fresh())
+    check(f"an item that asks another member ({where}): the owner gets the closed frame and none of the question", st == 200 and b"BEAWORD" not in bd and b'data-state="closed"' in bd, (st, bd[:600]))
+    for label, ck in (("a member who is no owner", fresh(email=BEA)), ("a cookie sala refuses", fresh(status=401))):
+        for key in ("a2", "a3"):
+            g, r = lines_of(GRANTED), lines_of(REFUSED)
+            st, rh, bd, first = frame_get(form + f"/items/{key}/answer-frame", ck)
+            check(f"{label}, {key} ({where}): no session, nothing of the item, a refused line", not first and not ui_cookies(rh) and b"WORD" not in bd and lines_of(REFUSED) > r and lines_of(GRANTED) == g,
+                  (st, location(rh), all_cookies(rh), bd[:200]))
+    for look in ("/items/a3/answer-framz", "/items/a3/answer-frame/", "/items/a3/answer-frame.json", "/items/a3/x/answer-frame", "/items//answer-frame", "/items/answer-frame/x/y", "/item/a3/answer-frame"):
+        st, rh, bd, ver = nav_call("GET", form + look, fresh())
+        check(f"a path that only looks like the frame's, {form + look}: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver, all_cookies(rh)))
+    st, rh, bd, ver = nav_call("GET", form + "/items/a3/answer-frame", fresh(), mode="cors")
+    check(f"the frame as a script's fetch ({where}): no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver))
+    for method, path in (("POST", "/items/a3/answer-frame"), ("POST", "/items/a3/answer"), ("POST", "/client/answer")):
+        before = answers(3)
+        body = urlencode({"token": _answer_token(ADA, "a3"), "choice": "Ship it"}).encode()
+        st, rh, bd = asgi(method, form + path, [("cookie", f"__Host-sala_app={fresh()}"), ("origin", BOARD), ("content-type", "application/x-www-form-urlencoded")], body)
+        check(f"{method} {form + path} with the app cookie alone: no session and nothing recorded", not ui_cookies(rh) and answers(3) == before, (st, all_cookies(rh)))
+
+# the answer itself: sent from the frame, under the session the frame request was given
+st, rh, bd, first = frame_get(PREFIX + "/items/a3/answer-frame", fresh())
+html = bd.decode()
+field = lambda name: (re.search(rf'name="{name}" value="([^"]*)"', html) or [None, ""])[1]
+action = (re.search(r'action="([^"]*/items/a3/answer)"', html) or [None, ""])[1]
+check("the frame's form posts to the item's answer route with a token", action and field("token"), (action, html[:400]))
+if first and action:
+    st, rh, bd = asgi("POST", action, [("cookie", f"stackshot_ui={parts(first[0])[0]}"), ("origin", BOARD), ("content-type", "application/x-www-form-urlencoded")],
+                      urlencode({"token": field("token"), "ref": field("ref"), "choice": "Ship it"}).encode())
+    check("the pick sent from the frame is recorded under the owner", len(answers(3)) == 1 and _members.recorded_by(answers(3)[0]) == "ada" and answers(3)[0].get("choice") == "Ship it", (st, location(rh), answers(3), bd[:200]))
 
 # ---------------------------------------------------------------- the log, and no cookie value anywhere
 time.sleep(0.2)

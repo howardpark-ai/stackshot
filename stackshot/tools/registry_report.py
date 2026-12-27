@@ -1,16 +1,16 @@
 """tools/registry_report.py — the daily audit's project registry check: what is wrong with the project record and the pages it points at, each problem with the command that fixes it.
 
 A project is defined by its entry in the project record (project_registry.py); the page it points at is a copy stackshot writes two lines of (`display-name:`, `status:`). The record and the
-pages are written by different hands, so they drift. This lists the problems, each with the fix, and the audit sends them to the project's -main agent (page_agent_report's recipients), once a day, until
-they are fixed. Read only: it changes no page, no record, and sends nothing. Stdlib plus the repo's modules, Python 3.11+. Beside tools/page_agent_report.py, which it is modeled on and shares its message with.
+pages are written by different hands, so they drift. This lists the problems, each with the fix, and the audit sends them to the project's -main agent (audit/page_agents.py's recipients), once a day, until
+they are fixed. Read only: it changes no page, no record, and sends nothing. Stdlib plus the repo's modules, Python 3.11+. Beside audit/page_agents.py, which it is modeled on and shares its message with.
 
 What it flags (one finding is {"page", "line", "name", "fix", "project"}; the line is the kind):
 
   page with no project          a top-level page that is `type: project`, active, and that no entry points at (nor ever did): the page is read by nobody for its status or name. Fix: `tools/project.py adopt <page>`. A drill's marker page (`<name>-drill-<run stamp>-<n>`) is not one
   project's page is gone        an active entry whose page pointer names a page that is neither in the registry nor in the page store. The project is kept (items, agents and history stay on the id); only the pointer is flagged
   page lines differ             a project whose page does not mirror its entry: `display-name:` or `status:` read other than the record says (an edit made on the page to a mirrored line is not read). Fix: `tools/project.py mirror <project>`
-  agent on no live session      an agent of a project the page registry cannot show (an entry with no page of this store, so page_agent_report never reads it), or a pending agent (listed through the form, its page line still owed)
-                                that sala does not know. Fix: `tools/project.py agent-retire` (or `agent-rename` when the session was renamed). An agent of a project with a page is page_agent_report's line, not repeated here
+  agent on no live session      an agent of a project the page registry cannot show (an entry with no page of this store, so the page agent check never reads it), or a pending agent (listed through the form, its page line still owed)
+                                that sala does not know. Fix: `tools/project.py agent-retire` (or `agent-rename` when the session was renamed). An agent of a project with a page is the page agent check's line, not repeated here
   item id names no project      items that store a `project_id` that no entry has. Fix: re-file them to the project's page (`update` with `project`), which stores the right id
   open items on a key no project owns
                                 open items whose `project` names no project (no entry points at it, owns it as a sub-page or knew it as a former key). Fix: re-file them, or adopt the page when it is a project's
@@ -28,7 +28,7 @@ The keeper debts, four for the mark of a project and a fifth for a sub-page mark
 A `parent:` line is not checked: it makes no sub-page in the project registry (projects.py), and the keeper reads it only for a page with no keeper of its own (keeper.py `split_target`), so a line off the key tree is no error of the record.
 
 Not checked when the record has no projects (an instance that has not made its record: every page would read as "no project"), or when it cannot be read. Each check that needs a source (sala's session list, the page store,
-the board items) is skipped, with a note, when that source cannot be read; it never makes the others fail. The agent check follows page_agent_report's guard against a cut-short session list. A page is "gone" only when its read
+the board items) is skipped, with a note, when that source cannot be read; it never makes the others fail. The agent check follows the page agent check's guard against a cut-short session list. A page is "gone" only when its read
 came back clean (not found), not when it failed, and not when the published page registry is empty. When sala's session list cannot be read the findings have no recipient (`to` is empty) and the audit sends nothing.
 
   tools/registry_report.py                 the problems, one line each (page · problem · name · fix · who is told), then the counts
@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
-from stackshot.tools import page_agent_report as _par  # noqa: E402
+from stackshot.audit import page_agents as _par  # noqa: E402
 from stackshot.core import board_fields as _bf  # noqa: E402
 from stackshot.projects import project_registry as _pr  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
@@ -223,7 +223,7 @@ def agents_not_live(ents: dict, reg: dict, pending: dict, sessions: tuple[set[st
             continue
         key = _pr.page_key(e)
         if key and key in reg:
-            continue                           # page_agent_report reads this map through the registry
+            continue                           # the page agent check reads this map through the registry
         for n in (e.get("agents") or {}):
             if _par._ID_RX.match(n):
                 continue
@@ -361,7 +361,7 @@ def scan(*, ents: dict, reg: dict, sessions: tuple[set[str], set[str]] | None, i
 
 
 def recipient(f: dict[str, str], ents: dict, ov: dict, live: set[str]) -> str:
-    """The agent a finding goes to: its project's own -main agent when sala knows it, else the page's (page_agent_report.recipient: its -main, the top-level page's, the hub's, the scope's general one). "" = none is live."""
+    """The agent a finding goes to: its project's own -main agent when sala knows it, else the page's (page_agents.recipient: its -main, the top-level page's, the hub's, the scope's general one). "" = none is live."""
     e = ents.get(f.get("project") or "")
     if e and e.get("agents"):
         row = {"agents": {n: str(a.get("mandate_line") or "") for n, a in e["agents"].items()},
@@ -433,7 +433,8 @@ def roster_drift(ents: dict | None = None, reg: dict | None = None, others: dict
             for d in sorted(_pr.roster_build(ents=ents, pages=reg, others=others, board=board).drift, key=lambda d: (d.agent, d.kind, d.detail))]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="audit.py registry", description="List what is wrong with the project record and the pages it points at, each with its fix (read only: nothing is sent or written).")
     ap.add_argument("--line", action="store_true", help="print the one line the audit carries")
     ap.add_argument("--json", action="store_true", help="print the whole report as JSON")
@@ -467,4 +468,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

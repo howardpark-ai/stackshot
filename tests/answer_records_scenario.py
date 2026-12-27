@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite answer_records  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_answer_author():
@@ -114,10 +114,10 @@ person on the list, the route passes the signed-in person to the answer path, an
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     telling.tell_comment = lambda *a, **k: []
 
     OLIVER = _members.first()
@@ -168,7 +168,7 @@ person on the list, the route passes the signed-in person to the answer path, an
         check("a Done by the second person: the answer has `by`, the checklist line it checked is done by him, the author is him, the item went on to its then-mover",
               r3.headers["location"].startswith("/items/a3?sent=done") and [(a["kind"], a["choice"], a.get("by")) for a in a3["metadata"]["answers"]] == [("decision", "Done", "Pat")]
               and done_by(3) == [("done", "Pat")] and a3["written_by"] == "Pat" and "step" not in a3["metadata"], (r3.headers.get("location"), a3["metadata"], done_by(3)))
-        _wt_update.stackshot_update("a4", sender="home-agent", step=STEP4, mover="Pat", next="home-agent: confirm the runs are gone\nPat: `for id in 1 2; do echo $id; done`")
+        _wt_update.stackshot_update("a4", sender="home-agent", step=STEP4, mover="Pat", next="home-agent: confirm the runs are gone\nPat: Delete the old runs, `for id in 1 2; do echo $id; done`")
         check("setup: the server made his step on item 4 (owner_step)", rd(4)["metadata"].get("owner_step") == f"Pat: {STEP4}", rd(4)["metadata"].get("owner_step"))
         r4 = pat(4, {"act": "note", "text": "tried it, it says forbidden"}); a4 = rd(4)
         mine = [(x["status"], x["by"]) for x in steps_of(4) if x["text"].startswith(f"Pat: {STEP4}")]
@@ -249,15 +249,9 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="askquestion-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root"]', toml); assert n == 1      # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1      # the writes here replace next wholesale; the checklist has its own suite
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # the writes here replace next wholesale; the checklist has its own suite
+    _env.write(tmp, toml, require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state", "brain/projects"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "team-back", "home-front")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -305,10 +299,10 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
     from stackshot.model import note_read, ask_read
     from stackshot.web.ui import render, answer_frame as ui_frame
 
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, sid, note, tag="wake": told.append((gid, sid, note))
+    _env.notices(lambda gid, sid, note, tag="wake": told.append((gid, sid, note)))
     telling.front_sender = lambda who: False
 
 
@@ -594,9 +588,9 @@ brain, never on a page of a brain marked shared unless `[answer_timeline] second
     from stackshot.router import page_debt as pd
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", **kw: told.append((gid, owner, note, tag)))
     telling.page_keeper = lambda project: "keeper-session"
     OWN = _cfg.owner()
     TL.SPAWN[0] = lambda fn: fn()          # the first write runs at once, in this thread

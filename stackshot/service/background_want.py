@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import fcntl
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -34,10 +33,9 @@ from stackshot.core import readonly as _ro
 from stackshot.projects import keeper as _kp
 from stackshot.projects import project_verbs as _pv
 from stackshot.projects import projects as _prj
+from stackshot.core import atomic as _atomic
 
 KIND = "message"          # the one kind of notice that wants an agent: a message a session wrote, never a board or anchor notice
-MAX_OPEN = 3              # [background_agent] max_open: wants open at once
-COOLDOWN_MINUTES = 60     # [background_agent] cooldown_minutes: before a project whose want was served wants again
 SCHEMA = 1
 
 
@@ -46,20 +44,14 @@ def enabled() -> bool:
     return _cfg.background_agent_enabled()
 
 
-def _setting(key: str, default: int) -> int:
-    try:
-        v = int(_cfg.get("background_agent", key))
-    except (TypeError, ValueError):
-        return default
-    return v if v >= 0 else default
-
-
 def max_open() -> int:
-    return _setting("max_open", MAX_OPEN)
+    """[background_agent] max_open: wants open at once."""
+    return _cfg.BACKGROUND_AGENT_MAX_OPEN.value()
 
 
 def cooldown_seconds() -> float:
-    return float(_setting("cooldown_minutes", COOLDOWN_MINUTES)) * 60.0
+    """[background_agent] cooldown_minutes: before a project whose want was served wants again."""
+    return float(_cfg.BACKGROUND_AGENT_COOLDOWN_MINUTES.value()) * 60.0
 
 
 def state_path() -> Path:
@@ -116,8 +108,7 @@ def _read() -> dict[str, Any]:
 def _write(wants: dict[str, Any]) -> None:
     p = state_path()
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"schema": SCHEMA, "wants": wants}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps({"schema": SCHEMA, "wants": wants}, indent=1, sort_keys=True) + "\n", tmp=tmp)
 
 
 def _look(project: str) -> dict[str, Any] | None:
@@ -162,27 +153,6 @@ def _open(wants: dict[str, Any], looks: dict[str, Any] | None = None) -> list[tu
             continue
         out.append((pid, w, look))
     return out
-
-
-def open_state(project: str) -> str:
-    """Is there an open want for `project` right now, the way `wanted()` serves it? "open" when the switch is on, the project is eligible, has no background agent and its want is recorded and not served; else
-    why not: "off" (the switch), "not_eligible" (see `_look`), "has_agent" (a background agent is listed), "none" (no want recorded) or "served" (its want was served). "error" when the file cannot be
-    read as a whole. Reads only, never raises. `post project-agent` does not ask it: that call is trusted by the sender's registered key, not by the want."""
-    try:
-        if not enabled():
-            return "off"
-        look = _look(project)
-        if look is None:
-            return "not_eligible"
-        if look["agent"]:
-            return "has_agent"
-        w = _read().get(look["id"])
-        if w is None:
-            return "none"
-        return "served" if "served" in w else "open"
-    except Exception as e:  # noqa: BLE001
-        print(f"background want: {project} not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
-        return "error"
 
 
 def want_background(project: str, kind: str, now: float | None = None) -> bool:

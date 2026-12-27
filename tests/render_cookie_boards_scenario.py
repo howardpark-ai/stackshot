@@ -18,6 +18,7 @@ Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
 
     tests/run-suite render_cookie_boards      -> exit 0 / 1"""
 import base64, hashlib, json, os, pathlib, re, shutil, subprocess, sys, time
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK); sys.path.insert(0, SCR)
 
@@ -94,9 +95,9 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
     from stackshot.web.auth import signin as _signin, render_cookie as _rc
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.core import config as _cfg
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _signin._ui_client_id = lambda: "test-client"
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     clock = [T0]
     _signin._ui_now = lambda: clock[0]
     if phase == "issue":

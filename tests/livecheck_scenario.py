@@ -13,7 +13,8 @@ import json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env, _no_units
+_no_units.stub()      # the app it serves asks systemd which releases run
 tmp = _scratch.mkdtemp(prefix="livechecktest-"); T = pathlib.Path(tmp)
 TOOL = pathlib.Path(STACK, "tools", "live_check.py")
 fails = []; ran = []
@@ -123,6 +124,7 @@ def commit(msg, files):
     g("add", "-A"); g("commit", "-q", "-m", msg); return g("rev-parse", "HEAD")
 g("init", "-q", "-b", "main")
 (REPO / "deploy.sh").write_text(pathlib.Path(STACK, "deploy.sh").read_text())
+(REPO / "units").mkdir(exist_ok=True); (REPO / "units/restart-map.toml").write_text(pathlib.Path(STACK, "units/restart-map.toml").read_text())
 BASE = commit("base", {"readme": "a"})
 DOCS = commit("docs and tests only", {"docs/a.md": "x", "tests/t.py": "y"})                  # deploy.sh restarts nothing for these
 UNIT = commit("a unit file", {"units/stackshot.service.in": "[Service]"})                   # restarts stackshot.service
@@ -228,7 +230,7 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.routes import board_pages as _bp
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 import uvicorn
 sock = socket.socket(); sock.bind(("127.0.0.1", 0)); PORT = sock.getsockname()[1]
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), log_level="critical", lifespan="on", timeout_graceful_shutdown=3))

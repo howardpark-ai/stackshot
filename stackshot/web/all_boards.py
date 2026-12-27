@@ -14,7 +14,8 @@ The board this server serves is read in-process. Every other board is read as th
 board and the member's signed identity, built by the one function that builds a front door call's headers (`frontdoor.backend.Backends.http_headers`). The board checks both and the membership, so a read for
 the person shows nothing of a board whose file does not list them, whatever this server holds. All boards are read at once; a failure of one is its state and never the others'. An answer, a failure
 included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once; an answer recorded here drops every kept read (`drop`), and a page that has sent one, to this or another board, asks past them (`fresh`). A board that cannot be reached (slow, closed, error) comes back with the `data` of its last good read for this person,
-page and language, when this process holds one; a refusal (refused, away) drops it. A page view that asks for it (`soft`: the Closed page) waits SOFT_SECONDS only for another board whose last good read it holds: past that it draws the board as slow from that read and lets the read finish for the next one. Callers asking for one read of another board while it is under way share it (never across members, languages or pages, nor across a `drop`; `fresh` starts its own), and what is kept is that of the read begun latest, not of the one ending last. A board with no last good read is waited for as above. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
+page and language, when this process holds one, else with the counts of its last good read alone (empty lists), which are kept across a restart (web/last_counts.py); a newer count wins over older rows. Neither is served
+once older than last_counts.MAX_AGE_SECONDS. A refusal (refused, away) drops both, and a board the members file no longer lists for the person loses its kept counts. A page view that asks for it (`soft`: the Closed page) waits SOFT_SECONDS only for another board whose last good read it holds: past that it draws the board as slow from that read and lets the read finish for the next one. Callers asking for one read of another board while it is under way share it (never across members, languages or pages, nor across a `drop`; `fresh` starts its own), and what is kept is that of the read begun latest, not of the one ending last. A board with no last good read is waited for as above. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
 the exception's class."""
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import frontdoor_config as _fc
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
+from stackshot.web import last_counts as _counts
 from stackshot.core import timing as _timing
 
 log = logging.getLogger("stackshot.all_boards")
@@ -51,7 +53,7 @@ class Read:
     name: str
     state: str
     data: dict[str, Any] | None = None
-    at: float | None = None      # when the board sent a kept `data` (epoch seconds)
+    at: float | None = None      # when the board sent a kept `data` (epoch seconds); None for a read just made
 
     @property
     def ok(self) -> bool:
@@ -77,15 +79,27 @@ def clear() -> None:
     drop()
     _last.clear()
     _refused.clear()
+    _counts.clear()
 
 
 def _kept_data(key: tuple[str, str, int, str, tuple[bool, bool]]) -> tuple[int, float, dict[str, Any]] | None:
-    """The last good read (its start number, time and data) for `key` (a key of `_last`); a read with every row serves a page that needs fewer, never the reverse."""
-    return _last.get(key) or _last.get((*key[:4], (True, True)))
+    """The last good read (its start number, time and data) for `key` (a key of `_last`), if not too old; a read with every row serves a page that needs fewer, never the reverse."""
+    have = _last.get(key) or _last.get((*key[:4], (True, True)))
+    return have if have and time.time() - have[1] <= _counts.MAX_AGE_SECONDS else None
 
 
-def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int) -> Read:
-    """`got`, of the read that began as number `start`, as the page draws it: a good read is remembered unless a later-begun one already is, an unreachable board carries the remembered data, a board that will not be read loses it."""
+def _last_known(member: str, key: tuple[str, str, int, str, tuple[bool, bool]]) -> tuple[float, dict[str, Any]] | None:
+    """(time, data) to show for a board that cannot be reached: the rows this process holds, else (or when counted since, and differently) the kept counts with no rows."""
+    held, kept = _kept_data(key), _counts.get(member, key[1])
+    if held and not (kept and kept[0] > held[1] and (kept[1]["new"] != held[2]["new"] or any(held[2]["counts"][k] != n for k, n in kept[1]["counts"].items()))):
+        return held[1], held[2]
+    if kept is None:
+        return None
+    return kept[0], {**kept[1], "prefix": "", "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED, _rows.LANDED)}}
+
+
+def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int) -> Read:
+    """`got`, of the read that began as number `start`, as the page draws it: a good read is remembered unless a later-begun one already is, an unreachable board carries the last known data (`_last_known`), a board that will not be read loses it."""
     key = (address, got.id, page, lang, rows)
     if got.ok:
         if start < _refused.get(key[:2], 0) or (key in _last and start < _last[key][0]):
@@ -94,8 +108,10 @@ def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, 
         _last[key] = (start, time.time(), got.data)
         while len(_last) > CACHE_MAX:
             _last.pop(next(iter(_last)))
+        if not any(k[:2] == key[:2] and v[0] > start for k, v in _last.items()):      # another page's later-begun read has the newer counts
+            _counts.put(member, got.id, got.data["counts"], got.data["new"])
     elif got.state in UNREACHABLE:
-        _start, at, data = _kept_data(key) or (0, None, None)
+        at, data = _last_known(member, key) or (None, None)
         return Read(got.id, got.name, got.state, data, at)
     else:
         _refused[key[:2]] = max(start, _refused.get(key[:2], 0))
@@ -103,6 +119,7 @@ def _with_last(address: str, got: Read, page: int, lang: str, rows: tuple[bool, 
             _refused.pop(next(iter(_refused)))
         for k in [k for k in _last if k[:2] == key[:2]]:
             del _last[k]
+        _counts.keep_only(member, {b for b, _n in _members.board_ids_of(address) or ()} - {got.id})
     return got
 
 
@@ -160,8 +177,11 @@ def _slow(bid: str, lang: str | None, t0: float) -> None:
 @_timing.timed("boards")
 async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False, closed_rows: bool = True, cards: bool = True, soft: bool = False) -> list[Read]:
     """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: every board is asked for no row of the Closed page (home_rows.read), which the home page does not show. `cards` False: every board is asked for no row of the four home lists, which the Closed page does not show. `soft`: see the module; never with `fresh`."""
-    boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
+    listed = _members.board_ids_of(address)
     member = _members.member_key_of(address)
+    if member and listed is not None:
+        _counts.keep_only(member, {b for b, _n in listed})
+    boards = tuple(b for b in (listed or ()) if only is None or b[0] in only)
     own = _door.settings().board
     lang = _i18n.current()      # the viewer's language: the own board draws in it (in-process), every other board is asked for it
     now = time.monotonic()
@@ -176,7 +196,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
 
         async def asked() -> Read:
             start = next(_starts)
-            got = _with_last(address, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start)
+            got = _with_last(address, member, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start)
             if gen != _gen or (key in _cache and start < _cache[key][2]):
                 return got
             _cache[key] = (time.monotonic(), got, start)

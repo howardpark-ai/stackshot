@@ -56,6 +56,8 @@ from stackshot.service import telling as _telling
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open as item_is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- a failed run of a scheduled job (client.py job-failed, job-ok)
@@ -118,7 +120,7 @@ def _jobalert_items(mark: str, is_open: bool) -> list[str]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        if (it.get("status") == "open") == is_open and str((it.get("metadata") or {}).get("job_alert") or "") == mark:
+        if (item_is_open(it)) == is_open and str((meta_of(it)).get("job_alert") or "") == mark:
             out.append(gid)
     return out
 
@@ -131,7 +133,7 @@ def _jobalert_last_ok(mark: str) -> tuple[str, dt.datetime | None]:
     """The closed item of this (unit, host) whose success is the latest -> (its id, that success's instant), or ("", None) when no closed item holds one (an item closed before the success was kept, or closed by hand, holds none)."""
     best: tuple[str, dt.datetime | None] = ("", None)
     for gid in _jobalert_items(mark, False):
-        at = _jobalert_instant(str((_svcstore._load(gid).get("metadata") or {}).get("closed_by_ok_at") or ""))
+        at = _jobalert_instant(str((meta_of(_svcstore._load(gid))).get("closed_by_ok_at") or ""))
         if at is not None and (best[1] is None or at > best[1]):
             best = (gid, at)
     return best
@@ -179,8 +181,7 @@ def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any]
     top-level page whose `display-name:` line is the label with its `/` made `-` (`projects.name_line`, the line every name check reads; compared without regard to case, and only a page of `type: project` that is
     active (`projects.page_active`: not done, retired, archived or moved) counts, so a finished page of the same name is no second match). A text that matches two pages of either kind is refused: the caller names one by its full key,
     or the instance pins the label in its map. A record that was found by the map or by the name carries `via`, the words the item's note says it by."""
-    mapped = _cfg.get("job_alert", "projects")
-    target = str(mapped.get(project) or "").strip().strip("/") if isinstance(mapped, dict) else ""
+    target = str(_cfg.JOB_ALERT_PROJECTS.value().get(project) or "").strip().strip("/")
     if target and (rec := _jobalert_page(target, reg)):
         return {**rec, "via": f"{project} is mapped to {rec['key']} by [job_alert.projects]"}, None
     recs = [r for r in _prj.refs(project, reg) if isinstance(reg.get(r["key"]), dict) and _prj.page_active(reg[r["key"]])]
@@ -202,8 +203,7 @@ def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any]
 def _jobalert_holder(project: str) -> tuple[str, str] | None:
     """(board name, project key) of the other board whose live page the project text names (the text itself, and the page the instance's `[job_alert.projects]` map sends it to), else None.
     Asked only for a text that names no active page here (`other_board_hit`: a page this board holds live wins), and again at every filing, so the board is never stored."""
-    mapped = _cfg.get("job_alert", "projects")
-    target = str(mapped.get(project) or "").strip().strip("/") if isinstance(mapped, dict) else ""
+    target = str(_cfg.JOB_ALERT_PROJECTS.value().get(project) or "").strip().strip("/")
     return next((hit for name in (target, project) if name and (hit := _gates.other_board_hit(name))), None)
 
 
@@ -222,7 +222,7 @@ def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[i
         if project != "-" and (hit := _jobalert_holder(project)):      # the live page is another board's: nothing can be filed here, and the client sends the call there
             return None, "", (409, {"error": f'project {hit[1]} is on board {hit[0]}, not here: send the call to that board (client.py --board {hit[0]} job-failed ...)', "board": hit[0], "project": hit[1]})
         why = f"{project} is no project page here" if project != "-" else "the job names no project"
-        general = str(_cfg.get("job_alert", "fallback_project") or "").strip()
+        general = _cfg.JOB_ALERT_FALLBACK_PROJECT.value()
         recs = _prj.refs(general, reg) if general else []
     except ValueError as e:
         return None, "", (503, {"error": f"the project record cannot be read right now, nothing was filed: {e}"})
@@ -246,8 +246,8 @@ def _jobalert_text(unit: str, host: str, meta: dict[str, Any], machine: str) -> 
 
 def _jobalert_interval(unit: str) -> float | None:
     """How often the unit runs, in seconds: 0.0 for a one-shot (or once a day or less often), None when it is not known. [job_alert.intervals] first (read at each call), then stackshot's own timers."""
-    table = _cfg.get("job_alert", "intervals")
-    v = table.get(unit) if isinstance(table, dict) and unit in table else _JOBALERT_OWN_INTERVALS.get(unit)
+    table = _cfg.JOB_ALERT_INTERVALS.value()
+    v = table[unit] if unit in table else _JOBALERT_OWN_INTERVALS.get(unit)
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, (int, float)):
@@ -264,10 +264,7 @@ def _jobalert_grace(unit: str) -> float:
     over 30 minutes; `[job_alert] grace_minutes` (default 10) when the interval is not known."""
     every = _jobalert_interval(unit)
     if every is None:
-        try:
-            return max(0.0, float(_cfg.get("job_alert", "grace_minutes", default=10)) * 60)
-        except (TypeError, ValueError):
-            return _JOBALERT_GRACE_MIN
+        return _cfg.JOB_ALERT_GRACE_MINUTES.value() * 60
     if every <= 0 or every > _JOBALERT_GRACE_CEIL:
         return 0.0
     return max(_JOBALERT_GRACE_MIN, _JOBALERT_GRACE_TIMES * every)
@@ -309,11 +306,7 @@ def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: 
         rec["last"] = max(rec["last"], when, key=lambda t: _jobalert_instant(t))
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        try:
-            tmp.write_text(json.dumps(rec, sort_keys=True) + "\n", encoding="utf-8")
-            os.replace(tmp, p)
-        finally:
-            tmp.unlink(missing_ok=True)
+        _atomic.write_text(p, json.dumps(rec, sort_keys=True) + "\n", tmp=tmp, unlink_on_error=True)
     return rec
 
 
@@ -356,11 +349,8 @@ def jobalert_tick() -> None:
         print("job alert: the lock is held, so the held failures wait for the next round", file=sys.stderr, flush=True)
         return
     try:
-        _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
-        try:
+        with _writes.script_write():
             _jobalert_sweep("")
-        finally:
-            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     finally:
         _JOBALERT_LOCK.release()
 
@@ -386,9 +376,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     mark, by = _jobalert_mark(unit, host), f"{_JOBALERT_LABEL} (a script on {machine})"
     try:
         with _JOBALERT_LOCK:         # the look for an open item and the write that follows are one step, so two calls for one job file one item
-            _writes.QUESTION.on = True      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal
-            _writes.TERMINAL_ROW.on = True  # a script's notification: it owes no page, and the builder is told at the create, by the needs notice
-            try:
+            with _writes.script_write():      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal; a script's notification: it owes no page, and the builder is told at the create, by the needs notice
                 _jobalert_sweep(mark)
                 found = _jobalert_open_items(mark)
                 if found:
@@ -406,14 +394,12 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
                 if (_jobalert_instant(when) - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(unit):      # it has stayed failed past its grace period, counted from the first failure
                     return _jobalert_open_pending(mark, rec, placed if rec["project"] == project else None)      # a record whose first failure named another project is placed afresh
                 return 200, {"item": "", "unit": unit, "host": host, "project": project, "mover": "", "owner": "", "action": "pending", "failures": int(rec["count"]), "fallback": False}
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
 
 
 def _jobalert_answer(gid: str, unit: str, host: str, action: str) -> dict[str, Any]:
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     return {"item": _gh.shown(gid), "unit": unit, "host": host, "project": str(meta.get("project") or ""), "mover": _sr._session_label(str(meta.get("mover") or "")),
             "owner": _sr._session_label(str(meta.get("owner") or "")), "action": action, "failures": int(meta.get("job_alert_count") or 0), "fallback": bool(meta.get("job_alert_fallback"))}
 
@@ -450,7 +436,7 @@ def _jobalert_mover(key: str, keeper: str) -> tuple[str, str, str]:
 
 def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
     """A new failure on an item a success left open: the server's step comes back and the mover is told, as at the first failure. The held mark goes only once that is written, so a refused write is tried again at the next failure."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""))
     tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
     _terminal._script_refailed(gid, _jobalert_step(unit, host), lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
@@ -532,19 +518,18 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
     stale = False      # a success older than a failed run is no news
     try:
         with _JOBALERT_LOCK:
-            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
-            try:
+            with _writes.script_write():
                 pend = _jobalert_pending_read(_jobalert_pending_path(mark))
                 if pend and _jobalert_instant(when) >= _jobalert_instant(pend["last"]):      # a good run after the last failure: the unit healed inside its grace period, nothing was ever filed
                     _jobalert_pending_clear(mark)
                 _jobalert_sweep(mark)
                 for gid in _jobalert_open_items(mark):
-                    runs = [str(t) for t in (_svcstore._load(gid).get("metadata") or {}).get("job_alert_runs") or []]
+                    runs = [str(t) for t in (meta_of(_svcstore._load(gid))).get("job_alert_runs") or []]
                     if runs and _jobalert_instant(when) < max(_jobalert_instant(t) for t in runs):      # sent for a success that is older than a failed run this item holds
                         held = f"the success at {when} is older than the item's latest failed run; the item stays open"
                         stale = True
                         continue
-                    meta = _svcstore._load(gid).get("metadata") or {}
+                    meta = meta_of(_svcstore._load(gid))
                     news = not meta.get("job_alert_recovered")      # the first success since the item opened, or since its latest failed run
                     history = f"{unit} on {host} succeeded at {_jobalert_when(when)}; the item stays open for its other open steps"
                     if _terminal._script_recovered(gid, lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), history, by, news):
@@ -564,8 +549,6 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                         item.setdefault("metadata", {})["closed_by_ok_at"] = when
                         _writes.save(gid, item, note="job alert: the run that closed it")
                     done.append(_gh.shown(gid))
-            finally:
-                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
     if not stale:      # the run is news to an item that waits on `job_ok <unit>` (event_waits.py), outside the alert lock
@@ -640,7 +623,7 @@ def _jobalert_found(where: str, b: "_boards.Board", text: str) -> list[str]:
             item = json.loads(raw)
             meta = item["metadata"]
             unit, host, mark = str(meta["job_alert_unit"]), str(meta["job_alert_host"]), str(meta["job_alert"])
-            if item.get("status") != "open" or not _jobalert_names(unit, text):
+            if not item_is_open(item) or not _jobalert_names(unit, text):
                 continue
             gid = p.parent.name + p.stem
             ref = _gh.shown(gid) if b.main else _jobalert_shown_there(b, where.removeprefix("board "), gid)

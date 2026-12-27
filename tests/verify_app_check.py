@@ -1,6 +1,7 @@
 """Verify the running app: start a scratch instance, check it is worth driving, drive its MCP tools and web pages over real HTTP, print what happened, and take it all down.
-The recipe and the map of journeys are the repository skill `.claude/skills/verify-stackshot/`. A manual check, not in the suite loop.
+The recipe and the map of journeys are the repository skill `.claude/skills/verify-stackshot/`. CI runs every journey as the suite `verify_app` (verify_app_scenario.py).
 
+    tests/run-suite verify_app_check                           every journey, the same as `all`
     tests/run-suite verify_app_check doctor                    start, check the instance, stop
     tests/run-suite verify_app_check item answer pages         the named journeys, in that order (`all` = every one)
     tests/run-suite verify_app_check --journey <file.py>       a change's own journey: the file defines `journey(app)` (it may stand beside named ones)
@@ -354,8 +355,8 @@ def from_file(path):
 
 
 def parse(argv):
-    """→ [(name, journey)]; SystemExit(2) with the usage for anything else"""
-    wanted, it = [], iter(argv)
+    """→ [(name, journey)], every journey with no arguments; SystemExit(2) with the usage for anything else"""
+    wanted, it = [], iter(argv or ["all"])
     for a in it:
         if a == "--journey":
             path = next(it, "")
@@ -368,13 +369,11 @@ def parse(argv):
             wanted.append((a, JOURNEYS[a]))
         elif a != "doctor":
             sys.exit(usage(f"no such journey: {a!r}"))
-    if not argv:
-        sys.exit(usage("name what to run"))
     return wanted
 
 
 def usage(why):
-    print(f"verify_app_check: {why}\nusage: tests/run-suite verify_app_check doctor | all | {' | '.join(JOURNEYS)} ... [--journey <file.py>]", file=sys.stderr)
+    print(f"verify_app_check: {why}\nusage: tests/run-suite verify_app_check [doctor | all | {' | '.join(JOURNEYS)} ... [--journey <file.py>]]", file=sys.stderr)
     return 2
 
 

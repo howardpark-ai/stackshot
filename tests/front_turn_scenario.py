@@ -42,6 +42,7 @@ the file runs them one after the other, adds their check counts and exits 1 when
 
     tests/run-suite front_turn        -> exit 0 / 1"""
 import os, subprocess, sys
+import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("front_turn", "front_digest")
 
@@ -115,6 +116,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
     from stackshot.core import config as _cfg; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live; from stackshot.anchors import anchors as a; from stackshot.waits import held
+    from stackshot.core import lines as _jl
     from stackshot.web import server
     from stackshot.web import wiring
     from stackshot.service import messaging as _messaging
@@ -131,7 +133,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     held.mark_client("home-front")      # the rollout gate: its hook fetches held lines (a notice is held only for such a session)
     held.mark_client("team-back")
     held.mark_client("solo-front")      # the front-only project's agent fetches held lines too, so a hold for it could be filed
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None; telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
     handoff_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):
@@ -145,7 +147,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     CMD = [sys.executable, str(T / "fake_claude.py")]
     def cfg(): _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20, "general_home": "home-front"}
     def rule_of(i): return next(n for n in routing.read("projects/alpha") if n["id"] == i)
-    def lines(): return router._read(live.live_path())
+    def lines(): return _jl.records(live.live_path())
     def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": f"canned {i}", "for_owner": fo} for i, r, t, fo in rows])
     def stage(text, sender="home-peer"):
         _messaging._message("projects/alpha", text, sender)
@@ -771,10 +773,24 @@ def part_front_digest():
     check("6 …a digest that is a turn (marked, and he is there) is sent: not filed, exit 3 here, the queue is kept", rc == 3 and qf("home-front").exists() and held.count("home-front") == 0, rc)
 
     # ---- 7. the server's two delivery paths give the hook
-    import inspect
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
     from stackshot.web.routes import client_api
-    check("7 the puller's drain and its poll both give inbox.take the server's hook", inspect.getsource(client_api).count("digest=_messaging.digest_fyi") == 2)
-    check("7 …and both report the filed lines to the hand-off's ack (a filed hand-off notice is a delivered one)", inspect.getsource(client_api).count("on_filed=_handoff.handoff_acked") == 2)
+    app = Starlette(routes=[Route("/client/{what}", client_api.client_write, methods=["POST"])])
+    acked: list = []
+    real_caller, real_acked = client_api._client_caller, client_api._handoff.handoff_acked
+    client_api._client_caller = lambda request, verb_ok=True, sign_in=False: ("testbox", "")      # the machine token is the client suites' subject; here the machine is proved
+    client_api._handoff.handoff_acked = lambda lines: acked.append(sorted(x["id"] for x in lines))
+    try:
+        with TestClient(app) as http:
+            for path, body in (("drain", {"uuid": UID["home-front"], "name": "home-front"}), ("poll", {"sessions": [{"uuid": UID["home-front"], "name": "home-front"}], "wait": 0})):
+                reset(); ids = put("home-front", *PLAIN); acked.clear()
+                r = http.post(f"/client/{path}", json=body)
+                check(f"7 the puller's {path} gives inbox.take the server's hook: a digest of no concern to him is filed as fyi lines and nothing is delivered", r.status_code == 200 and r.json()["deliveries"] == [] and held.count("home-front") == 3, (r.status_code, r.text[:300], held.count("home-front")))
+                check(f"7 …and the {path} reports the filed lines to the hand-off's ack (a filed hand-off notice is a delivered one)", acked == [sorted(ids)], (acked, ids))
+    finally:
+        client_api._client_caller, client_api._handoff.handoff_acked = real_caller, real_acked
 
     # ---- 8. a line of an exempt kind is never filed
     HANDOFF = f"[stackshot] {shown(30)} it came to you: its sender moved it, take it from here"

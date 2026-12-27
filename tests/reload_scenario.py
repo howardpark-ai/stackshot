@@ -36,23 +36,18 @@ PARTS = ("reload", "config_hosts")
 # ================================================================ part reload: the config reload, SIGHUP instead of a restart
 def part_reload():
     import contextlib, io, json, logging, os, pathlib, re, signal, socket, subprocess, sys, tempfile, time, urllib.request
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="reloadtest-"); T = pathlib.Path(tmp)
     CONF = T / "stackshot.toml"
     toml = _instance.set_person(_instance.apply(_instance.base_toml()))      # the person is a [[members]] table: a clean reload logs nothing, no old key adds a line
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("fleet_names", f"{tmp}/session-names.tsv"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/session-names.tsv"', toml); assert n == 1
     for pat, rep in ((r"(?m)^git = true", "git = false"), (r"(?m)^latest_lookups = true", "latest_lookups = false"),
                      (r"(?m)^debounce_seconds = 5", "debounce_seconds = 1"),
                      (r"(?m)^panel = true", "panel = false"),
                      (r"(?m)^request_item_senders = \[\]", 'request_item_senders = ["my-front"]')):      # a list is set, so a clean reload has no "no hand-off items" note to log
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
     BASE = toml
-    CONF.write_text(BASE, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=str(CONF), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    BASE = _env.write(tmp, BASE, rulebook=False)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
@@ -77,7 +72,6 @@ def part_reload():
 
     from stackshot.core import config; from stackshot.projects import pages; from stackshot.fleet import clients; from stackshot.fleet import fleet; from stackshot.web import server
     from stackshot.web import page_debts as _pdebts
-    from stackshot.waits import waiting as _wt
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
@@ -123,7 +117,7 @@ def part_reload():
     out, log = reload_with(OLDEB)
     check("retired keys: a file that still has [waiting] default_days and agent_hours and [idle] hours loads, they are only listed as changed, and nothing is logged",
           sorted(out) == ["idle.hours", "waiting.agent_hours", "waiting.default_days"] and log == "", (out, log))
-    check("retired keys: …the waiting module reads neither (its defaults hold only the cap, the basis weekday and the dated-wait minimum)", set(_wt.DEFAULTS) == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(_wt.DEFAULTS))
+    check("retired keys: …the waiting module reads neither (its declared keys are only the cap, the basis weekday and the dated-wait minimum)", {s.key for s in config.SETTINGS if s.table == "waiting"} == {"cap_days", "cap_needs_owner", "basis_weekday", "dated_wait_min_hours"}, sorted(s.key for s in config.SETTINGS if s.table == "waiting"))
     check("retired keys: …config.py check accepts the file too", subprocess.run([sys.executable, os.path.join(STACK, "stackshot/core/config.py"), "check"], capture_output=True, text=True).returncode == 0, None)
     out, log = reload_with(LIVE)
 
@@ -299,7 +293,7 @@ def part_reload():
 # ================================================================ part config_hosts: host words: a setting that names a machine may name a role instead
 def part_config_hosts():
     import contextlib, io, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
-    import _scratch, _instance
+    import _scratch, _instance, _env
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="confighosts-"); T = pathlib.Path(tmp)
     HOME_WAS = os.environ.get("HOME")
@@ -336,19 +330,14 @@ echo "host-of-$1"
     for s_ in (STUB, STUB2): s_.chmod(0o755)
 
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^bash_host = "[^"]*"', 'bash_host = "host:primary"', toml); assert n == 1
     i_ = toml.index("\n[agents_box]"); j_ = toml.index("\n", i_ + 1); toml = toml[:j_] + '\nspare_hosts = ["host:spare", "box-d", "host:spare"]' + toml[j_:]      # a list of host words: any key's list resolves item by item
     CONF = T / "stackshot.toml"
-    BASE_TOML = toml
+    BASE_TOML = _env.write(tmp, toml)
     def write_conf(lookup: str) -> None:
         CONF.write_text(BASE_TOML + f'\n[hosts]\nlookup = "{lookup}"\ntimeout = 5\ncache_seconds = 30\n', encoding="utf-8")
     write_conf(f"{STUB} {{role}}")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=str(CONF), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
     for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID"): os.environ.pop(k, None)
     for d in ("store/a", "fleet/a", "brain/projects"): (T / d).mkdir(parents=True)
     logging.disable(logging.CRITICAL)

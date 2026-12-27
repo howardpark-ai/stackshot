@@ -69,6 +69,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 MACHINE_PREFIX = _keys.PASS_MACHINE      # a pass stands in for a machine's name as "pass:<fingerprint>"; a machine name never holds a colon (client.py mint)
 PASS_PREFIX = "ssp_"               # what a pass token starts with, so a bearer is told from a machine token at a glance
@@ -225,8 +226,8 @@ def _marked_items() -> dict[str, list[tuple[str, dict[str, Any]]]]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        fp = str((it.get("metadata") or {}).get("caller_key") or "")
-        if it.get("status") == "open" and fp:
+        fp = str((meta_of(it)).get("caller_key") or "")
+        if is_open(it) and fp:
             out.setdefault(fp, []).append((gid, it))
     return out
 
@@ -235,7 +236,8 @@ def _open_items(fp: str) -> list[tuple[str, dict[str, Any]]]:
     return _marked_items().get(fp or "", [])
 
 
-SIGN_IN_SENDER = "sala-web"        # the one sender whose key may also ask whether an address may sign in (service/sign_in_check.py)
+SIGN_IN_SENDER = _keys.SIGN_IN_SENDER      # the one sender whose key asks whether an address may sign in (service/sign_in_check.py), and does nothing else (`sign_in_only`)
+SIGN_IN_ONLY = "refused: this key only asks whether an address may sign in (POST /client/may-sign-in)"
 ASK_MAX = 240                      # the board's limit for an ask line, in characters
 
 
@@ -244,10 +246,11 @@ def _ask_line(short: str, sender: str) -> str:
     is shortened here to keep the line inside the board's limit (the description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
     for cut in (len(sender), 24, 16, 8):
         s = sender if cut == len(sender) else sender[:cut - 1] + "…"
-        if _keys.sender_covers("sala", sender):
-            lead, web = ("Approve", "see who may sign in and names, ") if sender == SIGN_IN_SENDER else ("answer and Approve", "")
+        if sender == SIGN_IN_SENDER:
+            gets = "it can only ask whether an address may sign in and get that member's name"
+        elif _keys.sender_covers("sala", sender):
             colors = ", colors" if _keys.sender_covers(sender, SIGN_IN_SENDER) else ", see colors"
-            gets = f"it can {lead} as you, record your words, {web}read items, edit agents, For you{colors}"
+            gets = f"it can answer and Approve as you, record your words, read items, edit agents, For you{colors}"
         else:
             gets = f"it can read items, add, rename, move or remove agents, mark For you seen, see colors, use `{s}-…`"
         ask = f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
@@ -269,7 +272,7 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
     """The one board item that asks the owner about a pending key -> its id as shown, "" when none is filed (no project set, none with a front agent listed, or the board refused it: the key stays pending
     and `keys approve` still works). Filed as a script's decision item, as the question route files one (create_item, the create tool's own code). An open item of the key stands only while it has no
     answer and shows what the server filed for this enroll; any other is closed first, for the reason `why`."""
-    project = str(_cfg.get("caller_keys", "item_project") or "").strip()
+    project = _cfg.CALLER_KEYS_ITEM_PROJECT.value()
     if not project:
         return ""
     short = _keys.short(fp)
@@ -310,13 +313,10 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
                 options = [{"label": APPROVE, "line": "Let this key do everything this item lists", "recommended": False},
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
                 then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
-                _writes.QUESTION.on = True
-                try:
+                with _writes.question_write():
                     gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=then,
                                                           needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp},
                                                           **({"mover": _members.first_name()} if _mgates.many() else {}))      # several members: a decision names one, and the owner's answer is the one that counts (_decision_of)
-                finally:
-                    _writes.QUESTION.on = False
             shown = _gh.shown(gid)
             _keys.set_item(fp, shown, gid, _key_card.seal(_svcstore._load(gid)))
         return shown
@@ -354,7 +354,7 @@ def _entry_item(fp: str, entry: dict[str, Any]) -> list[tuple[str, dict[str, Any
         it = _svcstore._load(gid)
     except (OSError, ValueError, ToolError, IndexError):
         return []
-    return [(gid, it)] if it.get("status") == "open" and str((it.get("metadata") or {}).get("caller_key") or "") == fp else []
+    return [(gid, it)] if is_open(it) and str((meta_of(it)).get("caller_key") or "") == fp else []
 
 
 def _settle_entry(fp: str, entry: dict[str, Any]) -> None:
@@ -419,12 +419,9 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
 def _close(gid: str, fp: str, outcome: str, reason: str) -> None:
     max_lines, line_max = _description_limits()
     desc = _bt.bullets(f"The caller key {_keys.short(fp)}: {reason}", max_lines, line_max)
-    _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True       # a script's row: no alarm-word judgement, no page owed, no session told
-    try:
+    with _writes.script_write():      # a script's row: no alarm-word judgement, no page owed, no session told
         with _writes.key_write():
             _update_svc._update(gid, outcome_text=desc, status="completed", outcome=outcome, reason=reason, sender=BY)
-    finally:
-        _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
 
 
 # ----------------------------------------------------------------------------- the claim and the pass
@@ -612,10 +609,16 @@ def held(machine: str) -> bool:
     return is_pass(machine) and _scope.restricted(_scope.MACHINE + machine)
 
 
-def label_covers(machine: str, sender: str) -> bool:
-    """Is a call made with a pass whose approved key covers `sender`: the key's label or one that starts with it and a `-`."""
+def sign_in_only(machine: str) -> bool:
+    """Is a call made with the pass of the key enrolled under SIGN_IN_SENDER. It is the key's own sender that counts, never the call's: `sala`'s key sends that name too."""
     entry = _keys.lookup_approved(machine[len(MACHINE_PREFIX):]) if is_pass(machine) else None
-    return bool(entry) and _keys.sender_covers(str(entry.get("sender") or ""), sender)
+    return bool(entry) and entry.get("sender") == SIGN_IN_SENDER
+
+
+def label_covers(machine: str, sender: str) -> bool:
+    """Is a call made with a pass whose approved key covers `sender`: the key's label or one that starts with it and a `-`. The sign-in key covers none (`sign_in_only`)."""
+    entry = _keys.lookup_approved(machine[len(MACHINE_PREFIX):]) if is_pass(machine) else None
+    return bool(entry) and not sign_in_only(machine) and _keys.sender_covers(str(entry.get("sender") or ""), sender)
 
 
 def form_pass_ok(machine: str, sender: str) -> bool:

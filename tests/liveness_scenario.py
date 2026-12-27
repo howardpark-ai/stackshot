@@ -13,18 +13,10 @@ and pins both.
     tests/run-suite liveness        → exit 0 / 1"""
 import json, os, re, subprocess, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="livenesstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts (the stopped check reads them)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))
 for d in ("store/a", "fleet/a", "fleet/b", "fleet/c", "fleet/d", "fleet/e", "fleet/g", "state/anchor-hub", "brain/projects", "transcripts", "cli"): (T / d).mkdir(parents=True)
 (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
 sys.path.insert(0, STACK); logging.disable(logging.WARNING)
@@ -139,10 +131,20 @@ check("alias: fleet presence names are liveness.py's", all(getattr(fleet, n) is 
       (("running", "running"), ("gone_for", "gone_for"), ("present", "present"), ("_grace", "grace"), ("dead_after", "dead_after"), ("_ts", "ts"))))
 check("alias: clients.online and clients._ts are liveness.py's", clients.online is LV.puller_online and clients._ts is LV.ts and clients._online is LV.online_window)
 check("alias: mover_state's pane names are liveness.py's", all(getattr(mover_state, n) is getattr(LV, n) for n in ("pane_row", "status", "is_idle", "idle_since", "idle_seconds", "idle_for", "IDLE")))
-src = lambda f: __import__("inspect").getsource(f)
-check("the four readers are one call into liveness.py each", all(f"_lv.{call}(" in src(getattr(_messaging if fn == "_pane_dead" else _pane_recovery, fn)) for fn, call in
-      (("_idle_live", "idle_live"), ("_machine_unreachable", "machine_unreachable"), ("_session_down", "session_down"), ("_pane_dead", "pane_dead"))))
-check("stall: the idle test is liveness.py's", "_lv.is_idle(" in src(stall.action) and not hasattr(stall, "_mover_state"))
+def through(name, stand_in, call):
+    """`call()` with liveness.py's `name` replaced by `stand_in`: a reader that answers from a copy of its own does not follow it."""
+    real = getattr(LV, name); setattr(LV, name, stand_in)
+    try: return call()
+    finally: setattr(LV, name, real)
+READERS = {"idle_live": lambda: _pane_recovery._idle_live("home-x", {}, {}), "machine_unreachable": lambda: _pane_recovery._machine_unreachable("a"),
+           "session_down": lambda: _pane_recovery._session_down("home-x", {}, {}), "pane_dead": lambda: _messaging._pane_dead({})}
+for name, call in READERS.items():
+    mark = f"liveness.py's {name}"
+    got = through(name, lambda *a, _said=mark, **k: _said, call)
+    check(f"one rule: the reader of {name} answers what liveness.py says", got == mark, got)
+asked = lambda status: stall.action({}, status, 1000.0, 0.0, 1000.0 + 3600.0, 10.0)
+got = (through("is_idle", lambda *a: False, lambda: asked("idle")), through("is_idle", lambda *a: True, lambda: asked("busy")))
+check("stall: the idle test is liveness.py's", got == ("", stall.STEPS[0]), got)
 
 # ================================================================= 1. the windows
 for online, dead, ttl, hz in ((10, 60, 12, 30), (3, 60, 12, 30), (3, 2, 1, 1), (90, 60, 12, 30), (10, 0, 12, 30), (0, 0, 0, 0)):     # (0 reads as unset: the default)

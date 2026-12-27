@@ -36,12 +36,32 @@ def use_viewer(name: str) -> Iterator[None]:
         _VIEWER.reset(tok)
 
 
+_LINKS: contextvars.ContextVar[bool] = contextvars.ContextVar("stackshot_home_links", default=False)
+
+
+def links_open() -> bool:
+    """Whether the request's reader is known to be an admin of the instance where `viewer()` does not say so (a search by the sala app's cookie, a write, an admin who is no member of this board)."""
+    return _LINKS.get()
+
+
+@contextlib.contextmanager
+def use_links_open(on: bool) -> Iterator[None]:
+    """`links_open` for the code run inside: what is drawn there may link a session's view."""
+    tok = _LINKS.set(bool(on))
+    try:
+        yield
+    finally:
+        _LINKS.reset(tok)
+
+
 def _new_slot() -> dict[str, Any]:
     return {"at": 0.0, "html": None, "gen": 0, "drawn": 0, "failed": 0.0}
 
 
 def _board_home_slot(lang: str = "en", who: str = "") -> dict[str, Any]:
     """The kept home of `lang` for the viewer `who`: with no viewer _BOARD_HOME for English, else the language's own; a viewer's own slot otherwise (all made on first use)."""
+    if not who and _LINKS.get():      # drawn with session links: never in the slot the page every member shares is read from
+        who = "\0admin"
     if not who and lang == "en":
         return _BOARD_HOME
     with _BOARD_GEN_LOCK:
@@ -81,6 +101,11 @@ def _hold_leave(loop: Any, event: Any) -> None:
 _STREAMS: "set[tuple[Any, Any]]" = set()        # (loop, event) of each open page's stream (web/live.py): woken with the held requests, not counted against HOLD_MAX
 
 
+def drops() -> int:
+    """How often the kept home was dropped: web/home_rows.py keeps its rows against this count, so a read after a write takes neither the kept copy nor a draw begun before it."""
+    return _BOARD_HOME["gen"]
+
+
 def _board_home_changed() -> None:
     """Wake every held request: the kept home was dropped by a write, or a draw ended with a copy held. Safe from any thread."""
     with _HOLDS_LOCK:
@@ -96,8 +121,6 @@ def _board_home_changed() -> None:
 def _board_home_drop() -> None:
     """The root home is drawn again on its next read (a write happened). A render that started before the drop is not kept. A recent failed draw still holds its back-off: a write
     does not make every request draw again."""
-    from stackshot.web import home_rows as _rows
-    _rows.clear()                               # the rows too: a read after the write takes neither the kept copy nor a draw begun before it
     with _BOARD_GEN_LOCK:
         for slot in (_BOARD_HOME, *_BOARD_HOME_OTHER.values(), *_BOARD_HOME_VIEWERS.values()):
             slot["gen"] += 1

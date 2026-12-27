@@ -23,6 +23,7 @@ from stackshot.service import canvas_write as _cw
 from stackshot.service import owner_words as _ow
 from stackshot.service import store as _store
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open
 
 
 def _own() -> str:
@@ -43,16 +44,13 @@ def write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     with _writes.ITEM_LOCK:
         item = _store._load(gid)
         _writes.key_item_guard(gid, item)
-        if item.get("status") != "open":
+        if not is_open(item):
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open; a closed item is left alone")
         new, a, b = _bbi.item_fixed(item, _own())
         if not (a or b):
             return {"target": _gh.shown(gid), "action": "already", "via_link": 0, "via_own": 0}
-        _writes.REFORMAT.on = True
-        try:
+        with _writes.reformat_write():
             _writes.save(gid, new, note="old single-board ids written with the board name")
-        finally:
-            _writes.REFORMAT.on = False
     return {"target": _gh.shown(gid), "action": "set", "via_link": a, "via_own": b}
 
 

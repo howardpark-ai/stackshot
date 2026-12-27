@@ -37,6 +37,8 @@ Before a queued line is delivered (--flush, and the inbox's hand-out) it passes 
 The inbox: after putting a line there this script waits a few seconds for the machine's confirmation, so the
 answer is still "delivered" when the pane is live, and "inbox" when the line waits for its machine (asleep, or its puller
 down: it goes out when that machine next asks). Cloud sessions are always delivered from here.
+On a board the agents' box is withheld from (agentbox.withheld: a member's board) the registry and the CLI's sign-in here are the owner's, and neither is used: the registry reads as empty,
+a cse_… target is `not delivered` (exit 4) with nothing queued, and so is a message-source line that only the queue could take (it is flushed to this box's panes alone). The inbox is as on any board.
 Stdlib only: called by the anchors service, the stackshot server and the reboot hooks."""
 from __future__ import annotations
 import os as _os, sys as _sys
@@ -55,15 +57,18 @@ import json
 import os
 import re
 import socket
-import subprocess
 import sys
 import time
 
+from stackshot.core import agentbox as _ab  # noqa: E402  — withheld(): a board that may not use the owner's panes or sign-in
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.fleet import fleet as _fleet  # noqa: E402  — publisher(): the box that runs this server
 from stackshot.fleet import inbox as _inbox  # noqa: E402  — label(): the `from:` line
 from stackshot.fleet import stale_notice as _stale  # noqa: E402  — the screen a queued notice passes before delivery
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  — a permanent session id → the session's name now
+from stackshot.core import atomic as _atomic  # noqa: E402
+from stackshot.core import proc as _proc  # noqa: E402
+from pathlib import Path as _Path
 
 SRC = "msg" if os.environ.get("ANCHOR_PUSH_SOURCE") == "msg" else "hub"
 KIND = _inbox.clean_kind(os.environ.get("ANCHOR_PUSH_KIND"))     # the front gate's kind of the notice this process pushes (telling.tell_woken sets it): stored on the line, "" for a sender that gives none
@@ -167,6 +172,8 @@ def enqueue(name: str, text: str, sender: str = "") -> None:
 
 def registry() -> list[dict]:
     out = []
+    if _ab.withheld():      # the panes listed here are the owner's
+        return out
     for f in glob.glob(os.path.join(REG, "*.json")):
         try:
             out.append(json.load(open(f, encoding="utf-8")))
@@ -217,9 +224,14 @@ def send(sock: str, text: str) -> bool:
         return False
 
 
+NO_CLOUD = "this board has no account that reaches a cloud session"
+
+
 def cloud_send(cse: str, text: str) -> tuple[bool, str]:
+    if _ab.withheld():      # the CLI here is signed in as the owner
+        return False, NO_CLOUD
     try:
-        r = subprocess.run([CLAUDE, "--cloud", cse, "-p", text, "--output-format", "text"], capture_output=True, text=True, timeout=90)
+        r = _proc.run([CLAUDE, "--cloud", cse, "-p", text, "--output-format", "text"], text=True, timeout=90)
         out = (r.stdout or "") + (r.stderr or "")
         return ("Sent to cloud session" in out), out
     except Exception as e:
@@ -276,6 +288,8 @@ def unflushable(name: str) -> str:
     lists at all queues too (a pane started a minute ago is in no list yet; retired_recipient ages such a line out). Any read that fails answers "" (the line queues as it always did)."""
     if SRC != "msg" or os.environ.get("ANCHOR_PUSH_FORCE"):
         return ""
+    if _ab.withheld():      # the queue is flushed to this box's panes and the CLI's sign-in alone, and this board may use neither
+        return "no machine of this board takes its lines"
     try:
         from stackshot.fleet import fleet
         sid = _sr.resolve(name)
@@ -415,6 +429,8 @@ def deliver(name: str, text: str, sender: str = "") -> int:
         sender = caller(); note_fallback(name, sender)
     if not CSE.match(name) and inbox_serves(name):
         return deliver_inbox(name, text, sender, ref)
+    if CSE.match(name) and _ab.withheld():      # before the queue: a line queued here could never be sent
+        _say(f"not delivered: {name}: {NO_CLOUD}; nothing was queued"); return 4
     if paused(name):
         enqueue(name, text, sender); _say(f"queued (paused for a reboot) → {name}"); return 1
     if CSE.match(name):
@@ -491,10 +507,7 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
             for _row, why in dropped:
                 print(f"dropped a stale notice for {name}: {why}")      # stdout: the sender's retry logs a flush's stdout, never its stderr
             if keep:
-                tmp = qf + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.write("".join(json.dumps(r) + "\n" for r in keep))
-                os.replace(tmp, qf)
+                _atomic.write_text(_Path(qf), "".join(json.dumps(r) + "\n" for r in keep), tmp=_Path(qf + ".tmp"))
             else:
                 os.remove(qf)
     if not keep:
@@ -506,10 +519,7 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
         left = [e for i, e in enumerate(keep) if i not in set(filed)]      # a failed filing leaves the lines it did not reach: they go out as a turn, the filed ones never twice
         with _queue_lock():
             if left:
-                tmp = qf + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.write("".join(json.dumps(r) + "\n" for r in left))
-                os.replace(tmp, qf)
+                _atomic.write_text(_Path(qf), "".join(json.dumps(r) + "\n" for r in left), tmp=_Path(qf + ".tmp"))
             else:
                 os.remove(qf)
         print(f"filed {len(filed)} as an fyi → {name}")

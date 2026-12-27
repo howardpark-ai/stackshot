@@ -32,11 +32,12 @@ import datetime as dt
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from stackshot.core import proc as _proc
 
 HERE = Path(__file__).resolve().parents[2]
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "migration-dryrun"
@@ -113,7 +114,7 @@ def sample_of(ids: list[str], n: int) -> list[str]:
 def gh_read(repo: str, number: int) -> tuple[dict[str, Any], list[str]]:
     """The close facts of an issue and its last comments, by `gh api` (read only). ({}, []) when it could not be read."""
     def api(path: str) -> Any:
-        r = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
+        r = _proc.run(["gh", "api", path], text=True, timeout=60)
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip()[:160] or f"gh exit {r.returncode}")
         return json.loads(r.stdout)
@@ -525,7 +526,7 @@ def write_report(rep: dict[str, Any], d: Path, stamp: str, tag: str) -> tuple[Pa
 
 
 # ---------------------------------------------------------------------------------------------------------------- main
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Migrate every item onto the item model: the script plans, the server writes.")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="the whole pass on a copy of the store (--store); nothing live is touched")
@@ -727,4 +728,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -4,7 +4,7 @@
 It is the surface's: it names the services and the status codes, and writes nothing itself. A suite that replaces a function of one of those services sets it on that module and calls `_client_post` here.
 
 A caller may hold a key of its own instead of a machine token (service/caller_pass.py): `POST /keys/enroll` and `POST /keys/pass` (no token) enroll a key and trade a signed claim for a pass, and the form's calls
-(`_PASS_VERBS`, the For you list's two writes, the color tool's routes) take `Authorization: Bearer <pass>` where a machine token goes (`_client_caller`); docs/client-contract.md, *A caller's own key*.
+(`_PASS_VERBS`, the For you list's two writes, the color tool's routes) take `Authorization: Bearer <pass>` where a machine token goes (`_client_caller`; the sign-in key's pass opens `may-sign-in` alone); docs/client-contract.md, *A caller's own key*.
 
 `register(mcp, *, client_get, recycle_wanted_tokens)` adds the routes to the server's `mcp` in the order they were declared in server.py. The two callables are the server's own
 (`_client_get` serves the read calls, `_recycle_wanted_tokens` the tokens a poll hands out) and are looked up when a call is made, never when the routes are added."""
@@ -31,7 +31,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
-from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds
+from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
@@ -54,7 +54,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import stopping as _stopping
+from stackshot.web import member_reach as _reach, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -80,6 +80,7 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import vm_github as _vm_github
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -130,9 +131,9 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     return hit
 
 
-def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
-    """Who a /client write is from -> (the machine a token proves, else "pass:<fingerprint>" for a live pass of an approved key, else ""; "pass" when a pass was refused for the verb). `verb_ok` False: a pass is
-    not taken here (the caller is a verb a pass does not open)."""
+def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
+    """Who a /client call is from -> (the machine a token proves, else "pass:<fingerprint>" for a live pass of an approved key, else ""; why a pass was refused: "pass" for the verb, "sign_in" for the sign-in key on
+    anything but its question). `verb_ok` False: a pass is not taken here. `sign_in` True: this is the sign-in question, the one call the sign-in key's pass opens (caller_pass.sign_in_only)."""
     auth = request.headers.get("authorization", "")
     machine = _client_machine(auth, request)
     if machine:
@@ -140,10 +141,15 @@ def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
     pm = _caller_pass.pass_machine(auth)
     if not pm:
         return "", ""
-    if not verb_ok:
+    only_sign_in = not sign_in and _caller_pass.sign_in_only(pm)
+    if not only_sign_in and not verb_ok:
         return "", "pass"
-    _requestlog.note(request, caller="key " + pm[len(_caller_pass.MACHINE_PREFIX):][:16])
-    return pm, ""
+    _requestlog.note(request, caller="key " + pm[len(_caller_pass.MACHINE_PREFIX):][:16])      # a refused call of the sign-in key is named too
+    return ("", "sign_in") if only_sign_in else (pm, "")
+
+
+def _sign_in_refused() -> JSONResponse:
+    return JSONResponse({"error": _caller_pass.SIGN_IN_ONLY}, status_code=403, headers={"Cache-Control": "no-store"})
 
 
 def _owner_named() -> str:
@@ -234,14 +240,13 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     who = _scope.MACHINE + machine
     if all(_scope.may_hold(who, k.strip()) for k in keys if isinstance(k, str) and k.strip()):
         return None
-    return 403, {"error": "keys = sessions of your own or of this board"}
+    return 403, {"error": "keys = sessions of your own"}
 
 
 @dataclass(frozen=True)
 class _Verb:
     """One write of /client/{what}: its handler and what the route and the held-caller check ask of it."""
     run: _Handler | None                 # (machine, body) -> (status, JSON); None: client_write answers the verb itself
-    listed: bool = True                  # named by the 404 for a verb that is none of the table's
     pass_ok: bool = False                # a pass (a trade of the caller's own key, service/caller_pass.py) opens it, instead of a machine token: the New session form's agent calls, sala's vouch for a front agent's relay and its owner's answer from a tap on a card, and the fleet tool's web server's sign-in question. A pass opens nothing else of /client but the For you list's two writes and the color tool's, which have their own routes
     fleet_wide: bool = False             # the fleet's own scripts call it: it replaces a snapshot of the whole fleet, or acts on an item or a page whoever holds it, so no member's machine calls it
     own_host: bool = False               # a job's own machine calls it: `host` with the unit names the item, so a held caller's is its token's (the name before the first dot)
@@ -270,17 +275,15 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
-    sender, to, pane = (str(body.get(k) or "").strip() for k in ("sender", "to", "session"))
+    if what in _VERBS and what not in _reach.CLIENT_WRITES:
+        return 403, {"error": _reach.CLIENT_CLOSED}
+    sender, pane = (str(body.get(k) or "").strip() for k in ("sender", "session"))
     if what == "catch":      # here `sender` is who started the turn that was caught; the writer is `pane`
         sender, pane = "", str(body.get("pane") or "").strip()
     if what == "terminal-prompt" and sender:     # the label is only written on the item, so whatever a held caller sends is replaced; its `session` is what is judged
         sender = body["sender"] = _PROMPT_LABEL
     if not verb.own_sender and sender and sender not in verb.labels and not _scope.may_send_as(who, sender):
         return 403, {"error": "sender = your own name, an agent listed as yours or a session this machine reports"}
-    if what in ("handover", "repoint") and to and not _scope.own(to):
-        return 403, {"error": "to = a session of this board"}
-    if what == "repoint" and (frm := str(body.get("from") or "").strip()) and not _scope.may_prompt(who, frm):
-        return 403, {"error": "from = a session of your own"}
     if what == "catch" and pane and (not _scope.may_send_as(who, pane) or pane.startswith("cse_")):      # a catch's pane is a terminal's, never a cloud id
         return 403, {"error": "pane = a session of your own"}
     if what == "terminal-prompt" and pane and not _scope.may_prompt(who, pane):
@@ -289,8 +292,11 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
         uuid = str(body.get("uuid") or body.get("sessionId") or "").strip().lower()
         if not _scope.may_report(who, uuid, str(body.get("name") or "").strip()):
             return 403, {"error": "uuid and name = a session of your own"}
-    if what == "event" and str(body.get("machine") or machine) != machine:
-        return 403, {"error": "machine = the machine of this token"}
+    if what == "event":
+        if str(body.get("machine") or machine) != machine:
+            return 403, {"error": "machine = the machine of this token"}
+        body.pop("text", None)        # free words that the wake would hand the waiting session: the server's own line about the event goes instead
+        body.pop("result", None)
     if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
@@ -316,7 +322,10 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         refused = _held_refusal(who, machine, what, body)
         if refused and what in _outside.ACCESS:
             _outside.log_refused(machine, what, refused[0], "held_member")
-        return refused or _client_verb(machine, what, body)
+        answer = refused or _client_verb(machine, what, body)
+        if answer[0] == 403 and _holds_machine(machine):      # the refusal above, or the verb's own
+            _reach.log_client_refusal(who, "post", what)
+        return answer
     finally:
         _scope.CALLER.reset(held_as)
 
@@ -325,7 +334,7 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     """The write `what` names (`_VERBS`), for a caller `_client_post` let through."""
     verb = _VERBS.get(what)
     if verb is None or verb.run is None:
-        return 404, {"error": _NO_SUCH_WRITE + ": " + " | ".join(name for name, v in _VERBS.items() if v.listed)}
+        return 404, {"error": _NO_SUCH_WRITE + ": " + " | ".join(_VERBS)}
     return verb.run(machine, body)
 
 
@@ -437,6 +446,8 @@ def _message(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}), **({"reply_to": body["reply_to"]} if isinstance(body.get("reply_to"), str) and body["reply_to"] else {}))
     except ToolError as e:
         _messaging.count_client_call(to, text, sender, e, token=tok)          # its refusal is logged here, as the tool's is
+        if getattr(e, "kind", "") == "member-no-message":      # answered 400 as every refused message, so no 403 writes this line
+            _reach.log_client_refusal(_scope.MACHINE + machine, "post", "message")
         return 400, {"error": str(e)}
     except BaseException:
         _messaging.end_client_call(tok)
@@ -533,6 +544,8 @@ def _held_lines(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
         if not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
             return 400, {"error": "ack = the list of line ids the hook printed"}
         return 200, {"removed": _held.ack(uuid, name, ids=ids, shown=True)}
+    if not _owners.deliverable(machine, {uuid: name}):     # another machine owns this session, or it is moving: its lines wait
+        return 200, {"text": "", "ids": []}
     _held.mark_client(uuid, name)       # this session's hook fetches held lines: from now on a notice that asks nothing of it is held (the rollout gate)
     text, ids = _held.lease(uuid, name)
     return 200, {"text": text, "ids": ids}
@@ -556,7 +569,21 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             return 400, {"error": str(e)}
     else:
         _clients.seen(machine, uuid)
-    return 200, {"deliveries": _inbox.take({uuid: str(rec.get("name") or "")}, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+
+
+def _token_machines() -> set[str]:
+    """The machines that hold an ordinary token and are not held as a member's: the names a session's owner record may be set to. A member's machine may write no record, so one set to it could never leave it."""
+    try:
+        d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
+        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
+    except Exception:       # no readable clients file: no name is one
+        return set()
+
+
+def _owner(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Which machine may run a session (fleet/owners.py): claim, set, rename or release one record; the machine is the token's."""
+    return _owners.change(machine, body, _token_machines())
 
 
 def _say(key: str, **fields: Any) -> str:
@@ -564,12 +591,12 @@ def _say(key: str, **fields: Any) -> str:
     return _i18n.t(key, "en", **fields)
 
 
-# The writes of /client/{what}, one entry per verb; the listed ones are named, in this order, by the 404 for a verb that is none of them.
+# The writes of /client/{what}, one entry per verb; the 404 for a verb that is none of them names them all, in this order.
 # A handler names its service when it is called, never when the table is built (a suite that replaces a service's function sets it on that module).
 _VERBS: dict[str, _Verb] = {
-    "keys-approve": _Verb(lambda m, b: _outside.write("keys-approve", m, b), listed=False),       # access given over the API (service/outside_reads.py)
-    "client-mint": _Verb(lambda m, b: _outside.write("client-mint", m, b), listed=False),
-    "delivery-points": _Verb(lambda m, b: _outside.write("delivery-points", m, b), listed=False),      # the delivery export's second question
+    "keys-approve": _Verb(lambda m, b: _outside.write("keys-approve", m, b)),       # access given over the API (service/outside_reads.py)
+    "client-mint": _Verb(lambda m, b: _outside.write("client-mint", m, b)),
+    "delivery-points": _Verb(lambda m, b: _outside.write("delivery-points", m, b)),      # the delivery export's second question
     "message": _Verb(_message, own_sender=True),
     "handover": _Verb(_handover),
     "held": _Verb(_held_lines),
@@ -589,20 +616,20 @@ _VERBS: dict[str, _Verb] = {
     "job": _Verb(lambda m, b: _jobs_svc.post(m, b)),           # the jobs record: one scheduled job created, changed or removed (client.py post job put | remove)
     "catch": _Verb(lambda m, b: _catches._catch_post(m, b)),         # a front agent's hook: a turn that signed off with a no-ask phrase after a trigger-started turn is one line of the catch log (client.py post catch)
     "anchor-add": _Verb(lambda m, b: _client_anchor_add(m, b), sources=True),    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
-    "consent-verdict": _Verb(lambda m, b: _consent_cross.cross(m, b, _say), listed=False),     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
-    "consent-twin": _Verb(lambda m, b: _consent_twin.twin(m, b, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), _say), listed=False),     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
-    "consent-stop": _Verb(lambda m, b: _consent_end.stop(m, b, _say), listed=False),     # the member stops a consent that is given: the record goes to stopped, the item goes on (client.py post consent-stop)
-    "consent-twin-end": _Verb(lambda m, b: _consent_end.end_twins(m, b, lambda project, anchor, who: _anchors_tool._anchors(project, None, None, [anchor], who), _say), listed=False),     # a member's personal board ends the twins whose shared consent is no longer given, log-only until [consent] end_twins_from (client.py post consent-twin-end)
+    "consent-verdict": _Verb(lambda m, b: _consent_cross.cross(m, b, _say)),     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
+    "consent-twin": _Verb(lambda m, b: _consent_twin.twin(m, b, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), _say)),     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
+    "consent-stop": _Verb(lambda m, b: _consent_end.stop(m, b, _say)),     # the member stops a consent that is given: the record goes to stopped, the item goes on (client.py post consent-stop)
+    "consent-twin-end": _Verb(lambda m, b: _consent_end.end_twins(m, b, lambda project, anchor, who: _anchors_tool._anchors(project, None, None, [anchor], who), _say)),     # a member's personal board ends the twins whose shared consent is no longer given, log-only until [consent] end_twins_from (client.py post consent-twin-end)
     "item-open": _Verb(lambda m, b: _item_open._itemopen_post(m, b), sources=True),     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
     "item-sync": _Verb(lambda m, b: _item_sync._itemsync_post(m, b), fleet_wide=True),     # a script keeps one item (the person's, or the project lead's) in step with a condition: open, refresh, close by its marker (client.py post item-sync)
     "job-failed": _Verb(lambda m, b: _job_alert._jobalert_failed_post(m, b), own_host=True),    # a scheduled job's run failed on a machine: one item per (unit, host) for the project's builder, a repeat adds the run's time (client.py job-failed)
     "job-ok": _Verb(lambda m, b: _job_alert._jobalert_ok_post(m, b), own_host=True),        # the job's next run succeeded: the item of (unit, host) closes, none open is a no-op (client.py job-ok)
-    "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), listed=False, fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
+    "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
     "cap-words": _Verb(_tool(_cap_words), fleet_wide=True),
     "state": _Verb(_tool(lambda m, b: _owner_words._state_write(b, m))),         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
     "rebullet": _Verb(_tool(lambda m, b: _owner_words._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
     "bare-board-id": _Verb(_tool(lambda m, b: _bare_id_write.write(b, m))),   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
-    "migrate": _Verb(_migrate, listed=False),
+    "migrate": _Verb(_migrate),
     "register": _Verb(_register),
     "seen": _Verb(lambda m, b: (200, {"ok": _clients.seen(m, str(b.get("uuid") or ""))})),          # a sign of life from a registered session (its Stop hook)
     "poll": _Verb(None),        # the puller's long poll: client_write answers it itself
@@ -614,16 +641,17 @@ _VERBS: dict[str, _Verb] = {
     "sweep-released": _Verb(_tool(_sweep_released), fleet_wide=True),
     "sweep-step-proof": _Verb(_tool(lambda m, b: _proofs.sweep_proofs(bool(b.get("dry_run")))), fleet_wide=True),   # every open step whose proof (a PR merged or released) already happened is settled (client.py sweep-step-proof [--dry-run])
     "page-debt": _Verb(_page_debt_run, fleet_wide=True),
-    "orphan-handover": _Verb(_tool(lambda m, b: _handoff.orphan_handover(apply=b.get("apply") is True)), listed=False),   # the audit run's hand-over of open items whose mover is gone (audit_run.py); a dry run unless the body says apply
+    "orphan-handover": _Verb(_tool(lambda m, b: _handoff.orphan_handover(apply=b.get("apply") is True))),   # the audit run's hand-over of open items whose mover is gone (audit_run.py); a dry run unless the body says apply
     "backfill-contact": _Verb(_tool(lambda m, b: _contacts._contact_backfill(dry=b.get("apply") is not True)), fleet_wide=True),   # every open item without a live contact gets one (client.py backfill-contact [--dry-run]); a dry run unless the body says apply
-    "decision-canvas": _Verb(_tool(lambda m, b: _canvas_migrate.run(dry=b.get("apply") is not True)), listed=False, fleet_wide=True),   # every open decision's canvas link moves from its ask to the canvas field (client.py decision-canvas [--apply]); a dry run unless the body says apply
+    "decision-canvas": _Verb(_tool(lambda m, b: _canvas_migrate.run(dry=b.get("apply") is not True)), fleet_wide=True),   # every open decision's canvas link moves from its ask to the canvas field (client.py decision-canvas [--apply]); a dry run unless the body says apply
     "repoint": _Verb(_tool(lambda m, b: _repoint.repoint(str(b.get("from") or ""), str(b.get("to") or ""), apply=b.get("apply") is True))),       # what open items hold under a leaving session's name goes to another (client.py repoint FROM TO); a dry run unless the body says apply
     "event": _Verb(_event),
     "setup-result": _Verb(_setup_result),
     _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one body that replaces the last snapshot (the audit reads it)
     _machines_svc.VERB: _Verb(lambda m, b: _machines_svc.post(m, b), fleet_wide=True, capped=(_machines_svc, 413)),      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
+    _owners.VERB: _Verb(_owner, fleet_wide=True),     # which machine may run a session, moved by the fleet's session manager (client.py post owner claim | set | rename | release)
     _canvas_svc.VERB: _Verb(lambda m, b: _canvas_svc.post(m, b), fleet_wide=True, capped=(_canvas_svc, 413)),      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
-    _said_vouch.VERB: _Verb(lambda m, b: _said_vouch.vouch(m, b), listed=False, pass_ok=True),    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
+    _said_vouch.VERB: _Verb(lambda m, b: _said_vouch.vouch(m, b), pass_ok=True),    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
     _client_answer.VERB: _Verb(lambda m, b: _client_answer.post(m, b), pass_ok=True, capped=(_client_answer, 413)),      # the sala app's tap on a decision card: the owner's answer on an item, the board's own answer path (web/client_answer.py)
     _sign_in_check.VERB: _Verb(lambda m, b: _sign_in_check.check(m, b), pass_ok=True),    # the web server asks whether an address may sign in (its own key's pass only)
 }
@@ -694,11 +722,13 @@ async def client_write(request: Request):
     import asyncio
     from starlette.concurrency import run_in_threadpool
     what = str(request.path_params.get("what", ""))
-    machine, refused = _client_caller(request, what in _PASS_VERBS)
+    machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
     if refused:
         if what in _outside.ACCESS:
             _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
-        return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
+        if _caller_pass.held(pm := _caller_pass.pass_machine(request.headers.get("authorization", ""))):
+            _reach.log_client_refusal(_scope.MACHINE + pm[:len(_caller_pass.MACHINE_PREFIX) + 16], "post", what)
+        return _sign_in_refused() if refused == "sign_in" else JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     if what == _client_answer.VERB and (no := _client_answer.refusal(machine)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
@@ -766,7 +796,7 @@ async def client_write(request: Request):
         deadline = time.time() + wait
         try:
             while True:
-                deliveries = await run_in_threadpool(lambda: _inbox.take(live, rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
+                deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
                 if deliveries or time.time() >= deadline or _stopping.stopping():      # the server was told to stop: the poll ends now with what it has, the puller polls again once the server is back
                     break
                 await _stopping.pause(1.0)
@@ -820,7 +850,9 @@ def _client_foryou_seen(machine: str, body: dict[str, Any]) -> tuple[int, dict[s
 
 async def _client_foryou_call(request: Request, fn: Any, *args: Any):
     from starlette.concurrency import run_in_threadpool
-    machine, _refused = _client_caller(request)
+    machine, refused = _client_caller(request)
+    if refused:
+        return _sign_in_refused()
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     try:
@@ -840,7 +872,9 @@ async def client_foryou_seen(request: Request):
 async def client_item(request: Request):
     """`GET /client/items/{key}[?locale=ko]`: one item, read only (web/client_item.py). A machine's token or a live pass of an approved key opens it (`_client_caller`); the other `/client` reads take the token alone."""
     from starlette.concurrency import run_in_threadpool
-    machine, _refused = _client_caller(request)
+    machine, refused = _client_caller(request)
+    if refused:
+        return _sign_in_refused()
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
     locale = _client_words.asked(request.query_params)
@@ -853,7 +887,9 @@ async def client_item(request: Request):
 async def client_canvas(request: Request):
     """`GET /client/canvases/{n}[?locale=ko]`: the current page of one canvas, read only (routes/canvas.py `client_payload`). The callers `client_item` lets in: a machine's token or a live pass of an approved key."""
     from starlette.concurrency import run_in_threadpool
-    machine, _refused = _client_caller(request)
+    machine, refused = _client_caller(request)
+    if refused:
+        return _sign_in_refused()
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
     locale = _client_words.asked(request.query_params)
@@ -870,7 +906,12 @@ async def client_api(request: Request):
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
     try:
-        resp = await _client_api_read(request, machine, what)
+        if what not in _reach.CLIENT_READS and what not in _outside.READS and _scope.restricted(_scope.CALLER.get()):      # an outside read has its own list of who may (outside_reads._may_read)
+            resp = PlainTextResponse(_reach.CLIENT_CLOSED, status_code=403, headers={"Cache-Control": "no-store"})
+        else:
+            resp = await _client_api_read(request, machine, what)
+        if resp.status_code == 403 and _scope.restricted(_scope.CALLER.get()):
+            _reach.log_client_refusal(_scope.CALLER.get(), "get", what)
     finally:
         _scope.CALLER.reset(caller)
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):
@@ -899,6 +940,12 @@ async def _client_api_read(request: Request, machine: str, what: str):
         return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "whoami":
         return JSONResponse({"machine": machine}, headers={"Cache-Control": "no-store"})
+    if what == _owners.READ:    # which machine owns each session name (fleet/owners.py); the whole fleet's, so no member's machine reads it
+        if _holds_machine(machine):
+            return JSONResponse({"error": "the session owners are the whole fleet's to read"}, status_code=403, headers={"Cache-Control": "no-store"})
+        from starlette.concurrency import run_in_threadpool
+        status, out = await run_in_threadpool(_owners.listing, machine)
+        return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
     if what == "config":
         return JSONResponse(_client_config(), headers={"Cache-Control": "no-store"})
     if what == "recycle-wanted":   # the fleet tool's watchdog: "<count> <id>[@<epoch>][~<repo>:pr<N>]…" of what a recycle of this machine would serve now
@@ -926,6 +973,13 @@ async def _client_api_read(request: Request, machine: str, what: str):
     else:
         status, ctype, body = _client_get(what, dict(request.query_params))
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
+
+
+async def client_vm_github(request: Request):
+    """`POST /client/vm-github-tokens`: the GitHub tokens of the one VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    from starlette.concurrency import run_in_threadpool
+    status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
 # The caller's own key: enroll it (no token, a rate limit for each source address, at most 5 keys waiting and 3 from one address) and trade a claim signed with it for a pass. What each takes and answers is service/caller_pass.py's text and docs/client-contract.md's.
@@ -977,6 +1031,7 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     """Add the routes to the server's `mcp`, in the order they were declared in server.py. Called once."""
     global _client_get, _recycle_wanted_tokens
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
+    mcp.custom_route("/client/vm-github-tokens", methods=["POST"])(client_vm_github)     # before the {what} route, which would take it
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
     mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item)

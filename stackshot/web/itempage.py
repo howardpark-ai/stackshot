@@ -14,19 +14,17 @@ from typing import Any, Callable
 from stackshot.waits import event_waits as _ew
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
+from stackshot.model import line_forms as _forms
 from stackshot.model import step_commands as _sc
 from stackshot.model import model as _model
-from stackshot.model import model_guards as _mg
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _wat
+from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, meta_of
 
 CLIP = 160                         # the longest an action or an entry is quoted inside a sentence
 _WATCHERS = {"time": "the scheduler", "relay": "the scheduler", "item": "the server", "anchor": "the anchor module", "event": "the server"}   # who ends each kind of wait (design section 4)
-
-
-def clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 _PAIRS = (("“", "”"), ("(", ")"), ("[", "]"), ("«", "»"))
@@ -75,7 +73,7 @@ def age_text(seconds: float, age_words: Callable[[float], str]) -> str:
 def since_of(item: dict[str, Any], mod: "_model.Model") -> float:
     """When the item's present state began (epoch seconds; 0 when nothing says). An alive item: the latest of its state clock, its last hand-off and the time it woke (a wait that
     ended); a closed one: its state clock (the close), else its last update. The server's own saves leave `state_updated` alone, so a wake or an idle mark never moves it."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
 
     def num(v: Any) -> float:
         try:
@@ -163,8 +161,8 @@ def is_fence(text: str) -> bool:
 
 
 def _fenced_lines(text: str) -> list[tuple[str, bool]]:
-    """[(line, inside a fenced block)] by the write guards' fence rules (model_guards._FENCE_RX): a fence line and what it holds are code."""
-    spans = [(m.start(), m.end()) for m in _mg._FENCE_RX.finditer(text)]
+    """[(line, inside a fenced block)] by the write guards' fence rules (line_forms.BLOCK_RX): a fence line and what it holds are code."""
+    spans = [(m.start(), m.end()) for m in _forms.BLOCK_RX.finditer(text)]
     out, pos = [], 0
     for raw in text.splitlines(keepends=True):
         out.append((raw.rstrip("\r\n"), any(a <= pos < b for a, b in spans)))
@@ -197,7 +195,7 @@ def next_lines(text: Any, mover: str) -> list[NextLine]:
         s = raw.strip()
         marked = bool(_MARKER.match(raw))
         body = _MARKER.sub("", s, count=1) if marked else s
-        named = bool(_mg._NAME_RX.match(_mg._MARK_RX.sub("", body.replace("**", ""))))
+        named = bool(_forms.NAME_RX.match(_forms.MARK_RX.sub("", body.replace("**", ""))))
         if out and (raw[:1] in (" ", "\t") or s.startswith("(") or (marked and not named)):
             out[-1].subs.append(body)
             continue
@@ -221,12 +219,12 @@ def step_block(item: dict[str, Any]) -> "StepBlock | None":
     """The step of an open item whose stored state is your-step (the single thing only the owner does: states.py), None for any other item or one with no step line. The one reading
     the home row (render.Board.home_row) and the item page (Board.item_html) share, so they cannot drift: a numbered list or a fenced block is drawn part by part (step_commands.parse); a `! ...` line stays verbatim in one block; a backticked command (a span with
     a space in it) leaves the line for a block of its own; else the step is text, a link in it staying inline."""
-    if item.get("status") == "completed" or _states.stored(item) != "your-step":
+    if is_completed(item) or _states.stored(item) != "your-step":
         return None
-    raw = str((item.get("metadata") or {}).get("step") or "").strip()
+    raw = str(meta_of(item).get("step") or "").strip()
     if not clean(raw):
         return None
-    if _sc.structured(raw):
+    if _forms.structured(raw):
         return StepBlock("", [], False, _sc.parse(raw))
     if raw.startswith("!"):
         return StepBlock("", [raw], True)

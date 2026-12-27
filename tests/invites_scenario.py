@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="invitestest-"); T = pathlib.Path(tmp)
 PORTAL = "portal-token-for-this-test-" + "0" * 16
@@ -130,7 +130,7 @@ from stackshot.web import publish as _web_publish, middleware as _middleware
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.routes import join as _join
 from stackshot.web.tools import invite as _tool, anchors as _wt_anchors, route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 LINK = BASE_URL + "/join"
 S = invites.settings()
@@ -283,12 +283,11 @@ def part_file():
     REAL_MEMBERS.unlink()
     check("file: a missing one is refused, not made", isinstance(raised(invites.register, "new@example.com", "alice", S), invites.InviteError) and not REAL_MEMBERS.exists())
     reset_members()
-    real_ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try:
         check("file: the read-only standby changes nothing", isinstance(raised(invites.register, "new@example.com", "alice", S), invites.InviteError) and "new@example.com" not in members())
     finally:
-        _ro.is_read_only = real_ro
+        _ro._reload_for_test(False)
     check("standby: the invite tool is one the standby refuses", "invite" in _middleware._RO_WRITE_TOOLS)
 
     # two changes at once both land
@@ -380,12 +379,11 @@ def part_admit():
     for label, verified in (("false", False), ("the text false", "false"), ("missing", None), ("1", 1), ("yes", "yes")):
         check(f"admit: verified {label} is refused and records nothing", invites.admit("new@example.com", "111", verified) == "unverified" and pin() == "", pin())
     check("admit: no account id is refused and records nothing", invites.admit("new@example.com", "", True) == "unreadable" and invites.admit("new@example.com", 111, True) == "unreadable" and pin() == "")
-    real_ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try:
         check("admit: a first sign-in that cannot be recorded is not let in", invites.admit("new@example.com", "111", True) == "unrecorded" and pin() == "")
     finally:
-        _ro.is_read_only = real_ro
+        _ro._reload_for_test(False)
     check("admit: the first verified sign-in records the account, Google's text true included", invites.admit(" New@Example.com ", "111", "true") == "" and pin() == "111", pin())
     ino = os.stat(REAL_MEMBERS).st_ino
     check("admit: the same account is let in, with nothing written", invites.admit("new@example.com", "111", True) == "" and os.stat(REAL_MEMBERS).st_ino == ino)
@@ -486,12 +484,11 @@ def part_expiry():
     check("expiry: a day that cannot be read ends nothing", invites.admit(new, "111", True) == "")
     since.unlink()
     reset_members({new: {"boards": ["main"], "emails": [new], "invited": {"google_sub": ""}}})
-    real_ro = _ro.is_read_only
-    _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try:
         check("expiry: a read-only copy writes no day and ends nothing", invites.live_since() is None and not since.exists())
     finally:
-        _ro.is_read_only = real_ro
+        _ro._reload_for_test(False)
 
     # an admin's tool: the date in the reply, the waiting list, and nothing written by listing
     reset_members()
@@ -888,6 +885,16 @@ def part_open():
                     "http://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:53117/other", "http://localhost:53117/callback/x", "http://localhost.evil.example/callback",
                     "https://cursor.com/agents/mcp/oauth/callback", "https://www.cursor.com/agents/mcp/oauth/callbackx", "cursor://anysphere.cursor-mcp/oauth/callback", "http://203.0.113.5:8787/callback"):
             check(f"redirect: refused: {uri}", not asks(uri))
+        kept = server.mcp.auth._allowed_client_redirect_uris if getattr(server.mcp, "auth", None) else None
+        check("redirect: the sign-in is there to ask", kept is not None)
+        if kept is not None:      # one connector's own callback is taken once the config names it exactly, and no other
+            kept.append("https://chatgpt.com/connector/oauth/abc")
+            try:
+                check("redirect: a connector's own callback, listed exactly, is taken", asks("https://chatgpt.com/connector/oauth/abc"))
+                for uri in ("https://chatgpt.com/connector/oauth/abd", "https://chatgpt.com/connector/oauth/abc/x", "https://chatgpt.com/connector/oauth/", "https://chatgpt.com.evil.example/connector/oauth/abc"):
+                    check(f"redirect: refused beside it: {uri}", not asks(uri))
+            finally:
+                kept.remove("https://chatgpt.com/connector/oauth/abc")
     check("redirect: no host of the list is a wildcard", all("*" not in u for u in invites.APP_REDIRECT_URIS), invites.APP_REDIRECT_URIS)
 
 

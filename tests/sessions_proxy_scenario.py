@@ -19,7 +19,7 @@ Covers:
 import asyncio, contextlib, io, datetime, http.server, json, logging, os, pathlib, re, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="sessions-proxy-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
@@ -27,17 +27,12 @@ ADA, BEA = "ada@example.invalid", "bea@example.invalid"
 NAME = "sessions.example.test"
 KEY1, KEY2 = "k1-" + "a" * 29, "k2-" + "b" * 29
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
@@ -97,7 +92,7 @@ class Up(http.server.BaseHTTPRequestHandler):
     def _go(self):
         n = int(self.headers.get("content-length") or 0)
         body = self.rfile.read(n) if n else b""
-        seen.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body, "sni": sni_names[-1] if sni_names else None})
+        seen.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body, "sni": sni_names[-1] if sni_names else None, "forwarded": self.headers.get_all("x-forwarded-for", [])})
         if answer_with:
             self.send_response(answer_with[-1]); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path.startswith("/held/"):
@@ -129,8 +124,11 @@ import websockets.exceptions
 ws_seen, ws_closed, ws_ready, ws_state = [], [], threading.Event(), {}
 
 
+def _ws_record(conn, request, response):      # before the answer leaves: the handler starts after it, and the test reads `ws_seen` as soon as the board has the answer
+    ws_seen.append({"path": request.path, "forwarded": request.headers.get_all("x-forwarded-for"), "headers": {k.lower(): v for k, v in request.headers.items()}, "sub": conn.subprotocol})
+
+
 async def _ws_handler(conn):
-    ws_seen.append({"path": conn.request.path, "headers": {k.lower(): v for k, v in conn.request.headers.items()}, "sub": conn.subprotocol})
     try:
         async for m in conn:
             if m == "close-me":
@@ -147,7 +145,7 @@ def _ws_thread():
 
     async def main():
         sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sctx.load_cert_chain(str(T / "srv.pem"))
-        srv = await _wss.serve(_ws_handler, "127.0.0.1", 0, ssl=sctx, subprotocols=["tty"], compression=None)
+        srv = await _wss.serve(_ws_handler, "127.0.0.1", 0, ssl=sctx, subprotocols=["tty"], compression=None, process_response=_ws_record)
         ws_state["port"], ws_state["srv"] = srv.sockets[0].getsockname()[1], srv
         ws_ready.set()
         await srv.serve_forever()
@@ -175,7 +173,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import sessions_proxy as _sp
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 from starlette.testclient import TestClient
 
 KEYF = T / "sala.key"
@@ -205,7 +203,8 @@ check("an unknown key gets a note", any("nope" in n for n in _spc.notes({"sessio
 
 COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (ADA, BEA)}
 app = server.mcp.http_app()
-with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+VISITOR, FORGED = "203.0.113.9", "198.51.100.1"
+with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISITOR, 40000)) as c:
     def req(method, path, who=None, **kw):
         c.cookies.clear()
         if who:
@@ -236,6 +235,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a prefix header the browser sends never reaches the upstream (only ours does)", r.status_code == 200 and got and got[0]["headers"].get("x-forwarded-prefix") == "/sessions", got and got[0]["headers"].get("x-forwarded-prefix"))
     check("the board's cookie, authorization and referer never leave", not any(k in h for k in ("cookie", "authorization", "referer")), sorted(h))
     check("the accept header goes", h.get("accept") == "application/json", h)
+    for m, path in (("GET", "/sessions/s/one"), ("POST", "/sessions/api/s/7/send"), ("PUT", "/sessions/api/upload/chunked/folder1")):
+        r, got = req(m, path, ADA, headers={"origin": BOARD, "x-forwarded-for": FORGED})
+        check(f"{m} {path}: the manager is told the visitor's address, never the one the visitor wrote", r.status_code == 200 and got and got[0]["forwarded"] == [VISITOR], (r.status_code, got and got[0]["forwarded"]))
     check("the upstream's Set-Cookie is dropped", "up=1" not in r.headers.get("set-cookie", ""), r.headers.get("set-cookie", "")[:40])
     _cfg.CFG["sessions_proxy"] = {}
     r, got = req("GET", "/sessions/api/sessions", ADA)
@@ -265,6 +267,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                  "headers": [(b"host", b"board.example.invalid"), (b"cookie", f"{_signin._UI_COOKIE}={COOKIE[ADA]}".encode())]}
         resp = asyncio.run(_sp.sessions(Request(scope)))
         check(f"the tricked address {p} is 404 and nothing is sent", resp.status_code == 404 and len(seen) == n, (resp.status_code, seen[n:]))
+    scope = {"type": "http", "method": "GET", "path": "/sessions/s/one", "raw_path": b"/sessions/s/one", "query_string": b"", "scheme": "https", "server": ("board.example.invalid", 443),
+             "headers": [(b"host", b"board.example.invalid"), (b"cookie", f"{_signin._UI_COOKIE}={COOKIE[ADA]}".encode()), (b"x-forwarded-for", FORGED.encode())]}
+
+    async def nameless():
+        resp = await _sp.sessions(Request(scope))
+        return resp.status_code
+    n = len(seen)
+    status = asyncio.run(nameless())
+    check("a connection with no usable address sends no forwarded-for at all", status == 200 and len(seen) == n + 1 and seen[n]["forwarded"] == [], (status, seen[n:]))
     r, got = req("GET", "/sessions/s/one", ADA)
     check("a page address goes through", r.status_code == 200 and got and got[0]["path"] == "/s/one", (r.status_code, got))
     r, got = req("GET", "/sessions/bounce", ADA)
@@ -399,7 +410,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     n0 = len(ws_seen)
     try:
-        with c.websocket_connect(WSP, **wsargs(extra={"x-forwarded-user": "someone@else.test", "x-stackshot-proxy-key": "forged-forged-forged", "x-forwarded-prefix": "/elsewhere"})) as w:
+        with c.websocket_connect(WSP, **wsargs(extra={"x-forwarded-user": "someone@else.test", "x-stackshot-proxy-key": "forged-forged-forged", "x-forwarded-prefix": "/elsewhere", "x-forwarded-for": FORGED})) as w:
             sub = w.accepted_subprotocol
             w.send_text("hello"); t = w.receive_text()
             w.send_bytes(b"\x00\x01\x02abc"); b = w.receive_bytes()
@@ -420,6 +431,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("upstream: the path with its query, `tty` offered, the owner's address and the key, the prefix ours, the Host and Origin in the upstream's name",
           len(ws_seen) == n0 + 1 and ws_seen[n0]["path"] == "/tty/ws?arg=s1" and ws_seen[n0]["sub"] == "tty" and up_h.get("x-forwarded-user") == ADA and up_h.get("x-stackshot-proxy-key") == KEY2
           and up_h.get("x-forwarded-prefix") == "/sessions" and up_h.get("host") == NAME and up_h.get("origin") == f"https://{NAME}", (err, ws_seen[n0:]))
+    check("upstream: the socket carries the visitor's address, never the one the visitor wrote", len(ws_seen) > n0 and ws_seen[n0]["forwarded"] == [VISITOR], ws_seen[n0:])
     check("upstream: the Origin is the manager's own name, never the browser's (the manager compares it with the Host it sees)", up_h.get("origin") == f"https://{NAME}" and up_h.get("origin") != BOARD and up_h.get("host") == NAME, (up_h.get("origin"), up_h.get("host")))
     check("upstream: the browser's cookie and its forged identity and key headers never arrive", "cookie" not in up_h and "forged" not in json.dumps({k: v for k, v in up_h.items() if k != "x-stackshot-proxy-key"}), sorted(up_h))
     check("the manager closing (4001) closes the browser's socket with the same code", code == 4001, (err, code))

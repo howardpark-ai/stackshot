@@ -529,7 +529,7 @@ try:
     LOCKED_BY_CALLER = {     # (file, function): why its writes.save has no `with ITEM_LOCK` of its own
         ("service/answer.py", "_record_told"): "its caller (the answer's ack) holds the item lock",
         ("service/answer.py", "_consent_answer"): "its one caller, answer._answer, holds the item lock",
-        ("service/answer_handover.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",
+        ("service/answer.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",
         ("service/proofs.py", "proof_item"): "its callers (released, the sweep, the proof tick) take the item lock round the loop",
         ("service/watching.py", "_wl_mark_save"): "its callers take the item lock",
         ("service/update.py", "update_unlocked"): "its one caller, update_item, takes the item lock",
@@ -1049,10 +1049,7 @@ try:
         unswap()
         check("24 proof pass: the notices the pass collects round the items are sent after the item lock is let go (one per item the pass settled)", err is None and log and all(n == "sent" and h == [] for n, h in log), (err, log))
         site_item(next="do the release step 7"); log = []
-        hk = released_svc._hooks()
-        class OwnRepo:      # the hooks are a frozen record: the repository this checkout belongs to is the one the PR is of
-            def __getattr__(self, n): return (lambda: "o/r") if n == "own_repo" else getattr(hk, n)
-        swap(released_svc, "_hooks", lambda: OwnRepo())
+        swap(released_svc._live, "_own_repo", lambda: "o/r")
         swap(released_svc, "released_item", lambda *a, **k: (k.get("sends") if k.get("sends") is not None else a[7]).append(lambda: log.append(("sent", lockstate()))) or {"item": a[0], "action": "told"})
         swap(released_svc._live, "git_commit", lambda *a, **k: "f" * 40); swap(released_svc._live, "merged_prs", lambda *a, **k: {7: ("m" * 40, 1.0)})
         swap(released_svc._live, "released_live_base", lambda: ("g" * 40, "h" * 40)); swap(released_svc._live, "released_is_live", lambda *a, **k: "")
@@ -1063,7 +1060,7 @@ try:
         check("24 release: release.sh's call tells the items' movers after the item lock is let go", err is None and log and all(n == "sent" and h == [] for n, h in log), (err, log))
 
         site_item(next="release PR #7"); log = []
-        swap(released_svc, "_hooks", lambda: OwnRepo())
+        swap(released_svc._live, "_own_repo", lambda: "o/r")
         swap(released_svc, "released_item", lambda gid, n, key, live, anchored, dry, now, sends=None: (sends.append(lambda: log.append(("sent", lockstate()))), {"item": gid, "action": "none"})[1])
         swap(released_svc._live, "git_commit", lambda *a, **k: "f" * 40); swap(released_svc._live, "merged_prs", lambda *a, **k: {7: ("m" * 40, 1.0)})
         swap(released_svc._live, "released_live_base", lambda: ("g" * 40, "h" * 40)); swap(released_svc._live, "released_is_live", lambda *a, **k: "")

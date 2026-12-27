@@ -23,6 +23,7 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 KINDS = ("slack", "gmail", "drive", "notion")      # the anchor kinds a source link offers: the links a person follows to a thread or a file, not a pull request (a hook anchors those)
 MAX_LINKS = 3                                      # the most links one offer carries
@@ -33,8 +34,7 @@ _WORDS = {"slack": "Slack", "gmail": "Gmail", "drive": "Drive", "notion": "Notio
 
 def enabled() -> bool:
     """`[anchors] offers` (true by default): false turns every offer off. Read at each call, so a reload applies. A value that is not true or false reads as true (`config.notes` says so)."""
-    v = _cfg.get("anchors", "offers", default=True)
-    return v if isinstance(v, bool) else True
+    return _cfg.ANCHORS_OFFERS.value()
 
 
 def _id(url: str) -> str:
@@ -93,14 +93,14 @@ def _links_line(project: str, gid: str, new: list[tuple[str, str]]) -> str:
 def item_line(gid: str, item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
     """The offer line of a create (`was` None: the item is new) or of an update (`was` the item as it stood before the write), "" when there is none. A relay wait is offered when this write set it (new, or a
     different party than before); source links are offered when they are new in this write's description; each only for an open item and only when no anchor already watches for it."""
-    if not enabled() or item.get("status") != "open" or not gid:
+    if not enabled() or not is_open(item) or not gid:
         return ""
     try:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         project = str(meta.get("project") or "")
         if not project:
             return ""
-        was_meta = (was or {}).get("metadata") or {}
+        was_meta = meta_of(was or {})
         store = _anc.load()
         held = _held(store, gid, project)
         desc = str(item.get("description") or "")

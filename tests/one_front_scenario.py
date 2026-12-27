@@ -8,19 +8,11 @@ another project as the new session).
     tests/run-suite one_front        → exit 0 / 1"""
 import contextlib, hashlib, io, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="onefront-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 CHIEF, SOLO, SOLOB, MAIN, SIDE, BUILD = "team-chief", "home-golf-main", "home-golf-builder", "home-delta-main", "home-delta-desk", "home-delta-builder"
@@ -59,7 +51,7 @@ from stackshot.core import config as cfg
 import _door
 from stackshot.core import members as _own_members
 OWNER = _own_members.first_name()
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
 send = telling.tell_woken                              # the real sender, for the check of a push that fails
@@ -603,7 +595,7 @@ s, d = contacts._contact_after_agent((200, {"result": "background"}), "backgroun
 check("a pass for a session that is still a front agent moves nothing", s == 200 and "contact_moved" not in d and who(22) == CHIEF, d)
 
 # ---- the board's `back` field set and `[front] agent` an agent of another board: no page and no roster entry here names it, the session registry knows it, so it is the front of a project with none
-from stackshot.tools import page_agent_report
+from stackshot.audit import page_agents
 FAR, GONE = "far-desk", "far-old-desk"
 reg_file = T / "fleet/a/session-registry.json"
 reg_file.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-01-01T00:00:00Z", "sessions": {
@@ -613,7 +605,7 @@ was_links = cfg.CFG["client"].get("session_links"); cfg.CFG["client"]["session_l
 was_front = dict(cfg.CFG.get("front") or {})
 def void(n, name, back=SOLOB):
     _door.front({**was_front, "agent": name, **({"back": back} if back else {})})
-    flagged = [f for f in page_agent_report.scan(anchors.registry(), ({FAR, *(n for e in anchors.registry().values() for n in (e.get("agents") or {}))}, set()))["findings"] if f["line"] == "configured front"]
+    flagged = [f for f in page_agents.scan(anchors.registry(), ({FAR, *(n for e in anchors.registry().values() for n in (e.get("agents") or {}))}, set()))["findings"] if f["line"] == "configured front"]
     return ask(f"far{n}", "projects/void"), opened(f"far{n}", "projects/void"), flagged
 try:
     for n, (label, name, back) in enumerate((("without `back`", FAR, ""), ("a misspelled name", "far-dsk", SOLOB), ("a retired session", GONE, SOLOB), ("a background agent of this board", SOLOB, SOLO)), 1):

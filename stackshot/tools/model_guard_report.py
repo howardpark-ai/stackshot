@@ -47,7 +47,7 @@ def shown(gid: str) -> str:
     return f"{_gh.id_prefix()}#{gid[1:]}" if re.fullmatch(r"[a-z]\d+", gid) else gid
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="What the model's write guards would refuse on the existing items (read only).")
     ap.add_argument("--line", action="store_true", help="the one line of counts the brief carries")
     ap.add_argument("--json", action="store_true", help="the report as JSON")
@@ -88,4 +88,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -65,7 +65,7 @@ with `<owner>:`) writes such a step, the reply carries one note saying so and to
 import asyncio, contextlib, datetime as dt, io, json, logging, os, pathlib, re, shutil, subprocess, sys, tempfile, time, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 STD_DIRS = ("store/a", "fleet/a", "state/s1", "brain/projects", "brain/infra")
 
@@ -76,16 +76,9 @@ def _setup(prefix, *, person=False, keywords=False, extra=None, pop=(), dirs=STD
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
     toml = _instance.apply(_instance.base_toml(), keywords=keywords)
     if person: toml = _instance.set_person(toml)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     for pat, rep in (extra(tmp) if extra else ()):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
     for k in pop: os.environ.pop(k, None)
     for d in dirs: (T / d).mkdir(parents=True)
     return tmp, T
@@ -141,7 +134,7 @@ def part_five_fixes():
     from stackshot.web.tools import update as _wt_update
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
@@ -753,11 +746,10 @@ def part_fix_and_tell_more():
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def upd(i, **kw):
         """The update tool on item `i`: a number is item a<i>; a text is the id as the writer sends it (g<n>, board#<n>, #<n>, <n>)."""
         return _wt_update.stackshot_update(i if isinstance(i, str) else f"a{i}", **{"sender": "home-agent", **kw})
@@ -1131,7 +1123,7 @@ def part_list_repair():
     from stackshot.service import telling
     from stackshot.service import writes
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
 
     MAIN = "falcon-main"
     STK = "projects/example"
@@ -1245,7 +1237,7 @@ def part_linkless_step_note():
     from stackshot.web.tools import notes as _wt_notes
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"

@@ -24,6 +24,8 @@ The merge queue's run is plain (no tracing) and runs the suites the entry's chan
     job summary's "Flaky suites", `flaky: true` in the shard's report); a second failure fails as before, and a timeout is not run again. A suite listed in tests/quarantine.toml (owner, expiry, reason) is run the same way but its failure does not
     fail the run while the entry holds; an expired entry counts as no quarantine. The workflow's steps are unchanged: `complete` reads the same reports (a flaky suite is ok; a quarantined failure is named, not counted), and quarantine-expiry.yml
     is the nightly check for expired entries. The workflow needs no change for it: the retry is inside `suitemap.py run`.
+  `run` hands its names to pytest, one item per suite (tests/_pytest_suites.py); each suite is still a script in its own process (tests/run-suite).
+  A bare `uv run --locked --only-group tests pytest -k <name>` runs suites the same way (tests/conftest.py).
 The map and the audit of the selection ("audit the selection") are made by suitemap-refresh.yml, not by this workflow: a run of `tests.yml` makes no map, saves no cache and publishes no artifact.
 
 ## A ready pull request selects its suites, even on its first run
@@ -65,6 +67,20 @@ The contributor side is in CONTRIBUTING.md, "The fast lane". A change of small c
   merge base; a merge-queue entry's (or a `queue/**` push's) against the current tip of main, so every entry ahead counts; a push to main and a manual run are never fast. With fast=true `shards` is skipped (so are the six `measure` jobs, which need it), the job `fast-check` runs the narrow checks
   that cover those files (the catalog's key suites, the stylesheet's brace balance and colour suites, the docs suites), and `suites`, still the required check and still always reported, judges the lane in its step "the fast lane was kept" (fast-check must have passed and no shard may have run; with
   fast not exactly `true`, fast-check must have been skipped and every other step is judged as before). On a fast entry the step "run every suite, measured" says so and passes, so the `proof` job of main's push finds the entry's run and main runs no suite again.
+
+## The lint check
+
+The `suites` job's step "no new lint finding" runs `tools/lint_ratchet.py`: a file may not have more findings of a ruff rule than it has on a base commit. The rules and the scripts with no `.py` suffix that are linted are `[tool.ruff]` in pyproject.toml. The base depends on the run:
+
+| run | base |
+|---|---|
+| pull request | `HEAD^1`, the base tip of the merge commit |
+| merge-queue entry | `github.event.merge_group.base_sha` |
+| push to main | `github.event.before`, main's tip before the push, so every commit of the push counts |
+| push to `queue/**`, manual run on a branch | the merge base with origin's main |
+| manual run on main | main itself: the run can find nothing new |
+
+The next step, "no new type error", runs `tools/type_ratchet.py` against the same base commit: a file of `stackshot/model/` may not have more pyright errors of a rule than it has there. The settings are `[tool.pyright]` in pyproject.toml, the version is the one uv.lock pins, and pyright uses the runner's `node`. It counts an error that a change elsewhere causes in `stackshot/model/`. `tools/prepush` runs it only for a change of `stackshot/model/` or of what sets the check up.
 
 ## Dependencies and the one test environment
 

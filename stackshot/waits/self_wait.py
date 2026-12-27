@@ -29,6 +29,7 @@ from typing import Any, Callable
 from stackshot.core import config as _cfg
 from stackshot.model import model_guards as _mg
 from stackshot.model import states as _states
+from stackshot.core.text import one_line as _clean
 
 REASON_MAX = 300             # characters of a reason sent to the model
 STEP_MAX = 600               # characters of the step sent to the model
@@ -139,10 +140,6 @@ class Verdict:
     now: bool = False
     why: str = ""
     note: str = ""
-
-
-def _clean(v: Any) -> str:
-    return " ".join(str(v or "").split())
 
 
 def _log(msg: str) -> None:

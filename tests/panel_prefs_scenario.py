@@ -7,7 +7,7 @@ Part 1, whether the panel is open (panel_open):
   * uiprefs: open is the default for nobody signed in, for a person with no entry and for a file with no such key (one written before the key existed: no migration); closing stores
     `"panel_open": false`, opening again removes the key, and a person left with no setting has no entry; the panel order and the panel state leave each other and the person's other keys
     alone; a value that is not `false` reads as open; two people differ; a file that cannot be read gives open and a save raises without changing it; a failed save leaves no temporary file;
-  * the page: every root page that carries the panel (home, which the For you section is part of, an item page, a project page, Projects, Closed, Audits, Search) is drawn open by default (body.panel-pin,
+  * the page: every root page that carries the panel (home, an item page, a project page, Projects, Closed, Audits, Search) is drawn open by default (body.panel-pin,
     the button expanded, "Hide summary panel"), the item page included (it no longer starts closed on its own); with the panel stored closed the same pages come with a bare body and the
     button offering to show it, and nothing else in the page differs (same shell and block fingerprints, the sections in the person's order); another person and a visitor not signed in
     still get it open; the home's kept draw stays open for everyone; the order and the state apply together;
@@ -38,22 +38,16 @@ Part 2, the order of the sections (panel_order):
 import datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch
+import _page_files, _scratch, _env
 tmp = _scratch.mkdtemp(prefix="ppref-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{MINA}", "{NOOR}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 A, X = "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"
 (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
@@ -83,7 +77,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web import board_home as _web_board_home
 from stackshot.web.ui import render as r2
 from starlette.testclient import TestClient
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 from stackshot.core import config as _cfg; from stackshot.web import app as _wapp       # the order part's (_wapp drops the kept home draw when it changes the Anchor hub)
 # The pages the suite compares with each other carry the time they were drawn (the header's line, the time tips, to the minute): every page is drawn as of one moment, so a minute passing between two draws changes nothing.
 DRAWN_AT, _board_init = datetime.datetime.now(_cfg.tz()), r2.Board.__init__

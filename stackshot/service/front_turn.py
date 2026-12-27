@@ -30,6 +30,7 @@ from stackshot.core import members as _members
 from stackshot.fleet.front_door import door_back, door_for, door_front as _door_front
 from stackshot.model.needs import _tell_him_of, _waits_decision
 from stackshot.service.store import _load
+from stackshot.model.item import is_completed, is_open, meta_of
 
 log = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ def turn_sender_cap_per_hour() -> int:
 
 def install_door() -> None:
     """Hand the page and board verbs (projects/project_verbs.py, which may not import service/) the door's refusal text. Every process that can reach them calls this once where it starts: the server through service/projects.py,
-    the command line through tools/project.py and tools/roles_migrate.py. Without it those verbs refuse the front agent nothing (tests/front_agent_door_scenario.py lists the entry points)."""
+    the command line through tools/project.py. Without it those verbs refuse the front agent nothing (tests/front_agent_door_scenario.py lists the entry points)."""
     from stackshot.projects import project_verbs as _pv
     _pv.DOOR_REFUSAL = door_refusal
 
@@ -155,9 +156,9 @@ def asked(agent: str, subject: Iterable[str] | str, closed: bool = False) -> boo
     for gid in _gids(subject):
         try:
             it = _load(gid)
-            if it.get("status") == "completed" and not closed:
+            if is_completed(it) and not closed:
                 continue
-            if any(_anc.same_session(agent, ob) for ob in _tell_him_of(it.get("metadata") or {})):
+            if any(_anc.same_session(agent, ob) for ob in _tell_him_of(meta_of(it))):
                 return True
         except Exception:  # noqa: BLE001  — an unreadable item records no ask
             continue
@@ -178,9 +179,9 @@ def his_items(subject: Iterable[str] | str) -> list[str]:
     for gid in _gids(subject):
         try:
             it = _load(gid)
-            if it.get("status") != "open":
+            if not is_open(it):
                 continue
-            if _waits_decision(it.get("metadata") or {}):
+            if _waits_decision(meta_of(it)):
                 out.append(gid)
                 continue
         except Exception:  # noqa: BLE001  — an unreadable item is no item of his

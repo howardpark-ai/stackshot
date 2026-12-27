@@ -15,7 +15,7 @@ hold-back between reloads, run in the same process by the entry point; the loop'
     tests/run-suite update        → exit 0 / 1"""
 import contextlib, io, json, os, re, runpy, socket, stat, subprocess, sys, pathlib, tempfile, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="updatetest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
@@ -68,7 +68,7 @@ from stackshot.web import server
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 puller.CHECKOUT = str(BOX)
 REAL_CP = puller._claude_process
 puller._claude_process = lambda: ""             # this host may well run claude processes; the fake box is idle unless a check says otherwise

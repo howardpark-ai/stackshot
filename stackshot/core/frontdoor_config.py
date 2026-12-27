@@ -20,12 +20,13 @@ import dataclasses
 import os
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from stackshot.core import board_names as _board_names
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
+from stackshot.core import text as _textlib
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8020
@@ -70,6 +71,14 @@ class Backend:
 
 
 @dataclass(frozen=True)
+class MemberRule:
+    """What `[frontdoor.members."<member>"]` holds one member to."""
+    withheld: frozenset[str] = frozenset()      # tool names the member is not offered, on any connection
+    only: frozenset[str] | None = None          # the backends a connection reaches unless its app is in `full_apps`; None = no such hold
+    full_apps: frozenset[str] = frozenset()     # hosts of the sign-in callback addresses whose connections reach every backend of the member
+
+
+@dataclass(frozen=True)
 class Settings:
     present: bool                 # the config has a [frontdoor] table
     host: str = DEFAULT_HOST
@@ -82,6 +91,8 @@ class Settings:
     preface: str = DEFAULT_PREFACE
     backends: tuple[Backend, ...] = ()
     socket: str = ""              # the Unix socket the front door listens on in place of its port, "" = TCP
+    members: dict[str, MemberRule] = dataclasses.field(default_factory=dict)      # {member: what the member is held to}
+    member_faults: tuple[str, ...] = ()      # why `[frontdoor.members]` cannot be applied as written: the front door does not start with any
 
     def boards(self) -> tuple[Backend, ...]:
         return tuple(b for b in self.backends if b.kind == "board")
@@ -108,12 +119,18 @@ def own_boards(settings: Settings, cfg: dict[str, Any] | None = None) -> list[Ba
     return [b for b in settings.boards() if is_own_board(b.url, cfg)]
 
 
+def agent_backends(settings: Settings, board: str, name_of: Callable[[str], str]) -> tuple[list[Backend], list[Backend]]:
+    """(the board backends, the personal brain backends) of the one board an agent key is for, in the config's order. `board` is the board's name as the key holds it and `name_of` gives a board backend's
+    one name. A brain counts only when it is `personal` and says `board = "<that board>"`: a shared brain, another board's, and one that names no board are none of an agent's. The front door serves such a brain
+    to a key marked with the brain's one member (frontdoor/provider.py), and `tools/agent_keys.py issue --member` asks this before it marks a key."""
+    want = board.casefold()
+    boards = [b for b in settings.backends if b.kind == "board" and want in {b.name.casefold(), name_of(b.name).casefold()}]
+    names = {n.casefold() for b in boards for n in (b.name, name_of(b.name))}
+    return boards, [b for b in settings.backends if b.kind == "brain" and b.personal and b.board.casefold() in names]
+
+
 def _table(cfg: dict[str, Any] | None) -> Any:
     return _cfg.get("frontdoor", cfg=cfg)
-
-
-def _text(v: Any) -> str:
-    return v.strip() if isinstance(v, str) else ""
 
 
 def _http_url(v: Any) -> bool:
@@ -152,7 +169,7 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
     """One `[[frontdoor.backends]]` entry: the Backend, or None with the reason it is left out."""
     if not isinstance(raw, dict):
         return None, [f"[[frontdoor.backends]] entry {i} is not a table, so it is left out: write each backend as a [[frontdoor.backends]] table"]
-    name = _text(raw.get("name"))
+    name = _textlib.text_or_empty(raw.get("name"))
     label = f"[[frontdoor.backends]] {name!r}" if name else f"[[frontdoor.backends]] entry {i}"
     if not NAME.fullmatch(name):
         return None, [f"{label} has no usable name (letters, digits, '.', '_' and '-', starting with a letter or digit), so it is left out: it is the value of a call's board argument"]
@@ -167,7 +184,7 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
     out: list[str] = []
     belongs = ""
     if kind == "brain" and raw.get("board") is not None:
-        belongs = _text(raw.get("board"))
+        belongs = _textlib.text_or_empty(raw.get("board"))
         if not NAME.fullmatch(belongs):
             return None, [f"{label} board = {str(raw.get('board'))[:40]!r} is not a usable board name (letters, digits, '.', '_' and '-', starting with a letter or digit), so it is left out: "
                           f"it is the value of a brain tool's board argument"]
@@ -182,15 +199,15 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
         return None, out + [f"{label} has both token_file and oauth, so it is left out: a backend gets one credential"]
     cid = csec = scopes = ""
     if token is not None:
-        if not _text(token):
+        if not _textlib.text_or_empty(token):
             return None, out + [f"{label} token_file is not a path, so it is left out: write token_file = \"<path of the file holding the bearer token>\""]
-        token = _text(token)
+        token = _textlib.text_or_empty(token)
         out += _file_problems(f"{label} token_file", token)
     elif oauth is not None:
-        if not isinstance(oauth, dict) or not _text(oauth.get("client_id_file")) or not _text(oauth.get("client_secret_file")):
+        if not isinstance(oauth, dict) or not _textlib.text_or_empty(oauth.get("client_id_file")) or not _textlib.text_or_empty(oauth.get("client_secret_file")):
             return None, out + [f"{label} oauth needs client_id_file and client_secret_file (paths), so it is left out: "
                                 f"write oauth = {{ client_id_file = \"...\", client_secret_file = \"...\", scopes = [\"read\", \"write\"] }}"]
-        cid, csec = _text(oauth["client_id_file"]), _text(oauth["client_secret_file"])
+        cid, csec = _textlib.text_or_empty(oauth["client_id_file"]), _textlib.text_or_empty(oauth["client_secret_file"])
         scopes, ok = _scopes(oauth.get("scopes"))
         if not ok:
             out.append(f"{label} oauth scopes is not a string or a list of words, so no scope is asked for")
@@ -202,7 +219,7 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
         out.append(f"{label} title is no longer used, so it is ignored: a board is shown under its one name, the one in its web address; remove the line")
     address = ""
     if raw.get("address") is not None:
-        a = _text(raw.get("address"))
+        a = _textlib.text_or_empty(raw.get("address"))
         if kind != "board":
             out.append(f"{label} address is for a board, not a brain, so it is ignored")
         elif (why := _board_names.valid(a)):
@@ -216,7 +233,7 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
         else:
             skills = True
             if raw.get("skills_owner") is not None:
-                owner = _text(raw.get("skills_owner"))
+                owner = _textlib.text_or_empty(raw.get("skills_owner"))
                 if not owner:
                     out.append(f"{label} skills_owner is not a member name, so the skills area has no one who owns it: write skills_owner = \"<the member's identity>\"")
             ed = raw.get("skills_editors")
@@ -233,7 +250,46 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
             personal = True
         elif raw.get("personal") is not False:
             return None, out + [f"{label} personal = {str(raw.get('personal'))[:40]!r} is not true or false, so it is left out: a brain that may be meant as one person's own is never served as a shared one"]
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address, owner, editors, skills, personal), out
+    return Backend(name, kind, url.strip(), _textlib.text_or_empty(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address, owner, editors, skills, personal), out
+
+
+_TOOL = re.compile(r"[a-z][a-z0-9_]*")
+_APP_HOST = re.compile(r"[a-z0-9.:-]{1,253}")
+MEMBER_KEYS = ("withheld_tools", "only_backends", "full_access_apps")
+
+
+def _members(raw: Any, backends: list[Backend]) -> tuple[dict[str, MemberRule], list[str]]:
+    """(`[frontdoor.members]`, its faults). Any fault stops the front door: a hold that is read wrong must not serve the member without it."""
+    if raw is None:
+        return {}, []
+    if not isinstance(raw, dict):
+        return {}, ["[frontdoor] members is not a table: write [frontdoor.members.\"<member>\"]"]
+    out: dict[str, MemberRule] = {}
+    faults: list[str] = []
+    names = {b.name for b in backends}
+    for member, t in raw.items():
+        label = f"[frontdoor.members.{member!r}]"
+        if not isinstance(t, dict):
+            faults.append(f"{label} is not a table")
+            continue
+        before = len(faults)
+        if unknown := sorted(set(t) - set(MEMBER_KEYS)):
+            faults.append(f"{label} has keys it does not know ({', '.join(unknown)}): the keys are {', '.join(MEMBER_KEYS)}")
+        lists: dict[str, frozenset[str]] = {}
+        for key, ok, what in (("withheld_tools", _TOOL.fullmatch, "tool names"), ("only_backends", names.__contains__, "names of configured backends"),
+                              ("full_access_apps", _APP_HOST.fullmatch, "lower-case host names")):
+            if key not in t:
+                continue
+            v = t[key]
+            if isinstance(v, list) and all(isinstance(x, str) and ok(x) for x in v) and (v or key != "only_backends"):
+                lists[key] = frozenset(v)
+            else:
+                faults.append(f"{label} {key} is not a list of {what}")
+        if "full_access_apps" in t and "only_backends" not in t:
+            faults.append(f"{label} has full_access_apps and no only_backends, so it holds nothing: name the backends the other apps reach")
+        if len(faults) == before:
+            out[member] = MemberRule(lists.get("withheld_tools", frozenset()), lists.get("only_backends"), lists.get("full_access_apps", frozenset()))
+    return out, faults
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
@@ -245,10 +301,10 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         return Settings(present=True), ["[frontdoor] is not a table, so the front door has no settings and does not start: write [frontdoor] and one [[frontdoor.backends]] per board or brain"]
     out: list[str] = []
     host = t.get("listen_host", DEFAULT_HOST)
-    if not _text(host):
+    if not _textlib.text_or_empty(host):
         out.append(f"[frontdoor] listen_host = {str(host)[:60]!r} is not a host name or address, so {DEFAULT_HOST} is used")
         host = DEFAULT_HOST
-    host = _text(host)
+    host = _textlib.text_or_empty(host)
     raw_socket = t.get("socket", "")
     if not isinstance(raw_socket, str):
         out.append(f"[frontdoor] socket = {str(raw_socket)[:60]!r} is not a path, so the front door listens on its port")
@@ -273,18 +329,18 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     secret_file = ""
     if isf is None:
         out.append("[frontdoor] has no identity_secret_file, so the backends are sent no signed identity: set identity_secret_file = \"<path of the file holding the signing secret>\"")
-    elif not _text(isf):
+    elif not _textlib.text_or_empty(isf):
         out.append("[frontdoor] identity_secret_file is not a path, so the backends are sent no signed identity: set identity_secret_file = \"<path of the file holding the signing secret>\"")
     else:
-        secret_file = _text(isf)
+        secret_file = _textlib.text_or_empty(isf)
         out += _file_problems("[frontdoor] identity_secret_file", secret_file)
     mf = t.get("members_file")
     members_file = ""
-    if not _text(mf):
+    if not _textlib.text_or_empty(mf):
         out.append("[frontdoor] has no members_file (a path), so nobody is a member of anything and the front door does not start: "
                    "set members_file = \"<a JSON file of member -> [boards]>\"")
     else:
-        members_file = _text(mf)
+        members_file = _textlib.text_or_empty(mf)
     hc = t.get("health_cache_seconds", DEFAULT_HEALTH_CACHE_SECONDS)
     if isinstance(hc, bool) or not isinstance(hc, (int, float)) or not 0 <= hc <= 3600 or hc != hc:
         out.append(f"[frontdoor] health_cache_seconds = {str(hc)[:60]!r} is not a number from 0 to 3600, so {DEFAULT_HEALTH_CACHE_SECONDS:g} is used")
@@ -326,7 +382,8 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
             backends.append(be)
         if raw and not backends:
             out.append("[frontdoor] has no usable backend, so the front door does not start")
-    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket)), out
+    rules, faults = _members(t.get("members"), backends)
+    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket), rules, tuple(faults)), out + faults
 
 
 def blocking(settings: Settings) -> list[str]:
@@ -340,7 +397,7 @@ def blocking(settings: Settings) -> list[str]:
         out.append("no members_file")
     if not settings.backends:
         out.append("no usable backend")
-    return out
+    return out + list(settings.member_faults)
 
 
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:

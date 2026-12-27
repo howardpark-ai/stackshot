@@ -46,6 +46,7 @@ from stackshot.service import front_turn as _front_turn
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import ladder as _laddersvc
+from stackshot.service import messaging as _messaging
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
@@ -57,6 +58,8 @@ from stackshot.service.projects import _page_io
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
+from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
 
 
 def _filing_tick() -> "dict[str, Any] | None":
@@ -66,7 +69,7 @@ def _filing_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     _ar = _hooks().audit_mod("audit_run")
-    return _ar.filing_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver, step_mark=_wait_gates._front_step_mark, step_move=_wait_gates._front_step_move, wake_park=_wait_fixes._wake_park, outside_park=_wait_fixes._outside_park, dated_step_park=_wait_fixes._dated_step_park, wait_end=_wait_fixes._wait_end_fix, wait_facts=_wait_fixes._wait_end_facts))
+    return _ar.filing_pass(env=_ar.Env(deliver=_messaging._filing_deliver, step_mark=_wait_gates._front_step_mark, step_move=_wait_gates._front_step_move, wake_park=_wait_fixes._wake_park, outside_park=_wait_fixes._outside_park, dated_step_park=_wait_fixes._dated_step_park, wait_end=_wait_fixes._wait_end_fix, wait_facts=_wait_fixes._wait_end_facts))
 
 
 def _loop_tick() -> "dict[str, Any] | None":
@@ -75,7 +78,7 @@ def _loop_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     _ar = _hooks().audit_mod("audit_run")
-    return _hooks().audit_mod("wait_loops").loop_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver))
+    return _hooks().audit_mod("wait_loops").loop_pass(env=_ar.Env(deliver=_messaging._filing_deliver))
 
 
 def _dates_expected_tick() -> "dict[str, Any] | None":
@@ -84,7 +87,7 @@ def _dates_expected_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     _ar = _hooks().audit_mod("audit_run")
-    return _ar.dates_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver), entered=_laddersvc.ladder_enter_quiet if _laddersvc.ladder_on() else None, board_checks=True)
+    return _ar.dates_pass(env=_ar.Env(deliver=_messaging._filing_deliver), entered=_laddersvc.ladder_enter_quiet if _laddersvc.ladder_on() else None, board_checks=True)
 
 
 def _dates_tick() -> "list[str]":
@@ -119,7 +122,7 @@ def _silence_env() -> Any:
     """The audit passes' environment, built in one place for the hourly line, the idle hand-over, the balancer and the queue reading: sends through the filing deliver, and `front` is the server's own answer to who is a front agent (`front_keeper` of `stackshot/service/telling.py`), which is stricter than the
     role map (a project's keeper is not front for its own project; a transcript id resolves). Every pass judges a hand-off by the very answer the others do."""
     _ar = _hooks().audit_mod("audit_run")
-    return _ar.Env(deliver=_wait_gates._filing_deliver, front=lambda who, project: _telling.front_keeper(who, project)[0], front_strict=lambda who, project: _telling.front_keeper(who, project, True)[0],
+    return _ar.Env(deliver=_messaging._filing_deliver, front=lambda who, project: _telling.front_keeper(who, project)[0], front_strict=lambda who, project: _telling.front_keeper(who, project, True)[0],
                     front_or_unread=lambda who, project: _telling.front_keeper(who, project, unread_front=True)[0])
 
 
@@ -167,7 +170,7 @@ def _anchor_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
 def _twin_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
     """The daily twin check (service/twin_pass.py): parked items compared by their Goal words with every open item, once a day of the instance's timezone; the pairs not told before go to the board's owner (`[audit] summary_to`)
     as one message that asks nothing, sent the way the audit's summary is. Reads the store and writes nothing on the board. → the pass's result, None when it did nothing."""
-    return _twin_pass.run(lambda to, text: _wait_gates._filing_deliver(to, text, True), now)
+    return _twin_pass.run(lambda to, text: _messaging._filing_deliver(to, text, True), now)
 
 
 def _red_minutes_tick(now: "float | None" = None, items: "dict[str, dict[str, Any]] | None" = None) -> "dict[str, Any] | None":
@@ -295,7 +298,7 @@ def _stale_feed_tick(now: "float | None" = None, snap: Any = _NOSNAP, send: "Cal
         text = ("[stackshot] The fleet's agent-state push has gone quiet. " + _stale_words(why, snap, now)
                 + " Until it is back the hourly audit cannot read any mover's state, so its per-item \"could not be read\" lines and alarms are held back and this one notice stands for them. "
                 "Please check that the session manager's push reaches this board (docs/agents-box.md, \"The audit's agent state\"). You are told once per outage.")
-        deliver = send or (lambda to_, text_: _wait_gates._filing_deliver(to_, text_, False))
+        deliver = send or (lambda to_, text_: _messaging._filing_deliver(to_, text_, False))
         try:
             got = deliver(to, text)
         except Exception as e:  # noqa: BLE001  — a send that raised is a failed delivery: no marker, the next tick tries again
@@ -306,8 +309,7 @@ def _stale_feed_tick(now: "float | None" = None, snap: Any = _NOSNAP, send: "Cal
             return {"why": why, "to": to, "delivered": False}
         os.makedirs(path.parent, exist_ok=True)
         tmp = path.with_name("." + path.name + ".tmp")
-        tmp.write_text(json.dumps({"since": now, "told": now, "why": why, "to": to}), encoding="utf-8")
-        os.replace(tmp, path)
+        _atomic.write_text(path, json.dumps({"since": now, "told": now, "why": why, "to": to}), tmp=tmp)
         print(f"audit: the agent-state push is quiet ({why}); {to} told once", file=sys.stderr, flush=True)
         return {"why": why, "to": to, "delivered": True}
     except Exception as e:  # noqa: BLE001  — extra: never raises into the tick
@@ -1088,7 +1090,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
         except Exception:  # noqa: BLE001  — a record that cannot be read: no front agent is told this tick
             marks = None
         held = set(skip)
-        rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(items[g].get("metadata") or {}, now, False))]
+        rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(meta_of(items[g]), now, False))]
     if not rows:
         return []
     done: list[str] = []
@@ -1202,7 +1204,7 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
         try:
             with _writes.ITEM_LOCK:
                 item = _svcstore._load(gid)
-                if item.get("status") != "open":
+                if not is_open(item):
                     continue
                 meta = item.setdefault("metadata", {})
                 rec = meta.get("folded_tell") if isinstance(meta.get("folded_tell"), dict) else {}
@@ -1257,7 +1259,7 @@ def _anchored_check() -> "Callable[[str, dict[str, Any]], bool]":
         try:
             if "anchors" not in cells:
                 cells["anchors"] = _anc.load()
-            return bool(_item_read._scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, cells["anchors"]))
+            return bool(_item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"]))
         except Exception:  # noqa: BLE001
             return True
     return anchors_of
@@ -1351,7 +1353,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             continue
     def pass_line(moved_n: int) -> None:      # one line per pass: at most one per balance_minutes, at once when something moved or the builders read changed
         try:
-            scope = [g for g, it in items.items() if it.get("status") == "open" and (m := _hi._ac._item_view(items, g)[3]) and is_builder(m)]
+            scope = [g for g, it in items.items() if is_open(it) and (m := _hi._ac._item_view(items, g)[3]) and is_builder(m)]
             line = f"balance: pass: open {len(scope)}, queued {len([g for g in behind if g in scope])}, due {len(rows)}, moved {moved_n}, builders [{', '.join(names)}]"
             _balance_log_once("", "pass:" + ",".join(names), now, line, every=max(minutes, 0.0) * 60.0, force=moved_n > 0)
         except Exception:  # noqa: BLE001
@@ -1419,7 +1421,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                     ok = bool(_handoff.handoff_exec([st], now, verify=False, recheck=still))
                 except Exception as e:  # noqa: BLE001  — a send after the save failed: the move itself was made when the item carries this pass's record
                     print(f"balance: {gid} sending after the move failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-                    ok = (((_svcstore._load(gid).get("metadata") or {}).get(_hi.BALANCE_KEY) or {}).get("at") == now)
+                    ok = (((meta_of(_svcstore._load(gid))).get(_hi.BALANCE_KEY) or {}).get("at") == now)
                 if not ok:
                     continue
                 moved.append(gid)

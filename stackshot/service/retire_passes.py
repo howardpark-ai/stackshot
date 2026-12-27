@@ -1,4 +1,4 @@
-"""retire_passes.py: the retire pass: the stored state words and carry fields taken out of the open items (model/retire_fields.py has the plan and the undo entry; tools/retire_fields_report.py runs it).
+"""retire_passes.py: the retire pass: the stored state words and carry fields taken out of the open items (model/retire_fields.py has the plan and the undo entry).
 
 `_retire_one` works one item out under the item lock and writes it like a stamp (`_stamp_write` of service/stamp.py: nothing else in the file changes, no event on the item); `_unretire_one` puts the keys back;
 `_retire_write_op` is the ops retire and unretire of the migration route (service/migrations.py `migrate_write`). `_retire_reading` is the reading the pass compares before and after, and waits/until_pass.py reads it
@@ -31,6 +31,7 @@ from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _legacy_hold, _legacy_needs
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import meta_of
 
 
 # ---------------------------------------------------------------------------------------------------------------- the retire pass: the stored state words and carry fields out of the open items (retire_fields.py)
@@ -52,7 +53,7 @@ def _retire_reading(gid: str, item: dict[str, Any]) -> dict[str, Any]:
     probe = {**json.loads(json.dumps(item)), "gid": gid}
     _legacy_hold(probe)
     _legacy_needs(probe)
-    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}), check=False)
+    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(meta_of(i_)), check=False)
     return {"pair": list(_model.shown_pair(shown)), "mover": shown.mover if shown.state == _model.ALIVE else "", "watched": bool(_watch.watches(probe))}
 
 

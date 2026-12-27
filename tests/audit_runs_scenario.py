@@ -5,7 +5,7 @@ Each part below was a suite of its own; tests/_parts.py runs each in a child pro
     tests/run-suite audit_runs  -> exit 0 / 1"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _parts
+import _parts, _env
 
 
 def part_audit():
@@ -28,15 +28,10 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="audittest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
     toml = toml.replace('pattern_review = "off"', 'pattern_review = "shadow"', 1)      # these tests read the findings log, which only a pattern review other than off keeps
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1    # Oliver's instance: on
     toml, n = re.subn(r'(?m)^mode = "script"', 'mode = "agent"', toml); assert n == 1    # this suite covers the agent-cue path (the rollback); tests/audit_run_scenario.py covers the script mode
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml = _env.write(tmp, toml, rulebook=False)
     for d in ("store/a", "fleet/a", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
@@ -261,9 +256,8 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.audit import audit as _audit_mod
-    from stackshot.web.auth import signin as _signin
     from stackshot.service import writes
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _env.no_publish()
     from starlette.testclient import TestClient
     calls = []
     _audit_mod.cue = lambda reason: (calls.append(reason), (202, "audit cued to falcon-audit"))[1]
@@ -300,12 +294,12 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
               r.status_code == 200 and r.json().get("autospawn", {}).get("lines") == [] and r.json()["autospawn"].get("builders") == [] and r.json()["autospawn"].get("error") == "RuntimeError"
               and "secret" not in r.text and "enabled" in r.json()["autospawn"] and "runner" in r.json() and "card" in r.json(), (r.status_code, r.text[:300]))
         check("POST /audit/status is not a route: 405", c.post("/audit/status").status_code == 405)
-        real_mode, _signin._auth_mode = _signin._auth_mode, (lambda: "google"); config.CFG["auth"]["ui_open"] = False
+        restore_mode = _env.sign_in("google"); config.CFG["auth"]["ui_open"] = False
         r1, r2 = c.post("/audit/now", follow_redirects=False), c.get("/audit/status", follow_redirects=False)
         check("[auth] ui_open = false: both ask for the board's sign-in first, as the board and the item pages do",
               r1.status_code == 302 and r1.headers["location"].startswith("/ui/login") and r2.status_code == 302 and r2.headers["location"] == "/ui/login?next=%2Faudit%2Fstatus" and calls == [],
               (r1.status_code, r1.headers.get("location"), r2.status_code, r2.headers.get("location")))
-        _signin._auth_mode = real_mode; config.CFG["auth"]["ui_open"] = True
+        restore_mode(); config.CFG["auth"]["ui_open"] = True
 
     # ---- 8. the audit's own writes and a bare confirm do not move an item's activity clock (activity.py; its full table is tests/activity_scenario.py)
     from stackshot.model import activity
@@ -432,19 +426,10 @@ store, no network, no model call, no message really sent. The timelines run the 
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="busytell-"); T = pathlib.Path(tmp)
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, home=True)
     for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
     NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two")
     U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
@@ -508,7 +493,7 @@ store, no network, no model call, no message really sent. The timelines run the 
     from stackshot.audit import hourly_log as HL
     from stackshot.model import last_activity as LA
     from stackshot.tools import next_report as NR
-    _web_publish._publish = lambda: None
+    _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     telling.PUSH = [sys.executable, "-c", "pass"]
     class _Clock:
@@ -619,12 +604,16 @@ store, no network, no model call, no message really sent. The timelines run the 
     wipe(); put(1, act=400, log=SEVEN)
     _cfg.CFG["audit"]["busy_tell"] = True
     check("1 a TOML true switches it on", tick(now0) == ["a1"] and len(to_main()) == 1, sent)
-    for label, tgt, name, val in (("a read-only standby copy", _ro, "is_read_only", lambda: True), ("a paused board", handoff_svc, "handoff_paused", lambda: True)):
-        wipe(); put(1, act=400, log=SEVEN)
-        real = getattr(tgt, name); setattr(tgt, name, val)
-        try: got = tick(now0)
-        finally: setattr(tgt, name, real)
-        check(f"1 {label} tells nobody", got == [] and sent == [] and "busy_tell" not in mt(1))
+    wipe(); put(1, act=400, log=SEVEN)
+    _ro._reload_for_test(True)
+    try: got = tick(now0)
+    finally: _ro._reload_for_test(False)
+    check("1 a read-only standby copy tells nobody", got == [] and sent == [] and "busy_tell" not in mt(1))
+    wipe(); put(1, act=400, log=SEVEN)
+    real, handoff_svc.handoff_paused = handoff_svc.handoff_paused, lambda: True
+    try: got = tick(now0)
+    finally: handoff_svc.handoff_paused = real
+    check("1 a paused board tells nobody", got == [] and sent == [] and "busy_tell" not in mt(1))
     wipe(); put(1, act=400, log=SEVEN); _cfg.CFG["audit"]["hourly_line"] = False
     check("1 with the hourly line off the busy tell stands still (the lines it reads are not being written)", tick(now0) == [] and sent == [])
     wipe(); put(1, act=400, log=SEVEN); _cfg.CFG["audit"]["mode"] = "agent"
@@ -1110,7 +1099,7 @@ store, no network, no model call, no message really sent. The timelines run the 
 
 
 def part_audit_recheck():
-    """Scenario test for what the audit model is shown of a wait, and for the send-time recheck (audit_run.stored_wait_text, recheck_fresh, already_satisfied) — fixture items with fake names, a fake `claude`
+    """Scenario test for what the audit model is shown of a wait, and for the send-time recheck (audit_run.stored_wait_text, send_recheck.recheck_fresh, already_satisfied) — fixture items with fake names, a fake `claude`
 binary, messages replaced by a recorder; no live store, no network, no server.
 
 Covers: the message of a model call shows the item's stored wait (the date it ends on, its kind, a wake, a hold) in plain words, or "none"; an older-than-page finding about a wait the item already stores
@@ -1127,22 +1116,17 @@ the live item shows it.
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     for key, val in (("agent", "falcon-audit"), ("builder", "falcon-engineer"), ("main", "falcon-main")):
         toml, n = re.subn(rf"(?m)^{key} = \"my-[a-z]+\"", f"{key} = \"{val}\"", toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False, home=True)
     (T / "home/.claude/sessions").mkdir(parents=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "brain/projects", "fleet/a", "state"): (T / d).mkdir(parents=True)
     (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 
-    from stackshot.core import config as _cfg; from stackshot.audit import audit_run as AR
+    from stackshot.core import config as _cfg; from stackshot.audit import audit_run as AR; from stackshot.audit import send_recheck as SR
     _cfg.CFG["audit"]["pattern_review"] = "off"
     H = 3600; now = time.time()
     BID = 9301; SID = f"board#{BID}"; GID = f"a{BID}"; SID7 = f"board#{BID + 6}"      # a fake item number: the shown id and the store id are made from it
@@ -1219,7 +1203,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     check("an item with no stored wait reads as none", AR.stored_wait_text(bare) == "none", AR.stored_wait_text(bare))
     check("a wake that is the date the wait ends on is not said twice", AR.stored_wait_text(same) == "ends on 2099-11-24 · kind time", AR.stored_wait_text(same))
     check("a long date or wake is clipped, not shown whole", len(AR.stored_wait_text(long_)) < 160, len(AR.stored_wait_text(long_)))
-    check("the dates a text names are read as written (ISO, month name, slash) and nothing else", AR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6") == {(2099, 11, 23), (None, 11, 23), (None, 11, 16)}, AR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6"))
+    check("the dates a text names are read as written (ISO, month name, slash) and nothing else", SR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6") == {(2099, 11, 23), (None, 11, 23), (None, 11, 16)}, SR.dates_in("on 2099-11-23 or Nov 23rd or 11/16, not 13/45 or 4/5/6"))
 
     # ---- 2. the item that already stores the wait: the finding is asked of the model, answered yes, and not told
     fake({SID: ASK})
@@ -1271,13 +1255,13 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     fnd = lambda cat, detail=f"parked until {DAY}", fix=f"record the park until {DAY}": {"id": SID, "category": cat, "detail": detail, "fix": fix, "project": "projects/alpha", "mover": "home-agent", "source": "model"}
     satisfied = dict([parked(BID, **STORED)])
     seen = parked(BID)[1]
-    kept, dropped = AR.recheck_fresh(env(item_of=lambda g: satisfied[g]), {GID: seen}, by, [fnd("ask-missing"), fnd("why-not-now"), fnd("older-than-page")])
+    kept, dropped = SR.recheck_fresh(env(item_of=lambda g: satisfied[g]), {GID: seen}, by, [fnd("ask-missing"), fnd("why-not-now"), fnd("older-than-page")])
     check("a kind that is not in the list is never dropped, even when the live item holds what it says", [f["category"] for f in kept] == ["ask-missing", "why-not-now"] and [d["category"] for d in dropped] == ["older-than-page"], (kept, dropped))
     closed = parked(BID, **STORED)[1]; closed["status"] = "completed"
     OTHERS = ("ask-missing", "wrong-needs", "unneeded-escalation", "obsolete-wait", "why-not-now", "goal-unclear", "mislabeled-state", "reads-as-wait", "wait-end", "stale", "stuck-elsewhere")
-    kept, dropped = AR.recheck_fresh(env(item_of=lambda g: closed), {GID: seen}, by, [fnd(c) for c in OTHERS] + [fnd("next-done"), fnd("older-than-page")])
+    kept, dropped = SR.recheck_fresh(env(item_of=lambda g: closed), {GID: seen}, by, [fnd(c) for c in OTHERS] + [fnd("next-done"), fnd("older-than-page")])
     check("with the live item closed, only the listed kinds are dropped: every other kind is told", [f["category"] for f in kept] == list(OTHERS) and sorted(d["category"] for d in dropped) == ["next-done", "older-than-page"], (kept, dropped))
-    other = lambda detail, fix: AR.already_satisfied(fnd("older-than-page", detail, fix), satisfied[GID], seen, D0.year)
+    other = lambda detail, fix: SR.already_satisfied(fnd("older-than-page", detail, fix), satisfied[GID], seen, D0.year)
     check("the board-shaped finding (the page's date is the stored one, the steps say another) is dropped", other(f"the page says it is parked until {DAY}; the item's steps say {OLD}", f"record the park until {DAY}") != "")
     check("a finding that names a change of another kind with the date is not read as a wait finding", other(f"the page says it is done, parked until {DAY}", "tick the step") == "" and other(f"the page says the mover is now someone else, parked until {DAY}", "move it") == "")
     check("a finding that says the stored wait is wrong is told, however it words it", other(f"page says park until the PR merges, not until {DAY}", "change the wait") == ""
@@ -1287,16 +1271,16 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     check("a finding that names the stored date and another that the item never said is not dropped", other(f"parked until {DAY}, then until {LATER}", "record both") == "")
     check("a finding that names only the date the steps already say is not dropped", other(f"the item says parked until {OLD}", "record the park") == "")
     far = parked(BID, until=stamp(FAR, "T09:00"), wait_kind="time")[1]
-    check("a finding that names a day without a year is not the same day in a far year", AR.already_satisfied(fnd("older-than-page", f"parked until {DAY_FAR}"), far, seen, D0.year) == "" and AR.already_satisfied(fnd("older-than-page"), satisfied[GID], seen, D0.year) != "")
-    check("a finding that names the year too is matched on the year", AR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR)}", "record the park"), far, seen, D0.year) != ""
-          and AR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR.replace(year=FAR.year + 1))}", "record the park"), far, seen, D0.year) == "")
+    check("a finding that names a day without a year is not the same day in a far year", SR.already_satisfied(fnd("older-than-page", f"parked until {DAY_FAR}"), far, seen, D0.year) == "" and SR.already_satisfied(fnd("older-than-page"), satisfied[GID], seen, D0.year) != "")
+    check("a finding that names the year too is matched on the year", SR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR)}", "record the park"), far, seen, D0.year) != ""
+          and SR.already_satisfied(fnd("older-than-page", f"parked until {stamp(FAR.replace(year=FAR.year + 1))}", "record the park"), far, seen, D0.year) == "")
     with_until = parked(BID, until=stamp(D0, "T09:00"))[1]; bare_wake = parked(BID, wake=stamp(D0, "T09:00"))[1]
-    check("a date with no wait kind reads as a time wait and is dropped; a wake with no until and no kind stores no wait for the check", AR.already_satisfied(fnd("older-than-page"), with_until, seen, D0.year) != "" and AR.already_satisfied(fnd("older-than-page"), bare_wake, seen, D0.year) == "")
-    check("a finding for an item that is closed now is dropped", AR.already_satisfied(fnd("next-done"), closed, None, D0.year) == "the item is closed now" and "closed" in AR.already_satisfied(fnd("older-than-page"), closed, None, D0.year))
+    check("a date with no wait kind reads as a time wait and is dropped; a wake with no until and no kind stores no wait for the check", SR.already_satisfied(fnd("older-than-page"), with_until, seen, D0.year) != "" and SR.already_satisfied(fnd("older-than-page"), bare_wake, seen, D0.year) == "")
+    check("a finding for an item that is closed now is dropped", SR.already_satisfied(fnd("next-done"), closed, None, D0.year) == "the item is closed now" and "closed" in SR.already_satisfied(fnd("older-than-page"), closed, None, D0.year))
     nostat = {"metadata": {}}
-    check("an item with no status key keeps its finding", AR.already_satisfied(fnd("next-done"), nostat, None, D0.year) == "" and AR.already_satisfied(fnd("older-than-page"), nostat, None, D0.year) == "")
+    check("an item with no status key keeps its finding", SR.already_satisfied(fnd("next-done"), nostat, None, D0.year) == "" and SR.already_satisfied(fnd("older-than-page"), nostat, None, D0.year) == "")
     cites = parked(BID, next=f"home-agent: wait for {SID7} to close")[1]; none = parked(BID, next="home-agent: build it")[1]
-    check("next-done: dropped when no open step cites an item any more, told while one does", AR.already_satisfied(fnd("next-done"), none, cites, D0.year) != "" and AR.already_satisfied(fnd("next-done"), cites, cites, D0.year) == "")
+    check("next-done: dropped when no open step cites an item any more, told while one does", SR.already_satisfied(fnd("next-done"), none, cites, D0.year) != "" and SR.already_satisfied(fnd("next-done"), cites, cites, D0.year) == "")
 
     fails and print(f"{len(fails)} of {len(ran)} checks failed")
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
