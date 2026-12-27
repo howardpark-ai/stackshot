@@ -2813,7 +2813,7 @@ own_ = {P_: '"mine"'}; r_ = read_once(out=OK_, kept={P_: '"poll"'}, conditional=
 check("read: a caller's own ETags are the ones sent and updated; the poll's and its touched list stay", r_[1][-1] == 'If-None-Match: "mine"' and own_ == {P_: '"new"'} and r_[3] == {P_: '"poll"'} and r_[4] == [], (r_, own_))
 
 # [anchor_hub] github_http_reads: the HTTP transport answers as `gh` does, and only where stackshot holds a token of its own
-import http.server, pathlib, tempfile, threading as _threads
+import http.server, threading as _threads
 from stackshot.anchors.anchorhub import github_read as _ghr
 SENT = []      # (path, Authorization, If-None-Match) of each request the stand-in got
 class Api(http.server.BaseHTTPRequestHandler):
