@@ -15,6 +15,7 @@ from typing import Any
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
+from stackshot.core import text as _textlib
 
 TABLE = "behind_frontdoor"
 MAX_AGE_LIMIT = 3600.0
@@ -39,10 +40,6 @@ class Check:
     refusal: str = ""               # the text the caller is told ("" when accepted)
 
 
-def _text(v: Any) -> str:
-    return v.strip() if isinstance(v, str) else ""
-
-
 def name_ok(board: str) -> bool:
     """Whether `board` is written as a backend's name (the front door's rule). Asked only where a members file is read, so the rule is not named by the code every board runs."""
     from stackshot.core.frontdoor_config import NAME
@@ -57,7 +54,7 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
     if not isinstance(t, dict):
         return Settings(identity=True, members=True, verify=True), [f"[{TABLE}] is not a table, so this board accepts no call, answers no token check and has no members until it is fixed: write [{TABLE}] with identity_secret_file, members_file and board_name"]
     out: list[str] = []
-    identity, secret_file = "identity_secret_file" in t, _text(t.get("identity_secret_file"))
+    identity, secret_file = "identity_secret_file" in t, _textlib.text_or_empty(t.get("identity_secret_file"))
     if identity:
         if not secret_file:
             out.append(f"[{TABLE}] identity_secret_file is not a path, so this board accepts no call until it is fixed: set it to the file that holds the secret the front door signs with")
@@ -65,7 +62,7 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
             bad = _cfg.secret_file_mode_problem(os.path.expanduser(secret_file))
             if bad:
                 out.append(f"[{TABLE}] identity_secret_file {os.path.expanduser(secret_file)} {bad}")
-    verify, verify_file = "verify_secret_file" in t, _text(t.get("verify_secret_file"))
+    verify, verify_file = "verify_secret_file" in t, _textlib.text_or_empty(t.get("verify_secret_file"))
     if verify:
         if not verify_file:
             out.append(f"[{TABLE}] verify_secret_file is not a path, so this board answers no token check until it is fixed: set it to the file that holds the secret the sign-in service signs a check with")
@@ -77,8 +74,8 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
     if isinstance(age, bool) or not isinstance(age, (int, float)) or not 1 <= age <= MAX_AGE_LIMIT or age != age:
         out.append(f"[{TABLE}] identity_max_age_seconds = {str(age)[:60]!r} is not a number from 1 to {MAX_AGE_LIMIT:g}, so {_ident.MAX_AGE:g} is used")
         age = _ident.MAX_AGE
-    members, members_file = "members_file" in t, _text(t.get("members_file"))
-    board = _text(t.get("board_name"))
+    members, members_file = "members_file" in t, _textlib.text_or_empty(t.get("members_file"))
+    board = _textlib.text_or_empty(t.get("board_name"))
     if members:
         if not members_file:
             out.append(f"[{TABLE}] members_file is not a path, so this board has no members until it is fixed: set it to the front door's members file")
