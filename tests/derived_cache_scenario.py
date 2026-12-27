@@ -643,7 +643,7 @@ def part_item_reads():
         import glob
         from stackshot.anchors import anchors as ANC
         from stackshot.web import render as WR
-        from stackshot.web.ui import render_state as RS
+        from stackshot.web.ui import render as UR
 
         def old_items_read():      # anchors.items_read as it was
             out, failed = [], []
@@ -677,12 +677,20 @@ def part_item_reads():
         for test in (False, True):
             want, got = old_load_dir(folder, test), WR.load_dir(folder, test)
             check(f"render.load_dir(test={test}) gives the old walk's items, in its order", got == want and list(got) == list(want), (list(got), list(want)))
-        check("the renderer and the page builder read a folder through one function", WR.load_dir is RS.load_dir)
+        check("the renderer and the page builder read a folder through one function", WR.load_dir is UR.load_dir)
         time.sleep(0.3); ANC.items_read()
         check("a second anchors.items_read opens no item file but the ones that cannot be read", opens(ANC.items_read) == BAD, opens(ANC.items_read))
         check("…and so does render.load_dir", opens(lambda: WR.load_dir(folder)) == BAD, opens(lambda: WR.load_dir(folder)))
         ANC.items_read()[0][0]["subject"] = "changed by a caller"
         check("what a caller of items_read writes into an item no other caller sees", by_gid(ANC.items_read()) == by_gid(old_items_read()))
+        # access checks (member_sources), PR linking and the anchors tool read through this: a write must show at once, even one that keeps the inode, the size and the modification time
+        kept = T / "store/a/1.json"
+        time.sleep(0.3); ANC.items_read()
+        st, text = kept.stat(), kept.read_text()
+        kept.write_text(text.replace("changed" if "changed" in text else "alpha-main", "CHANGED" if "changed" in text else "ALPHA-MAIN", 1))
+        os.utime(kept, ns=(st.st_atime_ns, st.st_mtime_ns))
+        check("a file rewritten in place with its size and modification time unchanged is read again", kept.stat().st_size == st.st_size and by_gid(ANC.items_read()) == by_gid(old_items_read()) and kept.read_text() != text)
+        kept.write_text(text)
         (T / "store/a/machine.json").unlink()
 
         every = sorted(["a1", "a10", "a11", "a12", "a13", "a14", "a15", "a16", "a17", "a18", "a2", "a3", "a4", "a9", "b7", "g3"])

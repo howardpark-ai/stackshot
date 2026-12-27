@@ -17,11 +17,12 @@ from stackshot.web.ui.render_css import (_ISTRIP_CSS, _ABOX_MAX_VH, _BTN_CSS, _P
 from stackshot.web.ui.render_js import (_THEME_KEY, _THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS, _STAMP_JS, _COPY_JS,
     _SAID_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _FORYOU_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
     _PANEL_DOCK_PX, _AUDIT_GROUPS, _AUDIT_NOTES)   # the page scripts and head blocks (render_js.py), under the names this module always had
+from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
 from stackshot.web.ui.render_text import (split_outside, next_steps, sentences, nested_html, _sent, when_words, age_words, link_label, m_link, anchor_key, dur, ago,
     landed_ago, cli_behind, esc, esc_dq, _update_word, _cmd_block, _cmd_blocks, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS, _ADDR_RX,
     _addresses, _board_host, _url_own, _a_html, _bare_link, linkify, _linkify_run, _linkify_plain, _md_drop_bad_links, _md_bare_urls, _md_text, _md_own_links,
     _md_link_open, _md_link_close, _md_image, _md_make, _md, _MD_LIST, _MD_FENCE, _md_prep, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
-from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, load_dir, num, due_of, sort_key, needs_of, NEEDS_KINDS, needs_sessions,
+from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, num, due_of, sort_key, needs_of, NEEDS_KINDS, needs_sessions,
     needs_kind, shown_ref, same_ref, after_of, state_words, observers_of, answers_of, after_open, is_parked, is_verifying, n_apart, waits_on_end, anchor, is_held,
     _when_of, wake_of, wait_date_of, wake_key, HOLD_WHY, clean_anchor_entries, hold_whys, HOLD_AT_MAX, hold_set_of, hold_at, hold_by, new_holds, provision_lag,
     _fact_time, CHECKOUT_WHAT, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE,

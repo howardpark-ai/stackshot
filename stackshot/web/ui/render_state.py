@@ -4,7 +4,6 @@ import contextlib, os, datetime, re
 from stackshot.web.i18n import t as _t
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
-from stackshot.core.store import load_dir   # a letter folder's items by id; render.py takes it from here
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import fleet as _fleet   # whether a machine has a name (machine_columns)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
