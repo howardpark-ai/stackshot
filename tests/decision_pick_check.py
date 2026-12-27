@@ -9,7 +9,7 @@ config and fixture data (no live store, no network), signs a browser in with the
 
     tests/run-suite decision_pick_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
-import json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
+import contextlib, json, logging, os, pathlib, re, socket, sys, tempfile, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="pickchk-"); T = pathlib.Path(tmp)
@@ -81,7 +81,7 @@ for _ in range(200):
 if not srv.started: print("the test server did not start"); sys.exit(1)
 
 COOKIE = {"name": _signin._UI_COOKIE, "value": _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600})), "url": BASE}
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 def redraw(bump=None):
     """make the server draw its home again, a second later than the page in the browser (the page's stamp is whole seconds), after `bump()` changed something"""
     time.sleep(1.1)
@@ -97,11 +97,21 @@ def state(pg, i):
     return pg.evaluate("""(f) => { const q = document.querySelector(f); const c = q && q.querySelector('input[name=choice]:checked');
         return q && {choice: c && c.value, text: q.querySelector('textarea').value, dis: q.querySelector('button[name=act]').disabled}; }""", ROW.format(i))
 def poll(pg): pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
-def sent(pg, sel, i):
-    """A home row's send: no navigation; the row says Sent where it stands, and the address and the document are what they were."""
+@contextlib.contextmanager
+def held_redraw(pg):
+    """The live refresh's read of the page waits while the block runs (not the send's own reads: the item's brief, and the row read again). A send changes the board, so the server pushes a new stamp at once, and the redraw moves the
+    answered row under `On agent`, a fold that is closed: its Sent line is then rightly not visible, and whether that redraw beat the look at the line was chance."""
+    pg.evaluate("""() => { const of = window.fetch; let go; const gate = new Promise(r => { go = r })
+        window.fetch = function(u, o) { const a = arguments; return u === location.pathname + location.search && !o.headers['X-Stackshot-Fresh'] ? gate.then(() => of.apply(window, a)) : of.apply(window, a) }
+        window.__go = () => { window.fetch = of; go() } }""")
+    yield
+    pg.evaluate("window.__go()")
+def sent(pg, send, i):
+    """A home row's send, `send()`: no navigation; the row says Sent where it stands, and the address and the document are what they were."""
     u0 = pg.url; pg.evaluate("() => { window.__same = 1 }")
-    pg.click(sel); pg.wait_for_selector(f"li#task-a-{i} .bsentline", timeout=8000); pg.wait_for_timeout(300)
-    check(f"row a{i}: the send leaves the page where it was (same address, document not reloaded)", pg.url == u0 and pg.evaluate("() => window.__same === 1"), pg.url)
+    with held_redraw(pg):
+        send(); pg.wait_for_selector(f"li#task-a-{i} .bsentline", timeout=8000); pg.wait_for_timeout(300)
+        check(f"row a{i}: the send leaves the page where it was (same address, document not reloaded)", pg.url == u0 and pg.evaluate("() => window.__same === 1"), pg.url)
 try:
     with sync_playwright() as p:
         try: br = p.chromium.launch()
@@ -111,33 +121,33 @@ try:
 
         # 1 home, two options: a card and a note, Send
         home(pg, 1); pick(pg, 1, "Wait", "isn't a daily audit enough here?")
-        sent(pg, ROW.format(1) + " button[name=act]", 1)
+        sent(pg, lambda: pg.click(ROW.format(1) + " button[name=act]"), 1)
         a = last(1); check("home, two options: the card and the note are both stored", a.get("choice") == "Wait" and a.get("text") == "isn't a daily audit enough here?", a)
+        redraw(); poll(pg)          # the redraw held during the send: the row moves under On agent (a closed fold), so its line is looked for in the row, not on the screen
+        check("the redraw after a send keeps one Sent line on the row and does not reload the page", pg.locator("li#task-a-1 .bsentline").count() == 1 and pg.evaluate("window.__same === 1"), pg.locator("li#task-a-1 .bsentline").count())
 
         # 2 home, three options (lettered)
         home(pg, 2); pick(pg, 2, "Drop", "a note on the pick")
-        sent(pg, ROW.format(2) + " button[name=act]", 2)
+        sent(pg, lambda: pg.click(ROW.format(2) + " button[name=act]"), 2)
         a = last(2); check("home, three options: the card and the note are both stored", a.get("choice") == "Drop" and a.get("letter") == "C" and a.get("text") == "a note on the pick", a)
 
         # 3 a live refresh between the pick and Send
         home(pg, 3); pick(pg, 3, "Wait", "typed before the refresh")
         redraw(lambda: item(20, needs=["decision"], ask=ASK, options=OPTS2)); poll(pg)
         s = state(pg, 3); check("a refresh between the pick and Send keeps the card, the note and an enabled Send", s and s["choice"] == "Wait" and s["text"] == "typed before the refresh" and s["dis"] is False, s)
-        sent(pg, ROW.format(3) + " button[name=act]", 3)
+        sent(pg, lambda: pg.click(ROW.format(3) + " button[name=act]"), 3)
         a = last(3); check("after that refresh the card and the note are both stored", a.get("choice") == "Wait" and a.get("text") == "typed before the refresh", a)
 
         # 4 a refresh before the pick (the section is swapped in place), then the pick, the note and Send
         home(pg, 4); redraw(lambda: item(21, needs=["decision"], ask=ASK, options=OPTS2)); poll(pg)
         pg.wait_for_selector("li#task-a-21 form.hanswer[data-cards]:not([hidden])", timeout=8000)
         pick(pg, 4, "Ship", "picked after the refresh")
-        sent(pg, ROW.format(4) + " button[name=act]", 4)
+        sent(pg, lambda: pg.click(ROW.format(4) + " button[name=act]"), 4)
         a = last(4); check("a refresh before the pick: the card and the note are both stored", a.get("choice") == "Ship" and a.get("letter") == "A" and a.get("text") == "picked after the refresh", a)
 
         # 5 Ctrl+Enter in the box
         home(pg, 5); pick(pg, 5, "Ship", "sent by the keyboard")
-        pg.evaluate("() => { window.__same = 1 }"); u5 = pg.url
-        pg.press("#atext-a5", "Control+Enter"); pg.wait_for_selector("li#task-a-5 .bsentline", timeout=8000); pg.wait_for_timeout(300)
-        check("Ctrl+Enter leaves the page where it was", pg.url == u5 and pg.evaluate("() => window.__same === 1"), pg.url)
+        sent(pg, lambda: pg.press("#atext-a5", "Control+Enter"), 5)
         a = last(5); check("Ctrl+Enter sends the card with the note", a.get("choice") == "Ship" and a.get("text") == "sent by the keyboard", a)
 
         # 6 a refresh already under way (and a frame that differs, as after a deploy) when the card is picked: no reload under the pick
@@ -146,7 +156,8 @@ try:
             window.fetch = function(u, o) { const a = arguments; if (o && o.headers && o.headers.Accept === 'text/html') { window.__held = true;
                 return new Promise(res => { window.__rel = () => of.apply(window, a).then(r => r.text()).then(t => res(new Response(t.replace(/(<meta name="stackshot-shell" content=")[^"]*/, '$1changed'), {status: 200}))) }) }
               return of.apply(window, a) } }""")      # the refresh's page fetch waits here, and when it is let go it brings a page whose frame differs
-        redraw(lambda: item(22, needs=["decision"], ask=ASK, options=OPTS2)); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))"); pg.wait_for_timeout(1500)
+        redraw(lambda: item(22, needs=["decision"], ask=ASK, options=OPTS2)); pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('online'))")
+        with contextlib.suppress(PlaywrightTimeout): pg.wait_for_function("window.__held", timeout=8000)      # the check below says if it never came
         check("the refresh is under way (its page fetch is waiting)", pg.evaluate("window.__held") is True)
         pick(pg, 6, "Wait", "picked while the refresh was on its way")
         pg.evaluate("window.__rel && window.__rel()"); pg.wait_for_timeout(2500)

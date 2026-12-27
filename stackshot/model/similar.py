@@ -15,6 +15,7 @@ from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt
 from stackshot.model import item_project as _ip
 from stackshot.model import title_label as _tl
+from stackshot.model.item import meta_of
 
 
 # A create's reply lists the existing items closest to the new one (a create once duplicated an open item): a note, never a block.
@@ -90,7 +91,7 @@ def _similar_note(gid: str, subject: str, project: str, items: Iterable[tuple[st
                 closed = 0.0
             if status != "completed" or not closed or now - closed > _SIMILAR_DAYS * 86400:
                 continue
-        other = _ip.key_of(it.get("metadata") or {})
+        other = _ip.key_of(meta_of(it))
         score = _similar_score(words, _subject_words(str(it.get("subject") or "")), bool(project) and other == project, bool(other) and parent_of(other) == mine_parent) if words else 0.0
         hit = score >= _SIMILAR_MIN - 1e-9      # a float sum may land a hair under the bound it equals
         if not hit and len(gwords) >= _GOAL_SHARED:
@@ -117,7 +118,7 @@ def settled_by(ask: str, items: Iterable[tuple[str, dict[str, Any]]]) -> list[st
     for g, it in items:
         if str(it.get("status") or "") != "completed":
             continue
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         asked = [_forms.decide_of(meta.get("ask")), *(t for k, t in _bt_parts(str(meta.get("brief") or "")) if k == "question"), _tl.bare(str(it.get("subject") or ""))]      # a close clears the ask: the brief's Question and the subject remain
         score = max(_goal_score(mine, _words(a)) for a in asked)
         if score >= _GOAL_MIN - 1e-9:
@@ -133,7 +134,7 @@ def twin_pairs(items: Iterable[tuple[str, dict[str, Any]]], is_parked: Callable[
     words: dict[str, frozenset[str]] = {}
     parked: set[str] = set()
     for g, it in items:
-        if str(it.get("status") or "") != "open" or (it.get("metadata") or {}).get("test"):
+        if str(it.get("status") or "") != "open" or (meta_of(it)).get("test"):
             continue
         w = _goal_words(str(it.get("description") or ""))
         if len(w) >= _GOAL_SHARED:

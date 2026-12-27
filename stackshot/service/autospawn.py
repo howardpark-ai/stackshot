@@ -49,6 +49,7 @@ from stackshot.waits import autospawn as _as
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 
 
@@ -127,7 +128,7 @@ def started_counts(now: float | None = None) -> dict[str, int]:
                         it = json.loads(p.read_text(encoding="utf-8"))
                         meta = it.get("metadata") if isinstance(it, dict) else None
                         mover = str(meta.get("mover") or "").strip() if isinstance(meta, dict) else ""
-                        if not mover or it.get("status") != "open":
+                        if not mover or not is_open(it):
                             continue
                         key = next((k for k in out if same(k, mover)), mover)
                         out.setdefault(key, 0)
@@ -301,10 +302,10 @@ def _pass(now: float) -> list[str]:
             if it is None:
                 continue
             open_gids.add(gid)
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             if str(meta.get("priority") or "").strip().lower() not in _as.PRIORITIES or (recs.get(gid) or {}).get("active"):
                 continue
-            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or _alarm_svc.owner_waits(meta):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or _alarm_svc.owner_waits(meta):
                 continue
             who = _stallsvc.stall_mover(gid, it)
             project = str(meta.get("project") or "")

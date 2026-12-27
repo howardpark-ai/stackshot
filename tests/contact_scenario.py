@@ -68,6 +68,7 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
+from stackshot.web import snapshot_dir
 sh = _gh.shown
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
@@ -392,7 +393,7 @@ with TestClient(server.mcp.http_app(), base_url="http://localhost") as c:
 _cfg.CFG["client"]["session_view"] = ""; _cfg.CFG["fleet"]["tool_name"] = ""
 
 # ---- the tool text says it
-snap_s = json.dumps(json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8")))
+snap_s = json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot")))
 check("tool text: create and update carry the contact parameter and its rule (snapshot)", snap_s.count('"contact": {') >= 2 and snap_s.count("any other name is refused, and the refusal lists the project's front agents with their mandates") >= 2, snap_s[:200])
 check("tool text: get names the contact line", "`contact:`" in snap_s)
 

@@ -26,6 +26,7 @@ from pathlib import Path
 from stackshot.web.ui.render_text import age_words, esc
 from stackshot.service import translate as _translate
 from stackshot.web.ui import item_words as _iw
+from stackshot.model.schema import NEEDS_KINDS
 
 
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)
@@ -76,7 +77,6 @@ def needs_of(r):
     if isinstance(v, list): return [str(x).strip() for x in v if str(x).strip()]
     v = str(v or "").strip()
     return [v] if v else []
-NEEDS_KINDS = ("decision", "external")
 def needs_sessions(r): return [x for x in needs_of(r) if x.lower() not in NEEDS_KINDS]
 def needs_kind(r):
     """The lane: "call" when needs holds decision, else "relay" when it holds external (or, in the old one-word form, any other

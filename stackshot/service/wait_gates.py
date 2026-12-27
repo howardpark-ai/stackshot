@@ -64,6 +64,7 @@ from stackshot.waits import event_waits as _ew
 from stackshot.waits import named_wait as _nw
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- the options
@@ -256,8 +257,8 @@ def _answered_spec(sp: "_ew.Spec", gid: str) -> "_ew.Spec":
     if g == gid:
         raise ToolError(f"Refused: {gid} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)")
     it = _svcstore._load(g)
-    meta = it.get("metadata") or {}
-    if it.get("status") != "open":
+    meta = meta_of(it)
+    if not is_open(it):
         raise ToolError(f"Refused: {g} is already {it.get('status')}, so no answer will come; nothing to wait for")
     if "decision" not in _needs_kinds(meta):
         raise ToolError(f"Refused: item_answered names {g}, which asks no decision now (needs is {_needs_kinds(meta) or 'empty'}), so no answer would come. Wait on its close with after=[{_gh.shown(g)}], or name the item that asks it")
@@ -342,10 +343,10 @@ def _machine_note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
     """The reply line of a write that leaves an open step naming a machine of the fleet that is offline now, while the item has no machine anchor for it and no box_online wait on it: a note naming the anchors
     call, never a refusal; none for a caller who does not run the instance (member_scope.restricted). A machine is named when a step has its fleet name or a hostname as a whole word (machine_anchor.names_in); only the item's open steps are read; once per write, every machine in one line.
     "" for a closed item, when nothing is named and when the machines cannot be read (a stderr line)."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
     try:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         texts = [s["text"] for s in _steps.view(meta, keeper=keeper or str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]
         if not texts:
             return ""
@@ -425,7 +426,7 @@ def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], mo
     """What an update owes the watchers, on the metadata as the write leaves it: a session's write ends the shown arrival (`woke`); a wait newly set, or whose awaited date or anchor moved,
     stamps its time (a notice older than that is not its arrival) and starts the chases over (they were about the old date); a wait cleared drops both. → the reply's lines."""
     note = ""
-    old = item_was.get("metadata") or {}
+    old = meta_of(item_was)
     if session_write:
         meta.pop("woke", None)
     kind = _watch.stored_kind(meta)
@@ -451,7 +452,7 @@ def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], mo
 
 def _watch_close(item: dict[str, Any], reason: str, now: float) -> None:
     """Close the item as not planned on the owner's answer to a watcher ask ("drop"): the server's own act, as checks.check_close: outcome dropped, the live fields cleared as a session's close clears them."""
-    meta = dict(item.get("metadata") or {})
+    meta = dict(meta_of(item))
     _steps.close_meta(meta, "dropped", NAME, now)       # a close marks the open steps, the server's own close included
     for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "cap_ok", "undelivered",
               *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
@@ -515,7 +516,7 @@ def _front_step_mark(gid: str, h: "str | None", now: float, mover: str = "") -> 
             meta.pop(_fs.CLOCK, None)
         else:
             first = _ac.first_open_step(meta)
-            if item.get("status") != "open" or not first or not mover or _fs.step_hash(first) != h or _fs.clock(meta, h, mover) is not None:
+            if not is_open(item) or not first or not mover or _fs.step_hash(first) != h or _fs.clock(meta, h, mover) is not None:
                 return False
             if _fs.still_holds(gid, item, _svcstore._load, mover, now):
                 return False
@@ -533,7 +534,7 @@ def _front_step_move(gid: str, h: str, opener: str, mover: str, hours: float, no
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
         meta = item.get("metadata")
-        if not isinstance(meta, dict) or item.get("status") != "open":
+        if not isinstance(meta, dict) or not is_open(item):
             return {"moved": False, "why": "the item is not open"}
         first = _ac.first_open_step(meta)
         if not first or _fs.step_hash(first) != h or _steps.opener(first) != opener:

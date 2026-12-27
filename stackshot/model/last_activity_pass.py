@@ -38,6 +38,7 @@ from stackshot.model import ids as _ids
 from stackshot.model import migration as _mig
 from stackshot.model import last_activity as _la
 from stackshot.core import proc as _proc
+from stackshot.model.item import is_open
 
 KEY = _la.FIELD                       # the one key the pass writes
 ENTRY_KEYS = frozenset({KEY})         # what an undo entry's before and after may name
@@ -313,7 +314,7 @@ def undo_one(S: Any, w: Any) -> dict[str, Any]:
             h0 = S._stamp_sha(data)
             now = {KEY: raw["metadata"].get(KEY)}
             out = {"item": shown, "before": before, "after": after, "history": "", "dropped": [], "sha256_before": h0}
-            if raw.get("status") != "open":
+            if not is_open(raw):
                 return {**out, "action": "kept", "why": f"it was closed since the pass ({raw.get('status')}): left as it is", "now": now}
             if now == before:
                 return {**out, "action": "same", "why": "it already holds the record it had"}

@@ -265,7 +265,8 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     check("7 clients: no module outside the web UI draws or sends a draft beside the ask (nothing to add the links to)", "mockup_link" not in src, None)
 
     # ================================================================ 6. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take links (the snapshot and the functions)", "links" in snap["create"]["parameters"] and "links" in snap["update"]["parameters"]
           and "links" in inspect.signature(_wt_create.stackshot_create).parameters and "links" in inspect.signature(_wt_update.stackshot_update).parameters, None)
     for tool in ("create", "update"):

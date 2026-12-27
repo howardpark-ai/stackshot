@@ -222,7 +222,8 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     check("2 style: the head's rows, label and note have rules", ".draft .dmeta" in CSSB and ".draft .dmrow" in CSSB and ".draft .dmnote" in CSSB, None)
 
     # ================================================================ 6. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft_head (the snapshot and the functions)", "draft_head" in snap["create"]["parameters"] and "draft_head" in snap["update"]["parameters"]
           and "draft_head" in inspect.signature(_wt_create.stackshot_create).parameters and "draft_head" in inspect.signature(_wt_update.stackshot_update).parameters, None)
     for tool in ("create", "update"):
@@ -376,7 +377,8 @@ a website line in the signature at the end, an unchanged old draft and a changed
     check("3 update: clear_draft needs no check", "draft" not in mt(7), mt(7))
 
     # ================================================================ 4. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["parameters"]["draft"]["description"]
         check(f"4 text: {tool}'s draft parameter says a link line is refused and names links", "Refused" in d and "links" in d and "link line" in d, d[:200])

@@ -57,6 +57,7 @@ from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open as item_is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- a failed run of a scheduled job (client.py job-failed, job-ok)
@@ -119,7 +120,7 @@ def _jobalert_items(mark: str, is_open: bool) -> list[str]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        if (it.get("status") == "open") == is_open and str((it.get("metadata") or {}).get("job_alert") or "") == mark:
+        if (item_is_open(it)) == is_open and str((meta_of(it)).get("job_alert") or "") == mark:
             out.append(gid)
     return out
 
@@ -132,7 +133,7 @@ def _jobalert_last_ok(mark: str) -> tuple[str, dt.datetime | None]:
     """The closed item of this (unit, host) whose success is the latest -> (its id, that success's instant), or ("", None) when no closed item holds one (an item closed before the success was kept, or closed by hand, holds none)."""
     best: tuple[str, dt.datetime | None] = ("", None)
     for gid in _jobalert_items(mark, False):
-        at = _jobalert_instant(str((_svcstore._load(gid).get("metadata") or {}).get("closed_by_ok_at") or ""))
+        at = _jobalert_instant(str((meta_of(_svcstore._load(gid))).get("closed_by_ok_at") or ""))
         if at is not None and (best[1] is None or at > best[1]):
             best = (gid, at)
     return best
@@ -398,7 +399,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
 
 
 def _jobalert_answer(gid: str, unit: str, host: str, action: str) -> dict[str, Any]:
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     return {"item": _gh.shown(gid), "unit": unit, "host": host, "project": str(meta.get("project") or ""), "mover": _sr._session_label(str(meta.get("mover") or "")),
             "owner": _sr._session_label(str(meta.get("owner") or "")), "action": action, "failures": int(meta.get("job_alert_count") or 0), "fallback": bool(meta.get("job_alert_fallback"))}
 
@@ -435,7 +436,7 @@ def _jobalert_mover(key: str, keeper: str) -> tuple[str, str, str]:
 
 def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
     """A new failure on an item a success left open: the server's step comes back and the mover is told, as at the first failure. The held mark goes only once that is written, so a refused write is tried again at the next failure."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""))
     tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
     _terminal._script_refailed(gid, _jobalert_step(unit, host), lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
@@ -523,12 +524,12 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                     _jobalert_pending_clear(mark)
                 _jobalert_sweep(mark)
                 for gid in _jobalert_open_items(mark):
-                    runs = [str(t) for t in (_svcstore._load(gid).get("metadata") or {}).get("job_alert_runs") or []]
+                    runs = [str(t) for t in (meta_of(_svcstore._load(gid))).get("job_alert_runs") or []]
                     if runs and _jobalert_instant(when) < max(_jobalert_instant(t) for t in runs):      # sent for a success that is older than a failed run this item holds
                         held = f"the success at {when} is older than the item's latest failed run; the item stays open"
                         stale = True
                         continue
-                    meta = _svcstore._load(gid).get("metadata") or {}
+                    meta = meta_of(_svcstore._load(gid))
                     news = not meta.get("job_alert_recovered")      # the first success since the item opened, or since its latest failed run
                     history = f"{unit} on {host} succeeded at {_jobalert_when(when)}; the item stays open for its other open steps"
                     if _terminal._script_recovered(gid, lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), history, by, news):
@@ -622,7 +623,7 @@ def _jobalert_found(where: str, b: "_boards.Board", text: str) -> list[str]:
             item = json.loads(raw)
             meta = item["metadata"]
             unit, host, mark = str(meta["job_alert_unit"]), str(meta["job_alert_host"]), str(meta["job_alert"])
-            if item.get("status") != "open" or not _jobalert_names(unit, text):
+            if not item_is_open(item) or not _jobalert_names(unit, text):
                 continue
             gid = p.parent.name + p.stem
             ref = _gh.shown(gid) if b.main else _jobalert_shown_there(b, where.removeprefix("board "), gid)
