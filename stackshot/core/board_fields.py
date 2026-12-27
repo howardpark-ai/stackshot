@@ -39,6 +39,7 @@ ID_FIELDS = (FRONT, BACK)
 NAME_OF: Callable[[str], str | None] | None = None      # permanent id -> the session's name now; fleet/sessions_registry.py sets it (core/ may not import it)
 WHY_NOT: Callable[[str, str, str], str] | None = None   # (permanent id, stored name, name now) -> why the registry does not let the field follow, "" when it does; set beside NAME_OF
 ENTRIES = "projects"                                     # the record's top-level key of the project entries (projects/project_registry.py SECTION)
+CARRIERS: Callable[[str], set[str]] | None = None   # name -> permanent ids of the sessions that go or went by it, in any case; set beside NAME_OF
 _TOLD: set[tuple[str, str, str, str]] = set()            # the followed and refused names already logged, one line each a process
 FIELDS = (FRONT, BACK, AUDIT_AGENT, BUILDER)             # the fields that hold one agent name
 _AGENT_KEYS = ("name", "mandate_line", "keeper")

@@ -117,6 +117,22 @@ def p_green_anchors():
         for f in files: f.unlink(missing_ok=True)
 
 
+def p_agent_names():
+    """Each board in turn holds a name a new board `probe` would take; the refusal names that board."""
+    from stackshot.core import board_create
+    got = set()
+    for n in OTHERS:
+        record = BD / n / "store/project-record.json"
+        record.write_text(json.dumps({"schema": 1, "board": {"front": "probe-cos"}}))
+        try:
+            board_create._check_agent_names("probe", T / "none")
+        except board_create.CreateError as e:
+            if repr(n) in str(e): got.add(n)
+        finally:
+            record.unlink()
+    return got
+
+
 PROBES = {      # row id -> function returning the names of the other boards the path covers
     "client-boards-read": p_listing,
     "audit-tick": lambda: {n for n, _c, _t in all_boards.run(dry=True)} - {"main"},
@@ -137,6 +153,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "autospawn-load": p_listing,
     "job-alert": p_listing,
     "board-check": p_readable_in,
+    "board-agent-names": p_agent_names,
     "bare-board-id-report": p_listing,
     "registry-agents-backfill": p_listing,
     "board-leftover-report": lambda: {r["board"] for r in _leftover().read()["stage1"]["boards"]} - {"main"},
@@ -160,6 +177,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "autospawn-load": [("stackshot/service/autospawn.py", "_boards.listing()")],
     "job-alert": [("stackshot/service/job_alert.py", "_boards.listing()")],
     "board-check": [("stackshot/tools/board_check.py", "_boards.readable_in(")],
+    "board-agent-names": [("stackshot/core/board_create.py", "boards.listing()")],
     "bare-board-id-report": [("stackshot/tools/bare_board_id_report.py", "_boards.listing()")],
     "registry-agents-backfill": [("stackshot/tools/registry_agents_backfill.py", "_boards.listing()"), ("stackshot/registry/agents.py", "_boards.listing()")],
     "board-leftover-report": [("stackshot/tools/board_leftover_report.py", "_boards.listing()")],

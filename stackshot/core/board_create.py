@@ -14,8 +14,8 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot.toml                    the board's own config (the example's, with this board's paths, port and `[web] path_prefix`, `[behind_frontdoor]`, `[invites]`, `[brain_db]`)
     secrets/brain-db.password         the password of the brain's login (0600); the board's own secrets folder
     data/                             the data repository (git, RULES.md)
-    data/board-data/project-record.json  a personal agent board only: its two agents on record, `<name>-cos` (the front) and `<name>-cos-back` (the back). They run in the member's own VM and only
-                                      there: this command starts none. Written only when the file is absent; refused when another board already holds either name
+    data/board-data/project-record.json  a personal agent board (by its own config) only: its two agents on record, `<name>-cos` (the front) and `<name>-cos-back` (the back). They run in the member's own VM and only
+                                      there: this command starts none. Written only when the file is absent; refused when either name is held elsewhere or a board's files cannot be read
     stackshot-board-<name>.service    the unit text of the board's process: written here, never installed, enabled or started
     stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
     stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
@@ -47,6 +47,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import tomllib
 import uuid
 from dataclasses import dataclass
@@ -508,6 +509,7 @@ class Plan:
     joins: tuple[tuple[str, tuple[str, ...]], ...] = ()    # (an existing member, the backend names it lacks) for each member that holds an address given
     admin: str = ""                  # the board's admin as a member name (the key of the members file), what [invites] admins lists
     brain_url: str = ""              # the existing brain's MCP address ("" = this command makes the board's brain)
+    records_agents: bool = False     # the board's two agents go on record (_agents_record_wanted)
 
     @property
     def done(self) -> bool:
@@ -659,18 +661,103 @@ def agent_names(name: str) -> tuple[str, str]:
     return f"{name}-cos", f"{name}-cos-back"
 
 
+def _names_on_record(record: Path) -> list[str]:
+    """Every agent name the record file holds: the board's own fields as stored and as followed through a rename, its front_agent, and each agent of every project (archived too) and pending row.
+    A missing file holds none; one that cannot be read as a record raises."""
+    from stackshot.core import board_fields
+    try:
+        doc = json.loads(record.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    fields = doc.get(board_fields.SECTION) or {}
+    held = [fields.get(k) for k in board_fields.FIELDS] + [(fields.get(board_fields.FRONT_AGENT) or {}).get("name")]
+    held += [board_fields.read_file(record).get(k) for k in board_fields.FIELDS]
+    for entry in (doc.get(board_fields.ENTRIES) or {}).values():
+        held += list(entry.get("agents") or {})
+    for rows in (doc.get("pending_agents") or {}).values():
+        held += list(rows)
+    return [x for x in held if isinstance(x, str)]
+
+
+def _names_in_roles(state: Path) -> list[str]:
+    """The session names of a board's published roles file; none when there is no file or it is a retired board's (boards.ROLES_MAX_AGE); one that cannot be read raises."""
+    from stackshot.core import boards
+    f = state / boards.ROLES_FILE
+    try:
+        if time.time() - f.stat().st_mtime > boards.ROLES_MAX_AGE:
+            return []
+        return list(json.loads(f.read_text(encoding="utf-8"))["sessions"].keys())
+    except FileNotFoundError:
+        return []
+
+
 def _check_agent_names(name: str, own_store: Path) -> None:
-    """CreateError when another board (the home instance included) has either of `agent_names(name)` as an agent, front or back. A personal board's front may act across boards, so a name is never taken over."""
+    """CreateError when either of `agent_names(name)` is held anywhere but on the board `name` itself: by the record or the roles file of any board (the home instance's included), or by a project-less
+    agent of the registry. Also when one of those cannot be read, since the name may be in it. A personal board's front may act across boards, so a name is never taken over.
+    A board may list a session by a name it has since left, so the sessions are compared too (board_fields.CARRIERS), not the spelling alone."""
     from stackshot.core import board_fields, boards
-    wanted = {n.casefold(): n for n in agent_names(name)}
-    for b in boards.listing()[0]:
-        if b.store is None or os.path.realpath(b.store) == os.path.realpath(own_store):
-            continue
-        record = board_fields.read_file(b.store / boards.RECORD_FILE)
-        held = [record.get(board_fields.FRONT), record.get(board_fields.BACK), *boards.agent_boards([b], pending=True)]
-        for agent in held:
-            if isinstance(agent, str) and agent.strip().casefold() in wanted:
-                raise CreateError(f"the board {b.name!r} already has an agent named {wanted[agent.strip().casefold()]}, which the board {name!r} would take for its own: choose another board name, or retire that agent first")
+    from stackshot.registry import agents as registry_agents
+
+    def marks(listed: str) -> set[str]:
+        return {listed.strip().casefold(), *(board_fields.CARRIERS(listed) if board_fields.CARRIERS else ())}
+
+    def refuse_unread(what: str, why: object) -> CreateError:
+        return CreateError(f"{what} cannot be read ({why}), and may hold an agent name the board {name!r} would take: fix it first")
+
+    wanted = {n: marks(n) for n in agent_names(name)}
+    try:
+        unread = [u for u in boards.unread_others() if u[0] != name]
+        listed_boards = boards.listing()[0]
+    except OSError as e:
+        raise refuse_unread("the boards folder", e) from None
+    if unread:
+        raise refuse_unread(f"a file of the board {unread[0][0]!r}", unread[0][1])
+    records: dict[str, str] = {}       # real path of a record file -> its board
+    states: dict[str, str] = {}        # real path of a state folder -> its board
+    for b in [*listed_boards, *filter(None, (boards.home_beside(), boards.main_state_board()))]:
+        if b.store is not None:
+            records.setdefault(os.path.realpath(b.store / boards.RECORD_FILE), b.name)
+        if b.state is not None and b.name != name:
+            states.setdefault(os.path.realpath(b.state), b.name)
+    if beside := boards.store_of_config(str(boards.boards_dir().parent / "stackshot.toml")):      # the home instance's, for a config that has no [frontdoor] table
+        records.setdefault(os.path.realpath(beside / boards.RECORD_FILE), boards.MAIN)
+    records.pop(os.path.realpath(own_store / boards.RECORD_FILE), None)
+    for found, names_of_file in ((records, _names_on_record), (states, _names_in_roles)):
+        for path, board in found.items():
+            try:
+                held = names_of_file(Path(path))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                raise refuse_unread(f"a file of the board {board!r}", f"{path}: {type(e).__name__}") from None
+            for listed in held:
+                if taken := next((n for n, mine in wanted.items() if mine & marks(listed)), ""):
+                    raise CreateError(f"the board {board!r} already has an agent named {taken}" + ("" if listed.strip().casefold() == taken.casefold() else f" (listed as {listed})")
+                                      + f", which the board {name!r} would take for its own: choose another board name, or retire that agent first")
+    loose = {x.casefold() for x in registry_agents.laid()[1]}      # this process's own board's project-less agents; the other boards' are loose_refusal's
+    for n in wanted:
+        if why := registry_agents.loose_refusal(n) or (f"{n} is an agent of this machine's main board with no project: remove that row first, or pick another name" if n.casefold() in loose else ""):
+            raise CreateError(why)
+
+
+def _agents_record_wanted(config: Path, req: Request) -> bool:
+    """Whether the board is one whose two agents go on record: a personal board that runs agents. A board that is there is judged by its own config, never by this request."""
+    if not config.exists():
+        return req.kind == "personal" and not req.no_agent
+    from stackshot.core import config as core_config
+    try:
+        doc = tomllib.loads(config.read_text(encoding="utf-8"))
+        return core_config.board_kind(doc) == "personal" and _tbl(doc, "board").get("agents") is not False
+    except (OSError, ValueError) as e:
+        raise CreateError(f"{config} cannot be read ({type(e).__name__}): fix it first") from None
+
+
+def _record_line(record: Path, front: str, back: str) -> str:
+    """The plan's words for the agents on record: what a record that is there holds, else what will be written."""
+    if not record.exists():
+        return f"{record}  (front {front}, back {back}: they run in the member's own VM; none is started here)"
+    from stackshot.core import board_fields
+    held = board_fields.read_file(record)
+    named = ", ".join(f"{k} {held[k]}" for k in (board_fields.FRONT, board_fields.BACK) if held.get(k))
+    return f"{record}  (already there and left as it is: " + (named or "it names no front or back") + ")"
 
 
 def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Callable[[], str] = lambda: uuid.uuid4().hex, minter: TokenMinter | None = None) -> Plan:
@@ -726,11 +813,11 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
                               + ("leave --brain-url out" if existing else "pass its --brain-url again"))
     lines.append(Line("config", f"{p['config']}  (server port {req.port})", has(p["config"])))
     lines.append(Line("data repository", f"{p['data']}  (git, RULES.md)", PRESENT if (p["data"] / ".git").exists() and (p["data"] / "RULES.md").exists() else NEW))
-    if req.kind == "personal" and not req.no_agent:      # a no-agent board's member uses their own app as its front
+    records_agents = _agents_record_wanted(p["config"], req)
+    if records_agents:
         if not p["record"].exists():
             _check_agent_names(name, p["record"].parent)
-        front, back = agent_names(name)
-        lines.append(Line("agents on record", f"{p['record']}  (front {front}, back {back}: they run in the member's own VM; none is started here)", has(p["record"])))
+        lines.append(Line("agents on record", _record_line(p["record"], *agent_names(name)), has(p["record"])))
     lines.append(Line("process", f"{p['unit']}  (the unit text only: not installed, enabled or started)", has(p["unit"])))
     if existing:
         lines.append(Line("secret", f"{p['password']}  (the brain login's password)", SKIPPED))
@@ -807,7 +894,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     else:
         lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
     return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, brain_url, req.kind == "personal", sock), address, not home.exists(), reached, new_members, web_address, joins, admin,
-                brain_url)
+                brain_url, records_agents)
 
 
 def render_plan(plan: Plan) -> str:
@@ -1038,7 +1125,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         config, rules = render(plan)
         _write_new(p["config"], config, 0o600)
         _git_init(p["data"], rules)
-        if req.kind == "personal" and not req.no_agent:
+        if plan.records_agents:
             front, back = agent_names(plan.name)
             _write_new(p["record"], json.dumps({"schema": 1, "board": {"front": front, "back": back}}, indent=2) + "\n", 0o644)
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
