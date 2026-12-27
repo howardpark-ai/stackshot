@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -304,6 +305,7 @@ _ENGLISH_RUN = re.compile(r"[A-Za-z][A-Za-z'" + chr(0x2019) + r"-]*(?: +[A-Za-z]
 _META = re.compile(r"\b(?:wait|let me|hmm|actually|i need to|as an instruction)\b|\uC874\uB313\uB9D0 required|\uD574\uC694\uCCB4", re.I)
 
 
+@functools.lru_cache(maxsize=32768)      # both arguments are all it reads; a list in Korean asks it of every field of every row on every draw
 def commentary(source: str, out: str) -> bool:
     """Does the Korean `out` carry words of the model itself (`Wait, ... as an instruction`, `Let me translate`)? It does when it holds a meta word, or an English run of 3 words or more, that the English `source` does not hold: quoted English, names and
     identifiers that the source has are the translation's own. Marks are cut out of both."""
