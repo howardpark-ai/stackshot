@@ -1,7 +1,7 @@
 """owners.py: which machine may run each session, when a fleet's sessions can run on more than one machine.
 
 One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
-and only rises: every change adds 1. `claim` makes a record for a name that has none, for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
+and only rises: every change adds 1. `claim` makes a record for a name that has none; it and `rename`, which moves a record to such a name, are for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
 `release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
 There is no lease, no expiry and no takeover. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
 A session with no record is not affected: a fleet that claims none is served as before.
@@ -101,7 +101,7 @@ def listing(machine: str) -> tuple[int, dict[str, Any]]:
 
 
 def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tuple[int, dict[str, Any]]:
-    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the sala machines, the only names that may claim a record or have one set to them (each holds a token and is not a member's).
+    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the sala machines, the only names that may claim or rename a record or have one set to them (each holds a token and is not a member's).
     {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
     op, name = body.get("op"), _name(body.get("name"))
     if op not in ("claim", "set", "rename", "release") or not name:
@@ -111,8 +111,8 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tup
         return 400, {"error": "to = a machine listed in [fleet] sala_machines that holds a token and is not a member's, state = " + " | ".join(STATES)}
     if op == "rename" and (not new or new == name):
         return 400, {"error": "new = the session's new name"}
-    if op == "claim" and machine not in machines:
-        return 403, {"error": "the ownership record accepts claims from sala machines only ([fleet] sala_machines)"}
+    if op in ("claim", "rename") and machine not in machines:     # the two ops that take a name with no record
+        return 403, {"error": "the ownership record accepts claims and renames from sala machines only ([fleet] sala_machines)"}
     with _locked():
         try:
             owners = _load()
