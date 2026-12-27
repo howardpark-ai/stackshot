@@ -287,9 +287,20 @@ def part_reload():
     check("no STACKSHOT_CONFIG outside the production checkout: exits 2, saying to set it", pd.returncode == 2 and "STACKSHOT_CONFIG is unset" in errD
           and "not the production checkout" in errD and str(confD) in errD and "Traceback" not in errD, (pd.returncode, errD[-600:]))
     check("no STACKSHOT_CONFIG: no state dir, the store as it was", not (rootD / "state").exists() and files(rootD) == beforeD, files(rootD))
-    check("server.py names the production checkout once, and _serve hands uvicorn the socket bound at start",
-          pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8").count('PRODUCTION_CHECKOUT = "~/stackshot"') == 1
-          and '"sockets": [_LISTEN]' in pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
+    # the same checkout reached as ~/stackshot is the production one: it starts with no STACKSHOT_CONFIG, on the socket its start bound
+    HE = T / "homeE"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); PORT4 = s.getsockname()[1]
+    confE, rootE = fixture("startE", PORT4, home=HE)
+    (HE / "stackshot").symlink_to(STACK)
+    pe = start(confE, rootE, env={**envD, "HOME": str(HE), "STACKSHOT_FLEET_DIR": str(rootE / "fleet")})
+    try:
+        served = up(port=PORT4, p=pe)
+    finally:
+        pe.terminate()
+        try: _o, errE = pe.communicate(timeout=10)
+        except subprocess.TimeoutExpired: pe.kill(); _o, errE = pe.communicate()
+    check("no STACKSHOT_CONFIG in ~/stackshot: the production checkout starts and serves", served, errE[-600:])
 
     shutil.rmtree(tmp, ignore_errors=True)
     return ran, fails
