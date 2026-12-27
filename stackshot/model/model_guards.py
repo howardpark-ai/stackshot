@@ -1519,7 +1519,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             judged.add(_model.WAITING)
     out: list[Problem] = []
     for rule in rules():
-        if rule.on and rule.on not in judged:
+        if rule.find is None or (rule.on and rule.on not in judged):      # a CALLED row has no finder
             continue
         for found in rule.find(write):
             out.append(Problem(rule.key, _sentence(rule, found.slots, found.variant), found.field))
