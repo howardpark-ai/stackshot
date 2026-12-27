@@ -418,6 +418,11 @@ try:
     p0, h0 = len(pushes()), held.count(U["home-front"])
     reply = telling.tell_owner_change("a75", it, {**it["metadata"], "next": "home-beta-front: the old thing"}, "home-send", False, False); drain()
     check("10 fallback: tell_owner_change's last resort (the notice could not be recorded for the router), with Oliver away from the keeper's pane, is held (no push), not sent as an exempt notice", pushes()[p0:] == [] and held.count(U["home-front"]) == h0 and telling.gate_result()[0] == "held", (reply, pushes()[p0:], telling.gate_result()))      # the routing log line is not asserted here: record is patched out
+    stamp("home-front", 60); item(78, mover="home-beta-front", writer="home-front", next="home-beta-front: do the thing"); it = _service_store._load("a78"); telling.OWNER_HEARD.clear(); held.take(U["home-front"])
+    p0, h0 = len(pushes()), held.count(U["home-front"])
+    reply = telling.tell_owner_change("a78", it, {**it["metadata"], "next": "home-beta-front: the old thing"}, "home-send", False, False); drain()
+    check("10 fallback: …with Oliver there and the item touched by the keeper, it is progress: no push, one held line for its next turn", pushes()[p0:] == [] and held.count(U["home-front"]) == h0 + 1 and telling.gate_result()[0] == "fyi", (reply, pushes()[p0:], telling.gate_result()))
+    held.take(U["home-front"])
 finally:
     (telling.stand_in_keeper, _anc.pilot_root, routing.record) = _saved
 

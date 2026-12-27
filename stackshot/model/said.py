@@ -38,15 +38,17 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import agentbox as _ab
+from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
+from stackshot.model.item import is_completed, meta_of
 
 TAGS = ("Acked-by", "Suggested-by", "Reported-by")      # his words: the only tags any check of his words or decision reads
 ACTED = "acted"                     # the kind of an entry that proves he did his steps (a queued message of his, origin human), never his words
 WORDS = "words"                     # the kind of every other entry (the default)
 ACTED_TAG = "Done-by"               # the tag an acted entry is stored and shown with; never one of TAGS
 KEYS = ("tag", "quote", "msg", "session", "kind")
-DEFAULT_ROOTS = ("~/.claude/projects",)   # [said] transcripts: where Claude Code keeps the transcripts on the box (a second config dir, CLAUDE_CONFIG_DIR, keeps its own)
+DEFAULT_ROOTS = _cfg.SAID_TRANSCRIPTS.default   # [said] transcripts: where Claude Code keeps the transcripts on the box (a second config dir, CLAUDE_CONFIG_DIR, keeps its own)
 # Stopgaps for messages typed by a fleet tool before it wrote a marker: none by default (an instance lists the ones its tool typed in its own file)
 DEFAULT_PREFIXES: tuple[str, ...] = ()      # [said] injected_prefixes: the message starts with one
 DEFAULT_PHRASES: tuple[str, ...] = ()       # [said] injected_phrases: the message contains one (the fleet tool's wording)
@@ -203,11 +205,6 @@ def _lines_of(path: Any, all_of: tuple[str, ...] = (), any_of: tuple[str, ...] =
 
 def is_uuid(value: Any) -> bool:
     return bool(_UUID.match(str(value or "").strip()))
-
-
-def roots_of(value: Any) -> tuple[str, ...]:
-    """[said] transcripts as read from the config (one path or a list) → the roots to search; the defaults when absent."""
-    return _list_of(value, DEFAULT_ROOTS)
 
 
 def find_transcript(session: str, roots: Any) -> Path | None:
@@ -464,24 +461,6 @@ def verify_acted(session: str, msg: str, quote: str, root: Any, prefixes: tuple[
     return {"code": code, "detail": detail, "checked": code == "ok", "ts": entry_ts(entry) if entry else 0.0, "prompt_source": "", "path": str(path)}
 
 
-def _list_of(value: Any, default: tuple[str, ...]) -> tuple[str, ...]:
-    if value is None:
-        return default
-    if isinstance(value, str):
-        value = [value]
-    return tuple(str(p) for p in value if str(p or "")) if isinstance(value, list) else default
-
-
-def prefixes_of(value: Any) -> tuple[str, ...]:
-    """[said] injected_prefixes as read from the config → the tuple to check with; the defaults when the key is absent."""
-    return _list_of(value, DEFAULT_PREFIXES)
-
-
-def phrases_of(value: Any) -> tuple[str, ...]:
-    """[said] injected_phrases as read from the config → the tuple to check with; the defaults when the key is absent."""
-    return _list_of(value, DEFAULT_PHRASES)
-
-
 # ----------------------------------------------------------------------------- the stored entries and the trailer lines
 def entries_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
     """metadata.said as a clean list of {tag, quote, session, msg, ts, checked, prompt_source, by, why, relay (the front agent whose relay sala vouched for, else ""), kind}; a misshaped entry is
@@ -574,10 +553,10 @@ def _owner_words(item: dict[str, Any]) -> str:
     """What shows the owner's own words (the owner's) are on the item, in the order of how certain it is: "a said entry", "quoted in
     the text"; "" when none (see _owner_quoted). A board answer alone is not his words about the close: answering a decision is
     picking an option, not asking to hear of the close."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if any(e["quote"] and e["tag"] in TAGS for e in entries_of(meta)):     # unchecked counts on purpose: a quote attached with Acked-by is still his words on record
         return "a said entry"
-    if item.get("status") == "completed" and str(meta.get("outcome_text") or "").strip():      # a close keeps the description (the item's background, which may quote him for any reason): what the close wrote is its outcome text and its reason
+    if is_completed(item) and str(meta.get("outcome_text") or "").strip():      # a close keeps the description (the item's background, which may quote him for any reason): what the close wrote is its outcome text and its reason
         text = f"{meta.get('outcome_text')}\n{meta.get('reason') or ''}"
     else:
         text = f"{item.get('description') or ''}\n{meta.get('reason') or ''}"

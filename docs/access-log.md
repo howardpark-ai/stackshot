@@ -18,6 +18,10 @@ The front door adds two events, in the same file and journal. `call` is a signed
 
 To answer "which member called which tool on which board, and was it refused": `grep '"event":"call"' <state>/access/2027-01.jsonl | grep '"actor":"alice"'`, then read `ts`, `board`, `tool`, `outcome` and `reason`; `grep '"outcome":"refused"'` lists the refusals.
 
+## Machine tokens
+
+`client_token_minted` is written for a token minted over the client API (`actor` the calling machine, `detail.name`) and on the command line (`stackshot client mint`, `client.py mint`, `vm/keys.py issue`; `actor` is `cli`, `detail` holds `name` and `rotated`, false for a name's first token). `client_token_revoked` is written when `stackshot client revoke`, `client.py revoke` or `vm/keys.py revoke` ends a token (`actor` `cli`, `detail.machine`), and when removing or re-registering a member ends theirs. A refused `stackshot client mint` or `client.py mint` is `client_access_refused` with `tool` `client-mint`. A name is in the line, never the token.
+
 ## Requests from another board
 
 A hand-off from another board's agent ([hand-offs](handoffs.md)) writes one `cross_board_request` line: `ok` when it files an item (`actor` the asker, `detail` `to`, `mover`, `from_board` and `item`), `ok` with the reason `repeat` when the same request is already recorded, `error` with the reason `not-filed` when no item could be filed, `refused` with the reason `skipped-front` when it was sent to another agent or page (`detail` `to`, `front` and `from_board`); before Wed Dec 30th 2026 00:00 KST, when the message is still delivered, that line's outcome is `observed` and `detail` also holds `refused_from`. No line holds any of the message.

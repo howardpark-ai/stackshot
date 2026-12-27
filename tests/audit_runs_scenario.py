@@ -604,12 +604,16 @@ store, no network, no model call, no message really sent. The timelines run the 
     wipe(); put(1, act=400, log=SEVEN)
     _cfg.CFG["audit"]["busy_tell"] = True
     check("1 a TOML true switches it on", tick(now0) == ["a1"] and len(to_main()) == 1, sent)
-    for label, tgt, name, val in (("a read-only standby copy", _ro, "is_read_only", lambda: True), ("a paused board", handoff_svc, "handoff_paused", lambda: True)):
-        wipe(); put(1, act=400, log=SEVEN)
-        real = getattr(tgt, name); setattr(tgt, name, val)
-        try: got = tick(now0)
-        finally: setattr(tgt, name, real)
-        check(f"1 {label} tells nobody", got == [] and sent == [] and "busy_tell" not in mt(1))
+    wipe(); put(1, act=400, log=SEVEN)
+    _ro._reload_for_test(True)
+    try: got = tick(now0)
+    finally: _ro._reload_for_test(False)
+    check("1 a read-only standby copy tells nobody", got == [] and sent == [] and "busy_tell" not in mt(1))
+    wipe(); put(1, act=400, log=SEVEN)
+    real, handoff_svc.handoff_paused = handoff_svc.handoff_paused, lambda: True
+    try: got = tick(now0)
+    finally: handoff_svc.handoff_paused = real
+    check("1 a paused board tells nobody", got == [] and sent == [] and "busy_tell" not in mt(1))
     wipe(); put(1, act=400, log=SEVEN); _cfg.CFG["audit"]["hourly_line"] = False
     check("1 with the hourly line off the busy tell stands still (the lines it reads are not being written)", tick(now0) == [] and sent == [])
     wipe(); put(1, act=400, log=SEVEN); _cfg.CFG["audit"]["mode"] = "agent"

@@ -14,6 +14,7 @@ from stackshot.model import model_guards as _mg
 from stackshot.model import rebullet as _rebullet
 from stackshot.model.field_gates import _bullets_on, _description_limits
 from stackshot.model.ids import _norm_id
+from stackshot.model.item import is_open
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
@@ -40,7 +41,7 @@ def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         raise ToolError("Refused: old (the description the rewrite was made from) and description (the rewrite) are required strings")
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open; a closed item is left alone")
         cur = str(item.get("description") or "")
         if cur.strip() == new.strip():

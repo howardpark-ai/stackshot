@@ -551,9 +551,9 @@ def part_handon():
     got11 = tick2(0)
     check("11 with the idle hand-over off the hand-on stands still (it is that pass's own move) and the pick-up has the item", got11 == ([], ["a1"]) and mover_of(1) == "a-main", got11)
     wipe(); put(1, act=120)
-    real_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try: got11 = th(0)
-    finally: _ro.is_read_only = real_ro
+    finally: _ro._reload_for_test(False)
     check("11 a read-only standby copy hands nothing on", got11 == [] and mover_of(1) == "a-main")
     real_paused = handoff_svc.handoff_paused; handoff_svc.handoff_paused = lambda: True
     try: got11 = th(0)
@@ -942,9 +942,9 @@ def part_pickup():
     wipe(); put(1, act=120); _cfg.CFG["audit"]["hourly_line"] = False
     check("13 with the hourly line off the pick-up stands still", tp(0) == [] and sent == [])
     wipe(); put(1, act=120)
-    real_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+    _ro._reload_for_test(True)
     try: got13 = tp(0)
-    finally: _ro.is_read_only = real_ro
+    finally: _ro._reload_for_test(False)
     check("13 a read-only standby copy starts nothing", got13 == [] and sent == [])
     real_paused = handoff_svc.handoff_paused; handoff_svc.handoff_paused = lambda: True
     try: got13 = tp(0)

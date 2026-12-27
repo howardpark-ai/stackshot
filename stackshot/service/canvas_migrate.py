@@ -15,6 +15,7 @@ from stackshot.model.needs import _needs_of
 from stackshot.service import canvas as _canvas
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open
 
 DONE, MANUAL, HAS = "move", "manual", "has"
 
@@ -29,7 +30,7 @@ def plan(item: dict[str, Any], exists: Any = None, parse: Any = None) -> dict[st
     on the board (default: the store's record); `parse` is the ask parser (default: the server's installed one; the operator script, which runs outside the server, passes web/render.parse_ask)."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     ask = str(meta.get("ask") or "")
-    if item.get("status") != "open" or "decision" not in [str(x).lower() for x in _needs_of(meta)] or not ask:
+    if not is_open(item) or "decision" not in [str(x).lower() for x in _needs_of(meta)] or not ask:
         return None
     found = _cf.first_link(ask)
     if not found:
@@ -64,7 +65,7 @@ def _write(gid: str, row: dict[str, Any]) -> bool:
     with _writes.ITEM_LOCK:
         it = _svcstore._load(gid)
         meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
-        if it.get("status") != "open" or str(meta.get("ask") or "") != row["before"]:
+        if not is_open(it) or str(meta.get("ask") or "") != row["before"]:
             return False
         meta["ask"] = row["after"]
         meta["canvas"] = row["canvas"]

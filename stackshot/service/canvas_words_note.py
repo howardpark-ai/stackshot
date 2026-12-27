@@ -12,13 +12,14 @@ from stackshot.core import canvas_words as _cw
 from stackshot.model.line_forms import decide_of
 from stackshot.service import canvas as _canvas
 from stackshot.service import store as _svcstore
+from stackshot.model.item import meta_of
 
 
 def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
     """The `notice:` line (with its leading line break), "" when the words match or nothing can be compared."""
     try:
         it = item if item is not None else _svcstore._load(gid)
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         ask = str(meta.get("ask") or "").strip()
         if not ask or not _canvas.root().is_dir():
             return ""

@@ -192,10 +192,9 @@ for label, val in (("false", False), ("the string true", "true"), ("1", 1), ("ye
     check(f"6 {label} leaves it off (only a TOML true leaves it on)", HR.enabled() is False and tick() == [] and lines(1) == [])
 on()
 check("6 a TOML true switches it on", HR.enabled() is True)
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 check("6 a read-only standby copy writes nothing", tick() == [] and lines(1) == [])
-_ro.is_read_only = ro
+_ro._reload_for_test(False)
 
 # ================================================================ 1a. a push, a verdict or a merge in the hour counts though a later update holds the record
 clean_pane(); on()
