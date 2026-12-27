@@ -352,6 +352,17 @@ with mb.Boards("vmkeys-", instance=True) as b:
     token = (bundle / "client.token").read_text().strip()
     carried = vm.bundle_of(bundle)
 
+    # ---------------------------------------------------------------- the token is live, and a proxy on the way changed the header: no end of it
+    for what, sent in (("dropped the header", {}), ("put its own sign-in in its place", {"authorization": "Basic " + "x" * 44}),
+                       ("sent the token without Bearer", {"authorization": token}), ("cut the token short", {"authorization": f"Bearer {token[:31]}"})):
+        def proxied(url, secret, read, sent=sent):
+            r = http("shop", "GET", f"/client/{read}", sent)
+            return r.status_code, r.text
+        vm.server_says = proxied
+        said = refusal(vm.signins_ended, "vm-one", bundle, carried["client.token"])
+        check(f"create.py keeps the VM when a proxy {what}", "has not refused" in said, said)
+    vm.server_says = says
+
     # ---------------------------------------------------------------- remove
     rc, out = keys("revoke", "--machine", "vm-one")
     check("revoke", rc == 0 and FRONT in out and BACK in out and not any(s in out for s in (token, *key.values())), (rc, out))
@@ -385,6 +396,13 @@ with mb.Boards("vmkeys-", instance=True) as b:
     rc, new, err = reissue(BACK)
     check("control: a new key for the member's own agent keeps the member", rc == 0 and new and entry(BACK)["member"] == "zed" and entry(BACK)["sha256"] != before["sha256"], (rc, err))
     check("a new key from agent_keys.py records no side, and says so", "side" not in entry(BACK) and "no longer write to each other" in err, (entry(BACK).get("side"), err))
+    check("a new key from agent_keys.py stays tied to the VM's token", entry(BACK).get("vm_token") == before["vm_token"] and entry(BACK)["machine"] == "vm-one", (entry(BACK).get("machine"), "vm_token" in entry(BACK)))
+    check("... and signs in while that token is on record", connect("shop", new)[0] == 200)
+    check("the VM's token is ended by hand", client("client.command_revoke('vm-one')").returncode == 0)
+    check("... which stops the key issued again by hand", connect("shop", new)[0] == 401)
+    tied = entry(BACK)
+    rc, dead, err = reissue(BACK)
+    check("no further key is issued for it while it records the ended token", rc == 1 and not dead and "revoke" in err and entry(BACK) == tied, (rc, err))
     check("revoke again", keys("revoke", "--machine", "vm-one")[0] == 0 and not key_holders(), key_holders())
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
