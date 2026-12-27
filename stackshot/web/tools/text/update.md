@@ -193,11 +193,10 @@ work-in-hand state.
 ## text STEP_FORM lead trail
 step (update only; create sets no step): a ONE-LINE summary of what the person whose step it is does, for an item that
 is his step, at most {{STATE_LINE_MAX}} characters. It points at his Next lines and never holds a command: every shell
-command he runs goes in a next line that starts `{{OWNER}}:`, in backticks (or a ``` block), with words that say what to
-do and what a good result looks like, on that line or on a `{{OWNER}}:` line before it (further lines may each hold one
-command whole; commands with no words on any open step of his are refused), {{P_PLACE_STEP}}A
+command he runs goes in a next line that starts `{{OWNER}}:`, inside the line of the step that runs it (in backticks), with words that say what to do and what a good result looks like; a line that is only a
+command is refused, {{P_PLACE_STEP}}A
 step that carries a command (a backticked span that reads as a shell command, a `! ` line, a ```
-block) is refused, and the refusal says to put the command in a next line that starts `{{OWNER}}:` (a step stored with
+block) is refused, and the refusal says to put the command inside the next line, starting `{{OWNER}}:`, of the step that runs it (a step stored with
 a command before keeps the older checks on a write that leaves it alone{{P_OLD}}). A button or menu label is not a
 command: put it in bold or quotes, not backticks ("Make a copy", **Sort by date**). A bare command
 with a flag, path or quoted argument, written outside backticks or a fence after a run cue or a place phrase
@@ -205,7 +204,7 @@ with a flag, path or quoted argument, written outside backticks or a fence after
 box{{P_BARE}}. A write that leaves an item for him to move (him as mover, in his step, or with his decision in needs)
 is refused when its description adds a numbered line (`1.`, `2)`) or a `! ` line outside a fenced block: the
 description is the background, never steps. A write that leaves an item in your-step for him is refused, in one line
-naming the field, when the description holds a shell command (move it to a next line that starts `{{OWNER}}:`; a
+naming the field, when the description holds a shell command (move it inside the next line, starting `{{OWNER}}:`, of the step that runs it; a
 description write is judged only on the commands it adds or changes, and a fence there counts only when tagged sh,
 bash, shell, powershell, pwsh or console, and each command line of a tagged fence is judged; an untagged fence holds
 pasted output), or when the step points elsewhere ("see the description", "see below", or a phrase of

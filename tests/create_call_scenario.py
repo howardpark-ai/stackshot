@@ -59,8 +59,8 @@ SERVICE = inspect.signature(REAL).parameters
 TOOL = inspect.signature(_wt_create.stackshot_create).parameters
 DEFAULTS = {n: q.default for n, q in SERVICE.items()}
 TOOL_ONLY = {"sender"}                                          # turned into owner before the write
-SERVER_ONLY = {"by", "extra", "fixes", "told_by_caller"}
-check("1 the write takes what the tool takes, without the tool's sender and with the server's own four", set(SERVICE) == (set(TOOL) - TOOL_ONLY) | SERVER_ONLY, sorted(set(SERVICE) ^ set(TOOL)))
+SERVER_ONLY = {"by", "extra", "fixes", "told_by_caller", "line_writer"}
+check("1 the write takes what the tool takes, without the tool's sender and with the server's own five", set(SERVICE) == (set(TOOL) - TOOL_ONLY) | SERVER_ONLY, sorted(set(SERVICE) ^ set(TOOL)))
 
 SEEN = []
 def named(a, k):

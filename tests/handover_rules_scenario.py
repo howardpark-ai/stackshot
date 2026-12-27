@@ -1153,6 +1153,13 @@ Covers:
         check("6c the next line says what is asked and asks for a rewrite on the first write", "Build the monthly totals page for every team" in m["next"] and "rewrite the title and this line in one short sentence" in m["next"], m.get("next"))
         check("6c the link to the message stays in metadata.request.message", bool(ID_RX.fullmatch(str(m["request"].get("message") or ""))), m.get("request"))
 
+    # ---- 6c2. the filed line is the mover's own: its first write rewrites it
+    num6 = max(items())
+    from stackshot.web.tools import update as _wt_update
+    try: r = str(_wt_update.stackshot_update(item_id=re.search(r"request item (\S+) filed", out).group(1), sender="my-builder", subject="Build the monthly totals", reword={"1": "my-builder: build the totals page"}))
+    except ToolError as e: r = str(e)
+    check("6c2 the mover rewrites the title and the filed line", items()[num6]["subject"] == "Build the monthly totals" and items()[num6]["metadata"].get("next") == "my-builder: build the totals page", (r, items()[num6]["metadata"].get("next")))
+
     # ---- 6d. the report of open items that still show an id (read only)
     from stackshot.tools import internal_id_report as _iir
     fx = {"x#1": {"status": "open", "subject": "Quote of m-0123abcd", "description": "- fine\n- from message m-89abcdef", "metadata": {"next": "a: do what message m-0123abcd asks", "request": {"message": "m-0123abcd"}}},
