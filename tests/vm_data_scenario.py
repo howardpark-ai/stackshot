@@ -384,6 +384,10 @@ for what, name, more, said in (("another VM's", "bob", [], "a copy of the VM 'al
     before = sorted(b.rglob("*"))
     rc, out = create(b, name, "--restore-from", str(first), "--apply", *more)
     check(f"no VM is made with {what} copy", rc == 1 and said in out and "virt-install" not in calls(b) and sorted(p for p in b.rglob("*") if p.name != "lock") == [p for p in before if p.name != "lock"], out)
+before = sorted(b.rglob("*"))
+rc, out = create(b, "alice", "--restore-from", str(first), "--no-keys", "--apply")
+check("no VM without keys is made from a copy", rc == 1 and "--no-keys cannot be combined with --restore-from" in out and "virt-install" not in calls(b)
+      and sorted(p for p in b.rglob("*") if p.name != "lock") == [p for p in before if p.name != "lock"], out)
 for what, source, said, extra in (("others can write", writable, "no one else can write", {}),
                                   ("refers to another file", first, "stands alone", {"FAKE_DISK": '{"format": "qcow2", "backing-filename": "/etc/shadow"}'})):
     rc, out = create(b, "alice", "--restore-from", str(source), "--apply", **extra)
