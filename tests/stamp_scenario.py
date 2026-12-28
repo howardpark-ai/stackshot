@@ -1027,7 +1027,7 @@ def part_phase_sweep():
     ran, fails, check = _checker()
 
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.core import runner as R; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP
+    from stackshot.web import server; from stackshot.service import writes; from stackshot.core import runner as R; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP
     from stackshot.service import stamp as stamp_svc
     from stackshot.web import search as _search
     from stackshot.github import ghsync as _gh
@@ -1157,9 +1157,9 @@ def part_phase_sweep():
     import _start_order
     started = _start_order.start_order(server)
     check("2 the start runs the sweep after the wake pass and before the runner starts", _start_order.in_order(started, "wake_pass", "_phase_tick", "start"), started)
-    passes = ["migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
+    passes = ["_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
     ran_order = [s for s in started if s in passes or s in ("_close_marks_pass", "_nested_steps_pass")]
-    check("2 the start passes run in the order they always did (holds, needs, session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
+    check("2 the start passes run in the order they always did (session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
           ran_order == passes, ran_order)
     import ast as _ast
     # the order the server's import wires itself in (web/wiring.py: the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's switch, the router's and the queue's switches, THEN the MCP build, THEN
@@ -1280,7 +1280,7 @@ def part_phase_sweep():
     rn = R.Runner([tk], holding=lambda: held[0], clock=lambda: clk[0]); rn.run_round()
     st = rn.status()["ticks"][0]; b = bytes_of(10)
     check("8 while the migration holds the board the tick is skipped and writes nothing", st["skipped"] == 1 and st["runs"] == 0 and bytes_of(10) == b, st)
-    held[0] = False; pubs = []; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: pubs.append(1)
+    held[0] = False; pubs = []; _web_publish.PUBLISHER = lambda: pubs.append(1)
     try:
         with frozen(TL):
             clk[0] += 61; rn.run_round()

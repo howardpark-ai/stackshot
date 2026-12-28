@@ -272,6 +272,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
+    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
+        return None
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
@@ -573,10 +575,12 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def _token_machines() -> set[str]:
-    """The machines that hold an ordinary token and are not held as a member's: the names a session's owner record may be set to. A member's machine may write no record, so one set to it could never leave it."""
+    """The sala machines ([fleet] sala_machines) that hold an ordinary token and are not held as a member's: the names that may claim a session's owner record or have one set to them. A member's machine may write no record, so one set to it could never leave it."""
     try:
         d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
-        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
+        named = _cfg.get("fleet", "sala_machines")
+        named = named if isinstance(named, list) else []
+        return {str(n) for n, v in d.items() if str(n) in named and isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
     except Exception:       # no readable clients file: no name is one
         return set()
 

@@ -28,7 +28,6 @@ import json
 import re
 import sys
 import time
-from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 from stackshot.model import ask_leaves as _askl  # noqa: E402
@@ -714,7 +713,7 @@ def handled_lines(meta: dict[str, Any]) -> set[str]:
 
 def _line_key(text: Any) -> str:
     """A physical line of next as the wait-end rule and the generic wait words both see it: marker and opener off, spaces folded."""
-    return " ".join(_steps.strip_opener(_steps.first_line(text)).split())
+    return one_line(_steps.strip_opener(_steps.first_line(text)))
 
 
 def covered_lines(meta: dict[str, Any], gaps: list[Any]) -> set[str]:
@@ -1220,7 +1219,6 @@ PATTERN_LOG_DAYS = 14               # the findings log keeps this many days
 PATTERN_WINDOW_H = 24               # the window of a review that has no review before it
 PATTERN_DETAILS = 3                 # sample evidence lines per pattern in the call
 GUARDRAILS = ("hook", "mod", "tool-text", "rulebook", "audit")      # what a draft can be: a hook, a mod, a tool's text, a rulebook line, a new audit or an edit to one
-PATTERN_ROUTES = ("code", "rulebook", "owner")      # where a draft would go: the builder as a board item, the rulebook's own path, the owner as a decision
 
 
 def pattern_kind(f: dict[str, Any]) -> str:

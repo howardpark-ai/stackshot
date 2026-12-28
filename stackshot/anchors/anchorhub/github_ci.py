@@ -57,7 +57,7 @@ class CiDuty:
         if not same: c.pop("at", None)      # set again by a read that answers: a failed one is asked again on the next look
         try: p = None if same else self.gh(f"/repos/{repo}/pulls/{n}", conditional=True)
         except Exception as e:
-            if not self.gone_404(e): self.failed[0] = True      # not an answer (GitHub's error, a refusal, the cap): the look at the anchor is not a read, as for the issue
+            if not self.gone_404(e): self.look.failed = True      # not an answer (GitHub's error, a refusal, the cap): the look at the anchor is not a read, as for the issue
             else:
                 self.ci_st[ck] = c = {**{k: v for k, v in c.items() if k not in PR_FIELDS}, "pr": False, "missing": c.get("missing", now), "tried": now}      # one replacement: the minute's snapshot sees the entry before or after, never half of it; nothing of an earlier pull request stays to be put on a notice
                 self.etags.pop(f"/repos/{repo}/pulls/{n}", None); self.committed.get(a_id, {}).pop(f"/repos/{repo}/pulls/{n}", None)      # the saved copy of the ETag goes too (settle() only adds what is still held, and a read that failed after its 200 keeps the older saved one on purpose): a restart must not answer 304 for what is gone
@@ -78,7 +78,7 @@ class CiDuty:
         if not c.get("sha"): return
         try: r = self.gh(f"/repos/{repo}/commits/{c['sha']}/check-runs?per_page=100", conditional=True)
         except Exception as e:
-            if not self.gone_404(e): self.failed[0] = True      # a commit GitHub no longer has (a forced push) is an answer; anything else is not a look
+            if not self.gone_404(e): self.look.failed = True      # a commit GitHub no longer has (a forced push) is an answer; anything else is not a look
             return
         if r is None: return
         runs = r.get("check_runs") or []

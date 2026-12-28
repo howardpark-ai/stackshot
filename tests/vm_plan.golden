@@ -187,12 +187,12 @@ write  <root>/etc/systemd/system/stackshot-vm-alice-firewall.service (644)
 mkdir  <root>/etc/systemd/system/libvirtd.service.d (755)
 write  <root>/etc/systemd/system/libvirtd.service.d/stackshot-vm-alice-firewall.conf (644)
     | [Unit]
-    | Requires=stackshot-vm-alice-firewall.service
+    | Wants=stackshot-vm-alice-firewall.service
     | After=stackshot-vm-alice-firewall.service
 mkdir  <root>/etc/systemd/system/virtqemud.service.d (755)
 write  <root>/etc/systemd/system/virtqemud.service.d/stackshot-vm-alice-firewall.conf (644)
     | [Unit]
-    | Requires=stackshot-vm-alice-firewall.service
+    | Wants=stackshot-vm-alice-firewall.service
     | After=stackshot-vm-alice-firewall.service
 run    systemctl daemon-reload
 run    systemctl enable --now stackshot-vm-alice-firewall.service
@@ -211,7 +211,14 @@ mkdir  <root>/etc/libvirt/hooks/qemu.d (755)
 write  <root>/etc/libvirt/hooks/qemu.d/stackshot-vm-alice (755)
     | #!/bin/sh
     | # vm/create.py made this for the VM alice, and removes it with the VM
-    | [ "$1" = alice ] && [ "$2" = release ] || exit 0
+    | [ "$1" = alice ] || exit 0
+    | # fail closed, for this VM alone: it does not start without its own rules
+    | if [ "$2" = prepare ]; then
+    |     systemctl is-active --quiet stackshot-vm-alice-firewall.service && nft list table inet ssvm_alice >/dev/null 2>&1 && exit 0
+    |     echo "alice does not start: its firewall rules are not loaded (stackshot-vm-alice-firewall.service)" >&2
+    |     exit 1
+    | fi
+    | [ "$2" = release ] || exit 0
     | if said=$(chown -h root:root <root>/var/lib/stackshot-vm/alice/os.qcow2 <root>/var/lib/stackshot-vm/alice/data.qcow2 <root>/var/lib/stackshot-vm/alice/seed.iso 2>&1); then
     |     logger -t stackshot-vm "alice is off: its disks are root's"
     | else

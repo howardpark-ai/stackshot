@@ -45,7 +45,7 @@ from stackshot.web.runners import RunnersError
 T0 = dt.datetime(2026, 10, 27, 12, 0, 0, tzinfo=dt.timezone.utc).timestamp()
 ZONE_HOURS = 4; ABBR = f"+{ZONE_HOURS:02d}"                   # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST) and its own abbreviation
 CLK = dt.datetime.fromtimestamp(T0, dt.timezone(dt.timedelta(hours=ZONE_HOURS))).strftime("%H:%M")      # T0's clock time in that zone ("16:00")
-CLOCK = [T0]; R._now = lambda: CLOCK[0]; R2._now = R._now
+CLOCK = [T0]; _env.clock(lambda: CLOCK[0], "runners")
 def iso(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 def rn(name, box, online=True, busy=False): return {"id": sum(map(ord, name)), "name": name, "status": "online" if online else "offline", "busy": busy,
                                                      "labels": [{"name": x} for x in ("self-hosted", "Linux", "X64", box, "pool", "light")]}
@@ -246,6 +246,34 @@ check("a record kept from before this window is counted anew", F.read() is None)
 F.path().write_text(json.dumps(figure([board("", "stackshot-dev", [])])))
 F.DATA = None
 check("a restart draws the kept figure", F.read() is not None and F.read()["repos"] == [])
+# ---- the two graphs of the last 14 days under the cards: merged pull requests and completed items, over the viewer's boards
+def done_at(name, config, times, left_out=0):
+    return {**board(config, name, [], left_out=left_out), "items": [{"repos": {}, "merged_repos": [], "completed": t} for t in times]}
+
+
+MERGES = {"salamander": [0] * 12 + [5, 2], "stackshot": [1] * 12 + [7, 3], "nowhere": None}
+PACED = figure([done_at("stackshot-dev", "", [T0 - 3600, T0 - 4000, T0 - 90000]), done_at("secret-board", str(other_conf), [T0 - 3600] * 9)],
+               [{"config": "", "board": "broken-board", "why": "no store"}])
+kept_before = F.path().read_text()
+F.path().write_text(json.dumps({**PACED, "daily_merged": MERGES})); F.DATA = None
+html = page()
+pace = html.split("<h2>Per day, last 14 days</h2>")[1].split('class="rcards"')[0]
+merged_card, items_card = pace.split('<div class="rcard">')[1:]
+tip = pace.split('id="xp-runners-pace"')[1].split("</span>")[0]
+check("the daily graphs: two counts side by side, today marked as not finished, yesterday's beside it", "<span>Merged pull requests</span>" in merged_card and "<b>5</b>" in merged_card and "Yesterday: 12<" in merged_card
+      and "<span>Completed items</span>" in items_card and "<b>2</b>" in items_card and "Yesterday: 1<" in items_card and "so far today" in merged_card and "10/27 so far" in items_card, pace[:2000])
+check("each graph has 14 days, and today's dot alone is hollow", merged_card.count('role="img"') == 14 == items_card.count('role="img"') and merged_card.count('class="few"') == 1 == items_card.count('class="few"')
+      and "10/27: 5 so far, the day is not over" in merged_card, merged_card)
+check("a click tooltip names the repositories and boards counted, and those not", "salamander, stackshot" in tip and "no checkout to read: nowhere" in tip and "boards stackshot-dev." in tip
+      and "could not be read: broken-board" in tip and "dropped, superseded and moved" in tip, tip)
+check("a board the viewer is not on is in no count and not named", "secret" not in pace and "<b>2</b>" in items_card, pace[:2000])
+F.path().write_text(json.dumps({**PACED, "daily_merged": MERGES})); F.DATA = None
+past = R2.pace_html(me, T0 + 86400).split('<div class="rcard">')[1]
+check("after midnight, before the next count: today reads as not counted and yesterday's figure is yesterday's", "<b>—</b>" in past and "Yesterday: 5<" in past and "10/28 so far" in past
+      and "10/28: — so far" in past and "10/27: 5\"" in past and past.count('role="img"') == 14, past)
+F.path().write_text(json.dumps(PACED)); F.DATA = None
+check("a record with no daily counts draws the cards and no daily graphs", "Per day, last 14 days" not in page() and "Decision to live" in page())
+F.path().write_text(kept_before); F.DATA = None
 F.TOOL = tool
 # who may read it through the client API: every board, so a site admin's or an operations token only
 from stackshot.service import jobs as _jobs_svc
@@ -553,6 +581,22 @@ try:
         check("/runners.json: the runner list says box-b for box-b-salamander-3", next(q for q in d["runners"] if q["name"] == "box-b-salamander-3")["box"] == "box-b")
         check("/runners.json html: the same counts per row", rows_of(d["html"]) == want, rows_of(d["html"]))
         check("GET /runners: the same counts per row on the served page", rows_of(c.get("/runners").text) == want, rows_of(c.get("/runners").text))
+finally:
+    RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
+
+# ---- 7b2. an answering machine whose runners carry no role label while others' do was taken out of the router: shown as that, not as idle; an offline one of it is left off. One with no runner online stays offline
+try:
+    bare = lambda name, online=True: {**rl(name, online=online), "labels": [{"name": x} for x in ("self-hosted", "Linux")]}
+    RUNNERS["salamander"] = [rl("box-a-salamander"), bare("box-b-salamander"), bare("box-c-salamander", online=False)]
+    RUNNERS["stackshot"] = [rl("box-a-stackshot"), bare("box-b-stackshot", online=False)]
+    R._get = fake_get; fresh(); setfiles(mode="on\n", hold="", gate="")
+    snap = R.snapshot(); x = by(snap); html = R2.table_html(snap, T0, token=lambda b: "tok")
+    check("the taken-out runner that still answers is disabled, not idle", x["box-b-salamander"]["disabled"] and x["box-b-salamander"]["reason"] == "taken out of CI on purpose"
+          and "taken out of CI on purpose" in row(html, "box-b") and "idle" not in row(html, "box-b") and "<button" not in row(html, "box-b"), row(html, "box-b"))
+    check("an offline runner of a taken-out machine that answers is not on the page", "box-b-stackshot" not in x and rows_of(html).get("box-b") == 1, rows_of(html))
+    check("a machine with no role label and no runner online stays on the page, offline", x["box-c-salamander"]["state"] == "offline" and rows_of(html).get("box-c") == 1
+          and "taken out" not in row(html, "box-c"), row(html, "box-c"))
+    check("the other machine is as before", "taken out" not in row(html, "box-a") and not x["box-a-salamander"]["disabled"], row(html, "box-a"))
 finally:
     RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
 
@@ -894,7 +938,14 @@ try:
     except Exception: raised = True
     check("republish: with no hook set (a test, an import) nothing is asked and nothing breaks", not raised and R._CACHE["snap"]["ts"] == T0 + 800)
     # the server wires it to the debounced publish, in __main__ only
-    check("republish: server.py sets ON_CHANGE to its wrapper of the debounced publish in __main__ only", re.search(r"(?m)^    _runners\.ON_CHANGE = _publish_if_idle\b", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None and R.ON_CHANGE is None)
+    import _start_order
+    from stackshot.web import server
+    WIRED = {}
+    def at_thread(name):
+        if name == "runners-schedule": WIRED.update(on_change=R.ON_CHANGE, autostart=R.AUTOSTART)
+    at_import = (R.ON_CHANGE, R.AUTOSTART)
+    _start_order.start_order(server, at_thread=at_thread)
+    check("republish: the server's start wires ON_CHANGE to the debounced publish before the schedule thread, and an import sets none", at_import[0] is None and WIRED.get("on_change") is server._publish_if_idle and R.ON_CHANGE is None, (at_import, WIRED))
 finally:
     R.ON_CHANGE = None; RUNNERS.update(SAVE); fresh()
 
@@ -1028,9 +1079,8 @@ check("no [runners.ids] at all: every call is /repos/<owner>/<repo>/actions/…,
 check("the example config documents [runners.ids] (empty) and carries no ID", "[runners.ids]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
       and R._ids() == {} and not re.search(r"\b(9000023|9000024)\b", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")))
 
-check("the example config documents [runners.labels] (empty), and the server turns AUTOSTART on only in __main__",
-      "[runners.labels]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8") and R.AUTOSTART is False
-      and re.search(r"(?m)^    _runners\.AUTOSTART = True", pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")) is not None)
+check("the example config documents [runners.labels] (empty), and the server's start turns AUTOSTART on, never an import",
+      "[runners.labels]" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8") and at_import[1] is False and R.AUTOSTART is False and WIRED.get("autostart") is True, (at_import, WIRED))
 
 # ---- 10. the runners are found from the repo: the repo's owner is read from GitHub, an organization's shared runners are listed too, a runner's machine comes from its labels
 # A fake GitHub that answers the owner lookup, the repo-level and the org-level lists (paginated), and the runs and jobs of fake_get above.

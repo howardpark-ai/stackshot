@@ -2,7 +2,7 @@
 
 Two modes, `[audit] mode`. "script" (the default): the audit is a script, audit_run.py, in code where a check reads only item fields and one `claude -p` call per suspect item where it needs
 judgment; it writes the run record and sends the findings. "agent": the audit is done by a Claude Code session, the audit agent ([audit] agent), which reads the board, writes the record
-and reports; this module only cues it. Switching `mode` back to "agent" is the rollback. In both modes the record is read here:
+and reports; this module only cues it. Switching `mode` back to "agent" is the rollback. In both modes the record is read the same way (audit/run_records.py):
 
     <paths.state>/audit/run-<YYYY-MM-DD>-<HHMMSS>.json   one per run, the start time in the [instance] timezone (a script run; a second run the same day, as the twice-a-day timer makes, keeps the first one's record), or
     <paths.state>/audit/run-<YYYY-MM-DD>.json            the agent's plain name; readers take the newest of a day by its `started`. Written by the run (the agent or audit_run.py):
@@ -36,7 +36,7 @@ whose `started` is two hours old or more is a crashed run, not a running one: it
     audit.py catches [--dry-run] [--force] [--day DATE]  the daily count of a hook's catches (tools/catch_report.py): yesterday, per source, beside the day before, with the panes and senders caught most, sent once to
                               [catch_report] to (default [audit] summary_to) as a message that asks nothing; [catch_report] enabled gates it, --dry-run only prints. The timer's unit runs it after the run. No model, no tokens.
     audit.py crossings [--dry-run] [--force] [--day DATE]  the daily line of cross-board requests, requests that could not be filed, and board-rule refusals (tools/crossing_report.py): yesterday, over every board's access log, sent once to
-                              [crossing_report] to (default [audit] summary_to) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
+                              [crossing_report] to (default [audit] summary_to; a project there means its lead agent) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
     audit.py next-check [--line|--json]   the open items that break the Next rules N1 to N7 (tools/next_report.py): read only, the
                               audit agent lists each as a finding of the category `next rules`. Closed items are left as they are. No model, no tokens.
     audit.py board-check [--line|--json]  the open items that are held for no concrete reason or carry the wrong state (tools/board_report.py):
@@ -62,7 +62,6 @@ import contextlib
 import datetime as dt
 import fcntl
 import json
-import math
 import os
 import subprocess
 import sys
@@ -78,9 +77,9 @@ from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
 from stackshot.core import proc as _proc  # noqa: E402
+from stackshot.audit.run_records import _epoch, last, running, runs  # noqa: E402, F401  — the records are read there; callers go on reading them here
 
 FINDINGS_LOG = "findings-log.jsonl"   # <audit state>/findings-log.jsonl: audit_run.log_findings appends to it, audit_overview reads it
-RUNNING_MAX = 2 * 3600            # s: an unfinished record older than this is a crashed run
 PUSH = [sys.executable, _paths.program("fleet", "push")]
 
 
@@ -95,88 +94,6 @@ def state_dir() -> Path:
 def _when(ts: float) -> str:
     """An epoch as the server writes a time elsewhere (the message envelope): 2099-03-05 05:00 UTC (the zone's own abbreviation)."""
     return dt.datetime.fromtimestamp(float(ts), _cfg.tz()).strftime("%Y-%m-%d %H:%M %Z")
-
-
-def _record_date(stem: str) -> str | None:
-    """The day a record file's stem names: `run-2099-03-05` (the agent's) or `run-2099-03-05-050000` (a script run's); None for any other name."""
-    if not stem.startswith("run-"):
-        return None
-    rest = stem[len("run-"):]
-    date, tail = rest[:10], rest[10:]
-    if tail and not (len(tail) == 7 and tail[0] == "-" and tail[1:].isdigit()):
-        return None
-    try:
-        dt.date.fromisoformat(date)
-    except ValueError:
-        return None
-    return date
-
-
-def runs(limit: int | None = None) -> list[dict[str, Any]]:
-    """The run records, newest first (by the day in the file name, then by `started` within a day, so a second run the same day reads as the newer), each with its `date`; a file that does not parse
-    as a JSON object is skipped."""
-    days: dict[str, list[Path]] = {}
-    folder = _cfg.state("audit")
-    if not folder.is_dir():         # no folder, no records: reading them (the Audits page, the card, /audit/status) makes nothing
-        return []
-    for p in folder.glob("run-*.json"):
-        d = _record_date(p.stem)
-        if d is not None:
-            days.setdefault(d, []).append(p)
-    out: list[dict[str, Any]] = []
-    for date in sorted(days, reverse=True):
-        day = []
-        for p in days[date]:
-            try:
-                rec = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            if isinstance(rec, dict):
-                day.append((_epoch(rec.get("started")) or 0.0, p.name, {**rec, "date": date}))
-        out += [r for _s, _n, r in sorted(day, key=lambda x: (x[0], x[1]), reverse=True)]
-        if limit is not None and len(out) >= limit:
-            break
-    return out[:limit] if limit is not None else out
-
-
-def _epoch(v: Any) -> float | None:
-    """A run record's time as epoch seconds, or None when it is absent or cannot be read. The agent writes a number or an ISO-8601
-    string (`2099-03-28T05:10+00:00`, a trailing `Z` too; a string with no offset is read in the [instance] timezone, the zone of the
-    record's date); a bool, a non-finite number, an empty or unreadable string is None, never an error."""
-    if v is None or isinstance(v, bool):
-        return None
-    if isinstance(v, str):
-        s = v.strip()
-        try:
-            t = float(s)
-        except ValueError:
-            try:
-                d = dt.datetime.fromisoformat(s)
-                t = (d if d.tzinfo else d.replace(tzinfo=_cfg.tz())).timestamp()
-            except (ValueError, OverflowError, OSError):
-                return None
-    else:
-        try:
-            t = float(v)
-        except (TypeError, ValueError, OverflowError):
-            return None
-    return t if math.isfinite(t) else None
-
-
-def running(now: float | None = None) -> dict[str, Any] | None:
-    """The run in progress: a record with `finished` null whose `started` is less than two hours before `now`; else None."""
-    now = time.time() if now is None else now
-    for rec in runs():
-        started = _epoch(rec.get("started"))
-        if rec.get("finished") is None and started is not None and 0 <= now - started < RUNNING_MAX:
-            return rec
-    return None
-
-
-def last() -> dict[str, Any] | None:
-    """The newest run record (finished, running or crashed), or None."""
-    r = runs(limit=1)
-    return r[0] if r else None
 
 
 def next_run(now: float | None = None) -> float | None:
@@ -321,7 +238,8 @@ def cue(reason: str, now: float | None = None, inline: bool = False) -> tuple[in
     return code, text
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if len(argv) == 2 and argv[0] == "cue":
         code, text = cue(argv[1], inline=True)
         print(text)
@@ -399,4 +317,4 @@ def orphans(apply: bool) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

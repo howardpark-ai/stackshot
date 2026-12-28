@@ -42,7 +42,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
-from stackshot.service.store import _legacy_hold, _load, _load_open, _remember_closed, _remembered_closed
+from stackshot.service.store import _load, _load_open, _remember_closed, _remembered_closed
 from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.waits import held as _held
 from stackshot.waits import until_write as _uw
@@ -105,7 +105,7 @@ def parse_wake(text: str) -> str:
             if not iso:
                 raise ValueError(text)
             wake_at(iso)                    # a real date and a real time of day
-            _calls.fixed("wake", f"wake {text.strip()} read as {iso} {_cfg.tz_abbr()}", fields=["wake", "until"], stored=iso, sent=text.strip())
+            _calls.fixed("wake", f"wake {text.strip()} read as {iso} {_cfg.tz_abbr()} (write YYYY-MM-DDTHH:MM in {_cfg.tz_abbr()}; for another moment send that time)", fields=["wake", "until"], stored=iso, sent=text.strip())
             return iso
         stored = m[1] + ("T" + m[2] if m[2] else "")
         wake_at(stored)                     # a real date and a real time of day (2026-02-30 and 24:00 fail here)
@@ -135,7 +135,6 @@ def wake_row(gid: str, p: Path) -> tuple[str, Path, dict[str, Any], dt.datetime]
             it = json.load(f)
     except Exception:
         return None
-    _legacy_hold(it)                    # a file from before the migration counts as held
     if not is_open(it):      # a closed item has no wake: the project it reads through is not looked up for it
         _remember_closed(p, st)
         return None

@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="List the closed items with an open step and the marks the server's start-up pass gives them. Read only.")
     ap.add_argument("--json", action="store_true", help="the rows as JSON")
     ap.add_argument("--config", help="a stackshot.toml of a copy of the instance, instead of the instance's own")
@@ -57,4 +57,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

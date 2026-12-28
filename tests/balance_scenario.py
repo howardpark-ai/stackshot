@@ -102,7 +102,7 @@ from stackshot.model import queued as Q, last_activity as LA
 from stackshot.tools import next_report as NR
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
     t = None
@@ -113,7 +113,7 @@ _cfg.CFG["audit"]["pattern_review"] = "off"
 _cfg.CFG["audit"]["mode"] = "script"
 sent = []                                                          # every notice the server was asked to send: (items, recipient's id, text, tag)
 def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-telling.tell_woken = fake_tell
+_env.notices(fake_tell)
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
 fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
 panes = {}; dead = {}                                              # a name -> its pane's registry status; a name -> why it has no pane
@@ -722,10 +722,10 @@ def raising_handoff_tell(gid, owner, note, tag="wake", result=None):
     if tag == "handoff": raise OSError("push gone")
     return fake_tell(gid, owner, note, tag, result)
 def probe_send_fails():
-    queue_setup(n_queued=2); real = telling.tell_woken; telling.tell_woken = raising_handoff_tell
+    queue_setup(n_queued=2); restore_tell = _env.notices(raising_handoff_tell)
     try:
         with _Err() as e: got = tick()
-    finally: telling.tell_woken = real
+    finally: restore_tell()
     return got == ["a2", "a3"] and mover_of(2) == "team-back" and mover_of(3) == "team-aux" and len(told("balance")) == 1 and "sending after the move failed" in e.text
 rule("13 a failed send of the new builder's notice (after the save) does not lose the bookkeeping: the move counts, the next item sees the new load (+1 rule), and the former mover is still told", probe_send_fails,
      [(HI, "mark_balanced", lambda meta, now, frm, to: meta.__setitem__("balance", {"at": now + 1, "from": frm, "to": to, "count": 1}))])
@@ -734,10 +734,10 @@ def probe_send_fails_cap():
     for i in range(1, 6): put(i, act=15, **ho("home-peer", 12))
     for n in ("team-back", "team-aux", "other-back", "lone-back"): panes[n] = "idle"
     real_b = audit_ticks_svc._balance_builders; audit_ticks_svc._balance_builders = lambda project: ["team-back", "team-aux", "other-back", "lone-back"]
-    real = telling.tell_woken; telling.tell_woken = raising_handoff_tell
+    restore_tell = _env.notices(raising_handoff_tell)
     try:
         with _Err(): got = tick()
-    finally: telling.tell_woken = real; audit_ticks_svc._balance_builders = real_b
+    finally: restore_tell(); audit_ticks_svc._balance_builders = real_b
     return len(got) == 3
 rule("13 …and the cap of three per pass still holds", probe_send_fails_cap, [(HI, "mark_balanced", lambda meta, now, frm, to: meta.__setitem__("balance", {"at": now + 1, "from": frm, "to": to, "count": 1}))])
 

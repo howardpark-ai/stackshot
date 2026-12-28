@@ -66,7 +66,7 @@ def patch_start():
     put(server._prj, "stamp_registry", make_pass("stamp"))
     put(server._stallsvc, "stall_pause_reload", lambda: None); put(server._stallsvc, "stall_pause_check", lambda: None)
     put(server._wait_fixes, "_wait_alias_check", lambda: None)
-    for n in ("migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_close_marks_pass", "_nested_steps_pass"):
+    for n in ("_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_close_marks_pass", "_nested_steps_pass"):
         put(server._migrations, n, make_pass(n))
     put(server._migrations, "_mover_backfill_pass", make_pass("_mover_backfill_pass", []))
     put(server._handoff, "handoff_repair_pass", make_pass("handoff_repair_pass"))
@@ -96,8 +96,8 @@ def at(name): return next((e for e in events if e[0] == name), None)
 # ---- 1-3. a slow roles step runs beside the passes
 stopped, took = run_start()
 check("(setup) the start ran its passes and reached the runner", stopped and at("runner start") is not None and at("wake_pass") is not None, events)
-m = at("migrate_holds")
-check("1: the first migration runs while the roles step is still running", m is not None and m[2] == "running", m)
+m = at("_session_ids_pass")
+check("1: the first start pass runs while the roles step is still running", m is not None and m[2] == "running", m)
 check("1: …and so does the wake pass (the passes take about a second and the step a second: they are not queued behind it)", at("wake_pass") is not None and at("wake_pass")[2] in ("running", "done"), at("wake_pass"))
 r = at("runner start")
 check("2: when the runner starts, the roles step has ended", r is not None and r[2] == "done" and at("roles end") is not None and at("roles end")[1] <= r[1], events)

@@ -30,6 +30,7 @@ from typing import Any
 
 from stackshot.core import access_log as _access, frontdoor_config as _fc, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, local_socket as _local, registry_snapshot as _snapshot
 from stackshot.core.behind_door import ASKING_OTHERS_HEADER, VERIFY_HEADER, VERIFY_WHO
+from stackshot.frontdoor import probe as _probe
 
 log = logging.getLogger("stackshot.frontdoor.signin")
 
@@ -121,7 +122,6 @@ def probe_secret(s: _sc.Settings) -> tuple[list[str], dict[str, str], list[str]]
     """What `--check` learns by asking every board the service is set to ask: (the boards that took the signature, {board: one line} for each that refused it, one line for each that could not be
     asked). A running board is sent the signed header of the service's verify secret and no token: 401 means the header was accepted, 403 that it was not (web/routes/door_verify.py),
     so two different secret files show without either being read by the other side. No line holds a secret."""
-    from stackshot.frontdoor import check as _check
     try:
         secret = _files.read_secret(s.verify_secret_file, "verify_secret_file")
     except _files.FileError as e:
@@ -130,8 +130,8 @@ def probe_secret(s: _sc.Settings) -> tuple[list[str], dict[str, str], list[str]]
     for name, url in ((s.board_name, s.board_verify_url), *s.more_boards):
         board = f"board {name}" if name else "the board of board_verify_url"
         try:
-            got = _check.status(url, headers={VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)})
-        except _check.Failed as e:
+            got = _probe.status(url, headers={VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)})
+        except _probe.Failed as e:
             untold.append(f"{board}: not compared ({e})")
             continue
         if got == 401:
@@ -414,7 +414,8 @@ def serve(settings: _sc.Settings, app: Any) -> None:
     uvicorn.Server(uvicorn.Config(_local.UnixPeer(app, (_sc.HOST, settings.port)), **options(settings))).run(sockets=[sock])
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if argv == ["--accepted-boards"]:      # deploy.sh, before it restarts anything: the boards a refusal after the deploy is the deploy's doing for (check.py check_signin)
         settings, _ = _sc.parse()
         if settings.present and not _sc.blocking(settings):
@@ -464,4 +465,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

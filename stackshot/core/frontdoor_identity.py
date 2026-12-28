@@ -136,11 +136,6 @@ def own_only_of(identity: str) -> str:
     return identity[len(_OWN):] if identity.startswith(_OWN) else ""
 
 
-def board_shaped(board: str) -> bool:
-    """Whether `board` can be named in an agent identity (the shape of a board's name, lower case)."""
-    return isinstance(board, str) and re.fullmatch(_AGENT_BOARD, board) is not None
-
-
 def _b64(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).decode("ascii").rstrip("=")
 

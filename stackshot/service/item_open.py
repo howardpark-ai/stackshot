@@ -84,7 +84,7 @@ def _itemopen_lines(raw: Any) -> tuple[list[str], str]:
         return [], "description is bullets: a list of lines, or one text of lines"
     if any((ord(c) < 32 and c not in "\n\t") or ord(c) == 127 for c in raw):
         return [], "description holds a control character"
-    lines = [_owner_words._no_ping(" ".join(t.split())) for t in _bt.clean_lines(raw)]
+    lines = [_owner_words._no_ping(one_line(t)) for t in _bt.clean_lines(raw)]
     max_lines, line_max = _description_limits()
     if not lines:
         return [], "description has no line of words: send the item's background as short lines, one fact each"
@@ -143,7 +143,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     rec = recs[0]
     key = rec["key"]
     back = sorted(str(x) for x in ((_anc.registry().get(key) or {}).get("back_agents") or {}))
-    loose = not back and _anc.front_only(key)      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
+    loose = not back and (_anc.front_only(key) or _anc.stood_in(key))      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
     front, lead = _itemopen_keepers(key, "item_open")
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
     if not mover:      # the caller keeps no session name of its own that could go stale: the page's background agents, the builder first

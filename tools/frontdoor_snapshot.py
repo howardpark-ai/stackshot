@@ -6,29 +6,7 @@
 Dry run by default: it prints the plan and writes nothing. With --apply it checks the member list, then does the snapshot, then the secrets, and reads
 both back. One run of the scripts that write goes at a time (a lock).
 
-The member list is checked before anything is written: the members.json that will be used (the one that is there, else the one to be made) has to hold
---expect's number of members, aliases and addresses, and the front door has to read every entry of it. When it does not, nothing is written.
-
-The snapshot is a new folder (700, files 600) under FRONTDOOR_SNAPSHOT_ROOT, named by the time in [instance] timezone; an existing folder is never written into:
-  board.tar.gz       tar of the data folders: [paths] repo and [paths] state, or each --data PATH. A data folder that is a link is followed to the real
-                     folder. A link inside them that leads outside them is refused (the archive would hold the link alone): give each folder it leads to
-                     with --data too. Two data folders that would get the same name in the archive (or one inside the other's) are refused: unpacking
-                     would put one over the other. tar's exit 0 or 1 (a file changed while read) passes
-  <the config file>  a copy of STACKSHOT_CONFIG, which has to be the single-user config: the cut-over's way back runs the board on it
-  stackshot-head     the checkout's commit
-  config-notes.txt   the config notes as they are now: the cut-over refuses a note that is not in this list
-  snapshot-complete  written last, only when every check of the snapshot passed: the cut-over refuses a snapshot without it
-The archive is read back with its listing thrown away (a listing would show the names of sign-in files), and every file that was in the data folders both
-before and after tar ran has to be in it.
-
-The secrets go into FRONTDOOR_SECRETS_DIR (700, files 600). identity.key and verify.key (48 random bytes, base64) and members.json (the board's members as
-the board itself reads them: [[members]], else [instance] owner and owner_aliases and [auth] allowed_emails; board `main`) are made when missing and KEPT
-when there: to make them again, remove them first. Each member the config gives has to reach the board `main` through a members.json that stays.
-board-token is the board's machine token of <paths.secrets>/oauth.env, copied again on each run; a board-token that is also another file (a link to
-oauth.env, to a key, or to a file the config names) is refused. Only counts and lengths are printed. The printed undo removes only the files this run
-made. `stackshot frontdoor-token --check` needs the [frontdoor] table: it is run here when the config has one, and the cut-over runs it before the restart.
-
-A signal that asks the run to end (an interrupt, a hangup, a termination) ends the program it runs and prints the undo lines of what it made.
+Full notes: docs/frontdoor-switch-scripts.md, "tools/frontdoor_snapshot.py".
 
 Exit 0: the plan (dry run), or every read-back, passes. 1: one failed, or another run holds the lock. 2: the script cannot run.
 """

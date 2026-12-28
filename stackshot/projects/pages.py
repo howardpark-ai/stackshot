@@ -82,6 +82,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import math, glob, json, os, re, shlex, subprocess, sys, tempfile, time, datetime, unicodedata
 
 HOME = os.path.expanduser("~")
+from pathlib import Path
 from stackshot import paths as _paths
 HERE = str(_paths.ROOT)      # the checkout: the commands this module prints for a session name this file by its package path (the allow rules match that path)
 from stackshot.core import filecache as _fc   # what the server works out from the registry file is dropped when this writes it
@@ -348,8 +349,8 @@ def record_names():
     except Exception: return {}
 
 def _mark_names(key, names):
-    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front agent."""
-    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | ({_bf.get(_bf.FRONT)} - {""})
+    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front and back agents."""
+    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | (set(_bf.pair()) - {""})
 
 def mark_of(key, fms, names):
     """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent the project record lists (`names`, record_names(); role "mark"); else a sub-page takes the mark of the
@@ -695,16 +696,8 @@ def save_state(sid, st):
         try: os.remove(state_path(sid))
         except FileNotFoundError: pass
         return
-    # a temp file of its own, closed by a `with` before it replaces the state: a write that fails at the flush raises here and the old state stays (a bare open() lost the error and left a cut file in place)
-    fd, tmp = tempfile.mkstemp(prefix=f".{sid}.", suffix=".tmp", dir=STATE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(st, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, state_path(sid))
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    # a temp file of its own: a write that fails raises here and the old state stays (a bare open() lost the error and left a cut file in place)
+    _atomic.write_fresh(Path(state_path(sid)), json.dumps(st, ensure_ascii=False, indent=1), prefix=f".{sid}.", suffix=".tmp")
 
 STATE_FIELDS = ("description", "next", "needs", "clear_needs", "status", "due")
 HOLD_FIELDS = ("hold", "clear_hold", "wake", "clear_wake", "after")   # state on the server; the pane counts them for a pilot writer only (after since an earlier change)
@@ -2119,9 +2112,7 @@ def _clear_list(owed, lock, key, me, ids, force, others, wait, until):
                 if force or not others:
                     del d[k]; m += 1; dirty = True
             if dirty:
-                tmp = owed + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f: json.dump(d, f)      # a write that fails at the close raises here, before the list is replaced
-                os.replace(tmp, owed)
+                _atomic.write_text(Path(owed), json.dumps(d), tmp=Path(owed + ".tmp"))      # a write that fails raises here, before the list is replaced
         finally: lock.release()
     except Exception as e: return m, shared, f"the owed list could not be rewritten ({type(e).__name__})"
     return m, shared, ""

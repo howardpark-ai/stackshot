@@ -11,15 +11,11 @@ with the checkout on the disk under `box = false` (the API answers, nothing is r
     tests/run-suite server_box        → exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, subprocess, sys, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="serverboxtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"),
-                 ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("fleet_names", f"{tmp}/names.tsv")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+toml = _env.write(tmp, toml, rulebook=False, timezone=None, rules=False)
 for k in ("STACKSHOT_URL", "STACKSHOT_AUTH"): os.environ.pop(k, None)
 for d in ("store", "brain/projects", "fleet", "state", "secrets", "touch"): (T / d).mkdir(parents=True)
 ENTRY = {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "sparrow", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": ""}

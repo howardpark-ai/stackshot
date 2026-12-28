@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastmcp.exceptions import ToolError
 
@@ -39,6 +39,7 @@ from stackshot.model import migration as _mig
 from stackshot.model import last_activity as _la
 from stackshot.core import proc as _proc
 from stackshot.model.item import is_open
+from stackshot.model.schema import Item
 
 KEY = _la.FIELD                       # the one key the pass writes
 ENTRY_KEYS = frozenset({KEY})         # what an undo entry's before and after may name
@@ -59,7 +60,7 @@ def _num(v: Any) -> float:
 
 
 def vtime(v: dict[str, Any]) -> float:
-    """A stored version's own time: the later of its `updated` and `confirmed` clocks (the History's rule, _vtime in web/render.py and ui/render_state.py), 0.0 when it has neither."""
+    """A stored version's own time: the later of its `updated` and `confirmed` clocks (the History's rule, _vtime in web/ui/state_shared.py), 0.0 when it has neither."""
     return max(_num(v.get("updated")), _num(v.get("confirmed")))
 
 
@@ -155,7 +156,7 @@ def replay(versions: list[tuple[float, dict[str, Any]]], now: float) -> tuple[li
         if t > now + _la.SKEW_S:
             return [], f"a version of the item is stamped ahead of the clock (more than {int(_la.SKEW_S // 60)} minutes): its History is not trusted"
         real = prev is None or _num(v.get(_activity.FIELD)) > _activity.at(prev)
-        out += _la.save_signals(prev, v, min(t, now), real)
+        out += _la.save_signals(cast("Item | None", prev), cast(Item, v), min(t, now), real)
         prev = v
     return out, ""
 
@@ -220,7 +221,7 @@ def ties(S: Any, now: float) -> tuple[dict[str, list[dict[str, Any]]], str]:
         return {}, f"the events could not be tied to the items ({e.__class__.__name__}: {str(e)[:120]})"
 
 
-def has_record(meta_item: dict[str, Any], now: float) -> bool:
+def has_record(meta_item: Item, now: float) -> bool:
     """Does the item carry a record that reads (not torn, not further ahead of `now` than the skew)?"""
     return _la.read(meta_item, now) is not None
 

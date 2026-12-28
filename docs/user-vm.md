@@ -1,11 +1,12 @@
 # A virtual machine for one user
 
-`vm/create.py` makes, rebuilds, removes and takes in a moved virtual machine for one user on a libvirt host. The guest is Ubuntu Server 26.04
+`vm/create.py` makes, rebuilds, removes and takes in a moved virtual machine for one user on a libvirt host, and `vm/datadisk.py`, beside it,
+backs its data disk up and restores it. The guest is Ubuntu Server 26.04
 (the official cloud image, set up on first boot by cloud-init). Without `--apply` every command prints its plan, each file it would
 write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
-sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--apply]
+sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--no-keys | --restore-from DIR] [--apply]
 sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--apply]
 sudo vm/create.py remove  NAME [--apply]
 sudo vm/create.py adopt   NAME [--apply]
@@ -18,7 +19,8 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 ## What the VM holds
 
 - Two disks. The system disk is made from the image and can be made again (`rebuild`). The data disk is mounted at `/home` and
-  holds the user's state; `rebuild` never writes it and refuses to run without it. `remove` deletes both.
+  holds the user's state; `rebuild` never writes it and refuses to run without it. `remove` deletes the system disk and keeps the data disk
+  ("Removing a VM" below).
 - The disks and the keys are root's alone on the host (mode 600). While the VM runs, libvirt hands the disks to the hypervisor's account;
   once it is off, however it stopped, they are root's again ("A stopped VM's disks" below).
 - `rebuild` asks a running guest to shut down and waits (180 seconds, `--shutdown-wait`). A guest that does not stop is left
@@ -38,6 +40,8 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `maint` takes the operator's SSH key and has sudo.
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
+  `create --no-keys` makes neither, on the host or in the guest, for a VM that serves no listener; `rebuild` and `adopt` keep that.
+  `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
 
 ## A stopped VM's disks
@@ -48,7 +52,7 @@ and `adopt` write, and `remove` deletes, close both gaps:
 
 | File | Read by | What it does |
 |---|---|---|
-| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | after this VM is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
+| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | before this VM starts (`prepare`), refuses it without its firewall rules; after it is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
 | `/etc/tmpfiles.d/stackshot-vm-NAME.conf` | systemd, at boot, before libvirt starts | makes them root's after a power cut, for a VM that is not started again |
 
 Both name the three files in full and follow no symlink. A hook of the host's own, `/etc/libvirt/hooks/qemu` or another file in `qemu.d`, stays as
@@ -65,7 +69,8 @@ If the hook fails, the VM still counts as off: the journal line then says which 
 ## What the guest may reach
 
 The rules are on the host, so nothing inside the guest can change them. They are one nftables table for each VM, loaded by a
-systemd unit at boot. libvirt requires that unit, so a host whose rules did not load starts no VM.
+systemd unit at boot, before libvirt starts. Each VM depends on its own unit alone: its hook refuses the start when its rules are not loaded,
+and libvirt and the other VMs start as usual.
 
 | From the guest | |
 |---|---|
@@ -103,10 +108,14 @@ Once, by whoever administers the machine.
    sudo install -d -m 755 /etc/stackshot-vm && sudo touch /etc/stackshot-vm/host
    ```
 
-4. A root-owned copy of the command, so that what runs as root is not a file an ordinary account can edit:
+4. A root-owned copy of the two commands, so that what runs as root is not a file an ordinary account can edit. The second reads the first,
+   so they sit in one folder:
 
    ```
-   sudo install -m 755 vm/create.py /usr/local/sbin/stackshot-vm
+   sudo install -d -m 755 /usr/local/lib/stackshot-vm
+   sudo install -m 755 vm/create.py vm/datadisk.py /usr/local/lib/stackshot-vm/
+   sudo ln -sfn /usr/local/lib/stackshot-vm/create.py /usr/local/sbin/stackshot-vm
+   sudo ln -sfn /usr/local/lib/stackshot-vm/datadisk.py /usr/local/sbin/stackshot-vm-data
    ```
 
 5. The image, verified:
@@ -147,11 +156,11 @@ is never taken for "it is gone".
 |---|---|---|
 | `create`, `adopt` | refused, nothing is made | what it made is removed again, `adopt` keeping the folder. If the host stops answering during that, the rest stays together, the rules with the guest and the record with both, and the command prints what is still to do; after a `create`, `remove` does it |
 | `rebuild` | refused; the guest and both disks stay as they are | before the guest is off: the same. After it: the data disk is as it was, and the same `rebuild` starts over |
-| `remove` | refused, nothing is stopped, disabled or deleted | it stops there. The rules go only after libvirt lists neither the VM nor its network, the disks and the record last, so running `remove` again finishes |
+| `remove` | refused, nothing is stopped, disabled or deleted | it stops there. The rules go only after libvirt lists neither the VM nor its network, the data disk is moved aside before the folder goes, and the record goes last, so running `remove` again finishes |
 
 A command that is ended by SIGTERM or SIGHUP (a dropped SSH session) or by Ctrl-C counts as failed: a `create` or an `adopt` removes
 what it made, as in the table. Further SIGTERM and SIGHUP are ignored while it does. SIGKILL or a power cut leaves no chance to:
-after a `create`, `remove` clears what is there; after an `adopt`, `remove` would delete the disks too, so clear it by hand
+after a `create`, `remove` clears what is there; after an `adopt`, `remove` would delete the system disk and the keys too, so clear it by hand
 (the VM, its network, its unit with the two drop-ins, and the two files of "A stopped VM's disks").
 
 ## The firewall rules
@@ -236,11 +245,72 @@ sudo stackshot-vm adopt NAME --apply
 
 `adopt` refuses a VM whose subnet or forwarded port is taken there, a disk that refers to another file, a folder that root does not own or that
 others can write, and one that holds anything but plain files. It makes the folder and all in it root's, with the modes `create` sets, whatever the
-copy made of them. A failed one leaves the files' content as it was. Remove the old one with `remove` only after the new one answers: `remove`
-deletes both disks.
+copy made of them. A failed one leaves the files' content as it was. Remove the old one with `remove` only after the new one answers.
+
+To move the data disk alone, onto a new VM with its own system disk and keys: shut the VM down and disable its autostart as above, `backup`
+it, carry the copy's folder across, and `create NAME ... --restore-from DIR` on the new host. The copy holds no credential files, so the user
+signs in again.
 
 Under WSL the host also needs systemd, nested virtualization and nftables in its kernel, and Windows has to pass the forwarded port
 on if the server is to reach it from outside. No move has been run yet, in either direction.
+
+## Backing up and restoring the data disk
+
+```
+sudo stackshot-vm-data backup  NAME --to DIR [--apply]      # DIR is made; nothing is ever written over
+sudo stackshot-vm-data check   DIR
+sudo stackshot-vm-data restore NAME --from DIR [--apply]    # the VM is shut off
+sudo stackshot-vm create NAME ... --restore-from DIR [--apply]
+```
+
+A copy is a folder, root's alone: `data.qcow2`, the data disk's filesystem (the blocks in use, compressed), and `manifest.json`, which names
+the VM, its account and the filesystem, holds each file's size and SHA-256, and lists what was left out. `check` reads all of it back, and
+`restore` and `--restore-from` do the same before they use one.
+
+A running guest is paused while its data disk is read, and goes on afterwards, also when the command fails or is told to end. The copy is
+therefore as after a power cut: what the guest had not yet written out is not in it. Shut the guest down first for a copy with everything.
+The journal is replayed on the copy, the credential files are taken out, and only the blocks still in use are kept, so an earlier or deleted
+version of such a file is not in it either. e2fsprogs does this in the file: nothing of the guest's is mounted on the host.
+
+Left out, wherever under `/home` they are:
+
+- `.credentials.json*`, `.claude.json*` (Claude Code's sign-in, the connectors' tokens and settings)
+- `client.token`, `client-tokens/*.token`, `agent-keys/` (machine tokens and agents' keys; `vm/keys.py` issues a VM's again)
+- in an account's `.config/stackshot/`, stackshot's secrets folder: every file and folder but `*.toml*`, `client.url`, `plugin.json`,
+  `test-launcher`, `clean-text-deny`, `frontdoor-members.json`, `translate-names.json`, `locales/`, `boards/` and `jobs/stackshot.toml`. That covers
+  `github-tokens.json`, `clients.json`, `keys*.json`, `oauth.env`, `*.key`, `*.token`, `portal/`, `anchor-hub/`, `render-cookie*`
+- `.config/stackshot/boards/<name>/secrets/`, whole (a hosted board's own secrets; the rest of the board's folder is kept)
+- in any `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
+- each file directly in an account's `.cache/stackshot/` (`gh-token`)
+- `.gbrain/config.json*`, `.gbrain-owner.json` (a database address, API keys, a token)
+- `.config/gh/hosts.yml`, `.config/gws/`, `.config/gcloud/`, `.config/rclone/rclone.conf`, `.codex/auth.json`
+- `.aws/credentials`, `.git-credentials`, `.netrc`, `.ssh/id_*`
+
+A link where one of these files or folders is expected stops the backup. A secret anywhere else (a file written to a path of your own with `--out`, say), in a chat's transcript
+or a project's `.env`, stays, so carry a copy as a secret.
+
+`restore` takes only a copy of this VM's own disk: the same name, account and filesystem (recorded in the VM's folder, `data.id`, by its
+first backup). It writes the new disk beside the present one, compares it with the copy, and renames the present one to
+`data-before-restore-N.qcow2`, which stays until someone deletes it. A new VM (a lost host, another host) takes a copy with
+`create --restore-from`, which asks for the same name and account and makes a data disk of the copy's size. Which user a name stands for is
+yours to keep: do not give a removed user's name to another.
+
+Root reads a copy to check it and again to write the disk, so `restore` and `--restore-from` take one only when no other account can
+change it in between: the folder and its files are root's and not writable by others, and every folder above it is root's and not writable
+by others (a sticky one such as `/tmp` will do). `backup` checks the folders above the destination before it starts and the finished copy as
+`restore` will, and fails on either. A copy carried from another host is
+made root's first (`sudo chown -R root:root DIR && sudo chmod -R go-w DIR`).
+
+Where copies go, how long they are kept and a nightly timer are not decided, so none is set up.
+
+## Removing a VM
+
+`remove` deletes the VM, its system disk and its keys. The data disk, and any a restore set aside, move to `/var/lib/stackshot-vm/.kept/NAME/`
+(`NAME.2` and so on after that) with a manifest: a copy with the credential files still in it, which `create --restore-from` takes. No command
+deletes it. When nothing in it is wanted any more, delete that folder by hand.
+
+A `remove` that was cut off, also between two disks or before the manifest, is finished by running it again: the disks end up in the folder
+it had begun, noted in the VM's folder (`keeping`).
 
 ## What needs root after setup
 
@@ -249,21 +319,22 @@ on if the server is to reach it from outside. No move has been run yet, in eithe
 | Start, at boot or after a power cut | none to ask for | the system libvirt autostarts the VM and its network; systemd loads the rules first |
 | Create | yes | a setup step. It takes free-form arguments, so it is run by an administrator and never offered as a unit |
 | Remove, rebuild, adopt | yes, rarely | an administrator runs `sudo stackshot-vm remove NAME --apply` (or `rebuild`, `adopt`) |
-| Backup | yes (it reads the data disk) | not built yet; meant as a fixed root unit on a timer that takes no input |
+| Backup, restore | yes (they read and write the data disk) | an administrator runs `sudo stackshot-vm-data`; a nightly unit on a timer is not built |
 
 No account needs the `libvirt` group and no session needs sudo.
 
 ## Testing it
 
 `tests/run-suite vm` checks the plan, the refusals and the clean-up without a VM, and runs each command once for every way a command it
-starts can fail, hang or be missing. `vm/test/testvm.sh JOB.sh` starts a throwaway
+starts can fail, hang or be missing. `tests/run-suite vm_data` checks the data disk's copies on real ext4 filesystems. `vm/test/testvm.sh JOB.sh` starts a throwaway
 VM (4 CPUs, 4 GB, 20 GB, no sudo on the machine that runs it), runs one job inside and removes it. `vm/test/host-job.sh` is the
 job that plays the host: two guests, what they reach, a reboot and a power cut, who owns a stopped guest's disks, a rebuild, a move and the removal.
 
 The test VM's disk is capped: a 20 GiB guest disk, at most 21 GiB a file, at most 24 GiB for the whole run, an 8 MiB console log. It
 refuses to start (exit 77) unless 64 GiB is free in `/var/tmp` (24 GiB more for each run already up) and, under WSL, on the Windows drive that holds the Linux disk
-(`/mnt/c`, or `TESTVM_BACKING`): that drive can be full while Linux shows plenty free. `vm/test/testvm.sh --check JOB.sh` runs only
-these checks.
+(the C: drive as the mount table shows it,
+or the drive mounted at `TESTVM_BACKING`; `/mnt/c` need not be a drive mount, and a path that is not one is refused): that drive can
+be full while Linux shows plenty free. `vm/test/testvm.sh --check JOB.sh` runs only these checks.
 
 ```
 vm/test/testvm.sh vm/test/host-job.sh

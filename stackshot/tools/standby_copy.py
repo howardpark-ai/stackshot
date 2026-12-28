@@ -1,32 +1,13 @@
 """standby_copy.py: `stackshot standby-copy`, one consistent copy of a running server's data, for a standby (docs/standby-copy.md describes it).
 
+How it works: docs/script-notes.md, "tools/standby_copy.py" (and docs/standby-copy.md).
+
     stackshot standby-copy [--out DIR] [--extra DIR]... [--lock-timeout SECONDS] [--max-hold SECONDS] [--output-timeout SECONDS]
     stackshot standby-copy --verify DIR
 
-The first form runs on the server box only. It writes a tar stream to standard output, or the same tree into DIR with `--out`: `state/` ([paths] state), `store/` ([paths] store), `settings/` ([paths] secrets),
-`extra/<n>/` (the directories of `--extra` and `[standby_copy] extra_dirs`) and, last, `manifest.json`. The second form checks a received copy against its manifest.
-
-How the picture is made, in order:
-  1. a first copy of the three folders into a private staging directory under the runtime directory, with no lock held, so that the next step has little left to do;
-  2. the locks: the publish lock, the project record's lock, the store locks (LOCKS, in the order of core/xlock.py), the push queue's and the item id counter's. No others: a writer with a lock of its own that is not taken here (the inbox, the client rows, the caller keys, the held list, the GitHub budget file and the like)
-     writes each record whole, a temporary file renamed over the old one, so a copy of it is consistent without its lock;
-  3. under them, every file that is new, changed or recently written is copied again, pass after pass, until a whole pass finds nothing to do. A `*.log` or `*.jsonl` file is appended to all the time, so it
-     is read again under the locks, a git object already copied (GIT_OBJECT) excepted: it is only listed; one written within 2 s before that read, or changing during it, is cut after its last newline, any other is kept whole. When PASSES passes all found something, or the hold reaches its longest, the locks are
-     let go and steps 1 to 3 are done again, TRIES times in all: the hosted boards in the settings folder have servers and locks of their own, so they go on writing meanwhile. A file a pass had to touch may be
-     written more often than a pass takes, so from then on it is read just before each pass, with the others of its kind, until all of them hold still at one moment, and the pass leaves those that were there as read;
-  4. the locks are let go; the extra directories are copied (each until a scan before and a scan after its copy match), the files are hashed and the output is written.
-
-Left out: in the state dir `site/` (the version files the server writes again; a static file put there by hand does not travel), `tmp/` (the scratch of the atomic writes), `search/` (the search index,
-built again from the store) and the hand-made `backup-*.tar.gz` files; those three folders in each hosted board's state dir too, and its brain's diagnostic log (`gbrain/.gbrain/audit/`); `.git` and the standby's `.synced-at` marker in the store; this box's own client files in the settings folder (CLIENT_FILES); lock
-files and `*.tmp` files everywhere but in an extra directory. A link to a file is copied as that file; a link to a directory, a dangling link and a special
-file are not copied and are listed in the manifest under `skipped`.
-
-One run at a time in a runtime directory, and the output has a time limit, so a receiver that stalls never leaves staged copies piling up.
-
-Messages name files and count them; they never hold a file's content. Exit codes: 0 done; 1 failed (no lock in time, a folder that kept changing or holds nothing, an earlier run still live, a write error or one too slow,
-a copy that does not match); 2 usage; 3 refused (not the server box, a read-only standby, the cross-process locks off, a terminal or the journal for the stream); 128 + n stopped by signal n.
-
-Stdlib only at import: the config is read only by the form that takes the copy, so `--verify` runs on a box that holds none of the server's settings."""
+The first form runs on the server box only. Messages name files and count them; they never hold a file's content.
+Stdlib only at import: the config is read only by the form that takes the copy, so `--verify` runs on a box that holds none of the server's settings.
+"""
 from __future__ import annotations
 
 import argparse

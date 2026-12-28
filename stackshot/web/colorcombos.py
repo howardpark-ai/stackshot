@@ -27,7 +27,6 @@ import os
 import re
 import secrets as _secrets
 import sys
-import tempfile
 import threading
 import time
 import unicodedata
@@ -35,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import atomic as _atomic
 
 KEYS: tuple[str, ...] = ("bg", "card", "fg", "mut", "line", "ibd", "link", "solid", "onsolid", "labbg", "labfg", "labbd", "disbg", "disfg")
 WEB_LABEL = "sala-web"      # the `sender` label of the fleet tool's web server, which is also what `via` records for its saves
@@ -159,19 +159,7 @@ def _save(combos: list[dict[str, Any]]) -> None:
     the temporary file is removed when anything fails."""
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"combos": combos}, ensure_ascii=False, indent=1) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _atomic.write_fresh(p, json.dumps({"combos": combos}, ensure_ascii=False, indent=1) + "\n", prefix=f".{p.name}.", suffix=".tmp", fsync=True)
 
 
 def listing() -> list[dict[str, Any]]:

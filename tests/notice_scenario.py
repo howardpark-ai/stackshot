@@ -37,8 +37,6 @@ _stored_roles.backfill((T / "store/projects.json").parent)
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE-MARK.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 (T / "store/a/2.json").write_text(json.dumps({"id": "2", "subject": "[home] item 2", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": X, "project": "projects/alpha"}}))
 (T / "store/next-id").write_text("10")
-push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
 CTL, CALLS = T / "fake-control.json", T / "fake-calls.jsonl"
 (T / "fake_claude.py").write_text(f'''import sys, os, json
 ctl = json.load(open({str(CTL)!r}))
@@ -64,10 +62,9 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import get as _wt_get
-from stackshot.service import telling
 from stackshot.fleet import client
 from fastmcp.exceptions import ToolError
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); _env.push_log(T)
 CMD = [sys.executable, str(T / "fake_claude.py")]
 _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20}
 def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": reason, "for_owner": False} for i, r, t, reason in rows])

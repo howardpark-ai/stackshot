@@ -8,7 +8,7 @@ import contextlib, datetime as dt, io, json, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _instance, _scratch
+import _env, _instance, _scratch
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="crossings-"))       # locked while it runs, removed when the run ends (pass or fail)
 fails: list = []; ran: list = []
@@ -45,7 +45,7 @@ DAY, QUIET = dt.date(2026, 3, 1), dt.date(2026, 3, 3)      # DAY is the first of
 
 
 def at(day, hour=12):
-    access_log._now = lambda: dt.datetime.combine(day, dt.time(hour), SEOUL).timestamp()
+    _env.clock(lambda: dt.datetime.combine(day, dt.time(hour), SEOUL).timestamp(), "access_log")
 
 
 def lines():

@@ -36,7 +36,7 @@ from stackshot.service import migrations as _migrations
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
-from stackshot.service.store import _legacy_hold, _legacy_needs, _path
+from stackshot.service.store import _legacy_needs, _path
 from stackshot.model.item import is_open, meta_of
 
 
@@ -178,7 +178,6 @@ def _stamp_one(gid: str, dry: bool = False) -> dict[str, Any]:
                 return refusal
             h0 = _stamp_sha(data)
             norm = json.loads(data)
-            _legacy_hold(norm)
             _legacy_needs(norm)
             phase, waits_on = _stamp_values(gid, norm)
             before, after = _stamp_pair(raw["metadata"]), {"phase": phase or None, "waits_on": waits_on or None}

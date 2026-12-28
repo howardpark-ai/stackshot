@@ -53,9 +53,11 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           exit 1 when a suite fails (a suite that fails only when measured
                                                           passes on a plain rerun: a warning, and the map marks it `ok: false`, keeping the
                                                           earlier clean measurement beside it as `carry` for a reader of the map; release.sh no longer reads it)
-  tests/suitemap.py run [-T secs] [--report FILE] suite…  run the suites plainly, as pytest items (tests/_pytest_suites.py); exit 1 when one fails; exit 2 with one line on stderr when no
+  tests/suitemap.py run [-T secs] [-j N] [--report FILE] suite…  run the suites plainly, as pytest items (tests/_pytest_suites.py); exit 1 when one fails; exit 2 with one line on stderr when no
                                                           suite is named (a launch error, a variable that expanded to nothing, an empty `select`:
                                                           never a green run of nothing; a caller whose selection may be empty tests it first).
+                                                          With no -j it runs one suite at a time, except on a GitHub-hosted runner (GITHUB_ACTIONS=true,
+                                                          RUNNER_ENVIRONMENT=github-hosted), where it runs HOSTED_JOBS at once, so CI's steps need no flag.
                                                           With --report, the run also writes FILE: which commit and which suites ran, and
                                                           whether each passed (what `complete` reads; not a map: `select` refuses it).
                                                           A suite that fails (not a timeout, exit 124) is run once more: a pass on the rerun is green and
@@ -128,9 +130,11 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
   1. no map, a map of another format, a commit that does not resolve           → all (and one line says the pick is wider than CI's, which has a map)
   2. F is the harness: .github/, tests/run-suite, pyproject.toml, uv.lock, tests/suitemap.py → all;
      F is a link of the DATA table (tests/example_base.toml) → all
-  3. F = tests/<suite>_scenario.py                                              → that suite
+  3. F = tests/<suite>_scenario.py                                              → that suite, and on by rules 5 and 6: other suites read it
+     too (a scan of tests/ such as `suitemap`), so its own suite alone let a change to it reach main past their checks. An added one also reaches the
+     suites that read more than half of the suite files (a scan of *_scenario.py alone reads not every .py file of tests/)
   4. F ends in .lock (a script's lock: the lock step checks every one)          → none;
-     F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map) → none
+     F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map): no suite runs it, and it goes on by rules 5 and 6
   5. F is a new path (added, or a rename's new side) in a directory no measured suite lists, or the map has no strace →
      all: a new path is read by code that names it (its own change selects) or that lists the directory; one no suite
      lists may still be looked up by a name nobody tried before (the import machinery lists the sys.path directories, the
@@ -141,9 +145,8 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      module the suites import, which it could shadow → all); a new .py file (added, or a rename's new side) also reaches the
      suites that read as text every .py file the directory held at the map's commit, or every one it held when their reads
      were traced: such a suite globs the directory (a scenario that parses every module of service/), so it reads the new file
-     too, and no earlier measurement could have named it. The second half is for `measure --prev`, which keeps the reads of a
-     suite the change does not reach: a new suite or *_check.py reaches no reader (rules 3 and 4), so the kept reads lack it
-     while the map's commit holds it. The map keeps that verdict beside the reads, per suite, as `globs`: the folders whose
+     too, and no earlier measurement could have named it. The second half is for a map that
+     `measure --prev` made, keeping the reads of a suite past a change that did not reach it: they can lack a file the map's commit holds. The map keeps that verdict beside the reads, per suite, as `globs`: the folders whose
      every .py file the traced run read, and "*" when that is each folder that held one (a map without the key is judged by
      the map's commit alone). The directory listing is no signal for this: the import machinery lists a package directory for
      every suite that imports from it (216 of 262 suites listed stackshot/service), so the whole-file reads are the signal.
@@ -2873,6 +2876,88 @@ class SuiteRun:
                        f"{('FAILED' if bad else 'passed') + ('' if held else ' (expired: counts as a normal suite)')} |" for n, q, held, bad in self.listed)])
 
 
+MAX_JOBS = 6   # `run -j`: the most suites at once, whatever is asked, so that a run stays well under a 16 GiB memory limit
+HOSTED_JOBS = 4   # `run` with no -j on a GitHub-hosted runner, which the job has to itself (4 CPUs for a public repository)
+
+
+def default_jobs(env):
+    """`run` with no -j: HOSTED_JOBS on a GitHub-hosted runner of GitHub Actions, else 1 (a machine of ours runs several jobs at once, and a run typed by hand stays as it was)."""
+    return HOSTED_JOBS if env.get("GITHUB_ACTIONS") == "true" and env.get("RUNNER_ENVIRONMENT") == "github-hosted" else 1
+
+
+def run_parallel(args, jobs):
+    """`run -j`: each suite is a `run` of that suite alone in a process of its own, so its time limit, its rerun and its quarantine
+    are the serial run's. Up to `jobs` go at once, then every *_check (it starts a real server, most a browser too) one at a time.
+    A suite's output is held in a file and printed whole when it ends. A signal is passed to each running process and no further suite starts.
+    Returns (exit code, {suite: report entry})."""
+    phases = [([n for n in args.suites if not n.endswith("_check")], jobs), ([n for n in args.suites if n.endswith("_check")], 1)]
+    running, done, failed, stopped = {}, {}, [], []
+
+    def pass_on(sig, _frame):
+        stopped.append(sig)
+        for p in list(running):
+            p.send_signal(sig)
+
+    def start(name, folder):
+        out = tempfile.TemporaryFile()
+        report = os.path.join(folder, f"{len(done) + len(running)}.json")
+        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", "-T", str(args.timeout), "--report", report, name],
+                             stdout=out, stderr=subprocess.STDOUT, process_group=0)
+        running[p] = (name, out, report, time.monotonic())
+        if stopped:   # the signal came while this one was starting
+            p.send_signal(stopped[0])
+
+    def finish(p):
+        name, out, report, t0 = running.pop(p)
+        secs = time.monotonic() - t0
+        with out:
+            out.seek(0)
+            sys.stdout.flush()
+            shutil.copyfileobj(out, sys.stdout.buffer)
+        try:
+            with open(report) as f:
+                entry = json.load(f)["suites"][name]
+        except (OSError, ValueError, KeyError):   # it ended before it could say how its suite went
+            entry = {"ok": False, "seconds": round(secs, 1)}
+        done[name] = entry
+        if p.returncode != 0:
+            failed.append(name)
+            said = "FAILED"
+        else:
+            said = "failed, quarantined" if entry.get("failed") else "passed on the rerun (flaky)" if entry.get("flaky") else "passed"
+        print(f"== {name}: {said} in {secs:.1f}s", flush=True)
+
+    t0 = time.monotonic()
+    old = {s: signal.signal(s, pass_on) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        with tempfile.TemporaryDirectory(prefix="run-j-") as folder:
+            held = os.open(folder, os.O_RDONLY)
+            fcntl.flock(held, fcntl.LOCK_SH)   # systemd-tmpfiles leaves a locked folder alone
+            try:
+                for names, width in phases:
+                    names = list(names)
+                    while running or (names and not stopped):
+                        while names and len(running) < width and not stopped:
+                            start(names.pop(0), folder)
+                        time.sleep(0.05)
+                        for p in [p for p in running if p.poll() is not None]:
+                            finish(p)
+            finally:
+                for p in list(running):   # left only when this run itself failed (stdout gone, say): stop each one and wait for it
+                    p.send_signal(signal.SIGTERM)
+                for p in list(running):
+                    p.wait()
+                os.close(held)
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+    if stopped:
+        print(f"== stopped by {signal.Signals(stopped[0]).name}; {len(args.suites) - len(done)} suite(s) did not run", flush=True)
+        return 128 + stopped[0], done
+    print(f"== {len(done)} suite(s), {jobs} at a time, in {time.monotonic() - t0:.1f}s: " + (f"{len(failed)} FAILED: {' '.join(failed)}" if failed else "all passed"), flush=True)
+    return (1 if failed else 0), done
+
+
 def run(args):
     if no_suites(args):
         return 2
@@ -2889,13 +2974,23 @@ def run(args):
         root = os.path.dirname(HERE)   # typed as `python3 tests/suitemap.py run`, or sent so by the launcher: go on in the test environment
         os.environ.setdefault("UV_PROJECT_ENVIRONMENT", os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "stackshot", "test-venv"))   # tests/run-suite's
         os.execvp("uv", ["uv", "run", "--locked", "--project", root, "--only-group", "tests", "python", *sys.argv])
-    state = SuiteRun(args.timeout, quarantine)
-    rc = _pytest_suites.run_named(state, args.suites, ROOT)
-    if rc not in (0, 1):   # a cancel, or pytest itself broke: the suites did not all run, so no report
-        return 130 if rc == 2 else rc
-    state.summarize()
+    asked = default_jobs(os.environ) if args.jobs is None else args.jobs
+    jobs = min(asked, MAX_JOBS, os.cpu_count() or 1)
+    if args.timeout is None:   # 0 is `timeout`'s own "no limit"
+        args.timeout = 1800 if asked > 1 else 600
+    if jobs > 1 and len(args.suites) > 1:
+        rc, done = run_parallel(args, jobs)
+        if rc > 1:   # a cancel
+            return rc
+    else:
+        state = SuiteRun(args.timeout, quarantine)
+        rc = _pytest_suites.run_named(state, args.suites, ROOT)
+        if rc not in (0, 1):   # a cancel, or pytest itself broke: the suites did not all run, so no report
+            return 130 if rc == 2 else rc
+        state.summarize()
+        done = state.done
     if args.report:   # written after the last suite, so a run that was cut short leaves no report: the check that reads it then fails
-        out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": state.done}
+        out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": done}
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
         with open(args.report, "w") as f:
             json.dump(out, f, separators=(",", ":"))
@@ -3964,17 +4059,15 @@ def selection(m, a, b, pathspec=(), skip_b=False):
             sel |= hit & now
             continue
         ms = SUITE_RE.match(f)
-        if ms:
+        if ms:   # no `continue` here or for a manual check: the suites that scan tests/ read these files too (rules 3 and 4)
             if ms.group(1) in now:
                 sel.add(ms.group(1))
             why.append((f, "the suite itself"))
-            continue
         if f.endswith(".lock"):
             why.append((f, "a script's lock: the lock step checks it"))
             continue
         if re.match(r"tests/\w+_check\.py$", f):
             why.append((f, "a manual check, not a CI suite"))
-            continue
         added = new if st[0] == "A" or (st[0] == "R" and new != old) else None
         if added:
             # a new path is read only by code that names it (whose own change selects) or lists its directory (the listers,
@@ -3987,6 +4080,10 @@ def selection(m, a, b, pathspec=(), skip_b=False):
         hit = set()
         if f.endswith(".py"):
             hit |= {s for s, e in S.items() if any(p in e.get("whole", ()) for p in (old, new) if p)}
+            if added and SUITE_RE.match(added):
+                # an added suite file: a suite that read most suite files of tests/ scans them, though it read not every .py file there
+                scen = {p for p in (git("ls-tree", "--name-only", a, "tests/") or "").split("\n") if SUITE_RE.match(p)}
+                hit |= {s for s, e in S.items() if len(scen & set(e.get("whole", ()))) * 2 > len(scen)}
             if added:
                 # a suite that read as text every .py file of the directory (a glob over it) reads the new one too; the files are those of the
                 # map's commit (not those of its subfolders), or those of the commit the suite's reads were traced at (its `globs`: reads that
@@ -4490,7 +4587,8 @@ def main():
     sub.add_parser("list")
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
     p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
-    p.add_argument("-T", "--timeout", type=int, default=600); p.add_argument("--report"); p.add_argument("suites", nargs="*")
+    p.add_argument("-T", "--timeout", type=int, help="seconds a suite may take (default 600; with -j 1800, as a suite is slower beside others)"); p.add_argument("--report"); p.add_argument("suites", nargs="*")
+    p.add_argument("-j", "--jobs", type=int, help=f"run this many suites at once (default 1, or {HOSTED_JOBS} on a GitHub-hosted runner; never more than {MAX_JOBS} or the CPU count). Each suite's output is printed whole when it ends, with its result and time; every *_check runs one at a time after the others")
     p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--runs", type=int, default=0, help="balance by the median of the times the newest N merge-queue runs measured (needs gh and a token; a failure plans by the map)"); p.add_argument("--runs-dir", help="the same, from a folder holding one folder of run reports a run"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")

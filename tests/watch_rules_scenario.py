@@ -185,7 +185,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     check("7 reason: …and one that fails it", "watch_reason" not in mt(21) and "check" not in mt(21), mt(21))
 
     # ================================================================ ask_by stays allowed from anyone; the retired expected_by is accepted and not stored
-    item(11, needs=["external"], state="outside", party="Acme legal", chase=day(2))
+    item(11, needs=["external"], state="outside", wait_event="Acme legal", ask_by=day(2))
     upd(11, FRONT, ask_by=day(4))
     check("8 dates: a front agent's ask_by on handed-off work is allowed", ab_(mt(11)) == day(4), mt(11))
     item(10, needs=[BACK], state="doing")
@@ -364,12 +364,12 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     TW = {"wait_kind": "time", "wake": "2026-12-01"}
     check("watches: open, a stored kind and an end a watcher can see", wk.watches({"status": "open", "metadata": TW}) and not wk.watches({"status": "completed", "metadata": TW})
           and not wk.watches({"status": "open", "metadata": {}}), None)
-    check("watches: a wait no watcher can end is not watched (review finding 6): a time wait with no wake or end, an end date on an item that is not verifying, an anchor wait with no anchor, a relay with no ask-by, an item wait with no after and no date",
+    check("watches: a wait no watcher can end is not watched (review finding 6): a time wait with no wake or end, an old end date, an anchor wait with no anchor, a relay with no ask-by, an item wait with no after and no date",
           not wk.watches({"status": "open", "metadata": {"wait_kind": "time"}}) and not wk.watches({"status": "open", "metadata": {"wait_kind": "time", "end": "2026-12-01"}})
           and not wk.watches({"status": "open", "metadata": {"wait_kind": "anchor", "ask_by": "2026-12-01"}}) and not wk.watches({"status": "open", "metadata": {"wait_kind": "relay"}})
           and not wk.watches({"status": "open", "metadata": {"wait_kind": "item"}}), None)
-    check("watches: …and one it can end is: a verifying time wait with an end date, an anchor wait with its anchor, an item wait with after or a backstop date",
-          wk.watches({"status": "open", "metadata": {"wait_kind": "time", "state": "verifying", "end": "2026-12-01"}}) and wk.watches({"status": "open", "metadata": {"wait_kind": "anchor", "wait_anchor": "https://x/y"}})
+    check("watches: …and one it can end is: an anchor wait with its anchor, an item wait with after or a backstop date",
+          wk.watches({"status": "open", "metadata": {"wait_kind": "anchor", "wait_anchor": "https://x/y"}})
           and wk.watches({"status": "open", "metadata": {"wait_kind": "item", "after": ["a1"]}}) and wk.watches({"status": "open", "metadata": {"wait_kind": "item", "ask_by": "2026-12-01"}}), None)
     I = lambda **m: {"status": "open", "metadata": m}
     NOW = now0
@@ -385,9 +385,9 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     ARR, WEEK, STOP = "It happened: continue the work", "Wait 1 more week: next check in a week", "Stop waiting: close the item"      # the three buttons of every question, as stored
     RQ = lambda ev: f"Decide: Has what this item is waiting for happened? Waiting for: {ev} · Options: {ARR} / {WEEK} / {STOP}"
     DQ = lambda ev, n=2: f"Decide: No news after {n} follow-ups. Stop waiting? Waiting for: {ev} · Options: {ARR} / {WEEK} / {STOP}"
-    check("ask: the question is a whole sentence whatever shape the event has (a noun, a sentence, a question), the event on its own after it, the party named when the event does not name it",
+    check("ask: the question is a whole sentence whatever shape the event has (a noun, a sentence, a question), the event on its own after it",
           all(wk.relay_ask({"wait_event": ev}) == RQ(ev) for ev in ("countersigned NDA", "the vendor replies with the signed copy.", "Has Kim answered?"))
-          and wk.relay_ask({"wait_event": "signature", "party": "Acme legal"}) == RQ("Acme legal: signature") and wk.relay_ask({"wait_event": "Acme legal signs", "party": "Acme legal"}) == RQ("Acme legal signs")
+          and wk.relay_ask({"wait_event": "signature"}) == RQ("signature")
           and wk.relay_ask({}) == RQ("x").replace(" Waiting for: x", "") and wk.drop_ask({"wait_event": "the form", "chases": [{}, {}]}) == DQ("the form")
           and wk.is_watcher_ask(wk.relay_ask({"wait_event": "x"})) and wk.is_watcher_ask(wk.drop_ask({"wait_event": "x"})) and not wk.is_watcher_ask("Decide: a · Recommend: b · Stakes: c · By: d"), wk.relay_ask({"wait_event": "x"}))
     D0 = datetime.date(2026, 11, 16)
@@ -1370,8 +1370,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
 
     # the real delivery path, but for the program that writes into the pane: every push the server makes is a line in this log
     PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered \u2192 ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a front agent's own move is told as a progress notice (telling.tell_own_move), held while nobody is there
@@ -1383,7 +1382,6 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     telling.tell_woken = _tell
     def drain():
         while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
     def reset():
         drain(); PUSHLOG.unlink(missing_ok=True); TOLD.clear()
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))

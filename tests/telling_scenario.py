@@ -386,7 +386,7 @@ try:
 finally: telling._hooks_ = saved
 check("5 a notice that needs the hooks and finds none says so, and names the install (a telling that was never installed is a start-up fault, never a notice that goes missing)", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
 fields = [f.name for f in dataclasses.fields(telling.Hooks)]
-check("5 the table the server installed has every hook of the dataclass", telling._hooks_ is not None and [f for f in fields if not hasattr(telling._hooks_, f)] == [] and len(fields) >= 20, fields)
+check("5 the table the server installed has every hook of the dataclass", telling._hooks_ is not None and [f for f in fields if not hasattr(telling._hooks_, f)] == [] and len(fields) >= 19, fields)
 try: telling.Hooks(**{f: None for f in fields[:-1]}); built = True
 except TypeError: built = False
 check("5 a table with a hook missing cannot be built", not built)
@@ -418,13 +418,13 @@ check("6 server.py defines none of the bodies and constants that moved", not (de
 rebound = [a.asname or a.name for n in ast.walk(stree) if isinstance(n, ast.ImportFrom) and n.module == "stackshot.service.telling" for a in n.names]
 check("6 …and re-exports none of them under an old name (no `from stackshot.service.telling import`, no alias assigned)", not rebound and not [n for n in old_names if re.search(rf"^{re.escape(n)}\s*=\s*_?telling\.", SERVER_SRC, re.M)], rebound)
 called = set()
-for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/create.py", "stackshot/service/gates.py", "stackshot/service/wakes.py", "stackshot/service/watching.py", "stackshot/service/event_waits.py", "stackshot/service/handoff.py", "stackshot/service/handoff_cold.py", "stackshot/service/stall.py", "stackshot/service/ladder.py", "stackshot/service/stall_tick.py", "stackshot/service/checks.py", "stackshot/service/proofs.py", "stackshot/service/page_debt.py", "stackshot/service/migrations.py", "stackshot/service/fleet_events.py", "stackshot/web/server.py", "stackshot/web/wiring.py"):
+for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/create.py", "stackshot/service/gates.py", "stackshot/service/wakes.py", "stackshot/service/watching.py", "stackshot/service/event_waits.py", "stackshot/service/handoff.py", "stackshot/service/handoff_cold.py", "stackshot/service/stall.py", "stackshot/service/ladder.py", "stackshot/service/stall_tick.py", "stackshot/service/checks.py", "stackshot/service/proofs.py", "stackshot/service/page_debt.py", "stackshot/service/migrations.py", "stackshot/service/fleet_events.py", "stackshot/web/server.py", "stackshot/web/wiring.py"):
     for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_telling": called.add(node.attr)
 missing = sorted(n for n in called if not hasattr(telling, n))
 check("6 every name the server and the three services take from `_telling` exists on it", not missing and {"tell_owner", "tell_needed", "tell_woken", "holder", "handoff_notify", "tell_close_mentions"} <= called, (missing, sorted(called)))
 hooked = []
-for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/create.py", "stackshot/service/gates.py"):
+for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/create.py", "stackshot/service/gates.py"):
     for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Attribute) and node.attr in set(MOVED) | {n.lstrip("_") for n in MOVED} and isinstance(node.value, ast.Name) and node.value.id in ("h", "hk"): hooked.append(f"{f}:{node.attr}")
 check("6 the services reach no telling function through a hook of their own (they call the module)", not hooked, hooked)

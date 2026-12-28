@@ -49,22 +49,13 @@ PARTS = ("front_turn", "front_digest")
 
 # ================================================================ part front_turn: an inbound notice or message and the turn of a front agent
 def part_front_turn():
-    import json, os, re, sys, threading, time, pathlib, logging, types
+    import json, os, sys, threading, time, pathlib, logging, types
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontturn-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
     toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, rulebook=False, rules=False)
     F, B, P, N = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444")
     SO = "55555555-5555-4555-8555-555555555555"
     UID = {"home-front": F, "team-back": B, "home-peer": P, "home-name": N, "solo-front": SO}
@@ -92,8 +83,6 @@ def part_front_turn():
     (T / "store/next-id").write_text("50")
     (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [
         {"url": "https://mail.google.com/mail/u/0/#all/1111111111111111", "items": ["a33", "a34"], "added": 1, "by": "t"}]}))
-    push_log = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
     CTL, CALLS = T / "fake-control.json", T / "fake-calls.jsonl"
     (T / "fake_claude.py").write_text(f'''import sys, os, json
 ctl = json.load(open({str(CTL)!r}))
@@ -106,7 +95,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
         end = time.time() + until
         while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()):
             time.sleep(0.02)
-    def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
     def pushes_to(who, needle=""): return [x for x in pushes() if x[0] in (who, UID[who]) and needle in x[1]]
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -133,7 +121,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     held.mark_client("home-front")      # the rollout gate: its hook fetches held lines (a notice is held only for such a session)
     held.mark_client("team-back")
     held.mark_client("solo-front")      # the front-only project's agent fetches held lines too, so a hold for it could be filed
-    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); pushes = _env.push_log(T)
     handoff_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):
@@ -619,22 +607,13 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
 
 # ================================================================ part front_digest: the digest a pane is handed when it comes back
 def part_front_digest():
-    import json, os, re, sys, time, pathlib, logging
+    import json, os, sys, time, pathlib, logging
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="frontdigest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), gbrain=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     toml = toml.replace('lanes_file = ""', f'lanes_file = "{tmp}/sala/lanes.tsv"', 1); assert f'lanes_file = "{tmp}/sala/lanes.tsv"' in toml
     toml = toml.replace('limit_file = ""', f'limit_file = "{tmp}/sala/limit.json"', 1); assert f'limit_file = "{tmp}/sala/limit.json"' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                     ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=str(T / "home")); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, person=True, require_marks=False, rulebook=False, home=True, rules=False)
     F, B, L = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333")
     UID = {"home-front": F, "team-back": B, "home-lone": L}
     for d in ("store/a", "fleet/a", "state/s1", "state/site", "secrets", "touch", "repo", "sala", "brain/projects", "cli", "home"): (T / d).mkdir(parents=True)

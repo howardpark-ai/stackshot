@@ -88,7 +88,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
 
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
@@ -149,6 +149,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     check("create: member-b's agent filing for member-b is allowed: the source is member-b's own", not t and len([f for f in files() if f not in before]) == 1, (t, r[:200]))
     mine = [f for f in files() if f not in before][0]
     check("create: …and the member the consent asks is member-b", (asks(mine) or {}).get("member") == "member-b", meta(mine))
+    check("create: a created item carries its created stamp", rd(mine).get("created") == rd(mine)["updated"], rd(mine))
 
     before = files()
     t, r = make("alpha-build", anchor=GH)
@@ -345,7 +346,6 @@ A shared board never reads a person's own account, so an item on it that waits o
     item(18, created=new); item(19, anchor=GH, created=new)
     check("an item that carries a created stamp reads on get and on the page as one without", lambda: _wt_get.stackshot_get("a18").splitlines()[0].startswith("a18") and "Notices seen" in html.unescape(re.sub(r"<[^>]+>", " ", ui_render.Board(f"{tmp}/store").item_html("a19"))) and mline("a18") == BASE + "; a member's personal board would have to tell the item", mline("a18"))
     check("config notes: a bad enforce_from is said, a good one and none are not", lambda: any("enforce_from" in w and "YYYY-MM-DD" in w for w in config_notes._consent_notes({"consent": {"enforce_from": "soon"}})) and not config_notes._consent_notes({"consent": {"enforce_from": "2026-12-20"}}) and not config_notes._consent_notes({}))
-    check("a created item carries its created stamp (service/create.py)", lambda: 'item["created"] = item["updated"]' in (pathlib.Path(STACK) / "stackshot/service/create.py").read_text(encoding="utf-8"))
 
     # ---- 6. the reference of an open question
     META = {"needs": ["decision"], "ask": "Decide: whether to ship", "options": [{"label": "Ship", "line": "Ship it now", "recommended": True}, {"label": "Wait", "line": "Wait a week", "recommended": False}], "draft": "hello\n"}
@@ -484,7 +484,7 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line, how it was sent)
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note, "woken")))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note, "turn"))
     telling.tell_own_move = lambda gid, owner, note, **k: told.append((gid, note, "own-move"))
     telling.gate_result = lambda: ("", "")
@@ -733,7 +733,7 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
 
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
@@ -966,7 +966,7 @@ A shared board of two members; member-a has a personal board, member-b has none.
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)
+    _env.notices(lambda gid, owner, note, tag="wake": told.append(gid))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: told.append(gid)
     telling.gate_result = lambda: ("", "")

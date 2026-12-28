@@ -14,6 +14,8 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 import argparse, datetime, hashlib, json, os, re, sys, time
 from collections import namedtuple
+from pathlib import Path
+from stackshot.core import atomic as _atomic
 from stackshot.core import config as _cfg
 from stackshot.core import proc as _proc
 from stackshot.projects import rename_page as _rp      # the page read, the thin-client rule and the page splitter are rename_page's: one reader for every move
@@ -156,9 +158,7 @@ def mirror_write(run, slug, content):
     if not run.apply: run.say(f"dry run: would write {path}" + (" (already identical)" if same else "")); return
     if same: return
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "wb") as f: f.write(data)
-    os.replace(tmp, path); run.say(f"  file {path}")
+    _atomic.write_text(Path(path), data, tmp=Path(path + ".tmp")); run.say(f"  file {path}")
 
 def mirror_check(run, slug, content):
     """The file against the target's page text: a failure line when it is missing or differs."""

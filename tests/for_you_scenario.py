@@ -63,9 +63,6 @@ item(60, said=SAID); item(61, said=SAID); item(62)
 item(20, said=SAID); item(21, said=SAID, check={"kind": "pr_merged", "url": "https://example.invalid/pr/1"})
 item(50); item(51); item(52, said=SAID); item(53)
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
-push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 def settle(until=30):
     """wait until the board's relay threads have ended: each push runs in a thread of its own. A fixed
     0.5 s was too short under coverage on a busy box (a measured run on main, for 0110c0d). The Slack worker
@@ -94,17 +91,13 @@ from stackshot.web import answers as _web_answers
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import checks as checks_svc
-from stackshot.web.tools import anchors as _wt_anchors
-from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import complete as _wt_complete
-from stackshot.web.routes import answers as _rt_answers
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
-from stackshot.web.routes import client_api as _rt_client, ui_api as _rt_ui
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); pushes = _env.push_log(T)
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 # a front agent is told of a close only while Oliver is there and it touched the item (tests/front_quiet_scenario.py covers the gate). These checks are about the notice's shape and
 # who is named in it, so Oliver is there for every front pane unless a check flips PRESENT; with it off the gate's own verdict is used (this fixture runs no panes: nobody is told).
@@ -116,7 +109,7 @@ slack = []
 REAL_SLACK_POST, REAL_SLACK_ON = fyslack._for_you_slack_post, fyslack._for_you_slack_on
 fyslack._for_you_slack_post = lambda text: slack.append(text) or ""      # the Slack hook is stubbed: nothing leaves this process
 fyslack._for_you_slack_on = lambda: True
-pub = [0]; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _rt_answers._publish = _rt_client._publish = _rt_ui._publish = lambda: pub.__setitem__(0, pub[0] + 1)
+pub = [0]; _web_publish.PUBLISHER = lambda: pub.__setitem__(0, pub[0] + 1)
 NEWD = "- The thing works and is in use"
 def cl(i, sender="osprey-x", reason="PR 14 is live", description=NEWD): return _wt_complete.stackshot_complete(f"a{i}", outcome="done", reason=reason, description=description, sender=sender)
 def rows(): return fy.rows()
@@ -672,7 +665,7 @@ check("a file whose only row is a release_failed one: an empty list, and a new r
 
 # ---- 14. which items the due-date pass answers for, and which files it opens
 from stackshot.core import filecache as _fc
-for i, more in ((70, {}), (71, {"status": "on_hold"}), (72, {"test": True}), (73, {"status": "completed"})):      # 71: a hold in the old stored form
+for i, more in ((70, {}), (71, {"hold": True}), (72, {"test": True}), (73, {"status": "completed"})):      # 71: a held one
     due_item(i, 0, mover="osprey-x", said=SAID, **more)
 due_item(76, 10, mover="osprey-x", said=SAID)
 (T / "store/a/74.json").write_text("{"); (T / "store/a/75.json").write_text("[1]")
@@ -680,7 +673,7 @@ def tick14():
     fyev._FORYOU_LAST[0] = 0.0
     return [g for g in fyev._foryou_tick(end30 - 10 * 3600) if g.startswith("a7")]
 made14 = tick14()
-check("open items due within 24 h get a row, a held one in the old form too; a test, a closed, a far-off, an unreadable and a non-object file get none", made14 == ["a70", "a71"], made14)
+check("open items due within 24 h get a row, a held one too; a test, a closed, a far-off, an unreadable and a non-object file get none", made14 == ["a70", "a71"], made14)
 fresh14, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next passes are warm
 tick14()
 opened14, load14 = set(), json.load
