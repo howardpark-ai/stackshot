@@ -41,8 +41,7 @@ messages, one per recipient however many items it fires (`batch`)."""
 from __future__ import annotations
 
 import datetime as dt
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from stackshot.core import datewords as _datewords

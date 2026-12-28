@@ -67,11 +67,12 @@ def watch_dirs(obs, handler, dirs) -> None:
         except TypeError: obs.schedule(handler, d, recursive=False)      # a watchdog older than event_filter: every event, the handler drops the rest as before
 
 # ---------- main ----------
-def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    cmd = argv[0] if argv else "run"
     if cmd in ("-h", "--help", "help"):
         print((__doc__ or "").strip())
-        return
+        return 0
     if cmd not in ("run", "bindings", "status"):
         print(f"anchor-hub: unknown command {cmd!r} (run, status or bindings; -h for usage)", file=sys.stderr)
         sys.exit(2)
@@ -79,10 +80,10 @@ def main():
         for a, s in sorted(load_bindings().items()):
             where = [n for n, bb in sorted(_BOARD_BINDINGS.items()) if a in bb]
             print(f"{a:24} → {', '.join(sorted(s))}" + (f"   [also on: {', '.join(where)}]" if where else ""))
-        return
+        return 0
     if cmd == "status":
         print(open(STATUS).read() if os.path.exists(STATUS) else "no status file (hub not running?)")
-        return
+        return 0
     hub = Hub(); hub.rescan(); hub.hook_server()
     hub.status["receivers"] = {}
     # A receiver whose start fails on the network (DNS down at boot) is retried in the background by start_receiver, and its
@@ -137,4 +138,4 @@ def main():
     hub.shutdown()
     os._exit(0)
 
-if __name__ == "__main__": main()
+if __name__ == "__main__": sys.exit(main())
