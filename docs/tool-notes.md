@@ -353,7 +353,7 @@ while live entries wait. A run is dead when its event is merge_group, it is not 
 branch is no longer a ref under heads/gh-readonly-queue/. This tool cancels exactly those, one line each (`cancel <run id> <branch>`), then a summary.
 
 --repo defaults to the origin remote of this checkout. --dry-run prints what would be cancelled and cancels nothing.
-release.sh calls it while a release waits on the merge queue (once at the enqueue, then at most every 3 minutes); it is also safe to run by hand.
+release.sh calls it while a release waits on the merge queue at most every 3 minutes on a box, however many releases wait there; it is also safe to run by hand.
 
 Safety. The runs are listed FIRST and the refs AFTER: an entry created in between has its branch in the ref list, so its run is never taken for a dead one
 (the other order would call a brand-new entry dead). A ref list that cannot be read, or is not a list, cancels nothing and exits 1: an API

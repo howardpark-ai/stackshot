@@ -169,6 +169,8 @@ SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$ENGINE/tools/snapshot_regen.py}"   # 
 SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$ENGINE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
+SWEEP_EVERY=180; SWEEP_STAMP="$LOGDIR/sweep-queue.stamp"   # one queue sweep per box and repository in this many s, however many releases wait (sweep_due)
+RUNNER_POLL=300   # seconds between two reads of the queued check runs while the line has not been said (runner_wait_look)
 RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
 POLL_QUEUE="${RELEASE_POLL_QUEUE:-60}"      # seconds between two reads of the PR's merge-queue state while wait_merged waits (every read is a GitHub call from one shared hourly budget)
 QUEUE_GRACE="${RELEASE_QUEUE_GRACE:-180}"   # seconds after the enqueue call that GitHub may take to show the entry (eventually consistent); read every 10 s meanwhile, past it a PR that never showed is a failure
@@ -865,7 +867,7 @@ for page in range(1, 11):
         sha = r.get("head_sha")
         if sha in rng and r.get("conclusion") in ("failure", "timed_out", "startup_failure"): fails.append(str(r["id"]) + " " + sha)
         if sha in rng and r.get("conclusion") == "cancelled":   # the deploy gate stays careful: cancelled while queued (no step ran) was replaced by a newer run; after its job started it says nothing, so unknown
-            v = sh("gh", "run", "view", str(r["id"]), "--repo", R, "--json", "status,conclusion,jobs")
+            v = sh("gh", "api", f"repos/{R}/actions/runs/{r['id']}/jobs?per_page=100")   # only the job steps are read: 1 request, `gh run view` is 3
             try: started = any(j.get("steps") for j in (json.loads(v).get("jobs") or []))
             except Exception: print("unreadable"); raise SystemExit
             if started: print("cancelled", r["id"], sha); print("unreadable"); raise SystemExit
@@ -1849,7 +1851,7 @@ runner_wait_look() {   # in wait_merged, on a cycle that read the PR in the queu
     trace "fn runner_wait_look"
                        # only the jobs waiting for a runner). When the oldest has waited RUNNER_WAIT s (its started_at) the log says so in one line, how many wait and since when, and that it is a wait for a runner and not a test failure;
                        # the line is also what the release's unit writes to the journal. $runner_told (wait_merged's) is then 1 and the entry is not read again. Best effort, never fails the release: a call that errors, an answer that is
-                       # not as expected or a job without a start time says nothing, and the next cycle asks again. Nothing is sent to anyone: the log line is the whole of it
+                       # not as expected or a job without a start time says nothing, and it is asked again RUNNER_POLL s later. Nothing is sent to anyone: the log line is the whole of it
     local out
     [[ "$gq_head" =~ ^[0-9a-f]{7,64}$ ]] || return 0
     out="$(gh api "repos/$REPO/commits/$gq_head/check-runs?status=queued&per_page=100" 2>/dev/null | PR="$pr" NOW="$(date +%s)" CAP="$RUNNER_WAIT" python3 -c '
@@ -1868,6 +1870,13 @@ except Exception: pass' 2>/dev/null)" || return 0
     runner_told=1; say "$out"
     return 0
 }
+sweep_due() {   # 0 when no release on this box has swept this repository's queue in the last SWEEP_EVERY s, and this one takes the turn: the stamp is read and written under a lock, so two releases never both take it
+    (   flock -n 5 || exit 1
+        last="$(cat "$SWEEP_STAMP" 2>/dev/null)"; now="$(date +%s)"
+        [[ "$last" =~ ^[0-9]+$ ]] && [ "$now" -ge "$last" ] && [ $((now - last)) -lt "$SWEEP_EVERY" ] && exit 1
+        echo "$now" > "$SWEEP_STAMP"
+    ) 5>>"$SWEEP_STAMP.lock"
+}
 sweep_queue() {   # while the release waits on GitHub's merge queue: cancels the unfinished merge_group runs of entries the queue has replaced (tools/sweep_queue_runs.py), so they stop holding the runner cap. Fails soft: any failure is one log line, never a failed or paused release
     trace "fn sweep_queue"
     local out rc=0
@@ -1882,12 +1891,12 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
                   # waiting after QUEUE_WAIT, fails the release. The reads are every POLL_QUEUE s once the entry shows (every 10 s before, for QUEUE_GRACE: GitHub shows a new entry a moment late); one that cannot be read is waited out like
                   # a pending one. Leaving the queue is believed on the second read, 10 s after the first (the entry can vanish a moment before the PR shows merged), and only after the PR was read for MERGED up to three more times,
                   # 10 s apart, and the timeline for the removal (a merged PR is never reported as removed). $via_queue is the enqueue call's (1: the queue took the PR). Runs inside run()
-    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0 sweep_at=-1
+    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0 runner_at=-1
     t0="$(date +%s)"; mergeoid=""; removed_why=""; gq_state=""; gq_oid=""; gq_entry=""
     while :; do
         now="$(date +%s)"; waited=$((now - t0)); inq=0
-        # the queue sweep: on the first pass (the enqueue) and then at most every 3 min; soft, see sweep_queue
-        if [ $sweep_at -lt 0 ] || [ $((waited - sweep_at)) -ge 180 ]; then sweep_at=$waited; sweep_queue; fi
+        # the queue sweep: asked on every pass, run when the box's turn is due (sweep_due); soft, see sweep_queue
+        if [ -n "$SWEEP_QUEUE" ] && sweep_due; then sweep_queue; fi
         if ghq_read "$pr"; then
             unread=0
             case "$gq_state" in
@@ -1940,8 +1949,8 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
                 fail "merge queue" "$on_txt of PR #$pr's merge group $on_has been queued for more than $((ORPHAN_QUEUED/60)) min with no jobs: GitHub never starts such a run and it cannot be cancelled or rerun, so the PR may not merge from this group (GitHub can still build a new one). This release does not take the PR out of the merge queue (GitHub cannot tell it whether a removal was its own or someone else's): the PR is still in the merge queue ($gq_entry), and if it merges from there this release does not deploy it. To replace the run, remove PR #$pr from the merge queue on GitHub, then run release.sh $pr again (it enqueues the PR again); if the PR merges from the queue meanwhile, run release.sh $pr again (it deploys a merged PR)"
             fi
         fi
-        # jobs of the group waiting for a runner for RUNNER_WAIT s: said once (see runner_wait_look), on a cycle that read the PR in the queue, once the entry is that old
-        if [ $inq = 1 ] && [ $runner_told = 0 ] && [ $((now - ${gq_since:-$t0})) -ge "$RUNNER_WAIT" ]; then runner_wait_look || :; fi
+        # jobs of the group waiting for a runner for RUNNER_WAIT s: said once (see runner_wait_look), on a cycle that read the PR in the queue, once the entry is that old, and then every RUNNER_POLL s until told
+        if [ $inq = 1 ] && [ $runner_told = 0 ] && [ $((now - ${gq_since:-$t0})) -ge "$RUNNER_WAIT" ] && { [ $runner_at -lt 0 ] || [ $((waited - runner_at)) -ge "$RUNNER_POLL" ]; }; then runner_at=$waited; runner_wait_look || :; fi
         [ $waited -lt "$QUEUE_WAIT" ] || fail "merge queue" "still $([ -n "$gq_entry" ] && echo "in the merge queue ($gq_entry)" || echo "not merged") $((waited/60)) min after the enqueue, which is as long as this release waits; the PR may still merge later: rerun release.sh $pr to carry on from the merge (the next release's deploy carries it too)"
         sleep "$poll"
     done

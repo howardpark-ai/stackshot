@@ -351,6 +351,10 @@ if a[:2] == ["pr", "merge"]:   # the plain merge call (the ruleset is off, RT_MQ
     if env("RT_MERGE") == "fail":
         print("Merging pull request...", file=sys.stderr); print("HTTP 504: We couldn't respond to your request in time.", file=sys.stderr); sys.exit(1)
     sys.exit(0)
+if a[:1] == ["api"] and "/actions/runs/" in a[1] and "/jobs?" in a[1]:   # a cancelled main run's jobs (release.sh failed_runs): steps when it was cancelled after it started (RT_MAIN<id> or RT_MAIN, as for run view), no job when replaced while queued
+    rid = a[1].split("/actions/runs/")[1].split("/")[0]
+    v = env(f"RT_MAIN{rid}", env("RT_MAIN", "pass")).split(",")[0]
+    print(json.dumps({"jobs": [] if v == "replaced" else [{"id": 900 + int(rid), "steps": [{"name": "the suite map", "conclusion": "success"}]}]})); sys.exit(0)
 if a[:1] == ["api"] and "/check-runs/" in a[1]:   # a job's annotations (main_green: a suite that failed only when measured)
     print(env("RT_ANN", "[]")); sys.exit(0)
 if a[:1] == ["api"] and "/actions/workflows/" in a[1]:   # main's runs, newest first, 100 a page (the fast path's (b)): RT_RUNS in the shape gh run list uses
