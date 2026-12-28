@@ -567,7 +567,8 @@ def locale_audits_part():
         def bare(h): return re.sub(r"<[^>]*>", " ", h)
         bx_en, bx_ko = box_page("en", BOX_STEPS), box_page("ko", BOX_STEPS)
         check("step boxes: an English sentence says the command / the value below, one or numbered, with no marker, on an English page", all(w in bx_en for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")) and "[x:" not in bx_en, bare(bx_en)[:500])
-        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(re.sub(r'<div class="cplace">.*?</div>', "", bx_ko)).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(re.sub(r'<div class="c(?:place|open)">.*?</div>', "", bx_ko)).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        check("step boxes: the link that opens an address is in the page's language", MARK(EN["home.open_address"]) in bx_ko and EN["home.open_address"] in bx_en, bx_ko[:600])
         check("step boxes: the line that says where a command runs is in the page's language, whatever the sentence around it", '<div class="cplace">' not in bx_ko or MARK(EN["home.place_powershell"]) in bx_ko, bx_ko[:600])
         for lang in ("ko", "en"):
             got = box_page(lang, KO_STEPS)
