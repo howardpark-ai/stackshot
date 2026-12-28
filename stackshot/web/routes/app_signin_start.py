@@ -49,6 +49,7 @@ async def start(request: Request) -> Response:
         _sp.log_refused("not_owner", PATH)
         return _text(403, "forbidden")
     if not _signin._ui_browser_address(request):
+        _sp.log_refused("app_cookie_refused", PATH)
         return _text(403, _sp.SIGN_IN_START_REFUSED)
     headers = ((_sp.USER_HEADER, who), *_sp.forwarded_for(request))
     return await _relay.relay(request, door.upstream, _relay.Route(headers=headers, methods=("GET",)), s)

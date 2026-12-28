@@ -545,6 +545,7 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
     if unquote(path).rstrip("/") == SIGN_OUT and not _signin._ui_may_sign_out(request):      # decoded as the manager reads it; with a slash at the end it redirects to the address
         return _text(403, SIGN_OUT_REFUSED)
     if unquote(path).rstrip("/") == SIGN_IN_START and not _signin._ui_browser_address(request):
+        log_refused("app_cookie_refused", request.url.path)
         return _text(403, SIGN_IN_START_REFUSED)
     if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one

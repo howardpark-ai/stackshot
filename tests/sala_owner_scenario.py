@@ -226,8 +226,11 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
         for method in ("GET", "HEAD"):
             for label, cookie, ui in (("the sala cookie", GOOD, None), ("the session made for the sala cookie", None, fixed), ("that session beside the sala cookie", GOOD, fixed), ("a forged board cookie and the sala cookie", GOOD, FORGED_UI)):
                 clear()
+                mark = len(cap.getvalue())
                 r, got, _ = req(method, p, cookie, ui=ui)
                 check(f"{method} {p} with {label}: 403, nothing reaches the manager", r.status_code == 403 and not got, (r.status_code, got))
+                said = [x.split(" time=")[0] for x in cap.getvalue()[mark:].splitlines() if x.startswith("sign-in refused:")]
+                check(f"{method} {p} with {label}: the refusal is one log line", said == ["sign-in refused: reason=app_cookie_refused route=/sessions/app-signin"], said)
         for label, cookie in (("alone", None), ("beside the sala cookie", GOOD)):
             r, got, _ = req("GET", p, cookie, ui=COOKIE[ADA])
             check(f"GET {p} with a browser's sign-in {label} is passed on", r.status_code == 200 and len(got) == 1, (r.status_code, got))
