@@ -21,7 +21,6 @@ from stackshot.github import ghsync as _gh
 from stackshot.waits import waiting as _wt
 from stackshot.model import queued as _queued
 from stackshot.model import holders as _holders
-from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.waits import handoff as _ho
 from stackshot.service import runner as _runner
 from stackshot.service import wakes as _wakes
@@ -33,7 +32,6 @@ from stackshot.service import handoff_hooks as _handoff_hooks
 from stackshot.service import stall_hooks as _stall_hooks
 from stackshot.service import checks as _checks
 from stackshot.service import released_live as _rlive
-from stackshot.service import proofs as _proofs
 from stackshot.service import checks_hooks as _checks_hooks
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import github_events as _github_events
@@ -50,7 +48,6 @@ from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _CLOSE_REFUSAL, _MODEL_PAGE
 from stackshot.web.tools import rules as _rules_tool
 from stackshot.core.instance import NAME
 from stackshot.service import writes as _writes
@@ -68,14 +65,12 @@ from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
-from stackshot.service.owner_words import _BASIS_WORDS, _RELAUNCH, OUTCOMES
 from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import messaging as _messaging
 from stackshot.service import asks as _asks
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import audit_ticks as _audit_ticks
-from stackshot.service import answer_handover as _handover
 from stackshot.service import answer as _answer_svc
 from stackshot.web import answers as _answers_mod
 from stackshot.web import page_debts as _pdebts
@@ -85,7 +80,6 @@ from stackshot.web.ui import state_shared as _state_shared
 from stackshot.router import router_live as _router_live
 from stackshot.projects import pages as _pages
 from stackshot.anchors import event_log as _elog
-from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
@@ -274,9 +268,9 @@ def install_late() -> None:
     ))
 
     # What the wake passes, the watchers and the event waits reach above the service layer (service/wakes.py, service/watching.py and service/event_waits.py call what sits lower themselves): the renderer's answers, the publish, the
-    # session ids and the time zone; and the item's mover model, whose module they cannot import yet.
+    # session ids and the time zone; and the item's mover model, still hooked.
     _wake_hooks.install(_wake_hooks.Hooks(
-        item_mover_model=_late_in(_client_reads, "_item_mover_model"),
+        item_mover_model=_late_in(_item_read, "_item_mover_model"),
         publish=_late_in(_pubmod, "_publish"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
@@ -400,45 +394,15 @@ def install_late() -> None:
         writer_owes=_late_in(_pdebts, "_writer_owes"),
     ))
 
-    # What the write gates still reach on this module (service/gates.py holds them): the helpers of the areas still here (the hand-off machinery, the roster and the contact lookups, the effective state, the wake parser,
-    # the anchors scoped to an item), the checks that sit in web/ and the per-write flags. A hook leaves this table when the area that holds it moves under service/.
+    # What the write gates reach above the service layer (service/gates.py holds them and calls what sits lower itself): the renderer's answers and words for a time, the close rule's text of the tools, the model page, the front agent
+    # of a refused step (audit/, imported when the hook runs), the session ids, the board's ids as shown and the time zone.
     _gates.install(_gates.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        after_reaches=_late_in(_mover_steps, "_after_reaches"),
         answers_of=lambda *a, **k: _rmod.answers_of(*a, **k),
-        ask_none=_ASK_NONE,
-        ask_stands=_late_in(_asks, "_ask_stands"),
-        basis_words=_BASIS_WORDS,
-        close_refusal=_CLOSE_REFUSAL,
-        contact_alive=_late_in(_contacts, "_contact_alive"),
-        contact_fronts=_late_in(_contacts, "_contact_fronts"),
-        contact_same=_late_in(_contacts, "_contact_same"),
-        eff_state=_late_in(_mover_steps, "_eff_state"),
-        follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
+        close_refusal=_wttext._CLOSE_REFUSAL,
         front_held=lambda *a, **k: _front_held(*a, **k),      # this module's own function, looked up at each call (it was the server's, looked up on it at each call)
-        front_handover_ok=_late_in(_holders, "_front_handover_ok"),
-        handoffs_in=_late_in(_agents, "_handoffs_in"),
-        handover_kind=lambda *a, **k: _proofs.handover_kind(*a, **k),
-        hub_sessions=_late_in(_item_read, "_hub_sessions"),
-        item_mover=_late_in(_client_reads, "_item_mover"),
-        contact_main=_late_in(_agents, "_contact_main"),
-        model_guards_on=_late_in(_item_read, "_model_guards_on"),
-        model_page=_MODEL_PAGE,
-        open_item_named=_late_in(_item_read, "_open_item_named"),
-        outcomes=OUTCOMES,
-        own_repo=_late_in(_rlive, "_own_repo"),
-        owner_quote_on=_late_in(_owner_words, "_owner_quote_on"),
-        owner_words_on=_late_in(_owner_words, "_owner_words_on"),
-        parse_wake=lambda *a, **k: _wakes.parse_wake(*a, **k),
-        relaunch=_RELAUNCH,
-        role_of=_late_in(_holders, "_role_of"),
-        same_sess=_late_in(_sr, "_same_sess"),
-        scoped_anchors=_late_in(_item_read, "_scoped_anchors"),
+        model_page=_wttext._MODEL_PAGE,
         session_id=_late_in(_pdebts, "_session_id"),
-        session_roster=_late_in(_agents, "_session_roster"),
         shown_ref=_late_in(_pdebts, "_shown_ref"),
-        store_ref=_late_in(_sr, "_store_ref"),
-        wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
         when_words=lambda *a, **k: _rmod.when_words(*a, **k),
         zone=lambda: _wttext.ZONE,
     ))

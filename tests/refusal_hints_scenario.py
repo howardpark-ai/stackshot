@@ -133,9 +133,9 @@ check("a a wake just past the cap (day+8) with a basis keeps it: no fix, the bas
 item(106); j106 = rd(106); j106["status"] = "completed"; (T / "store/a/106.json").write_text(json.dumps(j106))
 res, made = upd(106, until=local_day(3), wait_basis=BASIS(3))
 check("a a closed item with a wake and a basis is refused, and no basis is dropped for it", isinstance(res, ToolError) and "wait-basis-dropped" not in kinds(made), (str(res)[:200], made))
-check("a …the check of what a basis needs says nothing of a closed item, a day too far out or no wake, and reads an open one within the cap", G.basis_unneeded({"status": "completed"}, G._hooks().parse_wake(local_day(3))) is None and G.basis_unneeded({"status": "open"}, "") is None
-      and G.basis_unneeded({"status": "open"}, G._hooks().parse_wake(local_day(CAP + 1))) is None and G.basis_unneeded({"status": "open"}, G._hooks().parse_wake(local_day(3))) is not None
-      and G.basis_unneeded({"status": "open"}, G._hooks().parse_wake(local_day(3)), True) is None, None)
+check("a …the check of what a basis needs says nothing of a closed item, a day too far out or no wake, and reads an open one within the cap", G.basis_unneeded({"status": "completed"}, G._wakes.parse_wake(local_day(3))) is None and G.basis_unneeded({"status": "open"}, "") is None
+      and G.basis_unneeded({"status": "open"}, G._wakes.parse_wake(local_day(CAP + 1))) is None and G.basis_unneeded({"status": "open"}, G._wakes.parse_wake(local_day(3))) is not None
+      and G.basis_unneeded({"status": "open"}, G._wakes.parse_wake(local_day(3)), True) is None, None)
 item(107)
 _waiting = _cfg.CFG.setdefault("waiting", {}); _was_owner = _waiting.get("cap_needs_owner")
 try:
