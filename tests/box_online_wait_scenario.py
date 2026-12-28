@@ -256,7 +256,7 @@ for text, secret in (("wait for box-a to come online", ("online now",)), ("wait 
 check("admin: the wait-end rule names the machine and its state", "online now" in gaps("a42", BACK, "wait for box-a to come online")[0].evidence
       and gaps("a42", BACK, "wait for box-b to come online")[0].entity == "box-b")
 KEYED = "home-keyed"      # Sam's by the record of its agent key alone: no [[members]] line, no project record, no machine
-_agent_key_store.issue(KEYED, member="Sam Example")
+_agent_key_store.issue(KEYED, member="Sam Example", mark=_agent_key_store.ORDINARY)
 check("member: an agent known only by its key is a member's session", _scope.members_session(KEYED))
 mine = gaps("a41", KEYED, "wait for box-a to come online")
 check("member: ...so the wait-end rule says nothing of the fleet to it", len(mine) == 1 and not mine[0].plan and "box-a" not in f"{mine[0].evidence} {mine[0].entity}", mine)

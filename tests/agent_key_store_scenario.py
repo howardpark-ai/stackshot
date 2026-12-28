@@ -44,15 +44,15 @@ def stored(): return json.loads(FILE.read_text(encoding="utf-8"))["keys"]
 
 os.umask(0o022)
 # 1 issue
-k1 = ks.issue("home-front", board="main", machine="box-a")
+k1 = ks.issue("home-front", board="main", machine="box-a", mark=ks.ORDINARY)
 check("issue: the key has the prefix and 256 bits of randomness", k1.startswith(ks.PREFIX) and len(k1) >= len(ks.PREFIX) + 43, len(k1))
 doc = json.loads(FILE.read_text(encoding="utf-8")); e = doc["keys"]["home-front"]
 check("issue: the entry holds agent, board, created, machine and the sha256 of the key", e["agent"] == "home-front" and e["board"] == "main" and e["machine"] == "box-a" and isinstance(e["created"], float)
       and e["sha256"] == hashlib.sha256(k1.encode()).hexdigest(), sorted(e))
 check("issue: the key text is nowhere in the store file", k1 not in FILE.read_text(encoding="utf-8") and k1[len(ks.PREFIX):] not in FILE.read_text(encoding="utf-8"))
-check("issue: the board defaults to the config's own board and the machine to this host", (k_team := ks.issue("team-back")) != "" and stored()["team-back"]["board"] == ks.board_name() and stored()["team-back"]["machine"])
+check("issue: the board defaults to the config's own board and the machine to this host", (k_team := ks.issue("team-back", mark=ks.ORDINARY)) != "" and stored()["team-back"]["board"] == ks.board_name() and stored()["team-back"]["machine"])
 # 2 replace
-k2 = ks.issue("Home-Front", board="main", machine="box-b")
+k2 = ks.issue("Home-Front", board="main", machine="box-b", mark=ks.ORDINARY)
 check("replace: the new key differs from the old one", k2 != k1)
 check("replace: the old key finds nobody and the new one finds the agent", ks.agent_for_key(k1) is None and ks.agent_for_key(k2) == "Home-Front", None)
 check("replace: one entry per agent whatever the case of its name, and the other agents stay", sorted(stored()) == ["home-front", "team-back"] and stored()["home-front"]["machine"] == "box-b")
@@ -61,7 +61,7 @@ check("revoke: True when there was a key", ks.revoke("home-front") is True)
 check("revoke: the key stops working and the other agent's stays", ks.agent_for_key(k2) is None and "team-back" in stored())
 check("revoke: twice, or for an agent with no key, is False and changes nothing", ks.revoke("home-front") is False and ks.revoke("nobody-here") is False and sorted(stored()) == ["team-back"])
 # 4 lookup
-ka = ks.issue("agent-a", board="main", machine="box-a"); kb = ks.issue("agent-b", board="main", machine="box-a"); kc = ks.issue("agent-c", board="main", machine="box-a")
+ka = ks.issue("agent-a", board="main", machine="box-a", mark=ks.ORDINARY); kb = ks.issue("agent-b", board="main", machine="box-a", mark=ks.ORDINARY); kc = ks.issue("agent-c", board="main", machine="box-a", mark=ks.ORDINARY)
 check("lookup: each key finds its own agent", [ks.agent_for_key(k) for k in (ka, kb, kc)] == ["agent-a", "agent-b", "agent-c"])
 check("lookup: an unknown key, a wrong type and an empty text find nobody", ks.agent_for_key(ks.PREFIX + "x" * 43) is None and ks.agent_for_key(None) is None and ks.agent_for_key(b"x") is None and ks.agent_for_key("") is None and ks.agent_for_key(12) is None)
 calls = []; _real = ks.hmac.compare_digest
@@ -75,7 +75,7 @@ finally:
     ks.hmac.compare_digest = _real
 # 5 file
 check("file: mode 0600 under a umask of 022", stat.S_IMODE(FILE.stat().st_mode) == 0o600, oct(FILE.stat().st_mode))
-os.umask(0o000); ks.issue("agent-d", board="main", machine="box-a")
+os.umask(0o000); ks.issue("agent-d", board="main", machine="box-a", mark=ks.ORDINARY)
 check("file: mode 0600 under a umask of 000", stat.S_IMODE(FILE.stat().st_mode) == 0o600, oct(FILE.stat().st_mode)); os.umask(0o022)
 check("file: no temporary file is left beside it", leftovers() == [], leftovers())
 # 6 atomic
@@ -83,14 +83,14 @@ before = FILE.read_bytes(); _replace = os.replace
 def broken(src, dst): raise OSError(28, "no space")
 os.replace = broken
 try:
-    try: ks.issue("agent-e", board="main", machine="box-a"); err = ""
+    try: ks.issue("agent-e", board="main", machine="box-a", mark=ks.ORDINARY); err = ""
     except ks.StoreError as ex: err = str(ex)
 finally:
     os.replace = _replace
 check("atomic: an interrupted write refuses with a StoreError", err != "", err)
 check("atomic: the earlier store is whole and unchanged, and no temporary file stays", FILE.read_bytes() == before and leftovers() == [] and ks.agent_for_key(ka) == "agent-a", leftovers())
 FILE.write_text("{not json", encoding="utf-8"); damaged = FILE.read_bytes(); texts = []
-for fn in (lambda: ks.issue("agent-f"), lambda: ks.revoke("agent-a"), ks.listing):
+for fn in (lambda: ks.issue("agent-f", mark=ks.ORDINARY), lambda: ks.revoke("agent-a"), ks.listing):
     try: fn(); texts.append("no error")
     except ks.StoreError as ex: texts.append(str(ex))
 check("atomic: a damaged store is never overwritten, and each call refuses", FILE.read_bytes() == damaged and "no error" not in texts, texts)
@@ -105,14 +105,14 @@ check("atomic: no file at all is an empty store", ks.listing() == [] and ks.agen
 # 7 names
 bad = []
 for nm in ("", "  ", "a b", "../x", "x" * 80, "-lead", None, 7):
-    try: ks.issue(nm); bad.append(nm)
+    try: ks.issue(nm, mark=ks.ORDINARY); bad.append(nm)
     except ks.StoreError: pass
     try: ks.revoke(nm); bad.append(nm)
     except ks.StoreError: pass
 check("names: a text that is no agent name is refused by issue and revoke", bad == [] and not FILE.exists(), bad)
 # 9 tool (and 8 no_leak across it)
 def tool(*args):
-    env = {**os.environ, "STACKSHOT_CONFIG": str(T / "stackshot.toml")}
+    env = {**os.environ, "STACKSHOT_CONFIG": str(T / "stackshot.toml"), "STACKSHOT_KEY_MARK": "ordinary"}
     p = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), *args], capture_output=True, text=True, env=env, cwd=tmp, timeout=120)
     return p.returncode, p.stdout, p.stderr
 rc, out, err = tool("issue", "tool-agent")
@@ -132,10 +132,10 @@ rc, _, _ = tool("issue"); check("tool: a missing name exits 2", rc == 2)
 FILE.write_text("garbage", encoding="utf-8"); rc, _, err7 = tool("issue", "x-agent"); check("tool: a damaged store exits 1 and is left as it is", rc == 1 and FILE.read_text(encoding="utf-8") == "garbage" and ks.PREFIX not in err7, (rc, err7[:200]))
 FILE.unlink()
 # 8 no_leak
-k9 = ks.issue("leak-probe", board="main", machine="box-a")
+k9 = ks.issue("leak-probe", board="main", machine="box-a", mark=ks.ORDINARY)
 buf_out, buf_err = io.StringIO(), io.StringIO()
 with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
-    ks.agent_for_key(k9); ks.revoke("leak-probe"); ks.agent_for_key(k9); ks.issue("leak-probe", board="main", machine="box-a")
+    ks.agent_for_key(k9); ks.revoke("leak-probe"); ks.agent_for_key(k9); ks.issue("leak-probe", board="main", machine="box-a", mark=ks.ORDINARY)
 check("no_leak: the store's own calls print nothing", buf_out.getvalue() == "" and buf_err.getvalue() == "", (buf_out.getvalue()[:100], buf_err.getvalue()[:100]))
 state_text = everything_under_state()
 check("no_leak: no key of this run is in any file of the state folder (the store, its lock, the logs)", not any(k and k in state_text for k in (k1, k2, k_team, ka, kb, kc, tk, tk2, k9)))
@@ -150,7 +150,7 @@ tools_src = (pathlib.Path(STACK) / "stackshot/web/server.py").read_text(encoding
 check("not_wired: the tool server does not mention the store or the operator tool", "agent_key" not in tools_src.replace("agent_keys", ""), None)
 
 # 11 hostile
-kh = ks.issue("host-a", board="main", machine="box-a")
+kh = ks.issue("host-a", board="main", machine="box-a", mark=ks.ORDINARY)
 for bad_key in ("\udc80", "ssk_\udc80x", "\ud800" * 3):
     try: got = ks.agent_for_key(bad_key); err = ""
     except Exception as ex: got, err = "raised", ex.__class__.__name__
@@ -172,7 +172,7 @@ ks._load = counted
 try:
     ks.agent_for_key(kh); ks.agent_for_key(kh); ks.agent_for_key(ks.PREFIX + "none")
     check("cache: three lookups of an unchanged file read it once", len(reads) == 1, len(reads))
-    kn = ks.issue("host-b", board="main", machine="box-a"); reads.clear()
+    kn = ks.issue("host-b", board="main", machine="box-a", mark=ks.ORDINARY); reads.clear()
     check("cache: an issue shows at the next call, which reads the file again", ks.agent_for_key(kn) == "host-b" and ks.agent_for_key(kh) == "host-a" and len(reads) == 1, len(reads))
     reads.clear(); ks.revoke("host-b")
     check("cache: a revoke shows at the next call", ks.agent_for_key(kn) is None and ks.agent_for_key(kh) == "host-a")
