@@ -152,11 +152,11 @@ def _cmd_block(text, link=True, label=None, context=""):
     place, in_shell = _sc.runs_on(text, context)
     url = _cfg.shell_url() if in_shell and link else ""
     head = ""
-    address = text.strip() if _ADDRESS.fullmatch(text.strip()) else ""
-    if place or url or address:
+    if place or url:
         head = ('<div class="cplace">' + (f'<span>{esc(_place_words(place))}</span>' if place else "")
-                + (f'<a class="cshell" href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_shell"))}</a>' if url else "")
-                + (f'<a class="copen" href="{esc(address)}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_address"))}</a>' if address else "") + '</div>')
+                + (f'<a class="cshell" href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_shell"))}</a>' if url else "") + '</div>')
+    if _ADDRESS.fullmatch(text.strip()):      # its own line, not .cplace: that one says where a command runs
+        head += f'<div class="copen"><a href="{esc(text.strip())}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_address"))}</a></div>'
     return head + f'<div class="cmd"><pre><code>{esc(text)}</code></pre><button type="button" class="b copy" aria-label="{esc(label)}">{esc(_t("js.copy"))}</button></div>'
 def _cmd_blocks(cmds, seen=None, context="", **kw):
     """The boxes of several commands, with the Open shell link on the first box that can carry one: `seen` is a one-item list that says a link is already drawn in the same step (or in the same block of steps), and is

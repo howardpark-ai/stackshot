@@ -111,8 +111,8 @@ NUMBERED = """(sel) => { const b = document.querySelector(sel); if (!b) return n
   return {count: tops.length, boxed: tops.map(l => l.querySelectorAll('.cmd').length), text: list.innerText, bare}; }"""
 # every copy box of a part of the page: what it holds, the place heading over it, whether that links the shell, and what its button says
 BOXES = """(sel) => [...document.querySelectorAll(sel + ' .cmd')].map(c => { const p = c.previousElementSibling, h = p && p.classList.contains('cplace') ? p : null;
-  return {code: c.querySelector('code').textContent, place: h ? h.textContent.trim() : '', link: !!(h && h.querySelector('a.cshell')),
-  opens: h ? [...h.querySelectorAll('a:not(.cshell)')].map(a => [a.getAttribute('href'), a.target, a.rel]) : [], label: c.querySelector('button').getAttribute('aria-label')}; })"""
+  return {code: c.querySelector('code').textContent, place: h ? h.textContent : '', link: !!(h && h.querySelector('a')),
+  opens: p && p.classList.contains('copen') ? [...p.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.target, a.rel]) : [], label: c.querySelector('button').getAttribute('aria-label')}; })"""
 try:
     from playwright.sync_api import sync_playwright
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
@@ -164,7 +164,7 @@ try:
                 links = {b["code"]: b["opens"] for b in boxes}
                 check(f"{tag}: the URL's box, and only it, has a link that opens the address in a new tab", links.get(LINK) == [[LINK, "_blank", "noopener noreferrer"]] and not any(v for k, v in links.items() if k != LINK), links)
                 reached = None
-                link = pg.locator(f'{sel} .cplace a[href="{LINK}"]')
+                link = pg.locator(f'{sel} .copen a[href="{LINK}"]')
                 if link.count():
                     with ctx.expect_page() as popped: link.first.click()
                     popped.value.wait_for_load_state(); reached = popped.value.url; popped.value.close()
