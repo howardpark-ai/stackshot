@@ -67,7 +67,6 @@ from stackshot.web import server; from stackshot.web import render; from stacksh
 from stackshot.web import answers as _web_answers
 from stackshot.waits import watchers as _watch
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import watching as watching_svc
 from stackshot.web import app as _wapp
 from stackshot.web.tools import complete as _wt_complete
@@ -81,7 +80,7 @@ from stackshot.web.ui import render as r2, search as s2, runners as n2
 from starlette.testclient import TestClient
 pub = [0]; _web_publish.PUBLISHER = lambda: pub.__setitem__(0, pub[0] + 1)      # the routes (web/routes/) look the publish up on their own modules
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 NEWD = "- The thing works and is in use"
 for i, who in ((3, "alpha-x"), (4, "alpha-x"), (5, "beta-x")):
