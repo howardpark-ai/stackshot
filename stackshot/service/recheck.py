@@ -259,8 +259,9 @@ def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         change = f"The pull request {pr} was merged."
         anchored, pages = _anchors()
         repo = pr.rpartition("#")[0]
+        numbers = _gh.item_numbers(g for g, _ in _cstore._item_files())
         # a number alone ("PR 12") counts only where the repository is known: the item or its page has an anchor in it
-        matches = lambda line, project, own: _lines.names_pr(line, pr, repo in anchored.get(own, ()) or project in pages.get(repo, ()), _cfg.canon_repo)      # noqa: E731
+        matches = lambda line, project, own: _lines.names_pr(line, pr, repo in anchored.get(own, ()) or project in pages.get(repo, ()), _cfg.canon_repo, numbers)      # noqa: E731
     found = []
     for key in _page_keys():
         found += [{"location": f"page:{key}", "where": f"page {key}, Current state", "project": key, "gid": "", "line": line}

@@ -359,6 +359,15 @@ with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
     hj = c.get("/healthz?format=json").json()
     check("normal mode: /healthz?format=json says read_only false", hj["ok"] is True and hj["read_only"] is False, hj)
     check("normal mode: /healthz?format=json carries a version key", "version" in hj and "commit" in hj, hj)
+    from stackshot import version
+    real_head = version.head_short
+    version.head_short = lambda *_: "fffffff"      # a deploy moves the checkout under the running server
+    try:
+        moved = c.get("/healthz?format=json").json()
+    finally:
+        version.head_short = real_head
+    check("running_commit is read once, when the server loads: a checkout that moves changes commit, not running_commit",
+          hj["running_commit"] and moved["commit"] == "fffffff" and moved["running_commit"] == hj["running_commit"], (hj, moved))
     resp = c.post("/items/a1/answer", data={"choice": "Ship"}, headers={"Origin": BOARD})
     check("normal mode: a POST reaches its handler (not the standby's 503)", REFUSAL not in resp.text and resp.status_code != 503, (resp.status_code, resp.text[:200]))
     pg = c.get("/items/a1")

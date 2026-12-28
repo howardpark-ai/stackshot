@@ -110,9 +110,9 @@ def mk(slug, typ="project", extra="", agents=""):
     PAGES[slug] = [f"---\ntitle: {slug}\ntype: {typ}\n{extra}{agents}---\n\n# {slug}\n\nbody\n", f"seed{len(PAGES):04d}"]
 def mv(*argv):
     """rename_page.main() on argv → (exit code, its output)."""
-    out = io.StringIO(); sys.argv = ["rename_page.py", *argv]
+    out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        try: rp.main(); rc = 0
+        try: rc = rp.main(list(argv))
         except SystemExit as e: rc = e.code if isinstance(e.code, int) else 1
     return rc, out.getvalue()
 body_of_eq = lambda a, b: rp.body_of(a) == rp.body_of(b)

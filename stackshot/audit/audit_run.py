@@ -2249,7 +2249,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
 
 
 # ---------- the command line ----------
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="audit.py run", description="One board audit run in script mode.")
     ap.add_argument("--dry-run", action="store_true", help="list the field findings and the suspects; make no model call, send nothing, write no record")
     ap.add_argument("--started", type=float, help="the epoch of the running record the caller (the button) already wrote; the run continues it")
@@ -2284,4 +2284,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

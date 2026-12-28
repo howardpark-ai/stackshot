@@ -623,7 +623,8 @@ check("minute unit: [Install] WantedBy=default.target", MP.get("Install", {}).ge
 tpl = pathlib.Path(STACK, "units", MIN + ".in").read_text(encoding="utf-8")
 check("minute unit: a header comment names the unit and how it is installed, and the template carries nothing of one machine (no home folder, host, sala or address)",
       tpl.startswith("# stackshot-minute.service") and "./install.sh units" in tpl.split("[Unit]")[0] and not re.search(r"/home/|/Users/|hp-|sala|@\w+\.(com|ai)", tpl, re.I), tpl[:300])
-check("`stackshot minute` is a program of the package", re.search(r'(?m)^    "minute": \("stackshot\.web\.minute"', pathlib.Path(STACK, "stackshot/cli.py").read_text(encoding="utf-8")) is not None)
+h = subprocess.run([sys.executable, "-m", "stackshot", "--help"], capture_output=True, text=True, env=ENV, cwd=STACK)
+check("`stackshot minute` is a program of the package", h.returncode == 0 and re.search(r"(?m)^  minute +the minute set's runner", h.stdout) is not None, (h.stdout + h.stderr)[-600:])
 
 # install.sh units at inline: nothing new, and said so
 IC = conf("m-ic.toml", account_id="0123abcd", enabled="true")      # inline, hub and portal on: the largest set at the default
@@ -916,8 +917,8 @@ check("units when the config read behind the server-host check fails: the check 
       rc == 0 and "refused" not in out and "Traceback" not in out and (hdir(24) / "stackshot.service").is_file(), (rc, out[-300:]))
 r = subprocess.run([os.path.join(STACK, "install.sh")], capture_output=True, text=True, env=ENV)
 check("the usage text names --force-host and the server host rule", "--force-host" in r.stdout and "server host" in r.stdout and "deploy_ssh" in r.stdout, r.stdout[:600])
-# the usage lines of the header: the description starts in the same column on each
-usage = [l for l in pathlib.Path(STACK, "install.sh").read_text(encoding="utf-8").splitlines() if re.match(r"#   \./install\.sh (units|puller|render)\b", l)]
+# the usage lines as printed: the description starts in the same column on each
+usage = [l for l in r.stdout.splitlines() if re.match(r"#   \./install\.sh (units|puller|render)\b", l)]
 cols = {len(re.match(r"#   \./install\.sh (?:units|puller|render(?: \[name\])?) +", l).group(0)) for l in usage}
 check("the usage lines of install.sh (units, puller, render) start their text in one column", len(usage) == 3 and len(cols) == 1, (usage, cols))
 

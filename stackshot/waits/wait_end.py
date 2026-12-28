@@ -44,7 +44,6 @@ from stackshot.core.text import one_line
 
 ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT = "item", "pr", "box", "url", "stored", "delivery", "event"
 KINDS = (ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT)
-EVENT_MISSING = "event-missing"      # the category of the message to the builder
 FIX_CAP = 10                         # fixes one pass makes at most (the rest wait for the next pass)
 OVERDUE_S = 86400.0                  # a wait's date counts as passed only this long after it fell due: on the day itself the wake pass is about to take the item
 

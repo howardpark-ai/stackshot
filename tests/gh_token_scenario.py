@@ -12,7 +12,7 @@ import contextlib, io, json, os, pathlib, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="ghtokentest-"); T = pathlib.Path(tmp)
 
 ONE, TWO, THREE = "fake-token-one", "fake-token-two", "fake-token-three"
@@ -48,13 +48,9 @@ def gh_runs(): return len((T / "gh.runs").read_text().splitlines()) if (T / "gh.
 
 
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^api_url = "[^"]*"', f'api_url = "{API}"', toml); assert n == 1
 assert re.search(r'(?m)^token_file = ""', toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(tmp, toml, timezone=None)
 sys.path.insert(0, STACK)
 
 LATER = [0.0]               # seconds the clock has been moved forward
