@@ -32,7 +32,7 @@ def _norm(url: str) -> str:
     return u.rstrip("/.,;")
 
 
-def _is_gmail(url: str) -> bool:
+def is_gmail_address(url: str) -> bool:
     """A Gmail address as the draft check sees it: http or https, a trailing dot after the host, and the www.google.com/mail form too (draft_head.is_gmail stays https-only)."""
     try:
         p = urlsplit(url.strip())
@@ -67,7 +67,7 @@ def link_lines(text: str, links: list[dict[str, str]] | None = None) -> list[str
         if not url:
             continue
         in_tail = i >= len(lines) - TAIL
-        if not in_tail or _norm(url) in known or _is_gmail(url):
+        if not in_tail or _norm(url) in known or is_gmail_address(url):
             out.append(ln)
     return out
 

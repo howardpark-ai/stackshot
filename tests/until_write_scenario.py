@@ -68,7 +68,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.audit import audit_checks as AC
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 telling.front_sender = lambda who: False
 BACK = "team-back"
 def bupd(i, **kw):

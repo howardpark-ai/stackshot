@@ -256,7 +256,7 @@ class Service:
         except (ValueError, RecursionError):
             return "down", "the board's answer is not JSON" if status == 200 else f"the board answered {status}"
         if status == 200 and isinstance(d, dict) and d.get("via") == _ident.KEY_VIA:      # the board holds this agent key: who the agent is and the one board it is of, never an address
-            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or ""), str(d.get("member") or "")) if token.startswith(_ident.KEY_PREFIX) else ""
+            who = _ident.agent(str(d.get("board") or ""), str(d.get("agent") or ""), str(d.get("sid") or ""), str(d.get("member") or ""), bool(d.get("vm_held"))) if token.startswith(_ident.KEY_PREFIX) else ""
             got = _ident.agent_of(who)
             if not got:
                 return "down", "the board's answer names no agent"

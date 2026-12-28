@@ -100,7 +100,7 @@ from stackshot.audit import hourly as HR, hand_idle as HI, silence as SL, agent_
 from stackshot.waits import stall as ST, handoff as HO
 from stackshot.audit import hourly_log as HL
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""

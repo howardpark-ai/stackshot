@@ -1,27 +1,13 @@
 """brain_spend.py: the daily spend cap of one board's brain (board-create's stage 6; docs/configuration-integrations.md, *Brain spend cap*).
 
-One board's brain spends on two meters, Claude (its model steps) and Voyage (its embeddings). Each spend event is one line in the board's own log,
-`<board folder>/brain-spend.log`:
+See docs/core-modules.md, "brain_spend.py": the cap, the two meters and the log.
 
-    {"t": 1795000000.0, "kind": "claude", "usd": "0.0123"}
+A cap that is unset or unreadable, or a log that cannot be read, stops the model steps.
 
-`status()` sums the lines of today (a day is a calendar day in KST, midnight to midnight) per kind. The brain RUNS its model and embedding steps while the sum of
-both kinds is under the cap and STOPS them at the cap (9.99 of 10 runs, 10.00 stops); at midnight KST the new day starts at zero and they run again. Reads and
-writes of pages are never stopped: only the brain's autopilot (its model and embedding cycles) is paused, with `gbrain autopilot pause`, and resumed by
-`gbrain autopilot resume` only when this module paused it (a hold the owner put there is left alone).
-
-The cap is `[brain_db] spend_cap_usd_per_day` of the board's config. A value that is not a number above zero, or no value, or a config that cannot be read, is
-OFF, and off is not unlimited: the model steps are refused. A log that is missing, cannot be read or holds a line this module cannot parse STOPS the brain too,
-because the spend is then unknown. What feeds the Voyage meter is the brain's own call ledger: the brain's unit sets `GBRAIN_AI_CALL_LOG=<board folder>/brain-ai-calls.jsonl`, gbrain appends one line per
-model call (tokens the provider reported, the outcome, no text), and `feed` turns each new, successful embedding call into dollars (tokens times `VOYAGE_USD_PER_MTOK`)
-and records it once (the read position is kept in `brain-ai-calls.offset`). A call that failed, or reported no token count, records nothing. The Claude meter is not fed.
-Dormant by itself: nothing here runs until a board's `stackshot-spend-<name>.service` (board-create writes its text, never
-installs it) is started.
-
-    python -m stackshot.core.brain_spend record --log L claude 0.0123     add one event (a short flock'd append; no database connection)
-    python -m stackshot.core.brain_spend feed   --log L [--ai-calls A]    read the brain's new embedding calls and record their Voyage cost (the watch loop does this each pass)
-    python -m stackshot.core.brain_spend status --log L --config C        print "claude $x, voyage $y of $10 today"; exit 0 = run, 3 = stop
-    python -m stackshot.core.brain_spend watch  --log L --config C --gbrain G --gbrain-home H [--interval 60]   the unit's loop
+    python -m stackshot.core.brain_spend record --log L claude 0.0123
+    python -m stackshot.core.brain_spend feed   --log L [--ai-calls A]
+    python -m stackshot.core.brain_spend status --log L --config C        (exit 0 = run, 3 = stop)
+    python -m stackshot.core.brain_spend watch  --log L --config C --gbrain G --gbrain-home H [--interval 60]
 """
 from __future__ import annotations
 

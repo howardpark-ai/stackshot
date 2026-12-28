@@ -65,13 +65,12 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.fleet import sessions_registry as _fsr
 from stackshot.audit import agent_state as _AS
 from stackshot.waits import admission as RULE, stall as ST
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 _fsr._sessions_index = handoff_svc._sessions_index = lambda: {}
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"

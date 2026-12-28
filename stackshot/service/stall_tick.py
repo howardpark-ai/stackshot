@@ -24,7 +24,6 @@ from typing import Any
 
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
-from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.model import queued as _queued
 from stackshot.service import audit_ticks as _audit_ticks
@@ -34,8 +33,8 @@ from stackshot.service import ladder as _laddersvc
 from stackshot.service import stall as _stallsvc
 from stackshot.service import stall_alarm as _alarm
 from stackshot.service import telling as _telling
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.stall_hooks import hooks as _hooks
-from stackshot.service.store import _load_open
 from stackshot.waits import handoff as _ho
 from stackshot.waits import ladder as _ladder
 from stackshot.waits import stall as _stall
@@ -71,11 +70,8 @@ def _stall_pass(now: float | None) -> list[str]:
     keep: dict[str, dict[str, Any]] = {}
     todo: list[tuple[str, str, str, dict[str, Any]]] = []
     queue = _audit_ticks._queue_map(now, _hooks().next_report_all(None)) if _queued.enabled() else {}      # an item queued behind another of its mover's reads waiting: the ladder leaves it as it leaves a waiting one
-    for gid, _p in _item_files():
+    for gid, _p, it in _open_items():
         try:
-            it = _load_open(gid)
-            if it is None:
-                continue
             if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or gid in queue:
                 continue                 # its work is not due now (the board shows it waiting, or it is the owner's or an outsider's move): no record is kept, so its clock starts when it is due
             old = old_st.get(gid)

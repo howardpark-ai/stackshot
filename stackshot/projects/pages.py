@@ -100,7 +100,7 @@ from stackshot.projects import brains as _brains   # which brain holds a page: [
 from stackshot.core import proc as _proc
 from stackshot.core import atomic as _atomic
 from pathlib import Path as _Path
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
 from stackshot.core.nums import float_or_zero as _num
 REPO = str(_cfg.path("paths", "repo"))
 STORE = str(_cfg.path("paths", "store"))
@@ -593,7 +593,7 @@ def page_row(key, fm, fms, quiet=True, names=None):
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row
     if role: row["role"] = role                 # mark · inherited
-    nl = fm.get("display-name"); nl = nl.strip() if isinstance(nl, str) else ""
+    nl = text_or_empty(fm.get("display-name"))
     if nl: row["name_line"] = nl                # the project's name: no keeper
     hub = hub_line(key, fm, fms, quiet)         # the project this page's tree belongs to on the board (anchors.hub_of)
     if hub: row["hub"] = hub
