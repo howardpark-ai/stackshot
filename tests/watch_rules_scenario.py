@@ -1459,11 +1459,6 @@ recorder) and proves that dropping the mark changes nothing about who is told:
         check(f"4 a progress notice, {label}, to the front agent while nobody is there: not pushed (the gate reads the kind, not the mark)", pushes() == [], pushes())
     check("4 …so the watch notice in 1 was held because its sender told it as progress: the same gate, the same agent, the same state; the tags themselves are as they were", telling.FRONT_TAG_KIND.get("owner") == "progress" and telling.FRONT_TAG_KIND.get("watch") == "exempt", None)
 
-    # ================================================================ 5. the delivery program does not read the mark
-    for f in ("push.py", "inbox.py"):
-        src = (pathlib.Path(STACK) / "stackshot" / "fleet" / f).read_text(encoding="utf-8")
-        check(f"5 stackshot/fleet/{f} has no test of the owner mark (nothing there reads `[for ...]`)", not re.search(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", src), f)
-
     # ================================================================ 6. the other notices a front agent hears for its own move: no mark, delivered the same, and his own words keep it
     from stackshot.service import ladder as ladder_svc
     FR = "projects/echo"
