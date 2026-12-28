@@ -396,7 +396,7 @@ def _judge(model: Any, s: Settings, rows: list[dict[str, Any]]) -> int:
         usd = _spend.price(s.model, reply.input_tokens, reply.output_tokens)
         _spend.record(log, _spend.DAILY, usd)
     share = (usd / n).quantize(Decimal("1e-9"))
-    for i, (row, (verdict, reason)) in enumerate(zip(rows[:n], _lines.answers(reply.text, n))):
+    for i, (row, (verdict, reason)) in enumerate(zip(rows[:n], _lines.answers(reply.text, n), strict=True)):
         row.update(verdict=verdict, reason=reason, model=s.model, usd=str(usd - share * (n - 1) if i == 0 else share))       # the rows of a call add up to what it cost
     return n
 
