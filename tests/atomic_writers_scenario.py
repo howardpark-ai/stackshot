@@ -3,7 +3,7 @@ anchors/event_log.save_offset, core/runner_files._write, projects/project_regist
 A scratch folder and stand-ins for what the two syncs build from; no live store, no network, no server.
 
     tests/run-suite atomic_writers        → exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, threading, types
+import contextlib, io, os, pathlib, sys, threading, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
