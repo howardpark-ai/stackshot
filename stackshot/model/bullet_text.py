@@ -1,26 +1,8 @@
 """bullet_text.py — the pure half of the board's bullet form: how long a line reads, whether a description keeps the form, and how a script's or a model's
 text is made into short `- ` bullets.
 
-Used by server.py's description and next gates, by the cold call's close (cold_call.validate), by the question route (service/question.py `_question_text`) and by the re-bullet pass
-(rebullet.verdict), so every one of them counts, judges and clips alike. Stdlib only; no state.
-
-  visible_len   a line's length as it reads: a Markdown link counts as its words (its destination, in any common form, is cut out) and a naked URL not at all
-  bare_urls     the http(s) URLs a text writes outside a Markdown link, a code span and a fenced block (the ones the page may not draw as a link)
-  judge         the one judgement of a description's form: at most max_lines lines, every line a `- ` bullet of at most line_max visible characters, with two exemptions
-                (a `>` quote line is not held to the marker, a fenced block is held to nothing but the line count)
-  first_bullet  the text of a description's first `- ` bullet (a fenced block and a `>` quote line are not bullets), None when it has none
-  goal_of       the sentence a description's first bullet gives after its `Goal:` label (the label is case-sensitive and sits right after the dash), None when the first bullet does not open that way
-  stated_goal   the goal a stored description gives however it wrote it: `goal_of`, the same once the label in another form is put right (relabel_goal), else the first bullet
-  goal_words    the words of a goal sentence, for asking whether a rewrite changed them: case left out, spacing and punctuation only between words, a link as its words
-  split_long    a description's long bullets cut at a sentence end (first tier), else at a comma, colon, spaced dash or opening parenthesis (second tier: `split_long_ex` also says how many needed it)
-  clip_bullet   one bullet shortened to `line_max` visible characters at a word boundary that lies outside any link and any naked URL, then an ellipsis
-  bullets       a text as `- ` bullets, split on lines only, each clipped, at most `max_lines` of them (the last says how many more there were)
-  _clip_line    free text as one line of a notice: whitespace collapsed, cut at a word before a limit with an ellipsis
-  cut_words     one line cut at the last whole word that fits with " …" after it (None when no whole word fits): the cut of a subject or a status line over its limit
-  link_bare_urls  a text with each bare http(s) URL written as a link to itself, `[url](url)` (the address ends at its last URL character; none inside an angle autolink, a link, a reference definition, an attribute or code, nor one `skip` holds)
-
-Every pattern here is linear in the line's length (no nested quantifier over the same characters, the open-ended parts are bounded, and whitespace that two neighbours could
-match is matched possessively), so a 40,000-character line of brackets, angle marks or spaces costs milliseconds, not seconds."""
+The module note is in docs/model-modules.md. Warnings: every pattern here must stay linear in the line's length.
+"""
 from __future__ import annotations
 
 import bisect
