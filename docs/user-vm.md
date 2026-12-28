@@ -273,12 +273,17 @@ Left out, wherever under `/home` they are:
 
 - `.credentials.json*`, `.claude.json*` (Claude Code's sign-in, the connectors' tokens and settings)
 - `client.token`, `client-tokens/*.token`, `agent-keys/` (machine tokens and agents' keys; `vm/keys.py` issues a VM's again)
-- in `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
-- `.cache/stackshot/gh-token`
+- in an account's `.config/stackshot/`, stackshot's secrets folder: every file and folder but `*.toml*`, `client.url`, `plugin.json`,
+  `test-launcher`, `clean-text-deny`, `frontdoor-members.json`, `translate-names.json`, `locales/`, `boards/` and `jobs/stackshot.toml`. That covers
+  `github-tokens.json`, `clients.json`, `keys*.json`, `oauth.env`, `*.key`, `*.token`, `portal/`, `anchor-hub/`, `render-cookie*`
+- `.config/stackshot/boards/<name>/secrets/`, whole (a hosted board's own secrets; the rest of the board's folder is kept)
+- in any `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
+- each file directly in an account's `.cache/stackshot/` (`gh-token`)
+- `.gbrain/config.json*`, `.gbrain-owner.json` (a database address, API keys, a token)
 - `.config/gh/hosts.yml`, `.config/gws/`, `.config/gcloud/`, `.config/rclone/rclone.conf`, `.codex/auth.json`
 - `.aws/credentials`, `.git-credentials`, `.netrc`, `.ssh/id_*`
 
-A link where one of these files or folders is expected stops the backup. The list is of names: a secret anywhere else, in a chat's transcript
+A link where one of these files or folders is expected stops the backup. A secret anywhere else (a file written to a path of your own with `--out`, say), in a chat's transcript
 or a project's `.env`, stays, so carry a copy as a secret.
 
 `restore` takes only a copy of this VM's own disk: the same name, account and filesystem (recorded in the VM's folder, `data.id`, by its
@@ -289,7 +294,8 @@ yours to keep: do not give a removed user's name to another.
 
 Root reads a copy to check it and again to write the disk, so `restore` and `--restore-from` take one only when no other account can
 change it in between: the folder and its files are root's and not writable by others, and every folder above it is root's and not writable
-by others (a sticky one such as `/tmp` will do). `backup` refuses a destination that would fail this. A copy carried from another host is
+by others (a sticky one such as `/tmp` will do). `backup` checks the folders above the destination before it starts and the finished copy as
+`restore` will, and fails on either. A copy carried from another host is
 made root's first (`sudo chown -R root:root DIR && sudo chmod -R go-w DIR`).
 
 Where copies go, how long they are kept and a nightly timer are not decided, so none is set up.
