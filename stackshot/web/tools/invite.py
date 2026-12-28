@@ -121,6 +121,8 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
 def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
     names: set[str] = set()
     left, listed = _invites.remove(address, s, admin, gone=names.update)
+    from stackshot.web import kept_rows as _kept_rows
+    _kept_rows.purge()      # the rows kept for a late board on the all-boards page go with the registration
     out = [f"Removed the registration of {address} from board {_shown(s.board, s)}."]
     if listed:
         out.append("The address is still let in by another entry of the members file, which was not registered this way: change that entry in the file.")

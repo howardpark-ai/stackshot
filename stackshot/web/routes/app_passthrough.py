@@ -12,9 +12,9 @@ board does is carry the call over (web/sala_relay.py: the key header is the rela
     token, not a file;
   * a per-address limit (nonce and google 10 a minute each, update calls 30 a minute together): the 11th call is a 429 with Retry-After, counted before anything is sent. The address is the
     connection's, as uvicorn gives it (`request.client`), and goes to the listener as X-Forwarded-For;
-  * sign-out also deletes the board's own session cookie, so one tap signs the app out of both. It does so whatever sala answered: leaving the board's session standing after a failed sign-out
-    would be the worse mistake. It answers only what `/ui/logout` answers (a page a person opens from this origin, or by typing the address): another site's link, or a frame or image, is a 403
-    with nothing sent;
+  * sign-out also deletes the board's own session cookie and the rows kept for a late board under its address, so one tap signs the app out of both. It does so whatever sala answered: leaving
+    the board's session standing after a failed sign-out would be the worse mistake. It answers only what `/ui/logout` answers (a page a person opens from this origin, or by typing the
+    address): another site's link, or a frame or image, is a 403 with nothing sent and nothing deleted;
   * a sign-in that succeeds (sala set its cookie) over the board session of another person ends that session, as a sign-in to the board does: one browser is never two people.
 With no `[sala_app]` table every path here is a 404 and nothing is sent. The routes are always registered, so a change of the table needs no restart.
 """
@@ -105,6 +105,8 @@ async def passthrough(request: Request) -> Response:
         wait = LIMITS[door.bucket].allow(_source(_sp.caller_address(request)))
         if wait:
             return _text(429, "too many calls; try again later", {"Retry-After": str(int(wait) + 1)})
+    if door.ends_board_session:
+        _signin.forget_kept_rows(request)      # before the relay: the rows go whatever sala answers, as the cookie does
     route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=_sp.forwarded_for(request))
     answer = await _relay.relay(request, door.upstream, route, replace(s, max_body_bytes=min(s.max_body_bytes, POST_BODY_CAP)))
     if door.ends_board_session or (door.signs_in and await _someone_else(request, answer)):
