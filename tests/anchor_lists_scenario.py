@@ -737,7 +737,7 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     mine, other = P(6001), P(6002)
     item(60, subject="[home] a thing on a page with many anchors", needs=[BACK])
     anchors(projects_alpha=[entry(u) for u in wide] + [entry(mine, ["a60"])], projects_beta=[entry(other, ["a60"])])
-    count = f'360 project-wide not listed (anchors(project="projects/alpha") lists them)'
+    count = '360 project-wide not listed (anchors(project="projects/alpha") lists them)'
     got = _get_tool._fmt({**rd(60), "gid": "a60"})
     check("many: get still lists every anchor", all(u in got for u in wide) and mine in got and other in got and "not listed" not in got, len(got))
     for name, r in (("update", nxt("a60", "team-back: do the other thing")),
