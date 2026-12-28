@@ -26,7 +26,6 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import readonly as _ro
-from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.service import contacts as _contacts
@@ -35,13 +34,15 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.stall_hooks import hooks as _hooks
-from stackshot.service.store import _load, _load_open
+from stackshot.service.store import _load
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import stall_alarm as _alarm
 from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import is_open, meta_of
 
 PROGRESS_WORDS = ("Real progress is a step marked done, a pull request opened or merged, a commit on its pull request or a passed verification; "
                   "a confirm, a next or work-line edit, a note or a description edit is not.")
@@ -96,7 +97,7 @@ def contact_of(meta: dict[str, Any]) -> str:
 
 def _line(gid: str, item: dict[str, Any], who: str, prog: dict[str, Any] | None, since: float, why: str, eta: float | None, now: float) -> str:
     """One item's words: the item, its mover, the minutes since progress and the last real progress (what and when)."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     mins = _alarm.quiet_minutes(prog["at"] if prog else 0.0, since, now)
     last = f"last real progress: {prog['what']} at {_when(prog['at'])}" if prog else f"no real progress recorded since {_when(since)}"
     out = f"{_gh.shown(gid)} \"{_anc.notice_title(item)}\" ({meta.get('project') or 'no project'}), mover {_session_label(who)}: no real progress for {mins} min; {last}"
@@ -127,15 +128,12 @@ def _alarm_pass(now: float) -> list[str]:
     old = alarm_load()
     keep: dict[str, dict[str, Any]] = {g: {"at": r["at"]} for g, r in old.items() if now - float(r.get("at") or 0) < _alarm.GAP}      # the limit outlives the scope, an hour
     hot: list[tuple[str, dict[str, Any], str, dict[str, Any] | None, float, str, float | None]] = []
-    for gid, _p in _item_files():
+    for gid, _p, it in _open_items():
         try:
-            it = _load_open(gid)
-            if it is None:
-                continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             if str(meta.get("priority") or "").strip().lower() != _alarm.PRIORITY:
                 continue
-            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or owner_waits(meta):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or owner_waits(meta):
                 continue
             who = _stallsvc.stall_mover(gid, it)
             if not who or not _ho.is_session_name(who):
@@ -159,7 +157,7 @@ def _alarm_pass(now: float) -> list[str]:
     batches: dict[tuple[str, str], list[tuple[str, str, str, str]]] = {}      # (session id, role) -> [(name, project, gid, line)]: the mover's items and the front agent's, each recipient once per role
     told: dict[str, list[str]] = {}
     for gid, it, who, prog, since, why, eta in hot:
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         line = _line(gid, it, who, prog, since, why, eta, now)
         front = contact_of(meta)
         names = [(who, "mover")]
@@ -188,7 +186,7 @@ def _alarm_pass(now: float) -> list[str]:
         try:
             with _writes.ITEM_LOCK:
                 cur = _load(gid)
-                if cur.get("status") != "open":
+                if not is_open(cur):
                     continue
                 mins_n = _alarm.quiet_minutes(prog["at"] if prog else 0.0, since, now)
                 _stall.note(cur.setdefault("metadata", {}), now, f"p1 alarm: no real progress for {mins_n} min" + (" (its stated ETA has passed)" if why == "eta" else "") + f"; told {', '.join(told.get(gid, []))}")

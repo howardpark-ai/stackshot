@@ -22,6 +22,7 @@ def check(name, cond, got=None):
 
 import text_check as tc
 import tool_text as tt
+snapshot_dir = tt.snapshot_dir()
 
 
 # ================================================================= the throwaway repository
@@ -65,16 +66,16 @@ SNAP = {"format": 1, "tools": {"x": {"description": "Make an x. a: the thing. b:
                                "y": {"description": "Return y", "parameters": {}},
                                "get": {"description": "Read an item", "parameters": {}, "labels": ["mover:", "state:"]}}}
 (R / "tests").mkdir(); W("stackshot/web/server.py", SERVER); W("stackshot/web/tools/get.py", GET); W("stackshot/model/states.py", "def words(i):\n    return 'state: ' + i\n")
-(R / "tests" / "tool_text.snapshot.json").write_text(tt.render(SNAP))
+snapshot_dir.write(R / "tests" / "tool_text.snapshot", SNAP)
 g("add", "-A"); g("commit", "-qm", "base")
 BASE = g("rev-parse", "HEAD")
 def variant(name, server=None, snap=None, states=None, get=None):
     g("checkout", "-q", "-b", name, BASE)
     if server is not None: W("stackshot/web/server.py", server)
-    if snap is not None: (R / "tests" / "tool_text.snapshot.json").write_text(tt.render(snap))
+    if snap is not None: snapshot_dir.write(R / "tests" / "tool_text.snapshot", snap)
     if states is not None: W("stackshot/model/states.py", states)
     if get is not None: W("stackshot/web/tools/get.py", get)
-    g("commit", "-qam", name, "--allow-empty")
+    g("add", "-A"); g("commit", "-qm", name, "--allow-empty")
     return g("rev-parse", "HEAD")
 H_PARAM = variant("param", SERVER.replace("def stackshot_x(a, b=1):", "def stackshot_x(a, b=2, c=None):"))        # a tool function changed: x
 H_HELPER = variant("helper", get=GET.replace('return "mover: " + a', 'return "keeper: " + a'))                      # an output helper: get, brief, create, update, complete
@@ -96,11 +97,11 @@ check("a function the gate does not watch has nothing to read either", nothing(H
 user = pack(H_PARAM)
 check("a changed tool function: the pack names the tool, carries its snapshot text and the diff, and not the tools it does not reach",
       "Tools the change reaches: x\n" in user and "Make an x." in user and "Return y" not in user and "Read an item" not in user and "-def stackshot_x(a, b=1):" in user and "+def stackshot_x(a, b=2, c=None):" in user and "stackshot/web/server.py:stackshot_x" in user, user[:900])
-check("...and says the snapshot was not changed by the PR", "did not change tests/tool_text.snapshot.json" in user)
+check("...and says the snapshot was not changed by the PR", "did not change tests/tool_text.snapshot/" in user)
 user = pack(H_HELPER)
 check("a changed output helper reaches every tool that lists it (an absent one is said), here get, brief, create, update and complete", "Tools the change reaches: brief, complete, create, get, update\n" in user and "(not in the snapshot)" in user and "Read an item" in user and '+    return "keeper: " + a' in user, user[:700])
 user = pack(H_SNAP)
-check("the text is the head's: a PR that edits the snapshot is read against its own edit, and the pack says so", "Make an x; c is new." in user and "Make an x. a: the thing" not in user and "also changed tests/tool_text.snapshot.json" in user, user[:600])
+check("the text is the head's: a PR that edits the snapshot is read against its own edit, and the pack says so", "Make an x; c is new." in user and "Make an x. a: the thing" not in user and "also changed tests/tool_text.snapshot/" in user, user[:600])
 
 # a tool's text file (web/tools/text/<module>.md): its change reaches the tools of its module, the shared file's every tool, and its hunks lead the diff
 g("checkout", "-q", "-b", "textfile", BASE); W(f"{tt.TEXT_DIR}/x.md", "## description x\nMake an x.\n"); g("add", "-A"); g("commit", "-qm", "textfile")
@@ -122,7 +123,7 @@ check("…the hunk that overlaps the changed tool function is kept first, and th
 user = pack(H_BIG, max_diff=3_000, max_text=500)
 check("the whole pack is bounded by the caps (diff, tool text) plus a fixed frame", len(user) < 3_000 + 500 + 1_500, len(user))
 check("the tool text is cut at its cap and says so, naming the tool, when even the first tool alone is longer than the cap", "[tool text cut at 50 characters: x]" in tc.fit_text(SNAP, ["x"], 50) and "[tool text cut" not in tc.fit_text(SNAP, ["x"], 50_000))
-_real = json.loads(pathlib.Path(STACK, "tests", "tool_text.snapshot.json").read_text(encoding="utf-8"))
+_real = snapshot_dir.read(pathlib.Path(STACK, "tests", "tool_text.snapshot"))
 _RT = sorted(_real["tools"])
 _alone = {t: len(tc.fit_text(_real, [t], 10 ** 9)) for t in _RT}               # each tool's own size as JSON, uncut
 _big = max(_alone, key=_alone.get)
@@ -176,7 +177,7 @@ check("40,000 more characters in any one tool: the pack of all tools holds whole
 # the cut order on a fixture: whole tools, sorted, the left-out ones named, valid JSON for the rest
 def _NOTE(limit, names):
     """The left-out notice as a reader sees it: one line that also says where the omitted text is and how to raise the limit."""
-    return f"\n[tools left out to fit {limit} characters (their text is in tests/tool_text.snapshot.json; --max-text-chars raises the limit for one run): {names}]"
+    return f"\n[tools left out to fit {limit} characters (their text is in tests/tool_text.snapshot; --max-text-chars raises the limit for one run): {names}]"
 def _fx(**sizes):
     return {"format": 1, "tools": {n: {"description": "d" * k, "parameters": {}} for n, k in sizes.items()}}
 _f1 = _fx(alpha=200, bravo=200, delta=200, gamma=200, hotel=200)
@@ -222,7 +223,7 @@ check("a limit of 1 with tools: the first tool cut at one character, the other n
 _o = tc.fit_text(_f1, ["alpha", "bravo", "delta"], _lim)
 _nl = [x for x in _o.split("\n") if x.startswith("[tools left out")]
 check("the left-out notice is a single line that names the snapshot file holding the omitted text and the --max-text-chars switch, and still ends in the tools' names",
-      len(_nl) == 1 and "tests/tool_text.snapshot.json" in _nl[0] and "--max-text-chars" in _nl[0] and _nl[0].endswith("): delta]") and _o.count("\n[") == 1, _nl)
+      len(_nl) == 1 and "tests/tool_text.snapshot" in _nl[0] and "--max-text-chars" in _nl[0] and _nl[0].endswith("): delta]") and _o.count("\n[") == 1, _nl)
 check("--max-text-chars raises the limit for a run: the pack text_check builds with a higher cap holds the tool the default left out",
       "delta" not in _parts(tc.fit_text(_f1, ["alpha", "bravo", "delta"], _lim * 2))[1] and "delta" in _parts(tc.fit_text(_f1, ["alpha", "bravo", "delta"], _lim * 2))[0])
 
@@ -277,7 +278,7 @@ import yaml
 wf_text = pathlib.Path(STACK, ".github/workflows/tests.yml").read_text(encoding="utf-8")
 wf = yaml.safe_load(wf_text)
 flows = "\n".join(p.read_text(encoding="utf-8") for p in sorted(pathlib.Path(STACK, ".github/workflows").glob("*.yml")))
-check("the tests workflow keeps its deterministic jobs and has no model job", set(wf["jobs"]) == {"proof", "shards", "measure", "suites", "tool-text", "single-writer", "changes", "fast-check", "start-set", "client-probe"}, sorted(wf["jobs"]))
+check("the tests workflow keeps its deterministic jobs and has no model job", set(wf["jobs"]) == {"proof", "shards", "measure", "suites", "tool-text", "single-writer", "changes", "fast-check", "start-set", "client-probe", "route"}, sorted(wf["jobs"]))
 check("no workflow signs in to AWS, asks for an OIDC token or reads an AWS or model variable or secret",
       not re.search(r"(?i)aws|bedrock|id-token|TOOL_TEXT_MODEL|SALA_REVIEW|anthropic", flows), sorted(set(re.findall(r"(?i)aws|bedrock|id-token|TOOL_TEXT_MODEL|SALA_REVIEW|anthropic", flows))))
 check("no job needs the removed job, and the required check `suites` is still a job of the workflow", all("tool-text-model" not in str(j.get("needs", "")) for j in wf["jobs"].values()) and "suites" in wf["jobs"])

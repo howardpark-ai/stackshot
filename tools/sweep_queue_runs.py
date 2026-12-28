@@ -3,24 +3,11 @@
 
     python3 tools/sweep_queue_runs.py [--repo OWNER/REPO] [--dry-run]
 
-GitHub's merge queue tests an entry on a branch `gh-readonly-queue/main/pr-<n>-<sha>` and starts the workflows on event `merge_group`. When the queue
-rebuilds an entry (a PR ahead of it left), the old branch is deleted but its run keeps going, and on the free plan those dead runs hold the 20-job cap
-while live entries wait. A run is dead when its event is merge_group, it is not finished, its head branch starts with `gh-readonly-queue/` and that
-branch is no longer a ref under heads/gh-readonly-queue/. This tool cancels exactly those, one line each (`cancel <run id> <branch>`), then a summary.
-
 --repo defaults to the origin remote of this checkout. --dry-run prints what would be cancelled and cancels nothing.
-release.sh calls it while a release waits on the merge queue (once at the enqueue, then at most every 3 minutes); it is also safe to run by hand.
 
-Safety. The runs are listed FIRST and the refs AFTER: an entry created in between has its branch in the ref list, so its run is never taken for a dead one
-(the other order would call a brand-new entry dead). A ref list that cannot be read, or is not a list, cancels nothing and exits 1: an API
-hiccup must never read as "no live entries". Only event merge_group, only unfinished runs, only a head branch under gh-readonly-queue/.
+Full notes: docs/tool-notes.md, "tools/sweep_queue_runs.py".
 
-Two guards against a wrong read. A run younger than 10 minutes by its createdAt (a missing or unreadable createdAt counts as young) is never cancelled. An empty live ref
-list, with unfinished queue runs about, cancels nothing and says so in one line: a transient empty read must not take live entries, and a queue that really emptied loses at
-most one sweep because those runs end by themselves. The cancel is GitHub's force-cancel, which also ends a run whose plain cancel leaves it queued. The run list holds the
-newest 100 runs, finished ones included, so an older dead run can be missed.
-
-Exit codes: 0 swept (including nothing to cancel), 1 GitHub could not be read or a cancel failed, 2 usage. Stdlib only, `gh` through subprocess.
+Exit 0: swept (including nothing to cancel). 1: GitHub could not be read or a cancel failed. 2: usage.
 """
 import argparse
 import datetime

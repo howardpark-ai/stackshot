@@ -208,16 +208,15 @@ same path as the project they belong to; the refusals of a front-only project na
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag)))
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     STEP = "run the one line in a terminal"
@@ -555,7 +554,6 @@ no model call.
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import handoff as handoff_svc
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
@@ -573,10 +571,8 @@ no model call.
         if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
         return out
     writes.save = _save_inv
-    _web_page_debts._owing_note = lambda debtor: ""
-    PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_owing_note()
+    pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
@@ -590,7 +586,6 @@ no model call.
         while THREADS: THREADS.pop(0).join(30)
         while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
         while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
     def set_stall(**kw):
@@ -899,20 +894,11 @@ Covers:
     tmp = _scratch.mkdtemp(prefix="requestitem-"); T = pathlib.Path(tmp)
     BOARD = "https://board.example.org"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's own session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone="UTC")
     for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "repo", "brain/projects", "transcripts/-x"): (T / d).mkdir(parents=True)
 
     NAMES = ("my-front", "my-builder", "other-front", "other-builder", "plain-session")
@@ -934,9 +920,6 @@ Covers:
                                                   "metadata": {"owner": ID["other-builder"], "project": "projects/beta", "next": "other-builder: the next step", "mover": "other-builder"}}))
     (T / "store/next-id").write_text("100")
     push_log = T / "push.log"
-    (T / "fakepush.py").write_text("import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
-                                   f"open({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
     def settle(until=30):
         end = time.time() + until
         while time.time() < end and any(t is not threading.main_thread() and t.is_alive() and not t.daemon for t in threading.enumerate()):
@@ -953,12 +936,10 @@ Covers:
     from stackshot.service import front_turn as _front_turn
     from stackshot.service import client_reads as _client_reads
     from stackshot.service import handoff as handoff_svc
-    from stackshot.service import telling
     from stackshot.fleet import clients as _clients
     from stackshot.projects import roster_read as _roster_read
     from stackshot.waits import held
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from fastmcp.exceptions import ToolError
 
     handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
@@ -967,8 +948,8 @@ Covers:
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": ID[who], "name": who, "status": "idle",
                                                                       "startedAt": int((time.time() - 7200) * 1000), "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
         held.mark_client(ID[who], who)
-    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_publish(); pushes = _env.push_log(T)
+    _env.no_owing_note()
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 
     TYPED = int(time.time()) - 90          # when the person last typed to my-front

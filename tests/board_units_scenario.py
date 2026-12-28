@@ -106,6 +106,8 @@ check("units: no tunnel unit, no tunnel line (another board, the main puller, a 
 check("units: gamma (pull only) has a puller and no runner", (UD / "stackshot-puller-gamma.service").is_file() and not (UD / "stackshot-minute-gamma.service").exists(), sorted(x.name for x in UD.iterdir()))
 check("units: delta (inline runner) has a puller and no runner", (UD / "stackshot-puller-delta.service").is_file() and not (UD / "stackshot-minute-delta.service").exists(), sorted(x.name for x in UD.iterdir()))
 check("units: no placeholder is left in a board's unit", "@" not in "".join(l.split("#")[0] for l in (m + p).splitlines()), m + p)
+installed = [x.name for d in (UD, T / "etc-systemd") if d.is_dir() for x in d.iterdir()]
+check("units: the deploy unit (units/stackshot-deploy.service.in, set up by hand) is neither installed nor started or enabled", installed and not any("stackshot-deploy" in x for x in installed + calls), (installed, calls))
 check("units: the board units are enabled", any("enable" in c and "stackshot-minute-beta.service" in c for c in calls) and any("enable" in c and "stackshot-puller-gamma.service" in c for c in calls), calls)
 rc, out, calls = units()
 check("units, a second run: every board unit is unchanged", rc == 0 and "stackshot-puller-beta.service: unchanged" in out and "stackshot-minute-beta.service: unchanged" in out and "stackshot-puller-gamma.service: unchanged" in out and "installed" not in out, out[-900:])

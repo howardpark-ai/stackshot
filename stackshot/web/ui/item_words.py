@@ -18,7 +18,8 @@ from stackshot.core.keep_span import unkeep
 from stackshot.model import step_commands as _sc, steps as _steps
 from stackshot.service import translate as _translate
 from stackshot.web import home as _home, i18n as _i18n
-from stackshot.web.ui.render_text import esc
+from stackshot.web.ui.kit import esc
+from stackshot.model.item import meta_of
 
 COOKIE = "ss_orig"          # the ids of the items this browser reads in the original, joined by "|"
 KEEP = 40                   # the newest ones kept, so the cookie stays small
@@ -51,7 +52,7 @@ def _cached(item: dict[str, Any]) -> dict[str, str]:
 
 def _index(item: dict[str, Any]) -> Mapping[str, str]:
     """{a source string of the item, or a piece of one as a page draws it: its Korean}."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     stepped = frozenset(str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s)
     return _forms(tuple(_cached(item).items()), stepped, _i18n.signature())
 

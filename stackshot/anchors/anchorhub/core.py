@@ -17,7 +17,7 @@ on its direct notice, "answer with: <command>" (read at each event, like direct)
 A summary may carry `etype`, the event's type at its source (GH_TYPES for GitHub): a routine event on the fleet's own pull
 request ([pilot] own_repos; routine_own) is logged for a pilot project, ruled by stackshot (auto), not delivered.
 Delivery goes through push.py (inbox socket; queued when the session is not live or the hub is paused for a reboot)."""
-import json, os, sys, glob, time, math, random, threading, subprocess, logging, queue, tempfile, unicodedata
+import json, os, re, sys, glob, time, math, random, threading, subprocess, logging, queue, tempfile, unicodedata
 import urllib.error
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -938,6 +938,23 @@ class Permanent(Exception):
 RECEIVER_RETRY = (5.0, 300.0)    # s: a receiver whose start failed on the network is tried again after 5 s, then at doubling intervals up to 5 min
 _TRANSIENT_CLASSES = {"TransportError", "ServerNotFoundError", "HttpLib2Error", "Timeout", "ConnectionError"}   # google-auth, httplib2, requests (by name: the libraries load lazily)
 _TRANSIENT_SLACK = {"ratelimited", "service_unavailable", "fatal_error", "internal_error", "request_timeout"}
+RATE_REASONS = re.compile(rb'"(?:rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded)"')      # the reasons in the body of a 403 that is Google's rate or quota
+def http_status(e) -> int | None:
+    """The HTTP status a Google client error carries (googleapiclient's HttpError has it as resp.status, and as status_code in newer releases), else None. Never read from the
+    error's text: that holds the request URL, whose history id or page token can spell any number."""
+    for v in (getattr(getattr(e, "resp", None), "status", None), getattr(e, "status_code", None), getattr(e, "status", None)):
+        try: return int(v)
+        except (TypeError, ValueError): continue
+    return None
+def refusal(e) -> bool:
+    """True when Google itself says this account may not have the thing (not found, forbidden, a malformed id), or the
+    account has no client for that service; False for anything else (the network, a 5xx, an expired token)."""
+    if isinstance(e, AttributeError): return True                       # a["gmail"] is None: Gmail is not read on this account
+    return http_status(e) in (400, 403, 404)
+def rate_limited(e) -> bool:
+    """Whether Google refused a call for its rate or quota (a 429, or a 403 whose body gives such a reason), which says nothing about the thing asked for."""
+    status = http_status(e)
+    return status == 429 or status == 403 and bool(RATE_REASONS.search(getattr(e, "content", None) or b""))
 def transient(e: BaseException) -> bool:
     """True when a failed start is the network's or the service's trouble, so that waiting can fix it: a Transient; an OSError
     (DNS, a refused or reset connection, a timeout: URLError, socket.gaierror, TimeoutError, requests' errors) other than a

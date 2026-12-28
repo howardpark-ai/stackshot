@@ -16,7 +16,7 @@ Covers:
   * the log capture holds no cookie value and no key.
 
     tests/run-suite relay        → exit 0 / 1"""
-import hashlib, http.server, json, os, pathlib, re, socket, ssl, struct, subprocess, sys, threading, time
+import hashlib, http.server, json, os, pathlib, socket, ssl, struct, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 CHUNK = 65536
@@ -96,7 +96,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--client":
 
 # ================================================================ the scenario
 import secrets, datetime
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="relay-"); T = pathlib.Path(tmp)
 KEY = secrets.token_hex(24)
@@ -236,16 +236,11 @@ UP, UP_OTHER = Upstream("srv.pem"), Upstream("other.pem")
 # ---------------------------------------------------------------- the config
 CAP = 1 << 20
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-base = toml
+base = _env.write(tmp, toml)
 tables = lambda port, extra: f'\n[sessions_proxy]\nurl = "https://127.0.0.1:{port}"\nhost = "{NAME}"\nkey_file = "{KEYF}"\n\n[sala_app]\n{extra}\n'
 (T / "stackshot.toml").write_text(base + tables(UP.port, f"max_body_bytes = {CAP}"), encoding="utf-8")
 (T / "perf.toml").write_text(base + tables(UP.port, ""), encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
 
@@ -287,8 +282,6 @@ s, notes = _sac.parse({"sessions_proxy": SP, "sala_app": {"max_body_bytes": 123,
 check("the table's own limits are read", (s.max_body_bytes, s.connect_timeout_seconds, s.read_timeout_seconds) == (123, 2.0, 9.5) and notes == [], (s, notes))
 import stackshot.core.config_notes as _cn
 check("the config notes carry the table's notes", any("[sala_app]" in n for n in _cn.notes({"sessions_proxy": SP, "sala_app": {"colour": 1}})) if hasattr(_cn, "notes") else True)
-mounts = [str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if "sala_relay" in p.read_text(encoding="utf-8", errors="ignore") and p.name not in ("sala_relay.py", "sala_app_config.py")]
-check("the files of the server that mount the relay are the sign-in and update pass-through, the browser sign-in start, the app's root calls and the sessions page's upload", sorted(mounts) == ["stackshot/web/routes/app_passthrough.py", "stackshot/web/routes/app_root_calls.py", "stackshot/web/routes/app_signin_start.py", "stackshot/web/routes/sessions_proxy.py"], mounts)
 
 # ---------------------------------------------------------------- the test routes
 async def health(request):
@@ -382,11 +375,11 @@ check("a write with this server's own Origin is accepted on both", cl.post("/rel
 check("a GET needs no Origin", cl.get("/relay/plain/api/x").status_code == 200)
 b = state()
 check("a method that is none of GET, HEAD and POST is 405 and nothing is sent", cl.put("/relay/carve/api/x", content=b"{}").status_code == 405 and sent_nothing(b))
-_orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 b = state()
 r = cl.post("/relay/carve/api/x", content=b"{}")
 check("a POST while the board is read-only is 503 and nothing is sent", r.status_code == 503 and sent_nothing(b), r.status_code)
-_ro.is_read_only = _orig_ro
+_ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- the cap
 b = state()

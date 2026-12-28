@@ -1,20 +1,8 @@
 """frontdoor_files.py: what the front door and a board behind it read: a secret file and the members.
 
-    read_secret(path, ...)   -> the one value in a secret file, or FileError naming the path and the reason (never the content)
-    read_members(path)       -> {member: [backend names]}, read at each call
-    members_file_fault(path) -> why the members' source cannot be used as it should ("" when it can), whatever the last-good copy holds
-    members_fallback_age(path) -> None when the source is read, else the age of the last-good copy that stands in for it
-    read_member_records(path) -> {member: Member} the same members with each one's aliases and sign-in addresses, no name or address in two members
+See docs/core-modules.md, "frontdoor_files.py": each reader, the members' source and the secret file's rules.
 
-The members come from the registry database when the config has a `[registry_database]` table, and from the members file `path` when it has none (`registry/connect.py: configured`). With a
-database, `path` only names which registry the last-good copy is of: the file is never opened.
-
-A secret file is read through one opened descriptor, as a brain's `secret_file` is (`projects/brains.py: secret`): it must be a regular file, private
-to its owner (a file group or others can read is refused, the one wording of `core/config.py: secret_mode_text`), at most MAX_BYTES, text whose first
-non-empty line is the value, with no control character and at least `min_len` characters. Nothing it holds is ever put in a message or a log.
-
-The readers are in core/ because both ends use them: the front door (`stackshot/frontdoor/config.py` re-exports them) and a board behind it
-(`core/behind_door.py`: the board's copy of the signing secret, and its members read from the front door's members file).
+Nothing a secret file holds is ever put in a message or a log.
 """
 from __future__ import annotations
 

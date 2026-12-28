@@ -1,30 +1,8 @@
 """step_commands.py — the step of a your-step item as a numbered list with commands to copy, and the write guards that keep the commands in the step (a step says where a command runs, its shell commands default to PowerShell on a Windows machine with no ssh, they sit in a code block with a copy button
 in the step rather than the description, and the steps are a numbered list, not bullets).
 
-The step (metadata.step, states.py) is one line, or, when it has a numbered line (`1.` or `1)` at the start of a line) or a fenced block, a few lines kept as written. parse() reads it into the
-parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it that reads as one (_is_span_command: a flag, a NAME=value, a path separator, a cmdlet or a known command name first; a label such as `Open Settings` or `read only`, and a lone word, stay inline) or a fenced ``` block; a value he is told to paste (a URL, an address, a path, a pasted token, or a name or message with spaces that he is told to paste, type or send, span_kind) is drawn the same way, with no place to run it, and a name to click (`sala gate` after "click the client named") stays inline; each box is drawn in a code block with a Copy button.
-
-The step is a ONE-LINE SUMMARY of what he does, and what he runs
-goes inside the "<owner>:" line of next of the step that runs it, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
-a `! ` line, a fenced block) is refused, and the refusal says to put the command inside the "<owner>:" line of next of the step that runs it. The check on those next lines (where a command runs, the ssh form) is another build's
-(the builder's, model_guards): command_problem below, the check the step used to get, is the one it reuses (`where="next line"`). It also still judges a step stored with a command before this rule,
-on a write that leaves the step alone (`problem`); a write that sets the step is judged by step_carries_command instead.
-
-The write guards (`problem`) judge an item a write leaves in state your-step with the owner as the mover, in this order, and give one line that names the field and the fix. One more guard reaches
-every item that is his to move (he is its mover, or its state is your-step or your-call, stored or derived, or its needs hold his decision, "Description becomes Background, never steps"): its description holds no numbered line (`1.`, `2)`)
-and no `! ` line outside a fenced block (judged on what the write adds); an agent's own items keep their ordinary multi-step descriptions.
-  1. description  a shell command in the description (a fenced block with one in it, or a backticked span that looks like a shell command: a known command word or a path, then arguments): it goes in step
-  4. step         the step points elsewhere ("in the description", "see below", "see description"): the step says what he does, in one line
-  3. step         a step stored with a command before an earlier change, on a write that leaves it alone: a command that is bash for the host (sala, systemctl, python3, ./x, ~/x, $(…) …) without `ssh -t <host> '<command>'`
-  2. step         …or a command and no word that says where it runs: PowerShell or Windows (his machine, the default); "a terminal on the host" is not a place
-  0. step / next  a `! ` line (or a backticked `! cmd`) is refused first, in a step and in a "<owner>:" line of next, whatever else it says: the board takes no pane form, the command is "In PowerShell:" `ssh -t <host> '<command>'` (or, with [steps] owner_shell = "sala-shell", as typed in sala's Shell)
-  2b. step        a step a write SETS that carries a command: it goes in a "<owner>:" line of next, with the place it runs; the step is a one-line summary that says so
-Where he runs a command is [steps] owner_shell (shell_mode): "powershell" (the rules above), "sala-shell" (a command is bash as typed in sala's Shell, which runs on [steps] bash_host, or `ssh <host> '<command>'` for another
-machine: no place is asked for, and a PowerShell or Windows-only command outside ssh is refused: windows_only), or "" (no place asked). In sala's Shell a command that is no ssh hop runs on the bash_host, so its box says
-"Runs on <bash_host>" and an ssh hop's says "<bash_host> \u2192 <target>" (runs_on); and a step whose text names another machine of the fleet (a whole word) while no command of it is an ssh hop to a machine
-it names is refused, with the hop form to use (other_machine_problem): `claude auth login` under "on host-x" would sign in on the bash_host. The machines are those of the fleet's machine list (core/machine_names.py), never the bash host.
-The other way to say it: `Type at <host>:` before the command (a command typed at that machine's own console) is accepted, and its box says "Type at <host>" with no shell link (runs_on `context`).
-Pure functions of a text and an item: no server import, so the server, the renderer and the guard share one copy."""
+The module note is in docs/model-modules.md. Warnings: a step a write sets must not carry a command: it goes in the owner's line of next, and the step is a one-line summary.
+"""
 from __future__ import annotations
 
 import re
@@ -36,8 +14,11 @@ from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.core import machine_names as _machine_names
 from stackshot.model import draft as _draft
+from stackshot.model import josa as _josa
 from stackshot.model.line_forms import FENCE_RX, NUM_RX, lines_of, structured
 from stackshot.model import model as _model
+from stackshot.model.item import is_completed, meta_of
+from stackshot.core.text import one_line
 
 SUB_RX = re.compile(r"^[ \t]*(?:[-*+\u2022]|\d{1,3}[.)])[ \t]+(\S.*)$")      # a bullet or a numbered line, the marker off in group 1: under an item (more indented than it) it is a sub-item
 SHELL_TAGS = frozenset("sh bash shell powershell pwsh console".split())      # a fence in a description holds commands only when tagged so; an untagged one holds pasted output
@@ -354,16 +335,18 @@ def split_spans(text: str, words: Callable[[str, int, int], str] | None = None, 
     cmds = [boxed(m.group(1), k) for m, k in spans]
     out: list[str] = []
     bare: list[str] = []      # the same line with no box word in it: all that is left of a line that held nothing but boxes is joiners (_SEP_ONLY), in any language
-    pos = 0
+    pos, placed = 0, ""      # the box word last put in: the particle after it is chosen to fit it, not the text it replaced
     for k, (m, kind) in enumerate(spans):
-        out.append(text[pos:m.start()]); bare.append(text[pos:m.start()])
+        out.append(_josa.fit(placed, text[pos:m.start()])); bare.append(text[pos:m.start()])
+        placed = ""
         last = k == len(spans) - 1
         if last and text[m.end():].strip() == "" and re.search(r":\s*$", "".join(out)):
             pass                                              # "In PowerShell:" + the block: no placeholder after the colon
         else:
-            out.append(words(kind, k + 1, len(cmds)))
+            placed = words(kind, k + 1, len(cmds))
+            out.append(placed)
         pos = m.end()
-    out.append(text[pos:]); bare.append(text[pos:])
+    out.append(_josa.fit(placed, text[pos:])); bare.append(text[pos:])
     line = "".join(out)
     if _SEP_ONLY.match("".join(bare)):
         return "", cmds
@@ -408,7 +391,7 @@ def prose_of(text: Any) -> str:
             fence = m.group(1)
             continue
         out.append(SPAN_RX.sub(" ", ln))
-    return " ".join(" ".join(out).split())
+    return one_line(" ".join(out))
 
 
 # ------------------------------------------------------------------------------------------------------------ what looks like a shell command
@@ -1414,10 +1397,10 @@ _PANE_LINE_RX = re.compile(rf"^{_LEAD}!(?:[ \t]+\S.*)$")                # `! cmd
 def owner_facing(item: dict[str, Any]) -> bool:
     """Is the open item his to move: the owner is its stored mover, or its state (stored, else derived from its fields) is one that is his move (your-step, your-call), or its needs hold his
     decision even with no state or mover stored? The item page shows such an item's step or ask first, and its description is the Background, never steps."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return False
     from stackshot.model import states as _states      # states imports this module, so it is read when called
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     s, _derived = _states.of(item)
     return s in OWNER_STATES or _members.is_member(_model.norm_who(m.get("mover"))) or "decision" in _states.kinds_of(m)
 
@@ -1489,7 +1472,7 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
                 "never in the description")
     if not owner:
         return ""
-    step = (item.get("metadata") or {}).get("step")
+    step = (meta_of(item)).get("step")
     hit = points_elsewhere(step)
     if hit:
         return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_who(who)} does and may name his Next line, but never the description or \"below\": "

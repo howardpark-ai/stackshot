@@ -19,30 +19,10 @@ from stackshot.service import translate as _translate
 from stackshot.web import canvas_bar as _bar
 from stackshot.web import i18n as _i18n
 from stackshot.web.ui import item_words as _iw
-from stackshot.web.ui import under
+from stackshot.web.ui import asset, under
+from stackshot.model.answer_code import AnswerKind
 
-_CSS = """
-:root{color-scheme:light dark;--nb:#e8f1ff;--nf:#0a2a5c;--nbtn:#0a4fb4;--nbtnf:#fff}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--nb:#1d2b45;--nf:#e6eeff;--nbtn:#8ab4ff;--nbtnf:#0b1b36}}
-:root[data-theme=dark]{color-scheme:dark;--nb:#1d2b45;--nf:#e6eeff;--nbtn:#8ab4ff;--nbtnf:#0b1b36}
-:root[data-theme=light]{color-scheme:light}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{display:flex;flex-direction:column;height:100dvh;font:15px/1.35 system-ui,sans-serif;background:Canvas;color:CanvasText}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:0 8px;border-bottom:1px solid GrayText}
-header a,summary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 8px;color:LinkText}
-.cv-name{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-details{position:relative}
-summary{cursor:pointer;list-style:none;color:CanvasText}
-summary::-webkit-details-marker{display:none}
-ul{position:absolute;right:0;top:100%;z-index:1;margin:0;padding:4px 0;list-style:none;max-height:70vh;overflow:auto;background:Canvas;border:1px solid GrayText;border-radius:8px;white-space:nowrap}
-li a{display:flex;justify-content:flex-start;padding:0 16px}
-li a[aria-current]{font-weight:600}
-.cv-new{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 12px;padding:6px 12px;background:var(--nb);color:var(--nf);border-bottom:1px solid GrayText}
-.cv-new[hidden]{display:none}
-.cv-new button{min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:8px;font:inherit;font-weight:600;background:var(--nbtn);color:var(--nbtnf);cursor:pointer}
-iframe{flex:1 1 auto;width:100%;min-height:0;border:0;background:Canvas}
-"""
+_CSS = asset("canvas.css")
 _CLOCK = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
           '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>')
 
@@ -94,32 +74,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
-FIT_JS = r"""var FIT={};
-function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
-function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
-[].slice.call((r||document).querySelectorAll('.bcanvas>iframe')).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
-// a decision block in a canvas page only picks. The send is the item's own answer form (the one `form.ianswer.cvcarried` the page keeps), with the composer and Send every decision has: once the script has adopted a block and
-// asked for it (class `cvadopted`) only that form's own option cards are hidden, since the canvas draws them. A tap in the canvas checks the form's radio; the block is told which one the form holds and the board's selection color. `canvasDecision`, which a saved page's own send button may still post, is taken as a pick.
-// the page sends the item's STORED label (the server matched the page's words to it, service/decision_block.py stored_labels), so a radio is found by that label as it is, with no comparison of its own
-function carriedForm(f,k){var scope=f.closest('article.bitem')||document,F=null,end='/'+k+'/answer';
-if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});return F}
-function checkedIn(F){return F.querySelector('input[name=choice]:checked')}
-function tellBlock(F,k,src,has){var c=has&&checkedIn(F),a='';try{a=getComputedStyle(F||document.documentElement).getPropertyValue('--acc').trim()}catch(x){}try{src.postMessage({canvasDecisionForm:{item:k,has:has,pick:c?c.value:'',accent:a}},'*')}catch(x){}}
-function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'));if(has){F.classList.add('cvadopted');F._cv={k:k,src:src}}tellBlock(F,k,src,has)}
-function picked(f,d,src){var k=String(d&&d.item||''),F=carriedForm(f,k);if(!F)return;
-if(!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
-[].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(want&&(v===want||(p===1&&v.slice(4)===want)))radio=i});
-var t=radio||(!want&&checkedIn(F));if(t){t.checked=!!radio;F._was=F._cvPick=radio?radio.value:'';if(window.ssCards)ssCards.sync(F);t.dispatchEvent(new Event('change',{bubbles:true}))}}
-tellBlock(F,k,src,true)}
-// the same item's pick can change outside the canvas (its home row, a restored draft): the block follows the form
-['click','change'].forEach(function(n){document.addEventListener(n,function(){setTimeout(function(){[].forEach.call(document.querySelectorAll('form.ianswer.cvadopted'),function(F){if(F._cv)tellBlock(F,F._cv.k,F._cv.src,true)})},0)})});
-window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0,c=d&&typeof d==='object'?d.canvasPick||d.canvasDecision:null,q=d&&typeof d==='object'?d.canvasDecisionHello:null;
-var f=[].slice.call(document.querySelectorAll('.bcanvas>iframe')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
-if(q&&typeof q==='object')return formAnswer(f,q,e.source);
-if(c&&typeof c==='object')return picked(f,c,e.source);
-if(typeof h!=='number'||!isFinite(h))return;
-h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
-"""      # the script that sizes a canvas frame to its page, tells it the theme and takes a decision block's pick, shared by the board's panel (brief_assets.py) and the item page
+FIT_JS = asset("canvas-fit.js")      # the script that sizes a canvas frame to its page, tells it the theme and takes a decision block's pick, shared by the board's panel (brief_assets.py) and the item page
 LINKS_JS = _bar.LINK_FN + "window.addEventListener('message',function(e){canvasLink(e,ssToItem)});"      # a link clicked in a canvas frame is opened here, never in the frame (canvas_bar.py LINK_FN); the page defines ssToItem(key, prefix)
 ITEM_FIT = "<script>(function(){" + FIT_JS + LINKS_JS + "function ssToItem(k,p){location.href=p+k}function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
 
@@ -170,9 +125,6 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
     return out, before
 
 
-CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}"      # a canvas whose script adopted the block draws the options, so the form's own cards are not drawn again; its note box, Send and notices stay as on every decision
-
-
 def _newest_page(gid: str) -> str | None:
     """The current page's text of the newest canvas that names the item `gid`; None when there is none or it cannot be read."""
     meta, text = _read(gid)
@@ -204,7 +156,7 @@ def carries(gid: str, labels: list[str]) -> bool:
 def _answered(item: dict[str, Any]) -> str:
     """The label of the item's newest recorded decision, "" when it has none."""
     for a in reversed((item.get("metadata") or {}).get("answers") or []):
-        if isinstance(a, dict) and a.get("kind") == "decision" and a.get("choice"):
+        if isinstance(a, dict) and a.get("kind") == AnswerKind.DECISION and a.get("choice"):
             return _decision.chosen_label(str(a["choice"]))
     return ""
 

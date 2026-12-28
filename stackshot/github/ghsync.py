@@ -1,60 +1,9 @@
-"""ghsync.py — the board's GitHub mirror, slimmed by an earlier change.
+"""ghsync.py — the board's GitHub mirror.
 
-The local store stays the working copy the board renders from and the queue reads; GitHub Issues in [github] issues_repo is the
-mirror and gives the items their numbers. Every item write goes through the server, which calls on_change() after the file is saved;
-nothing here is on the write path. The hook puts one job in a queue on disk (<state>/github/queue/) when something the issue carries
-changed, and a worker drains it in order, paced well under GitHub's limits (one write every [github] min_interval_seconds, at most
-hourly_budget an hour). A GitHub outage leaves the jobs where they are and the worker tries again later; a refusal moves the job to
-failed/ with the reason.
-
-What an issue carries (the store's files are pushed to a repository
-by publish.py and are the backup, and the mirror is write-mostly): the item's subject (the title), open or closed
-(with the close reason), and its description (the body: the marker below, the description, for a closed item with an outcome text an "## Outcome" section holding it, one footer line linking the item's page).
-Nothing else is on GitHub any more: no history comments, no labels (`on hold` included), no typed issue fields (owner, needs, project,
-priority, due, wake), no blocked-by links, and no Next, Ask, Options, Draft or property line in the body. The History on the item
-page is the store's git (render.Board.item_log), never the issue. A change to a field the issue does not carry makes no job and so no call
-(mirrored(), on_change). What older versions wrote stays on GitHub as it is: nothing is deleted or cleaned up.
-
-Nothing is sent unless [github] sync = true (the default is false: a deploy of this module changes nothing live). The
-id switch, [github] issue_ids, is a second switch: with it on a new item's id is its issue number, kept as <letter><n> in
-the store (`g7` under g/7.json) and shown as (shown()); norm() reads board#N, #7 and g7 as that id. The
-map (<store>/github.json) holds each item's issue number and each migrated item's old id as an alias (resolve()).
-
-migrate() is the move itself (a one-time migration; ghmigrate.py is its CLI): the open items, in id order, become
-issues #1 onward, the files move to the issue letter, and the old ids stay as aliases. A second run creates nothing: the map, and the
-marker each issue body carries (marker()), say what exists. It posts no history comment any more.
-
-Phase 2 prep: with issue_ids on, a create during a GitHub outage is
-not refused: the item takes a local id under [github] local_letter (l1, l2, …; the counter `local_last` lives in the map and
-no number is reused), its create job waits in the queue, and when GitHub answers the worker creates the issue and re-keys the
-item to its number (rekey(): the same move as the migration, the old id kept as an alias, the `after` lists that named it
-rewritten) and tells the server through on_rekey, which tells the item's mover.
-
-A temporary id is written for a person as board-tmp-<machine>#<n> (the preface is the machine name instead of "board"; <machine> is [instance] machine, default
-"local"), so that it is never taken for an issue number; its page is /items/board-tmp-<machine>-<n>
-(href_id()). The store keeps l<n>; norm() reads both written forms as that id, and l<n> itself is always accepted.
-
-Phase 3, the inbound half: the owner's own comments on an issue reach the item and its sessions, kept
-for an emergency. The reader (comments_loop(), a thread beside the worker's) polls the repo's comments every [github] poll_seconds
-(default 60: one GET an hour per minute, far under GitHub's 5,000; a webhook would need a public path through the access proxy and a
-secret) with `since` at its cursor. A comment is a member's when its user is that member's `[[members]] github` login (the first member's falls back to [github] owner_login, then to the login the
-mirror's token belongs to, GET /user; the server writes with the owner's own account) and its body carries no `[author: …]`
-header (is_owner_comment()): the header is what told the mirror's old comments from his. The issue number maps to the item
-through the map (item_of_issue()), and the server's hook (on_comment) records the comment on the item (metadata.answers, via github)
-and tells its mover and the sessions in its needs. The cursor and the ids delivered live in <state>/github/comments.json
-(comments_state()): a restart delivers nothing twice, an edit of a delivered comment is not a new one, and the first run starts at
-"now", so the history before the deploy is never delivered. Reading only: a comment clears no needs, changes no status and owes no
-page. The reader keeps no copy of the comments (it did until an earlier change, for a History drawn from the issue).
-
-One capped queue: the host has one GitHub token and 5,000 REST calls an hour on it, so
-(1) the updates of an issue that already exists wait [github] merge_seconds (300) in the queue, counted from the oldest, and go out together
-as one PATCH of the issue (the fingerprint skip already made it one); a create and a close or reopening go at once, taking whatever waits
-for the same issue with them (drain, _merge_group, _merge_due); the window is read off the jobs' own timestamps, which live on disk, so a restart
-loses none; (2) every call of the server's clients is in the host's one hourly ledger (ghbudget.py, a locked file under <state>/github that
-anchor-hub shares for its `gh api` reads): writes under [github] hourly_budget (250), counted reads under read_budget (1500), a 304 never.
-
-The body form (BODY_FORM, 3 since an earlier change) says which body an issue was last written with; resync_bodies() can bring every stale issue up once on the
-background lane, but runs by itself only with [github] backfill_bodies on (default off): an issue takes the slim body the next time it changes.
+The local store stays the working copy; GitHub Issues in [github] issues_repo is a mostly write-only mirror that gives the items
+their numbers. Nothing is sent unless [github] sync = true (default false), and ids are issue numbers only with [github] issue_ids
+on. What an issue carries, the queue and its limits, temporary ids, the migration and the inbound comment reader:
+docs/github-mirror.md.
 """
 from __future__ import annotations
 
@@ -75,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import board_names as _bn  # noqa: E402  — the name grammar and the id words (id_names, id_word), which core/ reads too
@@ -87,6 +36,7 @@ from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby cop
 from stackshot.core import ghbudget as _gb   # noqa: E402  — the hourly ledger of GitHub calls shared with the other readers of the host's token
 from stackshot.core import xlock as _xlock   # noqa: E402  — the item lock: one per name, so XLock("item") is the lock the service layer takes (this module is below it and does not import it)
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile  # noqa: E402
 
 API_DEFAULT = "https://api.github.com"
 MAP_NAME = "github.json"            # in the store, committed with it by the publisher
@@ -101,10 +51,8 @@ DEFAULT_POLL = 60.0                 # s between two reads of the repo's comments
 MIN_POLL = 15.0                     # the floor of [github] poll_seconds: a tighter loop would read 240 an hour for nothing
 COMMENTS_NAME = "comments.json"     # <state>/github/comments.json: the reader's cursor and the ids it has delivered (phase 3)
 SEEN_MAX = 5000                     # the delivered ids kept (the newest): an edit of one older than that would read as new
-RATE_NAME = "ratelimit.json"        # <state>/github/ratelimit.json: the newest X-RateLimit headers any call here saw, for the next time a limit is hit and nobody knows which bucket
+RATE_NAME = "ratelimit.json"        # <state>/github/ratelimit.json: the X-RateLimit headers seen here, per resource and per counter (note_rate), for the next time a limit is hit
 RATE_LOW = 500                      # one log line (instance timezone) when a call sees fewer than this many left, once per window
-RATE_PROBE_S = 60.0                 # while a rate limit holds, GET /rate_limit (it costs no call) this often, to resume the moment the bucket has room again
-RATE_RESUME_MIN = 50                # ...and resume when that many calls are left
 
 
 # ----------------------------------------------------------------------------- config ([github])
@@ -352,6 +300,14 @@ def item_of_issue(n: int, store: Path | None = None) -> str:
     return ""
 
 
+def item_numbers(gids: Iterable[str], store: Path | None = None) -> frozenset[int]:
+    """The numbers N that `#N` names an item of this board by: every issue-numbered id of `gids`, and every issue the map mirrors (an older item's)."""
+    mine = letter()
+    out = {int(g[1:]) for g in map(str, gids) if g[:1] == mine and g[1:].isdigit()}
+    out.update(int(n) for n in load_map(store)["issues"].values() if str(n).isdigit())
+    return frozenset(out)
+
+
 def record_issue(gid: str, n: int, store: Path | None = None, was: str = "") -> None:
     """The map: `gid` mirrors issue n; `was` (the id the item had before a move) becomes its alias and leaves the issues."""
     m = dict(load_map(store)); m["issues"] = dict(m["issues"]); m["aliases"] = dict(m["aliases"])
@@ -580,10 +536,9 @@ class GitHubError(Exception):
 
 class GitHubDown(GitHubError):
     """GitHub did not answer, or answered 5xx, 429 or a rate limit: try later."""
-    def __init__(self, status: int, text: str, retry_after: float = 0.0, primary: bool = False):
+    def __init__(self, status: int, text: str, retry_after: float = 0.0):
         super().__init__(status, text)
         self.retry_after = retry_after
-        self.primary = primary      # a primary limit of the core bucket (x-ratelimit-remaining 0, no Retry-After): the bucket may have room again before the reset; a secondary limit or another resource waits out what GitHub said
 
 
 class GitHubBudget(GitHubDown):
@@ -624,7 +579,7 @@ def uncapped() -> Iterator[None]:
         _UNCAPPED.on = was
 
 
-_RATE: dict[str, Any] = {"saved": 0.0, "window": {}, "last": {}}      # last: resource -> its newest record
+_RATE: dict[str, Any] = {"saved": 0.0, "warned": set(), "last": {}, "counters": {}}      # last: resource -> its newest record; counters: "<resource>@<reset>" -> that counter's newest
 _RATE_LOCK = threading.Lock()
 _NEVER = threading.Event()
 
@@ -635,10 +590,36 @@ def rate_seen(resource: str = "core") -> dict[str, Any]:
         return dict(_RATE["last"].get(resource) or {})
 
 
+def _newer(into: dict[str, Any], key: str, rec: dict[str, Any]) -> None:
+    if key not in into or rec.get("at", 0) >= into[key].get("at", 0):
+        into[key] = rec
+
+
+def _rate_merged(p: Path) -> dict[str, Any]:
+    """What goes to ratelimit.json: the file as it stands (another process writes it too; a file of the old shape has no "counters") with this
+    process's records over it, the newer of two winning. A counter leaves an hour after its reset. Called under _RATE_LOCK."""
+    last, counters = dict(_RATE["last"]), dict(_RATE["counters"])
+    try:
+        old = json.loads(p.read_text(encoding="utf-8"))
+        kept = old.pop("counters", {})
+        for res, rec in old.items():
+            _newer(last, res, rec)
+            _newer(counters, f"{res}@{rec['reset']}", rec)
+        for key, rec in kept.items():
+            _newer(counters, key, rec)
+    except Exception:  # noqa: BLE001  -- no file yet, or one that cannot be read: this process's records alone
+        pass
+    floor = time.time() - 3600
+    _RATE["counters"] = {k: v for k, v in counters.items() if v.get("reset", 0) >= floor}
+    return {**last, "counters": _RATE["counters"]}
+
+
 def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = None) -> None:
     """Keep what a response says about the rate limit (nothing recorded it, so a limit once could not be traced to a bucket).
+    One resource name can cover several counters (GitHub answers `core` for two REST counters of one App installation, and each installation
+    has its own), told apart only by their reset time: the file keeps each under "counters", beside the newest record of each resource.
     The headers go to <state>/github/ratelimit.json (at most twice a minute, and at once on a 403 or 429), and one line goes to the log, in the instance timezone, the
-    first time a window is seen under RATE_LOW calls. Never raises."""
+    first time a counter's window is seen under RATE_LOW calls. Never raises."""
     try:
         def h(k: str) -> str:
             return str(hdr.get(k) or "") if hdr is not None else ""
@@ -647,19 +628,19 @@ def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = Non
         rec = {"limit": int(h("x-ratelimit-limit") or 0), "remaining": int(h("x-ratelimit-remaining") or 0), "used": int(h("x-ratelimit-used") or 0),
                "reset": int(h("x-ratelimit-reset") or 0), "resource": h("x-ratelimit-resource"), "at": int(time.time()), "status": int(status)}
         res = rec["resource"] = rec["resource"] or "core"
+        key = f"{res}@{rec['reset']}"
         with _RATE_LOCK:
-            _RATE["last"][res] = rec
+            _RATE["last"][res] = _RATE["counters"][key] = rec
             due = time.time() - float(_RATE["saved"]) >= 30.0 or status in (403, 429)
-            low = bool(rec["remaining"] < RATE_LOW and rec["reset"] and _RATE["window"].get(res) != rec["reset"])
-            if due:
-                _RATE["saved"] = time.time()
+            low = bool(rec["remaining"] < RATE_LOW and rec["reset"] and key not in _RATE["warned"])
             if low:
-                _RATE["window"][res] = rec["reset"]
-            if due:                                           # one file, one record per resource, written under the lock with a name of its own
+                _RATE["warned"].add(key)
+            if due:                                           # one file, written under the lock with a temp name of its own
+                _RATE["saved"] = time.time()
                 p = _cfg.state("github", RATE_NAME)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                _atomic.write_text(p, json.dumps(_RATE["last"]) + "\n", tmp=tmp)
+                _atomic.write_text(p, json.dumps(_rate_merged(p)) + "\n", tmp=tmp)
         if low:
             reset_at = time.strftime("%H:%M", time.gmtime(rec["reset"]))
             (say or (lambda m: print(m, file=sys.stderr, flush=True)))(
@@ -668,26 +649,12 @@ def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = Non
         pass
 
 
-def wait_rate_limit(gh: "GitHub", retry_after: float, stop: threading.Event | None = None, primary: bool = True) -> float:
-    """A rate limit holds (a 403 or 429 with GitHub's reset in `retry_after` s): wait for it, but ask GET /rate_limit (which costs no call) every RATE_PROBE_S
-    for room, so the queue drains the moment the bucket has RATE_RESUME_MIN calls again, early or at the reset, and never a backoff later (the
-    worker used to double its wait to 10 min whatever GitHub said). `primary` False (a Retry-After answer, a secondary limit, a resource other than core):
-    the full time is waited, the core bucket having room says nothing about it. A probe that fails for any reason is a look not made. -> the seconds waited."""
+def wait_rate_limit(retry_after: float, stop: threading.Event | None = None) -> float:
+    """A rate limit holds (a 403 or 429): wait out `retry_after` s, which is GitHub's Retry-After or the time to the reset header of the counter
+    that refused, and two seconds more. GET /rate_limit is not asked: it reports one counter, so it can show room while the one that refused is
+    spent. A stop event ends the wait. -> the seconds waited."""
     t0 = time.monotonic()
-    end = t0 + max(0.0, float(retry_after)) + 2.0
-    ev = stop or _NEVER
-    while time.monotonic() < end:
-        if ev.wait(min(RATE_PROBE_S, max(0.5, end - time.monotonic()))):
-            break
-        if time.monotonic() >= end:
-            break
-        if not primary:
-            continue
-        try:
-            if gh.core_left() >= RATE_RESUME_MIN:
-                break
-        except Exception:  # noqa: BLE001  -- a GitHubError or a bad answer: no look this time, the wait goes on
-            continue
+    (stop or _NEVER).wait(max(0.0, float(retry_after)) + 2.0)
     return time.monotonic() - t0
 
 
@@ -851,7 +818,8 @@ class GitHub:
         except (urllib.error.URLError, OSError) as e:          # no network, a refused connection, a timeout
             raise GitHubDown(0, f"{type(e).__name__}: {e}") from e
         text = raw.decode("utf-8", "replace")
-        note_rate(hdr, status)
+        if path != "/rate_limit":                               # it costs nothing, and its headers are not the counter a refused call spent
+            note_rate(hdr, status)
         if status == 304 and known:                             # unchanged since the ETag: the kept answer, free (and not in the ledger)
             self.cached += 1
             return copy.deepcopy(known[1])
@@ -875,8 +843,7 @@ class GitHub:
                     ra = max(0.0, float(hdr.get("x-ratelimit-reset")) - time.time())
                 except ValueError:
                     ra = 0.0
-            primary = status in (403, 429) and hdr.get("x-ratelimit-remaining") == "0" and not hdr.get("retry-after") and (hdr.get("x-ratelimit-resource") or "core") == "core"
-            raise GitHubDown(status, text[:300], ra, primary)
+            raise GitHubDown(status, text[:300], ra)
         if status >= 400:
             raise GitHubError(status, text[:300])
         if not text.strip():
@@ -891,15 +858,6 @@ class GitHub:
                 if len(self._etags) > 200:                      # a bound: the oldest kept answer goes
                     self._etags.pop(next(iter(self._etags)))
         return out
-
-    def rate_limit(self) -> dict[str, Any]:
-        """GET /rate_limit: the buckets as GitHub counts them now. This call costs nothing against them."""
-        r = self.request("GET", "/rate_limit")
-        return r if isinstance(r, dict) else {}
-
-    def core_left(self) -> int:
-        """The calls left in the core bucket (GitHubDown propagates)."""
-        return int(((self.rate_limit().get("resources") or {}).get("core") or {}).get("remaining") or 0)
 
     # issues
     def create_issue(self, title: str, body: str, max_wait: float | None = None) -> dict[str, Any]:
@@ -1217,11 +1175,7 @@ def _load_item(store: Path, gid: str) -> dict[str, Any] | None:
     p = _item_file(store, gid)
     if not p.exists():
         return None
-    try:
-        it = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return it if isinstance(it, dict) else None
+    return _statefile.read_object(p)
 
 
 def find_by_marker(gh: GitHub, gid: str) -> int:
@@ -1333,7 +1287,7 @@ def drain(gh: GitHub | None = None, store: Path | None = None, limit: int = 0, s
 
 
 def _drain_jobs(gh: GitHub, store: Path, limit: int, say: Callable[[str], None], now: float) -> dict[str, Any]:
-    done, down, limited, primary = 0, "", 0.0, False
+    done, down, limited = 0, "", 0.0
     names: dict[str, str] | None = None
     synced = _synced()
     window = merge_seconds()
@@ -1422,7 +1376,7 @@ def _drain_jobs(gh: GitHub, store: Path, limit: int, say: Callable[[str], None],
                 q.unlink(missing_ok=True)
             done += len(taken)
         except GitHubDown as e:
-            down = str(e); limited = float(e.retry_after) if e.status in (403, 429) else 0.0; primary = bool(e.primary)
+            down = str(e); limited = float(e.retry_after) if e.status in (403, 429) else 0.0
             try:
                 job["tried"] = int(job.get("tried") or 0) + 1; job["error"] = down[:300]
                 write_atomic(p, _job_text(job))
@@ -1432,7 +1386,7 @@ def _drain_jobs(gh: GitHub, store: Path, limit: int, say: Callable[[str], None],
             break
         except GitHubError as e:
             _fail(p, str(e)); say(f"{gid}: GitHub refused the job ({e}); moved to failed/")
-    return {"done": done, "left": len(pending()), "down": down, **({"held": held, "next_due": next_due} if held else {}), **({"retry_after": limited, "primary": primary} if down and limited else {})}
+    return {"done": done, "left": len(pending()), "down": down, **({"held": held, "next_due": next_due} if held else {}), **({"retry_after": limited} if down and limited else {})}
 
 
 def _fail(p: Path, why: str) -> None:
@@ -1468,9 +1422,9 @@ def worker_loop(stop: threading.Event | None = None) -> None:
         except Exception as e:  # noqa: BLE001  — the worker never dies
             print(f"ghsync: drain failed: {e}", file=sys.stderr, flush=True); r = {"down": str(e)}
         waited = False
-        if r.get("retry_after"):                          # a rate limit with GitHub's reset: wait for the bucket (probing it for free), then drain at once
+        if r.get("retry_after"):                          # a rate limit with GitHub's reset: wait for that reset, then drain at once
             try:
-                wait_rate_limit(client(), float(r["retry_after"]), stop, bool(r.get("primary"))); back = 30.0; _EVENT.set(); waited = True   # …and the next pass starts at once
+                wait_rate_limit(float(r["retry_after"]), stop); back = 30.0; _EVENT.set(); waited = True   # …and the next pass starts at once
             except Exception as e:  # noqa: BLE001  -- the worker never dies: the plain backoff below
                 print(f"ghsync: waiting for the rate limit failed: {e}", file=sys.stderr, flush=True)
         if waited:
@@ -1510,11 +1464,8 @@ def comments_state() -> dict[str, Any]:
     (a comment created before it is history, never delivered, however late it is edited), "seen": [the ids of the owner's
     comments delivered or skipped, the newest SEEN_MAX], "login": whose comments read as the owner's}; {} before the first run
     (the next read starts at "now"). A "copied" key an older version wrote is left alone and unread."""
-    try:
-        d = json.loads(_comments_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) and d.get("since") else {}
+    d = _statefile.read_object(_comments_path())
+    return d if d and d.get("since") else {}
 
 
 def _save_comments_state(d: dict[str, Any]) -> None:
@@ -1618,7 +1569,7 @@ def comments_loop(stop: threading.Event | None = None) -> None:
                 if e.status in (403, 429) and e.retry_after:
                     print(f"ghsync: comments: GitHub's rate limit holds ({str(e)[:120]}); waiting for it (resets in {e.retry_after:.0f} s)", file=sys.stderr, flush=True)
                     try:
-                        wait_rate_limit(client(), e.retry_after, stop, e.primary); back = 0.0; continue
+                        wait_rate_limit(e.retry_after, stop); back = 0.0; continue
                     except Exception as e2:  # noqa: BLE001  -- the reader never dies: the plain backoff below
                         print(f"ghsync: comments: waiting for the rate limit failed: {e2}", file=sys.stderr, flush=True)
                 back = min(max(back * 2, wait), 600.0)
@@ -1659,11 +1610,8 @@ def open_items(store: Path) -> list[tuple[str, Path, dict[str, Any]]]:
         for p in d.glob("*.json"):
             if p.name.startswith(".") or not p.stem.isdigit():
                 continue
-            try:
-                it = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(it, dict) and it.get("status") in ("open", "on_hold") and not _cstore.is_test(it):      # a test item is never moved onto GitHub
+            it = _statefile.read_object(p)
+            if it and it.get("status") in ("open", "on_hold") and not _cstore.is_test(it):      # a test item is never moved onto GitHub
                 out.append((f"{d.name}{p.stem}", p, it))
     return sorted(out, key=lambda t: _gid_key(t[0]))
 
@@ -1781,25 +1729,19 @@ def _move(store: Path, old: str, new: str, n: int, p: Path, it: dict[str, Any]) 
     lock covers is never lost to the re-key); the scan for the lists that name `old` is a read without it, so an item another re-key moves meanwhile is found again by its id (the map)
     under the lock, and the scan is repeated while an item file came or went during it. The publisher's next commit records the rename."""
     q = _item_file(store, new)
-    def read(f: Path) -> dict[str, Any] | None:
-        try:
-            x = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return x if isinstance(x, dict) else None
     def take(cur: dict[str, Any]) -> None:
         cur = dict(cur); cur["id"] = str(n); _write_item(q, cur)
     with _xlock.XLock("item"):              # the item lock, as every writer of an item file takes it (writes.ITEM_LOCK is this lock): a save of the item, in this process or the minute passes', waits for the move and sees the new file, never the old one's last read
-        cur = read(p) if p.exists() else (dict(it) if it else None)   # as it is now: an earlier move may have rewritten its after list
-        have = read(q) if q.exists() else None
+        cur = _statefile.read_object(p) if p.exists() else (dict(it) if it else None)   # as it is now: an earlier move may have rewritten its after list
+        have = _statefile.read_object(q) if q.exists() else None
         if cur is not None and (have is None or _updated(cur) > _updated(have)):
             take(cur)
         elif have is None:
             raise GitHubError(0, f"{old}: nothing to move (no file under {old} or {new})")
         record_issue(new, n, store, was=old)
         for _ in range(3):                      # the old file: removed, after a last look (a write that reached it while the move ran is taken first)
-            late = read(p) if p.exists() else None
-            if late is not None and _updated(late) > _updated(read(q)):
+            late = _statefile.read_object(p) if p.exists() else None
+            if late is not None and _updated(late) > _updated(_statefile.read_object(q)):
                 take(late)
             p.unlink(missing_ok=True)
             if not p.exists():
@@ -1812,11 +1754,11 @@ def _move(store: Path, old: str, new: str, n: int, p: Path, it: dict[str, Any]) 
     for _ in range(_REKEY_SCANS):
         seen = listing()
         for f in seen:
-            if not names_old(read(f)):      # found without the lock (a read); the ones that name `old` are read again and rewritten under it, one at a time
+            if not names_old(_statefile.read_object(f)):      # found without the lock (a read); the ones that name `old` are read again and rewritten under it, one at a time
                 continue
             with _xlock.XLock("item"):
                 g = _item_file(store, resolve(f.parent.name + f.stem, store))      # by id, as the map has it now: a re-key that moved this item since the scan left nothing at `f`, and its `after` list is where the map says it is
-                x = read(g)
+                x = _statefile.read_object(g)
                 if not names_old(x):
                     continue
                 x["metadata"]["after"] = [new if i == old else i for i in x["metadata"]["after"]]
@@ -1832,11 +1774,8 @@ def _move_anchors(store: Path, old: str, new: str) -> int:
     if not f.exists():
         return 0
     with _xlock.XLock("anchors"):           # the anchors lock (anchors.LOCK is this lock; this module is below it): the read, the rewrite and the replace of the file are one hold, as the sweep's and the anchors tool's are; the re-key's own item-lock holds are over by now, and nothing is taken while this one is held
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return 0
-        if not isinstance(d, dict):
+        d = _statefile.read_object(f)
+        if d is None:
             return 0
         k = 0
         for entries in d.values():

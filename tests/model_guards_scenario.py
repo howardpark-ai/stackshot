@@ -69,11 +69,12 @@ def refused(name, f, *want, none=()):
     except Exception as e:
         check(name, all(w in str(e) for w in want) and not any(w in str(e) for w in none), str(e))
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
-from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import brief as _wt_brief; from stackshot.web.tools import complete as _wt_complete; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import get as _wt_get; from stackshot.service import writes; from stackshot.waits import waiting as W; from stackshot.model import model; from stackshot.model import model_guards as mg
+from stackshot.service import gates; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import brief as _wt_brief; from stackshot.web.tools import complete as _wt_complete; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import get as _wt_get; from stackshot.service import writes; from stackshot.waits import waiting as W; from stackshot.model import model; from stackshot.model import model_guards as mg
 from stackshot.service import answer as answer_svc
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.service import update as _update_svc
 from stackshot.service import store as _service_store
+from stackshot.service import rebullet_write as _rebullet_svc
 from stackshot.github import ghsync as _gh
 from stackshot.anchors import anchors as _anc
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
@@ -321,9 +322,9 @@ out = upd(188, wait_kind="relay", wait_event="Robin")
 check("5 end: a relay wait with no date is not refused: until is its ask-by day and the reply says so", W.stored_until(mt(188)) and "wait_kind=relay came with no date" in out and "ask_by" not in mt(188), (out[-300:], mt(188)))
 out = upd(188, wait_kind="item", after=["a77"])
 check("5 end: …a date held for one kind moves with the wait to another kind", mt(188)["wait_kind"] == "item" and W.stored_until(mt(188)) and "came with no date" not in out, (out[-300:], mt(188)))
-item(79, needs=[BACK], state="outside", party="Acme legal", chase=day(6))
+item(79, needs=[BACK], state="outside", wait_event="Acme legal", ask_by=day(6))
 upd(79, wake=FUT)
-check("5 end: a legacy outside item's chase day is its ask-by (a write that touches a state field passes)", wk_(mt(79)) == FUT, mt(79))
+check("5 end: a legacy outside item's ask_by is its end (a write that touches a state field passes)", wk_(mt(79)) == FUT, mt(79))
 
 # ================================================================ 6. decision with a hold
 item(80, needs=[BACK])
@@ -679,7 +680,7 @@ upd(187, priority="p2"); upd(187, subject="[home] item 187 renamed"); upd(187, p
 check("6d owner mover: …a rename, a priority and a project write still pass", mt(187).get("priority") == "p2" and rd(187)["subject"].endswith("renamed"), mt(187))
 item(42, needs=[BACK], state="doing", mover=OWN, expected_by=day(2), next=f"{BACK}: keep going", desc="- The thing is a long one with a long first line and another thing after it\n- It lives here and a lot more of it\n- Done when it is done")
 d_rb = rd(42)["description"]
-r_rb = _owner_words._rebullet_write({"item": "a42", "sender": "rebullet-pass", "old": d_rb, "description": "- The thing is a long one\n- It has a long first line and another thing after it\n- It lives here and a lot more of it\n- Done when it is done"}, "box-a")
+r_rb = _rebullet_svc._rebullet_write({"item": "a42", "sender": "rebullet-pass", "old": d_rb, "description": "- The thing is a long one\n- It has a long first line and another thing after it\n- It lives here and a lot more of it\n- Done when it is done"}, "box-a")
 check("6d owner mover: …and the re-bullet route (it sets no state)", r_rb["action"] == "set" and rd(42)["description"] != d_rb and mt(42)["mover"] == OWN, (r_rb, rd(42)["description"]))
 upd(187, step=STEP)
 check("6d owner mover: …and with the switchover on the fix still goes through", mt(187)["state"] == "your-step", mt(187))

@@ -64,7 +64,7 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.service import telling
 from stackshot.service import writes
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 raw = lambda i, letter="a": (T / f"store/{letter}/{i}.json").read_text()
 def upd(i, letter="a", **kw): return _update_svc._update(f"{letter}{i}", sender="home-front", **kw)

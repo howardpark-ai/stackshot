@@ -14,16 +14,14 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="contracttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^title = "[^"]*"', 'title = "stackshot: example"', toml, count=1); assert n == 1   # the instance's title: the board's pages carry it as it is
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
 toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
 toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1   # the address the sign-in checks use
 toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+_env.write(tmp, toml, prefixes=True, rules=False, rulebook=False, sessions="sala")
+os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 ME = socket.gethostname()
 for d in ("store/a", "state/anchor-hub", "state/site", "secrets", "brain/projects", "reg"): (T / d).mkdir(parents=True)
@@ -941,8 +939,8 @@ with TestClient(app) as c:
     # the favicon: committed as icons/favicon.svg (the mark's own bytes), served from the checkout like the PNG icons, never from <state>/site
     import base64; from stackshot.web.routes import board_pages as _bpg
     fav = pathlib.Path(STACK, "icons", "favicon.svg"); fv = _hv(fav)
-    _m = re.search(r'^_ICON = "data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"', pathlib.Path(STACK, "stackshot/web/app.py").read_text(encoding="utf-8"), re.M)
-    mark = base64.b64decode(_m.group(1)) if _m else b""
+    from stackshot.web import app as _app
+    mark = base64.b64decode(_app._ICON.partition("base64,")[2])
     check("icons/favicon.svg is exactly the mark (web/app.py _ICON, decoded), byte for byte", bool(mark) and fav.read_bytes() == mark, (len(mark), fav.stat().st_size))
     check("…and <state>/site is empty, so what follows is served from the checkout alone", sorted(x.name for x in (T / "state/site").iterdir()) == [], sorted(x.name for x in (T / "state/site").iterdir()))
     r, rv = c.get("/favicon.svg", follow_redirects=False), c.get(f"/favicon.svg?v={fv}", follow_redirects=False)

@@ -64,15 +64,13 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     from stackshot.service import update as _update_svc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
@@ -222,7 +220,8 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     check("2 style: the head's rows, label and note have rules", ".draft .dmeta" in CSSB and ".draft .dmrow" in CSSB and ".draft .dmnote" in CSSB, None)
 
     # ================================================================ 6. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft_head (the snapshot and the functions)", "draft_head" in snap["create"]["parameters"] and "draft_head" in snap["update"]["parameters"]
           and "draft_head" in inspect.signature(_wt_create.stackshot_create).parameters and "draft_head" in inspect.signature(_wt_update.stackshot_update).parameters, None)
     for tool in ("create", "update"):
@@ -290,15 +289,13 @@ a website line in the signature at the end, an unchanged old draft and a changed
     from stackshot.service import update as _update_svc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
@@ -376,7 +373,8 @@ a website line in the signature at the end, an unchanged old draft and a changed
     check("3 update: clear_draft needs no check", "draft" not in mt(7), mt(7))
 
     # ================================================================ 4. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["parameters"]["draft"]["description"]
         check(f"4 text: {tool}'s draft parameter says a link line is refused and names links", "Refused" in d and "links" in d and "link line" in d, d[:200])
@@ -438,15 +436,13 @@ def part_row_check():
     from stackshot.service import update as _update_svc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})

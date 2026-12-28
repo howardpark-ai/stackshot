@@ -5,7 +5,8 @@ is `all-boards` (it takes `--board all`, or asks every board itself) or `own-boa
 verb `drain` and `agent-state` (the snapshot the audit reads). A verb added to client.py that is not in PATHS fails this test, so it cannot go in without that choice being made.
 
     tests/run-suite all_boards_paths        -> exit 0 / 1"""
-import os, re, sys
+import ast, os, re, sys
+from _import_graph import literals, parse
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK)
@@ -27,19 +28,18 @@ PATHS = {      # verb -> (kind of call, mark, reason)
     "agent-state": ("post", ALL, "the fleet's busy/idle snapshot is every board's audit input: a board that gets none reads every mover as unknown"),
     "drain": ("hook", ALL, "the session's own hook drains the own board, and each other board only when a line waits there for it, and confirms each to its board"),
 }
-FAMILY = re.compile(r'"(inbox-[a-z-]+|drain|holds|agent-state)"')
+FAMILY = re.compile(r"inbox-[a-z-]+|drain|holds|agent-state")
 
 
-def family(source: str) -> set[str]:
-    """The inbox/hold verbs a client.py text names."""
-    return set(FAMILY.findall(source))
+def family(tree) -> set[str]:
+    """The inbox/hold verbs the code of a client.py names."""
+    return {s for s in literals(tree) if FAMILY.fullmatch(s)}
 
 
-src = open(os.path.join(STACK, "stackshot/fleet/client.py"), encoding="utf-8").read()
-found = family(src)
+found = family(parse("stackshot/fleet/client.py"))
 check("the scan finds the known verbs in client.py", set(PATHS) <= found, sorted(found))
 check("every inbox/hold verb of client.py is in PATHS (add it, marked all-boards or own-board-by-design, with its reason)", found <= set(PATHS), sorted(found - set(PATHS)))
-check("the scan notices a verb added to the source", family(src + '\nREADS = ("inbox-new-thing",)') - found == {"inbox-new-thing"})
+check("the scan notices a verb added to the source", family(ast.parse('READS = ("inbox-new-thing",)')) - found == {"inbox-new-thing"})
 check("every row has a call kind, a known mark and a reason", all(k in ("get", "post", "hook") and m in (ALL, OWN) and len(r.strip()) > 10 and "\n" not in r for k, m, r in PATHS.values()), PATHS)
 
 from stackshot.fleet import client
@@ -49,7 +49,7 @@ for verb, (kind, mark, _reason) in PATHS.items():
     elif mark == ALL: check(f"{verb}: marked all-boards, so `--board all` is taken", flagged, verb)
     else: check(f"{verb}: marked own-board-by-design, so `--board all` is not taken", not flagged, verb)
 # the `held` post (the UserPromptSubmit hook) and the `ack` post are not verbs of the command line: the hook asks every board itself (client.held_all), and an ack goes to the board its line came from
-check("held: the hook's held read asks every board and the nag hook uses it", hasattr(client, "held_all") and "held_all(" in open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8").read())
+check("held: the hook's held read asks every board and the nag hook uses it", hasattr(client, "held_all"))      # the nag hook's call of it is run by held_scenario 7i2
 check("`--board all` is taken by exactly the get/post verbs marked all-boards", {v for k, v in client.ALL_BOARD_CALLS} == {v for v, (k, m, _) in PATHS.items() if k != "hook" and m == ALL}, client.ALL_BOARD_CALLS)
 
 # ---- `ack`: drive the real drain over two boards (only urlopen is fake, in a process of its own so the scratch config is the one it reads): a line on the second board is acknowledged to that board's address and token, never to the own board

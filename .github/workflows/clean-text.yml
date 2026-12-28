@@ -6,6 +6,9 @@
 # script, not to the job. When it is empty or unset (a fork's pull request gets no secrets) only the generic patterns run, and the log
 # says the deny list was not available. A hit names a deny pattern by its line number in the secret, never by its text, and never
 # prints the line a deny pattern hit.
+# Both tools, and the stackshot package clean_text.py imports, are read from the base branch, never from the pull request's checkout: the
+# pull request's text and commits are what is checked, and its change to a checking tool takes effect once it is merged. A base branch with
+# no checking tool yet runs the checkout's copy without the secret (the generic patterns) and says so in a warning.
 name: clean-text
 on:
   pull_request:
@@ -32,19 +35,40 @@ jobs:
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"   # as in tests.yml
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0     # base..head is read from the history
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
+          fetch-depth: 0     # base..head is read from the history, and the tools from the base branch
+          persist-credentials: false
+      - name: the checking tools of the base branch
+        id: base
+        run: |
+          set -o pipefail
+          ref="refs/remotes/origin/$BASE_REF"
+          git rev-parse --verify --quiet "$ref^{commit}" > /dev/null || { echo "::error::the base branch is not in the checkout"; exit 1; }
+          dir="$RUNNER_TEMP/base-tools"
+          mkdir "$dir"
+          paths=
+          for p in tools/clean_text.py tools/title_check.py stackshot; do
+            if git cat-file -e "$ref:$p" 2> /dev/null; then paths="$paths $p"; fi
+          done
+          if [ -n "$paths" ]; then git archive "$ref" $paths | tar -x -C "$dir"; fi
+          if [ -f "$dir/tools/clean_text.py" ]; then echo "found=true"; else echo "found=false"; fi >> "$GITHUB_OUTPUT"
       - name: title, body, branch and commit messages
+        if: steps.base.outputs.found == 'true'
         env:
           CLEAN_TEXT_DENY: ${{ secrets.CLEAN_TEXT_DENY }}   # this step only; empty on a fork's pull request
         run: |
           # The commits are the ones the PR adds to the base branch as it is now: a merge of main into the PR brings no old history in.
-          BASE_REV="origin/$BASE_REF" uv run --no-project python tools/clean_text.py --from-env
+          # -I: nothing is imported from the current folder (the pull request's checkout) or from PYTHON* settings.
+          BASE_REV="refs/remotes/origin/$BASE_REF" python3 -I "$RUNNER_TEMP/base-tools/tools/clean_text.py" --from-env
+      - name: title, body, branch and commit messages (the base branch has no checking tool yet)
+        if: steps.base.outputs.found != 'true'
+        run: |
+          echo "::warning::the base branch has no tools/clean_text.py: the checkout's copy runs without the deny list (generic patterns only)"
+          BASE_REV="refs/remotes/origin/$BASE_REF" python3 -I tools/clean_text.py --from-env
       - name: title prefix (advisory, never fails)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}   # also after a failed text check
         continue-on-error: true
         run: |
           # A warning annotation when the title is not `type(scope): subject`. The title comes in through PR_TITLE (job env) and is never printed.
-          python3 tools/title_check.py --from-env --github
+          tool="$RUNNER_TEMP/base-tools/tools/title_check.py"
+          [ -f "$tool" ] || { echo "::warning::the base branch has no tools/title_check.py: the title prefix was not checked"; exit 0; }
+          python3 -I "$tool" --from-env --github

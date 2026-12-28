@@ -34,9 +34,9 @@ layer any session reads before acting. This script is the mechanism behind the r
                         nothing about pages: the page question at the end of a turn was retired (a
                         write-up mod covers the turn's end), and a page debt is said by nag at the next prompt
   clear <key> [--force] [--name=<session name>] [--id=<permanent id>]...
-                        drop your own pending touch and your own entry in the server's owed list (only for a board-only edit
-                        that needed no page change). You are the session in CLAUDE_CODE_SESSION_ID, which Claude Code sets for
-                        every Bash command. Another writer's debt on the same page is named and kept (exit 3); --force clears
+                        drop your own pending touch and your own entry in the owed list of every board kept on the server (only
+                        for a board-only edit that needed no page change; "cleared nothing on <key>" when there was none). You are
+                        the session in CLAUDE_CODE_SESSION_ID, which Claude Code sets for every Bash command. Another writer's debt on the same page is named and kept (exit 3); --force clears
                         every writer's, as clear did before. --name= and --id= (repeatable) say what else you go by; the command
                         printed for the server box carries them. With --id=, no name is looked up for a permanent id.
                         On a box that is not the server host ([release] deploy_ssh names another box, or [server] box = false) the owed
@@ -82,12 +82,14 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import math, glob, json, os, re, shlex, subprocess, sys, tempfile, time, datetime, unicodedata
 
 HOME = os.path.expanduser("~")
+from pathlib import Path
 from stackshot import paths as _paths
 HERE = str(_paths.ROOT)      # the checkout: the commands this module prints for a session name this file by its package path (the allow rules match that path)
 from stackshot.core import filecache as _fc   # what the server works out from the registry file is dropped when this writes it
 from stackshot.core import xlock as _xlock   # the owed list's lock, which the server holds while it rewrites that file
 from stackshot.core import store as _cstore   # is_test: a test item counts toward no page
 from stackshot.core import config as _cfg   # stackshot.toml through the repo checkout: the same paths on every machine (stdlib tomllib)
+from stackshot.core import boards as _boards   # the other boards kept on this box: `clear` looks in each one's owed list
 from stackshot.core import board_fields as _bf   # the board's front_agent: the front listed where the project's map omits it
 from stackshot.core import board_names as _bn   # the grammar of a board's name
 from stackshot.core.lines import cut_message, newline_lines
@@ -98,7 +100,7 @@ from stackshot.projects import brains as _brains   # which brain holds a page: [
 from stackshot.core import proc as _proc
 from stackshot.core import atomic as _atomic
 from pathlib import Path as _Path
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
 from stackshot.core.nums import float_or_zero as _num
 REPO = str(_cfg.path("paths", "repo"))
 STORE = str(_cfg.path("paths", "store"))
@@ -347,8 +349,8 @@ def record_names():
     except Exception: return {}
 
 def _mark_names(key, names):
-    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front agent."""
-    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | ({_bf.get(_bf.FRONT)} - {""})
+    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front and back agents."""
+    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | (set(_bf.pair()) - {""})
 
 def mark_of(key, fms, names):
     """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent the project record lists (`names`, record_names(); role "mark"); else a sub-page takes the mark of the
@@ -591,7 +593,7 @@ def page_row(key, fm, fms, quiet=True, names=None):
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row
     if role: row["role"] = role                 # mark · inherited
-    nl = fm.get("display-name"); nl = nl.strip() if isinstance(nl, str) else ""
+    nl = text_or_empty(fm.get("display-name"))
     if nl: row["name_line"] = nl                # the project's name: no keeper
     hub = hub_line(key, fm, fms, quiet)         # the project this page's tree belongs to on the board (anchors.hub_of)
     if hub: row["hub"] = hub
@@ -694,16 +696,8 @@ def save_state(sid, st):
         try: os.remove(state_path(sid))
         except FileNotFoundError: pass
         return
-    # a temp file of its own, closed by a `with` before it replaces the state: a write that fails at the flush raises here and the old state stays (a bare open() lost the error and left a cut file in place)
-    fd, tmp = tempfile.mkstemp(prefix=f".{sid}.", suffix=".tmp", dir=STATE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(st, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, state_path(sid))
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    # a temp file of its own: a write that fails raises here and the old state stays (a bare open() lost the error and left a cut file in place)
+    _atomic.write_fresh(Path(state_path(sid)), json.dumps(st, ensure_ascii=False, indent=1), prefix=f".{sid}.", suffix=".tmp")
 
 STATE_FIELDS = ("description", "next", "needs", "clear_needs", "status", "due")
 HOLD_FIELDS = ("hold", "clear_hold", "wake", "clear_wake", "after")   # state on the server; the pane counts them for a pilot writer only (after since an earlier change)
@@ -2068,17 +2062,38 @@ def _clear_reminders(key, me, force):
         else: others.append((owner, "session reminder"))
     return n, others, failed
 
+def _owed_lists():
+    """The owed list of every board kept on this box, each as (its ledger, the lock its server holds to rewrite it), and one line for each board that
+    could not be looked at. Each board's server reads its own list, so a clear has to look in all of them."""
+    found, skipped = _boards.listing(); home = _boards.home_beside()
+    lists = [(str(_cfg.state("ledger.json")), _xlock.XLock("ledger"))]
+    # a lock named by a full path has its file there: that board's <state>/ledger.lock
+    lists += [(str(b.state / "ledger.json"), _xlock.XLock(str(b.state / "ledger"))) for b in found[1:] + ([home] if home else [])]
+    return lists, [f"board {name} could not be read ({why})" for name, why in skipped]
+
 def _clear_owed(key, me, ids, force, others, wait=None):
-    """The server's owed list in this box's state folder: drops the caller's entries on `key` (every writer's with force) and adds another
-    writer's to `others`, all under the ledger lock the server holds while it rewrites the file (`wait`: the most seconds to wait for it;
-    None = as long as it takes). → (entries dropped, [keys whose entry names no writer], why the list was not rewritten: "" when it was,
-    or when this box keeps none)."""
+    """The owed lists of this box's boards (_owed_lists): drops the caller's entries on `key` (every writer's with force) and adds another
+    writer's to `others` (`wait`: the most seconds to wait for the locks, all of them together; None = as long as it takes).
+    → (entries dropped, [keys whose entry names no writer], why a list was not rewritten: "" when each was, or when its board keeps none)."""
+    lists, whys = _owed_lists()
+    m = 0; shared = []; reminded = list(others)
+    until = None if wait is None else time.monotonic() + wait
+    for owed, lock in lists:
+        here = list(reminded)      # who else owes on this list decides what happens to its entry that names no writer
+        dropped, unsplit, why = _clear_list(owed, lock, key, me, ids, force, here, wait, until)
+        m += dropped; shared += unsplit; others += here[len(reminded):]
+        if why: whys.append(f"{why} ({owed})")
+    return m, shared, "; ".join(whys)
+
+def _clear_list(owed, lock, key, me, ids, force, others, wait, until):
+    """One board's owed list, rewritten under its lock (`until`: when the `wait` seconds of the whole clear are up) → as _clear_owed."""
     # stored under whatever spelling the item carried — bare slug or full key — so look at both (an infra/ key could not be cleared from the CLI side)
-    owed = str(_cfg.state("ledger.json")); m = 0; shared = []
-    if not os.path.isfile(owed): return m, shared, ""
+    m = 0; shared = []
+    try: os.stat(owed)          # os.path.isfile answers False for a folder that cannot be searched, which would skip that board in silence
+    except (FileNotFoundError, NotADirectoryError): return m, shared, ""
+    except OSError as e: return m, shared, f"the owed list could not be read ({type(e).__name__})"
     try:
-        lock = _xlock.XLock("ledger")
-        if not lock.acquire(timeout=-1 if wait is None else wait):
+        if not lock.acquire(timeout=-1 if until is None else max(0.0, until - time.monotonic())):
             return m, shared, f"the owed list stayed locked for {wait:g} s"
         try:
             d = json.load(open(owed, encoding="utf-8")); dirty = False
@@ -2097,9 +2112,7 @@ def _clear_owed(key, me, ids, force, others, wait=None):
                 if force or not others:
                     del d[k]; m += 1; dirty = True
             if dirty:
-                tmp = owed + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f: json.dump(d, f)      # a write that fails at the close raises here, before the list is replaced
-                os.replace(tmp, owed)
+                _atomic.write_text(Path(owed), json.dumps(d), tmp=Path(owed + ".tmp"))      # a write that fails raises here, before the list is replaced
         finally: lock.release()
     except Exception as e: return m, shared, f"the owed list could not be rewritten ({type(e).__name__})"
     return m, shared, ""
@@ -2238,12 +2251,12 @@ def cmd_clear(key, force=False, also_name="", also_ids=()):
     owed_me = {sid} if also_ids and sid else (set() if also_ids else me)      # with --id= only the permanent ids it names (and the caller's own transcript id) are the caller's: a plain name may belong to a later session by now
     m, shared, why = _clear_owed(key, owed_me, ids, force, others)
     # a list that was not rewritten has no count to give: what was dropped in memory is still in the file
-    print(f"cleared {key}{whose}: {n} session state(s)" + ("" if why else f", {m} server owed entr{'y' if m == 1 else 'ies'}"))
+    print(f"cleared{'' if n or m else ' nothing on'} {key}{whose}: {n} session state(s)" + ("" if why else f", {m} server owed entr{'y' if m == 1 else 'ies'}"))
     if not sid and not force: print(_NO_SESSION)
     if why or bad:
         if others: print(f"Kept, not yours: {key} is still owed by {_writers(others)}. That debt settles when they update the page.")
         for l in _stays_lines(key, bad): print(l)
-        if why: print(_printable(f"The server's entry for {key} stays: {why} ({_cfg.state('ledger.json')}). Put that right, then run this clear again."))
+        if why: print(_printable(f"The server's entry for {key} stays: {why}. Put that right, then run this clear again."))
         return CLEAR_SERVER_STAYS
     if not others: return 0
     print(_kept_line(key, others, shared) + " " + _force_hint(key))
@@ -2275,7 +2288,7 @@ def cmd_clear_forwarded(args):
     m, shared, why = _clear_owed(key, owed_me, ids, force, others, wait=CLEAR_LOCK_WAIT)
     if why or bad:
         print(f"clear-forwarded: {why or bad[0]}", file=sys.stderr); return CLEAR_SERVER_STAYS
-    print(f"cleared {key}{whose}: {n} session state(s), {m} server owed entr{'y' if m == 1 else 'ies'}")
+    print(f"cleared{'' if n or m else ' nothing on'} {key}{whose}: {n} session state(s), {m} server owed entr{'y' if m == 1 else 'ies'}")
     if not others: return 0
     print(_kept_line(key, others, shared))
     return CLEAR_KEPT

@@ -16,10 +16,12 @@ from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import member_scope as _scope
 from stackshot.service import pr_anchor_auto as _pr_auto
 from stackshot.service import telling as _telling
+from stackshot.service import vm_held as _vm
 from stackshot.web.auth import oauth as _oauth
 from stackshot.service import gates as _gates
 from stackshot.web.publish import _publish
 from stackshot.web.tools.text import _ANCHOR_SHAPES, _GMAIL_TERMS, _lead, load_text, _CHANGES
+from stackshot.model.item import is_completed
 
 _T = load_text("anchors")
 
@@ -40,7 +42,9 @@ def stackshot_anchors(project: Annotated[str, Field(description=_T.param("projec
 
 
 def _pr_anchor_note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
-    """The reply lines of a create or update that leaves a pull URL in an open step or work line with no anchor: the add is this tool's own, scoped to the item (service/pr_anchor_auto.py)."""
+    """The reply lines of a create or update that leaves a pull URL in an open step or work line with no anchor: the add is this tool's own, scoped to the item (service/pr_anchor_auto.py). A VM-held key's write adds none."""
+    if _vm.HELD.get():
+        return ""
     return _pr_auto.note(gid, item, lambda project, urls, items: _anchors(project, urls, items, None, "the board, from a pull URL in an open step"), keeper)
 
 
@@ -184,7 +188,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
                 raise ToolError(f"Refused: no item {g}")
             if _anc.project_of(t) != key:
                 raise ToolError(f"Refused: {g} belongs to {_anc.project_of(t)}, not {key}")
-            if t.get("status") == "completed":
+            if is_completed(t):
                 raise ToolError(f"Refused: {g} is completed — scope an anchor to open items, or leave it project-wide")
             scope.append(g)
     mach_add, mach_rm = _machine_args(add, remove)       # `machine:<name>` entries are a machine of the fleet (machine_anchor.py), not a URL

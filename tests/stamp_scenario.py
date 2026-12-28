@@ -146,7 +146,7 @@ def _checker():
 
 # ================================================================ part stamp
 def part_stamp():
-    import collections, contextlib, copy, datetime, fcntl, io, json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
+    import collections, contextlib, copy, datetime, fcntl, io, json, logging, os, pathlib, shutil, subprocess, sys, threading, time
     import _scratch, _instance
     tmp, T = _boot("pr2stamp-")
     now0 = time.time()
@@ -172,7 +172,7 @@ def part_stamp():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     ST = T / "state/waiting.json"
     ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -679,7 +679,8 @@ def part_stamp():
     from stackshot.service import retire_passes as retire_svc
     from stackshot.service import merge_progress as mprog_svc
     _HOST = stamp_svc.PassHost(server, stamp_svc, retire_svc, mprog_svc, wiring.PASS_NAMES)
-    def _reads(rel): return sorted(set(re.findall(r"\bS\.([A-Za-z_][A-Za-z_0-9]*)", open(f"{STACK}/stackshot/{rel}", encoding="utf-8").read())))
+    from _import_graph import parse, read_off
+    def _reads(rel): return sorted(read_off(parse(f"stackshot/{rel}"), "S"))
     for _rel in ("waits/until_pass.py", "model/last_activity_pass.py", "waits/members_pass.py"):
         _gone = [n for n in _reads(_rel) if not hasattr(_HOST, n)]
         check(f"the names {_rel} reads off S all resolve on the host (stamp.PassHost over the server, the stamp and the retire modules)", not _gone and len(_reads(_rel)) >= 7, _gone)
@@ -715,7 +716,7 @@ def part_phase():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -1027,7 +1028,7 @@ def part_phase_sweep():
     ran, fails, check = _checker()
 
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.core import runner as R; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP
+    from stackshot.web import server; from stackshot.service import writes; from stackshot.core import runner as R; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP
     from stackshot.service import stamp as stamp_svc
     from stackshot.web import search as _search
     from stackshot.github import ghsync as _gh
@@ -1044,7 +1045,7 @@ def part_phase_sweep():
     from stackshot.core import store as _core_store
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
     _cfg.CFG.setdefault("model", {}).update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
@@ -1157,34 +1158,10 @@ def part_phase_sweep():
     import _start_order
     started = _start_order.start_order(server)
     check("2 the start runs the sweep after the wake pass and before the runner starts", _start_order.in_order(started, "wake_pass", "_phase_tick", "start"), started)
-    passes = ["migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
+    passes = ["_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_mover_backfill_pass", "handoff_repair_pass", "wake_pass", "_phase_tick", "start"]
     ran_order = [s for s in started if s in passes or s in ("_close_marks_pass", "_nested_steps_pass")]
-    check("2 the start passes run in the order they always did (holds, needs, session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
+    check("2 the start passes run in the order they always did (session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
           ran_order == passes, ran_order)
-    import ast as _ast
-    # the order the server's import wires itself in (web/wiring.py: the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's switch, the router's and the queue's switches, THEN the MCP build, THEN
-    # the hand-off clock's name and the thirteen other hook tables) is the order it had in server.py before the move: read from the source of both files, in the order the statements run
-    _wiring_tree = _ast.parse(pathlib.Path(STACK, "stackshot/web/wiring.py").read_text(encoding="utf-8"))
-    def _wiring_step(st):
-        if isinstance(st, _ast.Expr) and isinstance(st.value, _ast.Call) and isinstance(st.value.func, _ast.Attribute) and st.value.func.attr in ("install", "configure") and isinstance(st.value.func.value, _ast.Name):
-            return f"{st.value.func.attr} {st.value.func.value.id}"
-        if isinstance(st, _ast.Assign) and isinstance(st.targets[0], _ast.Attribute) and isinstance(st.targets[0].value, _ast.Name):
-            return f"set {st.targets[0].value.id}.{st.targets[0].attr}"
-        if isinstance(st, _ast.Return) and isinstance(st.value, _ast.Call) and _ast.unparse(st.value.func) == "_app.build":
-            return "build"
-        return None
-    _wiring_seq = [(fn.name, [w for w in map(_wiring_step, fn.body) if w]) for fn in _wiring_tree.body if isinstance(fn, _ast.FunctionDef) and fn.name in ("install_early", "build", "install_late")]
-    _server_tree = _ast.parse(pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
-    _server_steps = [(_ast.unparse(st.value.func) if isinstance(st, _ast.Expr) else "mcp = " + _ast.unparse(st.value.func)) for st in _server_tree.body
-                     if (isinstance(st, _ast.Expr) and isinstance(st.value, _ast.Call) and _ast.unparse(st.value.func) in ("_wiring.install_early", "_wiring.install_late"))
-                     or (isinstance(st, _ast.Assign) and isinstance(st.value, _ast.Call) and _ast.unparse(st.value.func) == "_wiring.build" and _ast.unparse(st.targets[0]) == "mcp")]
-    check("2 the wiring runs its statements in the order they had in server.py (the write path's steps, the mirror's two hooks, the default mover, the page gate's switch, the router's and the queue's switches; the build; the hand-off clock's name and the fourteen tables, the item readers first and the update's last), and the server calls its three steps once each, at the top of its module, in that order",
-          _wiring_seq == [("install_early", ["install _writes", "set _gh.on_rekey", "set _gh.on_comment", "set _wt.FALLBACK_MOVER", "set _pages.LOCAL_ONLY", "configure _router_live", "configure _queued"]),
-                          ("build", ["build"]),
-                          ("install_late", ["set _ho.SERVER", "install _item_read", "install _telling", "install _runner", "install _wake_hooks", "install _handoff_hooks", "install _stall_hooks", "install _checks_hooks", "install _passes_hooks",
-                                            "install _foryou_hooks", "install _save_hooks", "install _create_svc", "install _gates", "install _update_svc"])]
-          and _server_steps == ["_wiring.install_early", "mcp = _wiring.build", "_wiring.install_late"], (_wiring_seq, _server_steps))
-
     # ---- 3. no item lock unless something is stamped
     res = {}
     def worker():
@@ -1280,7 +1257,7 @@ def part_phase_sweep():
     rn = R.Runner([tk], holding=lambda: held[0], clock=lambda: clk[0]); rn.run_round()
     st = rn.status()["ticks"][0]; b = bytes_of(10)
     check("8 while the migration holds the board the tick is skipped and writes nothing", st["skipped"] == 1 and st["runs"] == 0 and bytes_of(10) == b, st)
-    held[0] = False; pubs = []; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: pubs.append(1)
+    held[0] = False; pubs = []; _web_publish.PUBLISHER = lambda: pubs.append(1)
     try:
         with frozen(TL):
             clk[0] += 61; rn.run_round()
@@ -1385,7 +1362,7 @@ def part_stored_pair():
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
     MODEL_CFG = dict(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)

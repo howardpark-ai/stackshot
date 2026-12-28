@@ -99,14 +99,14 @@ now = 1_800_000_000.0
 item = {"id": "1", "subject": "[home] x", "description": "- a\n- b\n- c", "status": "open", "metadata": {"mover": "builder-a", "needs": ["builder-a"], "next": "builder-a: go", "state": "doing", "last_progress": {"at": now - 7200, "kind": "step_done", "what": "x"}}}
 items = {"g1": item}
 (T / "state/health.json").write_text(json.dumps({"_pass": {"since": now - 90000}, "_seen": {"g1": {"mover": "builder-a", "since": now - 80000}}}))
-real = (_ro.is_read_only, _handoff.handoff_paused, _stall.stall_on)
+real = (_handoff.handoff_paused, _stall.stall_on)
 def tk(**kw):
     with contextlib.redirect_stderr(io.StringIO()) as e:
         out = RUN.tick(now=now, items=items, opts=RUN.Opts(runner=lambda m: (_ for _ in ()).throw(AssertionError("a model call")), **kw))
     out["log"] = e.getvalue(); return out
-_ro.is_read_only = lambda: True; _handoff.handoff_paused = lambda: False; _stall.stall_on = lambda n=None: True
+_ro._reload_for_test(True); _handoff.handoff_paused = lambda: False; _stall.stall_on = lambda n=None: True
 check("5 a read-only copy does nothing", tk(mode="on", judge="model")["skipped"] == "a read-only copy")
-_ro.is_read_only = lambda: False; _handoff.handoff_paused = lambda: True
+_ro._reload_for_test(False); _handoff.handoff_paused = lambda: True
 check("5 a paused board does nothing", "paused" in tk(mode="on", judge="model")["skipped"])
 _handoff.handoff_paused = lambda: False; _stall.stall_on = lambda n=None: False
 check("5 a stall pass that is off or paused does nothing", "stall" in tk(mode="on", judge="model")["skipped"])
@@ -114,11 +114,18 @@ _stall.stall_on = lambda n=None: True
 before = (T / "state/health.json").read_text()
 out = tk(mode="shadow", judge="code")
 check("5 shadow finds the item, says what it would do, and writes and sends nothing", out["A"] == 1 and "would" in out["log"] and not out["woke"] and (T / "state/health.json").read_text() == before and not (T / "state/health").exists(), (out, ))
-_ro.is_read_only, _handoff.handoff_paused, _stall.stall_on = real
+_ro._reload_for_test(False); _handoff.handoff_paused, _stall.stall_on = real
 
 # ---- 6. the programs
 check("6 `health` is a server program of the command line", "health" in cli.PROGRAMS and "health" in cli.SERVER_PROGRAMS, None)
-check("6 the dispatcher has boards, run and forget", all(w in open(HD.__file__, encoding="utf-8").read() for w in ("boards", "run", "forget")), None)
+_sent = []; _real = AB.main, RUN.main
+AB.main = lambda argv: _sent.append(("boards", list(argv))) or 0
+RUN.main = lambda argv: _sent.append(("run", list(argv))) or 0
+try:
+    HD.main(["boards", "--x"]); HD.main(["run", "--y"]); HD.main(["forget", "a7"])
+finally:
+    AB.main, RUN.main = _real
+check("6 the dispatcher has boards, run and forget", _sent == [("boards", ["--x"]), ("run", ["--y"]), ("run", ["--forget", "a7"])], _sent)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

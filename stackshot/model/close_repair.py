@@ -17,6 +17,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 from stackshot.core import proc as _proc
+from stackshot.core import statefile as _statefile
+from stackshot.model.item import is_completed, meta_of
 
 DAY = 86400.0
 
@@ -74,12 +76,8 @@ def versions(store_dir: str | os.PathLike[str], path: str | os.PathLike[str]) ->
                         out.append(v)
     except (OSError, subprocess.SubprocessError):
         out = []
-    try:
-        with open(path, encoding="utf-8") as f:
-            cur = json.load(f)
-    except (OSError, ValueError):
-        cur = None
-    if isinstance(cur, dict) and (not out or out[-1] != cur):
+    cur = _statefile.read_object(Path(path))
+    if cur is not None and (not out or out[-1] != cur):
         out.append(cur)
     return out
 
@@ -95,10 +93,10 @@ def _stamp(v: dict[str, Any]) -> float:
 def close_index(vers: list[dict[str, Any]]) -> int:
     """The index of the revision that closed the item the last time: the first of the run of completed revisions that ends the list. -1 when the item is not completed at the end,
     or has no revision before that run (nothing to restore from)."""
-    if not vers or vers[-1].get("status") != "completed":
+    if not vers or not is_completed(vers[-1]):
         return -1
     i = len(vers) - 1
-    while i > 0 and vers[i - 1].get("status") == "completed":
+    while i > 0 and is_completed(vers[i - 1]):
         i -= 1
     return i
 
@@ -110,7 +108,7 @@ def row_for(gid: str, cur: dict[str, Any], vers: list[dict[str, Any]], now: floa
     Left alone: an item not closed, one closed before the window, one with no revision before its close, one whose description already equals the earlier one (a close that
     did not rewrite it, or an item already repaired), one whose description is not the one the close wrote (somebody edited it afterwards: that edit stays), and one whose earlier
     description is empty, and one that already has an outcome text (it would be overwritten or its text lost)."""
-    if cur.get("status") != "completed":
+    if not is_completed(cur):
         return None, "open"
     c = close_index(vers)
     if c < 0:
@@ -127,7 +125,7 @@ def row_for(gid: str, cur: dict[str, Any], vers: list[dict[str, Any]], now: floa
         return None, "kept"
     if before.strip() != str(vers[c].get("description") or "").strip():
         return None, "edited"
-    if str((cur.get("metadata") or {}).get("outcome_text") or "").strip():
+    if str((meta_of(cur)).get("outcome_text") or "").strip():
         return None, "has_outcome"      # its close already wrote an outcome text: moving the description into it would drop that one, so the item is left to be looked at by hand
     return {"gid": gid, "closed_at": at, "before": before, "after": after, "outcome_text": before.strip()}, ""
 
@@ -142,14 +140,10 @@ def scan(store_dir: str | os.PathLike[str], files: list[tuple[str, Path]], now: 
         skipped[why] = skipped.get(why, 0) + 1
 
     for gid, p in files:
-        try:
-            with open(p, encoding="utf-8") as f:
-                cur = json.load(f)
-        except (OSError, ValueError):
+        cur = _statefile.read_object(p)
+        if cur is None:
             continue
-        if not isinstance(cur, dict):
-            continue
-        if cur.get("status") != "completed":
+        if not is_completed(cur):
             skip("open")
             continue
         if now - max(_stamp(cur), 0.0) > days * DAY and _stamp(cur):

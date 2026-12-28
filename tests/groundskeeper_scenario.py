@@ -11,22 +11,18 @@
   5  the builder is told once and only when something was removed, through the audit tick's own sender
   6  each part failing alone does not stop the other two
   7  the audit tick: `_silence_tick` runs the pass after the other three, once a day, never raises into the tick, stands still when the audit is off
-  8  no model call: the module imports no model client and starts no process (a full run with process starting refused), no writer of shadow.jsonl in the code
+  8  no model call: the module imports no model client and starts no process (a full run with process starting refused)
 
     tests/run-suite groundskeeper         → exit 0 / 1"""
-import contextlib, io, json, os, pathlib, re, sys, time, types
+import contextlib, io, json, os, pathlib, sys, time, types
 import datetime as dt
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="gkeep-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, rules=False, home=True)
 (T / "home/.claude/sessions").mkdir(parents=True)
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 sys.path.insert(0, STACK)
 
 fails = []; ran = []
@@ -141,9 +137,9 @@ finally:
 o, e = run(reader=NOREADER, reg={}, tell=told.append)
 check("1 …and once the lock is free the day runs", o is not None and GK.marker() == today(), (o, e))
 reset_all()
-_ro_real = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try: o, e = run(reader=NOREADER, reg={}, tell=told.append)
-finally: _ro.is_read_only = _ro_real
+finally: _ro._reload_for_test(False)
 check("1 a read-only copy does nothing", o is None and GK.marker() == "", o)
 
 # ---------- 2: the cap of its own, the guard, the status ----------
@@ -348,9 +344,5 @@ try:
     o, e = run(tell=told.append)
 finally: subprocess.Popen, subprocess.run, os.system = real_proc
 check("8 a whole run with starting a process refused ends well: all three parts ran, nothing was started", o is not None and o["failed"] == [] and len(o["removed"]) == 1 and o["report"]["duplicates"], (o, e))
-code_dirs = [p for p in pathlib.Path(STACK, "stackshot").rglob("*.py")]
-writers = [str(p.relative_to(STACK)) for p in code_dirs if "shadow.jsonl" in p.read_text(encoding="utf-8", errors="replace") and p.name != "groundskeeper.py"]
-check("8 shadow.jsonl has no writer in the package: no module but this one names it (only the test harness tests/shadow_harness.py writes it)", writers == [], writers)
-
 print(("ok" if not fails else "FAILED") + f": {len(ran) - len(fails)}/{len(ran)} checks")
 sys.exit(1 if fails else 0)

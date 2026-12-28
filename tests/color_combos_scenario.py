@@ -34,17 +34,11 @@ TOK = {HOST: "w" * 43, OTHER: "o" * 43}
 def fixture(root, states=True):
     """The config and the store the server needs, under `root` (the same folder for the standby child)."""
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
-                     ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{MINA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    pathlib.Path(root, "stackshot.toml").write_text(toml, encoding="utf-8")
-    pathlib.Path(root, "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{root}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{root}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(root, toml)
 
 
 if len(sys.argv) > 2 and sys.argv[1] == "--standby-child":
@@ -54,7 +48,7 @@ if len(sys.argv) > 2 and sys.argv[1] == "--standby-child":
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
     import _form_pass
     from stackshot.web.colorcombos import WEB_LABEL as WL
-    PASS = _form_pass.issue(WL)[0]      # the machine routes want the pass of an approved key; a standby copy cannot enrol one, so it is made before the switch goes on
+    PASS = _form_pass.issue("sala")[0]      # the machine routes want the pass of an approved key; a standby copy cannot enrol one, so it is made before the switch goes on
     os.environ["STACKSHOT_READ_ONLY"] = "1"
     from stackshot.core import readonly as _ro; _ro._reload_for_test()
     from stackshot.web import server
@@ -81,7 +75,7 @@ if len(sys.argv) > 2 and sys.argv[1] == "--standby-child":
     print(json.dumps(out))
     sys.exit(0)
 
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="colorcombos-"); T = pathlib.Path(tmp)
 fixture(tmp)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
@@ -326,7 +320,7 @@ try:
     JSON_H = {"Origin": BOARD, "Content-Type": "application/json"}
     import _form_pass
     _cfg.CFG["project_agent"] = {"form_senders": [WL, "other-web"], "form_machines": [HOST]}      # a config of the old shape: nothing reads it
-    KEY_TOK = _form_pass.issue(WL)[0]; OTHER_KEY_TOK = _form_pass.issue("other-web")[0]
+    KEY_TOK = _form_pass.issue("sala")[0]; OTHER_KEY_TOK = _form_pass.issue("other-web")[0]
     MACHINE_H = {"Authorization": "Bearer " + TOK[HOST], "Content-Type": "application/json"}      # a machine token that is no key, whatever the config above names
     MH = {"Authorization": "Bearer " + KEY_TOK, "Content-Type": "application/json"}
     OH = {"Authorization": "Bearer " + TOK[OTHER], "Content-Type": "application/json"}

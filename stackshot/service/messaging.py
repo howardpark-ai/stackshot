@@ -1,6 +1,6 @@
 """messaging.py: the message tool's relay between sessions.
 
-`_message` is the one function the message tool, the `message` route of the client API and the passes that send from inside the server (filing, dates) call: it checks the target (a session by name or id, a cloud
+`_message` is the one function the message tool, the `message` route of the client API and the passes that send from inside the server (filing, dates, through `_filing_deliver`) call: it checks the target (a session by name or id, a cloud
 session, a project page), refuses a message nobody can take (a retired or paneless session, a front agent's pane without the owner's mark), handles a message a front agent's pane is not woken for in the way that fits it and tells the sender (a background agent's
 plain status report is written onto the item it names instead of delivered, `_builder_report`; a message marked for the owner that names an open item of his in the agent's project, when he is not talking with the agent, is written onto that item, `_written_unwoken`, and held for the agent's next turn when no item can take it; a message not for the owner goes to the project's background agent, `_Pass`; a done or no-action note is held for the agent's next turn, `_Hold`), reads a page key written another way (case, `-` for `/`, `projects/` for the directory) as the one page it matches, `_resolve_page_key`, pushes the envelope (or holds it for the router when it is addressed to a project), logs it to `MSG_LOG` and names the working
 agent on the items a handover names (agent_names.py). The helpers are its refusals' and labels' own: `_gate_front`, `_dead_recipient`, `_project_of_name`, `_project_takes`, `_pane_dead`, `_reachable`, `_msg_label`,
@@ -33,6 +33,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
+from stackshot.core import board_fields as _bf
 from stackshot.core import board_names as _bn
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
@@ -69,6 +70,8 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
 from stackshot.waits import quiet as _quiet
 from stackshot.waits import reports as _reports
+from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core.text import one_line
 
 _FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent names the member that agent acts as (`_front_member(name)`) and carries that member's mark (`_members.for_mark(...)`)
 def _marks_said() -> str:
@@ -392,9 +395,9 @@ def _note_onto(target: str, gids: list[str], text: str, kind: str) -> list[str]:
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                if it.get("status") != "open" or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
+                if not is_open(it) or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
                     continue
-                meta = dict(it.get("metadata") or {})
+                meta = dict(meta_of(it))
                 if _quiet.note(meta, time.time(), text):
                     it["metadata"] = meta
                     _writes.save(gid, it, note=text[:120], activity=kind)
@@ -483,7 +486,7 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
             return ""
         tid = _session_id(target)
         for gid in gids:                                  # an item that waits on his decision, or names the front agent in its needs, is the front agent's business
-            m_ = _svcstore._load(gid).get("metadata") or {}
+            m_ = meta_of(_svcstore._load(gid))
             if "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):
                 return ""
         line, cut = _history(f"{sname} reported to {target}", body)
@@ -678,9 +681,9 @@ def handed_to(front: str, sender: str, idx: dict[str, dict[str, Any]], text: str
         for gid in _agent_names._item_refs(text)[:REPORT_ITEMS_MAX]:
             try:
                 it = _svcstore._load(gid)
-                m_ = it.get("metadata") or {}
+                m_ = meta_of(it)
                 rec = m_.get("handoff")
-                if it.get("status") != "open" or not isinstance(rec, dict):
+                if not is_open(it) or not isinstance(rec, dict):
                     continue
                 if not _anc.same_session(front, str(rec.get("from") or "").strip()):
                     continue
@@ -778,6 +781,8 @@ def result_turn(name: str, sender: str, text: str, idx: dict[str, dict[str, Any]
 
 def background_of(project: str) -> str:
     """The project's background agent a message not for the person goes to: anchors.background_agent, the one lookup the router uses too (its builder, else the first background agent, read through the project's hub), "" when the project has none."""
+    if not str(project or "").strip("/"):
+        return _bf.get(_bf.BACK)      # the board's front agent that no project lists: the board's back agent is its background agent
     return _anc.background_agent(project)
 
 
@@ -838,7 +843,7 @@ def _live_background(project: str) -> str:
 
 def _no_background_why(project: str) -> str:
     """Why a reroute has no agent to go to: the project lists none, or none that is live."""
-    return f"{project} has no {'live ' if background_of(project) or _anc.background_ranked(project) else ''}background agent"      # background_of names no retired stored builder: the page's list still says there is one
+    return f"{project or 'the board'} has no {'live ' if background_of(project) or _anc.background_ranked(project) else ''}background agent"      # background_of names no retired stored builder: the page's list still says there is one
 
 
 def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold | None") -> "_Pass":
@@ -1088,8 +1093,8 @@ def answer_route(front: str, project: str, sender: str, raw: str, idx: dict[str,
             ok = True
             for gid in gids:
                 it_ = _svcstore._load(gid)
-                m_ = it_.get("metadata") or {}
-                if it_.get("status") == "completed" or "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):      # a closed item is read by nobody: the answer is held for the agent instead
+                m_ = meta_of(it_)
+                if is_completed(it_) or "decision" in _needs_kinds(m_) or (tid and tid in {_session_id(x) for x in _needs_sessions(m_)}):      # a closed item is read by nobody: the answer is held for the agent instead
                     ok = False
             if ok:
                 sname = _sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or "")) or _msg_label(sender, idx)
@@ -1188,6 +1193,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
         return _door_pass(sender, to, str(roles.get(name, {}).get("project") or ""), door)
     project = roles[name]["project"]
     who = _front_person(name)
+    of = project or "the board"      # "" is the board's front agent that no project lists
     lines = text.splitlines()
     at = next((i for i, ln in enumerate(lines) if ln.strip()), len(lines))
     first = lines[at] if at < len(lines) else ""
@@ -1204,7 +1210,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
         return rerouted
     mine = bool(sname and roles.get(sname, {}).get("role") == "back" and roles[sname].get("project") == project)          # a background agent of this project, whichever of them
     same = bool(sname and back and (sname.casefold() == back.casefold() or mine))          # the sender is the background agent itself, or one beside it: it is not sent back to itself or across to its sibling
-    goes = (f"the project's background agent, {back} (message(to={back!r}, …))" if back and not same else f"the project, where the router rules it (to={project!r})")
+    goes = (f"the project's background agent, {back} (message(to={back!r}, …))" if back and not same else f"the project, where the router rules it (to={project!r})" if project else "the board item it concerns")
     if script.strip() and not sender.strip() and script_turn(name, script, idx, fyi):          # a named script's message starts the turn (`[front] turn_senders`, none by default): `script` is set only for a message that came in as a script's (a machine's token), never for a session
         return _Turn(script=True)
     if door := _door_back(to, text, sender):          # the board's front agent has one door, its back session (the board's `back` field, none by default): what is not for the person goes there, after the listed scripts above
@@ -1214,10 +1220,10 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     mark = _members.mark_in(first) or _FOR_OWNER      # any member's mark counts: the one this message carries, the first member's when none
     if mark not in first:
         if (sender.strip() and _members.is_member(sender)) or _held._owner_mark().search(text):
-            raise Refused("mark-not-first-line", f"Refused: {name} is a front agent of {project}, a session {who} talks to, and it takes what is for {who} only with {_marks_said()} on the message's first line. "
+            raise Refused("mark-not-first-line", f"Refused: {name} is a front agent of {of}, a session {who} talks to, and it takes what is for {who} only with {_marks_said()} on the message's first line. "
                             f"Put {_marks_said()} on the first line if this is for {who}; anything else goes to {goes} instead.")
         front = tuple(n for n, r in roles.items() if r.get("role") == "front")
-        done_note = (f"Refused: {name} is a front agent of {project} and takes no done, taken or no-action note: write it on the board item it concerns (update or complete), or say nothing.")      # with the hold switched off nothing can hold a note
+        done_note = (f"Refused: {name} is a front agent of {of} and takes no done, taken or no-action note: write it on the board item it concerns (update or complete), or say nothing.")      # with the hold switched off nothing can hold a note
         own = _own_no_action(text)          # a fixed no-action phrase as the text's own statement: a word of the list inside a sentence is no note
         if sname and roles.get(sname, {}).get("role") == "back":      # a background agent's hand-back is no answer to a question, whatever the front agent asked it before: it goes onto the item or is held, before the answer rule
             said_nothing = own is not None
@@ -1246,13 +1252,13 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                 return _Hold(f"{sname} is a front agent, so its message to {name} rides {name}'s next turn", project)
             if same:
                 return _Hold(f"{sname} is the project's background agent, so it cannot go back to it" if sname.casefold() == back.casefold()
-                             else f"{sname} is a background agent of {project}, so its message is not passed across to {back}", project)
+                             else f"{sname} is a background agent of {of}, so its message is not passed across to {back}", project)
             if not back:
                 return _Hold(_no_background_why(project), project)
         if back and not same:          # not for the owner, so the project's background agent takes it: `_message` sends it there and says so
-            return _Pass(back, name, project, Refused("unmarked-not-for-owner", f"Refused: {name} is a front agent of {project}, a session {who} talks to, and this message is not for {who}, so it goes to {goes}. "
+            return _Pass(back, name, project, Refused("unmarked-not-for-owner", f"Refused: {name} is a front agent of {of}, a session {who} talks to, and this message is not for {who}, so it goes to {goes}. "
                                                                                  f"Put {_marks_said()} on the first line only if {who} has something to do here."))
-        raise Refused("unmarked-not-for-owner", f"Refused: {name} is a front agent of {project}, a session {who} talks to, and this message is not for {who}, so it goes to {goes}. "      # with the hold switched off nothing can hold it
+        raise Refused("unmarked-not-for-owner", f"Refused: {name} is a front agent of {of}, a session {who} talks to, and this message is not for {who}, so it goes to {goes}. "      # with the hold switched off nothing can hold it
                         f"Put {_marks_said()} on the first line only if {who} has something to do here.")
     # The mark is for what he has to do; a marked message that says nothing is needed from him, in a fixed phrase (_NOT_FOR_OWNER) that is its own statement in the text after the mark, is a note
     marked = "\n".join([first.split(mark, 1)[1], *lines[at + 1:]])
@@ -1271,7 +1277,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                     return rep_
             if _held.enabled():          # a note is nobody's turn: it is handed over with the agent's next one
                 return _Hold(f"{mark} marks only what {who} has to do, and this says nothing is needed from him ({m.group(0)!r}) and names no open item of his", project, _marked_note_tail(name), "marked-no-action-phrase")
-        raise Refused("marked-no-action-phrase", f"Refused: {name} is a front agent of {project} and {mark} marks only what {who} has to do; this says nothing is needed from him ({m.group(0)!r}): write it on the board item it concerns, or say nothing. "
+        raise Refused("marked-no-action-phrase", f"Refused: {name} is a front agent of {of} and {mark} marks only what {who} has to do; this says nothing is needed from him ({m.group(0)!r}): write it on the board item it concerns, or say nothing. "
                         f"If {who} does have something to do here, name the open item of his it is about by its plain id (a message that names one is delivered), or leave that phrase out.")
     if ignored is not None:
         _handled("marked-no-action-phrase", "judged-on-items", f"Its text also says {ignored.group(0)!r}, which was left out because the message names {', '.join(_gh.shown(g) for g in his)}, an open item of {who}'s, so it was taken as a request.")
@@ -1286,11 +1292,11 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                        if sname and _sibling_words.held_words(sender, name, text) else "")      # his quoted words are valid: the message is a hand-off, and the one thing missing is the item handed over
             return _Hold(f"{mark} must name an open item of his (a board item whose needs hold decision, or whose step is his), and this names none", project,
                          handing or f"Put his step on an item (update: needs=decision with an ask, or mover={who}), and name that item in the message by its plain id; a plain report goes on the item it concerns.")
-        raise Refused("marked-no-item-of-his", f"Refused: {name} is a front agent of {project}, and {mark} must name an open item of {who}'s (a board item whose needs hold decision, or whose step is his); this names none, so it starts no turn there. "
+        raise Refused("marked-no-item-of-his", f"Refused: {name} is a front agent of {of}, and {mark} must name an open item of {who}'s (a board item whose needs hold decision, or whose step is his); this names none, so it starts no turn there. "
                         "Put his step on an item (update: needs=decision with an ask) and name it by its plain id, or put what happened on the item it concerns.")
     if not (sender.strip() and _members.is_member(sender)) and not _turn_warranted(name, text):      # the mark needs him, but a turn is warranted only when he is talking with this agent now or asked it to tell him about the subject
         if sname and _sibling_words.held_words(sender, name, text):      # a sibling front agent quoting his words (an Acked-by line, checked as the wake cap checks): held for the next turn, no turn started
-            return _Hold(f"{sname} is a front agent of {project} and quotes {who}'s words, so its message to {name} rides {name}'s next turn", project)
+            return _Hold(f"{sname} is a front agent of {of} and quotes {who}'s words, so its message to {name} rides {name}'s next turn", project)
         why = f"{who} is not talking with {name} now and has not asked it to tell him about this"
         done = _written_unwoken(name, text, sender, sname, idx, project, script)          # the message names an open item of his in this project: it is written onto it, where the front agent reads it, and starts no turn
         if done:
@@ -1301,7 +1307,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                          f"It is marked for {who} and names an open item of his, so nothing more is needed from you: {name} reads it when it next takes a turn.", "marked-no-turn")
         builder = _builder_named(text, roles, sname)
         _log_not_delivered(sender, to, text, f"not delivered: {why}")
-        raise Refused("marked-no-turn", f"Refused: {name} is a front agent of {project}, and {why}, so it starts no turn there and nothing is held for its next turn. "
+        raise Refused("marked-no-turn", f"Refused: {name} is a front agent of {of}, and {why}, so it starts no turn there and nothing is held for its next turn. "
                         + (f"It names an item that {builder} works on: send it there (message(to={builder!r}, …)). " if builder else f"Put it on the board item it concerns, or send it to {goes}. ")
                         + "The message is in the message log.")
     return None
@@ -1325,7 +1331,7 @@ def _written_before(shown: str, text: str) -> bool:
                 continue
             if at < floor:
                 break
-            if d.get("outcome") == outcome and " ".join(str(d.get("text") or "").split()) == want:
+            if d.get("outcome") == outcome and one_line(d.get("text")) == want:
                 return True
         return False
     except Exception:  # noqa: BLE001
@@ -1336,6 +1342,8 @@ def _his_in_project(gids: list[str], project: str) -> list[str]:
     """Of the items a message names, the ones a marked message to a front agent of `project` may be written onto: an open item of his (front_turn.his_items) that belongs to the same project (the page's hub, so a component page and
     its hub are one) and no other, so the line never lands on another project's item or on one that is not his to act on. An item that cannot be read is left out."""
     mine = set(_front_turn.his_items(gids))
+    if not project:          # the board's front agent that no project lists: any project's item of his
+        return [g for g in gids if g in mine]
     hub = _anc.hub_of(project)
     out = []
     for gid in gids:
@@ -1486,7 +1494,8 @@ def _want_for_front(to: str, idx: dict[str, dict[str, Any]], sender: str, auth: 
             _dead_recipient(to, [rec] if idx.get(to) else named, idx)      # the refusal the message gets below: a refused message wants nothing
         except ToolError:
             return
-        _want.want_background(roles[name]["project"], "message")
+        if roles[name]["project"]:
+            _want.want_background(roles[name]["project"], "message")
     except Exception as e:  # noqa: BLE001  — an extra: a failure in it leaves the message as it was
         try:
             print(f"message: want for a background agent failed for {to!r}, sending as before: {e!r}", file=sys.stderr, flush=True)
@@ -1652,8 +1661,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record), marked or not, whether or not the person is there, at most `[front] result_turn_cap_per_hour` times an hour per sender; `fyi` never is. The row of such a message carries `"result_turn": true`."""
     # g7 → for what is delivered and logged only: the gates, the length cap and the handover's naming
     # read the text as the sender wrote it (`raw`), so a message is refused, passed and names items exactly as it did before
-    if _scope.held_member(auth):      # a member who is no admin of the instance, by any door (member_scope.py): no session takes their words, whatever `to`, `sender` or `reply_to` say
-        raise Refused("member-no-message", "Refused: a member's message reaches no session. Put it on a board item instead: the one it concerns, or a new one.")
+    direct = False      # `to` is the exact name of an agent a held member may write to
+    if _scope.held_member(auth) and not (direct := _scope.vm_pair(auth, sender.strip(), to.strip()) or _scope.own_back(auth, to.strip())):      # a member who is no admin of the instance, by any door (member_scope.py): no other session takes their words, whatever `to`, `sender` or `reply_to` say
+        raise Refused("member-no-message", "Refused: a member's message reaches no session but their own cos back. Put it on a board item instead: the one it concerns, or a new one.")
     to, raw, sender = to.strip(), text.strip(), sender.strip()
     to = _prj.to_key(to)                            # phase A: a project's id addresses it as its key does (an unknown id stays as written and is refused below)
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
@@ -1683,7 +1693,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                           + _alone_or(f"{_members.first_name()}'s", "a member's") + " own messages carry no such mark")
         if fyi:
             raise Refused("question-with-fyi", "Refused: question=true and fyi=true together: a question asks something and an fyi asks nothing; send it with one of them")
-    fixed_to = _resolve_page_key(to)           # a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
+    fixed_to = to if direct else _resolve_page_key(to)      # such an agent's name is never read as a page. Else a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
     if fixed_to != to:
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")
@@ -1961,3 +1971,12 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if outcome.startswith("queued"):
         return f"{outcome} — the session is not live right now; anchor-hub delivers the queue when it comes back{(' (' + err + ')') if err else ''}" + named
     raise Refused("delivery-failed", f"Delivery failed: {outcome or 'no result'}{(' — ' + err) if err else ''}")
+
+
+def _filing_deliver(to: str, text: str, fyi: bool = False) -> "tuple[bool, str]":
+    """The ten-minute passes' message (filing and dates), sent from inside the server as a script's message to a session (the same function the `message` route calls); a refusal is a failed delivery, as the route's 400 is."""
+    _ar = _hooks().audit_mod("audit_run")
+    try:
+        return True, _message(to, text, _ar.SENDER, "server", os.uname().nodename, fyi)
+    except ToolError as e:
+        return False, str(e)

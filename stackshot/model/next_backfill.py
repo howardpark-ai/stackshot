@@ -19,8 +19,8 @@ from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.model import member_gates as _mgates
 from stackshot.model import owner_steps as _hs
-from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.model.answer_code import AnswerKind
 
 NEAR = 5.0                      # seconds: a done step of his this close to an answer's time is that answer's step
 NONE_TEXT = "answer the ask on the item"      # holders._OWNER_STEP_NONE, the step of an item that asked with no ask line
@@ -54,7 +54,8 @@ def audit(meta: dict[str, Any] | None, status: str = "open", keeper: str = "") -
     his = [s for s in cl if s["status"] == _steps.DONE and _hs.is_named(s["text"])]
     add: list[dict[str, Any]] = []
     have: list[dict[str, Any]] = []
-    recs = [r for r in (m.get("answers") if isinstance(m.get("answers"), list) else []) if isinstance(r, dict) and r.get("kind") == "decision"]
+    answers = m.get("answers")
+    recs = [r for r in (answers if isinstance(answers, list) else []) if isinstance(r, dict) and r.get("kind") == AnswerKind.DECISION]
     for rec in sorted(recs, key=lambda r: float(r.get("ts") or 0)):
         try:
             ts = float(rec.get("ts") or 0)

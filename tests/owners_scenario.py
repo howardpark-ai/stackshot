@@ -1,6 +1,6 @@
 """Scenario test for the session owner record — fixture data, no live store, no network.
 
-The rule: in a fleet whose sessions can run on more than one machine, the server keeps which machine owns each session name (stackshot/fleet/owners.py). A machine claims a name that has no record
+The rule: in a fleet whose sessions can run on more than one machine, the server keeps which machine owns each session name (stackshot/fleet/owners.py). A sala machine ([fleet] sala_machines) claims a name that has no record
 (`POST /client/owner`, `client.py post owner claim`); after that only the owner changes the record, by compare-and-set on its epoch, and the epoch only rises. The machine is the token's, never the
 body's. A session's waiting lines are handed to the owner alone, and to nobody while the record says "moving". A session with no record is served exactly as before. `GET /client/owners` reads the
 records back. A member's machine reads and writes none of it. A records file that cannot be read refuses every change and holds the lines back: it is never taken for an empty one.
@@ -8,17 +8,12 @@ records back. A member's machine reads and writes none of it. A records file tha
     tests/run-suite owners        → exit 0 / 1"""
 import json, os, re, sys, pathlib, logging, io, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="owners-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml += '\n[[members]]\nname = "Pat Example"\nemails = ["owner@example.test"]\nadmin = true\n\n[[members]]\nname = "Sam Example"\nemails = ["second@example.test"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+toml, n = re.subn(r'(?m)^sala_machines = \[\]', 'sala_machines = ["box-one", "box-two", "box-sam"]', toml); assert n == 1
+_env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
 for k in ("STACKSHOT_URL", "ANCHOR_PUSH_MODE", "PUSH_FROM", "STACKSHOT_CLIENT_PASS"): os.environ.pop(k, None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -32,13 +27,12 @@ def check(name, cond, got=None):
 from starlette.testclient import TestClient
 from stackshot.fleet import client, inbox
 from stackshot.web import server
-from stackshot.web import publish as _web_publish
-from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 U = lambda n: f"{n:08d}-0000-4000-8000-000000000000"
 auth = lambda machine, **kw: {"Authorization": "Bearer " + open(client.mint(machine, **kw)).read().strip()}
 ONE, TWO, SAM = auth("box-one"), auth("box-two"), auth("box-sam", member="Sam Example")
+OTHER = auth("box-other")   # not listed in sala_machines
 FILE = T / "state/owners.json"
 app = server.mcp.http_app()
 with TestClient(app) as c:
@@ -65,6 +59,8 @@ with TestClient(app) as c:
     check("no record: no file is made", not FILE.exists())
 
     # ============================================================ claim
+    r = post({"op": "claim", "name": "work-a"}, OTHER)
+    check("claim: from sala machines only", r.status_code == 403 and rec("work-a") == {}, (r.status_code, r.text))
     r = post({"op": "claim", "name": "work-a", "machine": "box-two"})
     check("claim: the record is the token's machine, whatever the body says, at epoch 1", r.status_code == 200 and r.json()["record"]["machine"] == "box-one" and r.json()["record"]["epoch"] == 1
           and r.json()["record"]["state"] == "owned", (r.status_code, r.text))
@@ -110,6 +106,8 @@ with TestClient(app) as c:
     check("set: the former owner cannot set it back", post({"op": "set", "name": "work-a", "epoch": 3, "to": "box-one"}).status_code == 409)
     check("moved: the line that waited goes to the new owner alone", poll(ONE, (1, "work-a")) == [] and poll(TWO, (2, "work-a")) == ["work-a"])
 
+    check("set: to sala machines only", post({"op": "set", "name": "work-a", "epoch": 3, "to": "box-other"}, TWO).status_code == 400 and rec("work-a")["epoch"] == 3)
+
     # ============================================================ rename
     post({"op": "claim", "name": "work-b"})
     check("rename: to a name with a record → 409", post({"op": "rename", "name": "work-b", "epoch": 1, "new": "work-a"}).status_code == 409 and rec("work-b")["epoch"] == 1)
@@ -117,6 +115,12 @@ with TestClient(app) as c:
           and post({"op": "rename", "name": "work-b", "epoch": 1}).status_code == 400 and post({"op": "rename", "name": "work-b", "epoch": 1, "new": "work-b"}).status_code == 400)
     r = post({"op": "rename", "name": "work-b", "epoch": 1, "new": "work-c"})
     check("rename: the record moves to the new name at the next epoch", r.status_code == 200 and rec("work-c")["epoch"] == 2 and rec("work-c")["machine"] == "box-one" and rec("work-b") == {}, (r.text, read().text))
+    # a record an unlisted machine already holds (it was listed when it claimed)
+    held_owners = json.loads(FILE.read_text())["owners"]
+    held_owners["work-o"] = {"machine": "box-other", "epoch": 1, "state": "owned", "at": 0}
+    FILE.write_text(json.dumps({"owners": held_owners}))
+    r = post({"op": "rename", "name": "work-o", "epoch": 1, "new": "work-p"}, OTHER)
+    check("rename: from sala machines only, so an unlisted owner takes no new name", r.status_code == 403 and rec("work-p") == {} and rec("work-o")["epoch"] == 1, (r.status_code, r.text))
 
     # ============================================================ release: a claim whose session was never made
     post({"op": "claim", "name": "work-r"})

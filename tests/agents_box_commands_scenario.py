@@ -39,16 +39,12 @@ reader = re.search(r'run\(\["python3", "-c", "([^"]+)"\]', (STACK / "stackshot/c
 check("the reader's command line is in the table as the code sends it", reader and f"python3 -c '{reader[1]}'" in section)
 
 # ---- the reader, asked by the server's own functions through a stub ssh
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="agentsreader-"); T = pathlib.Path(tmp)
 BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"; SYSLOG = T / "syslog.log"
 toml = _instance.set_person(_instance.apply(_instance.base_toml()))
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, timezone=None)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
 for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "STACKSHOT_SALA"): os.environ.pop(k, None)
 
 def put(rel, text):
@@ -183,6 +179,22 @@ refused("a wider glob of the transcripts", *request(mode="glob", pattern="~/.cla
 secret = put("secret.jsonl", "secret\n"); (BOX / ".claude/projects/-srv-demo/link.jsonl").symlink_to(secret)
 for name, path in (("a file outside the transcripts", str(secret)), ("a path that climbs out", f"{BOX}/.claude/projects/../../secret.jsonl"), ("a link that leads out", f"{BOX}/.claude/projects/-srv-demo/link.jsonl")):
     refused(name, *request(mode="lines", path=path, all=[], any=[], ci=False, cap=1000))
+# only <projects folder>/<folder>/<session id>.jsonl, links followed, is found or read
+def sid(n):
+    return f"0f0e0d0c-0000-4000-8000-{n:012d}"
+
+project = BOX / ".claude/projects/-srv-demo"
+subagent = put(f".claude/projects/-srv-demo/{UUID}/subagents/agent-a1.jsonl", "secret\n")
+deeper = put(f".claude/projects/-srv-demo/more/{sid(2)}.jsonl", "secret\n")
+other = put(".claude/projects/-srv-demo/history.jsonl", "secret\n")
+for n, target in ((3, subagent), (4, deeper), (5, other)):
+    (project / f"{sid(n)}.jsonl").symlink_to(target)
+for name, path in (("a subagent's transcript", subagent), ("a file in a deeper folder", deeper), ("another .jsonl name", other), ("a link to a subagent's transcript", project / f"{sid(3)}.jsonl"),
+                   ("a link to a deeper file", project / f"{sid(4)}.jsonl"), ("a link to another .jsonl name", project / f"{sid(5)}.jsonl"), ("a session id outside a project folder", put(f".claude/projects/{UUID}.jsonl", "secret\n"))):
+    refused(name, *request(mode="lines", path=str(path), all=[], any=[], ci=False, cap=1000))
+for name, stem in (("a link to a subagent's transcript", sid(3)), ("a link to a deeper file", sid(4)), ("a link to another .jsonl name", sid(5)), ("another .jsonl name", "history")):
+    code, out, err = asks(*request(mode="glob", pattern=f"~/.claude/projects/*/{stem}.jsonl"))
+    check(f"reader finds nothing for {name}", code == 0 and json.loads(out or "null") == [], (code, out, err))
 refused("a checkout that is not listed", shlex.join(["timeout", "10", "git", "-C", "elsewhere", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))
 refused("another git command", shlex.join(["timeout", "10", "git", "-C", "work/app", "log", "--output=x", "HEAD"]))
 refused("shell text in the released-live script", shlex.join(["timeout", "10", "sh", "-c", f"h=$(git -C work/app rev-parse --verify --quiet 'HEAD^{{commit}}'); touch {PWNED}"]))

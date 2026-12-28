@@ -34,7 +34,7 @@ _FORYOU_SLACK_TIMEOUT = 30.0             # seconds a Slack command may run befor
 
 def _for_you_slack_on() -> bool:
     """Is there a Slack path at all ([for_you] slack_command set, or a member's own slack_command)? The scenario suite replaces this with the hook."""
-    return bool(str(_cfg.get("for_you", "slack_command") or "").strip()) or any(p.slack_command for p in _members.members())
+    return bool(_cfg.FOR_YOU_SLACK_COMMAND.value()) or any(p.slack_command for p in _members.members())
 
 
 def _foryou_slack(row: dict[str, Any]) -> None:
@@ -77,7 +77,7 @@ def _foryou_slack_one(rid: int) -> None:
         return                             # marked seen meanwhile, or already posted
     own = (_members.person_of(row.get("member")) if row.get("member") else None) or _members.first()      # a row with no member is the first member's; each posts through its own command, when it has one
     cmd = own.slack_command
-    if not cmd and not str(_cfg.get("for_you", "slack_command") or "").strip() and any(p.slack_command for p in _members.members()):
+    if not cmd and not _cfg.FOR_YOU_SLACK_COMMAND.value() and any(p.slack_command for p in _members.members()):
         return                             # another member has a command but this row's member has none and no shared one is set: no post and no log, as before members had commands of their own
     try:
         err = _for_you_slack_post(_slack.message(row), cmd) if cmd else _for_you_slack_post(_slack.message(row))
@@ -96,8 +96,8 @@ def _for_you_slack_post(text: str, command: str = "") -> str:
     The command runs in a session of its own and its output goes to a file, so a child it leaves behind holds no pipe of ours; past
     _FORYOU_SLACK_TIMEOUT the whole process group is killed. → "" when posted, else why not. The scenario suite replaces this function."""
     import shlex
-    cmd = command.strip() or str(_cfg.get("for_you", "slack_command") or "").strip()
-    if not cmd or _ab.withheld():      # the command would run on the owner's machine
+    cmd = command.strip() or _cfg.FOR_YOU_SLACK_COMMAND.value()
+    if not cmd or _ab.closed():      # the command would run on a machine that is not this board's
         return _slack.NO_PATH
     with tempfile.TemporaryFile() as err:
         try:

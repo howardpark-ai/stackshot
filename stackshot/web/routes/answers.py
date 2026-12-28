@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
@@ -27,6 +26,7 @@ from stackshot.web import send_log as _sendlog
 from stackshot.web import send_once as _sendonce
 from stackshot.web import ui as _ui_pkg
 from stackshot.web.ui import under
+from stackshot.model.item import meta_of
 
 
 _answer = None      # the server's own, set by register()
@@ -142,7 +142,7 @@ _ANSWER_TOKENS_MAX = 200
 def _asks_them(gid: str, member: str) -> bool:
     """Does the item `gid` ask `member` (member_gates.may_answer)? False for an item that cannot be read: its row keeps the link to the item page."""
     try:
-        return _mgates.may_answer(_load(gid).get("metadata") or {}, member)
+        return _mgates.may_answer(meta_of(_load(gid)), member)
     except Exception as e:  # noqa: BLE001
         print(f"answer tokens: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return False

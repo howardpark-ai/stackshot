@@ -198,6 +198,13 @@ def part_five_fixes():
     item(6)
     res, made = upd(6, next="falcon-main: test it", dropped=[1])
     check("1 a step marked dropped in the same call is no case either", mt(6)["next"] == "falcon-main: test it" and kinds(made) == [], (mt(6), made))
+    item(7, "falcon-main: build it\nfalcon-main: test it")
+    res, made = upd(7, next="falcon-main: build it\nfalcon-main: test it", done=[1])
+    check("1 a next that still lists a step the call marks goes through: the line is left out and the reply says which", not isinstance(res, ToolError) and mt(7)["next"] == "falcon-main: test it" and steps_of(7)[0][0] == "done"
+          and kinds(made) == ["next-relisted"] and "falcon-main: build it" in made[0][1], (res, mt(7), made))
+    item(8, "falcon-main: one\nfalcon-main: two\nfalcon-main: three")
+    res, made = upd(8, next="falcon-main: one\nfalcon-main: two", dropped=[2])
+    check("1 …but not when next also leaves out another open step of the writer's (the number may be wrong): refused, nothing written", isinstance(res, ToolError) and "next still lists" in str(res) and steps_of(8)[1][0] == "open", (res, mt(8)))
     item(7)
     res, made = upd(7, next="falcon-main: compile it\nfalcon-main: test it", reword={1: "falcon-main: compile it"})
     check("1 a step reworded with reword in the same call is no case: it changes, no fix", mt(7)["next"] == "falcon-main: compile it\nfalcon-main: test it" and kinds(made) == [], (res, mt(7), made))
@@ -680,8 +687,8 @@ def part_five_fixes():
     upd_md = (pathlib.Path(STACK) / "stackshot/web/tools/text/update.md").read_text(encoding="utf-8")
     check("7 tool text: it says a longer subject, or one ending in an ellipsis, is refused (never cut), a bare address in a description becomes a link, and a time of day on an ask-by is dropped", "is refused, so reword it, never clip it" in shared and "a longer one is cut at a word" not in shared and "in a description it becomes a link to itself" in shared and "a time of day is dropped" in shared, None)
     check("7 tool text: it says a step left out unmarked stays open and the reply names it, and no longer says it is refused", "keeps that step open as written and the reply names it" in upd_md and "the old one is refused" not in upd_md, None)
-    app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf-8")
-    check("7 tool text: the server instructions no longer say a left-out line is marked done or dropped in that update", "is marked done or dropped in that update" not in app_src and "stays open unless marked done or dropped" in app_src, None)
+    said = server.mcp.instructions
+    check("7 tool text: the server instructions no longer say a left-out line is marked done or dropped in that update", "is marked done or dropped in that update" not in said and "stays open unless marked done or dropped" in said, said)
     check("7 tool text: …and the work line is cut, not refused, over its limit (no 'refused' beside the limit)", "refused" not in re.search(r"## param WORK.*?(?=\n## )", upd_md, re.S).group(0), None)
     return ran, fails
 
@@ -746,11 +753,10 @@ def part_fix_and_tell_more():
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def upd(i, **kw):
         """The update tool on item `i`: a number is item a<i>; a text is the id as the writer sends it (g<n>, board#<n>, #<n>, <n>)."""
         return _wt_update.stackshot_update(i if isinstance(i, str) else f"a{i}", **{"sender": "home-agent", **kw})

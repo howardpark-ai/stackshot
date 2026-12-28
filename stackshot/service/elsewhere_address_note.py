@@ -12,6 +12,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.service import store as _svcstore
+from stackshot.model.item import meta_of
 
 _ADDRESS = re.compile(r"(?<![\w.:-])(?<!//)([A-Za-z0-9][\w-]*)/canvas/(\d+)\b")      # a host (`//host/canvas/5`, a board with no name) is no board name
 _FIELDS = ("ask", "brief", "options", "draft", "links")
@@ -34,7 +35,7 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
         if not own:
             return ""
         it = item if item is not None else _svcstore._load(gid)
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         text = "\n".join(_strings(it.get("description")) + [s for f in _FIELDS for s in _strings(meta.get(f))])
         other = next(((b, n) for b, n in _ADDRESS.findall(text) if b.lower() != own), None)
     except Exception as e:  # noqa: BLE001  — the write is saved; a line that fails is a stderr line, never a failed call

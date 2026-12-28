@@ -1,35 +1,7 @@
 """model.py — the item model of the redesign (the design: docs/design): an item is dead, alive or waiting.
 
-  dead      closed (completed, not planned, duplicate)
-  alive     someone inside the perimeter is working: one mover (the owner, a session, or the project's background agent), and `then`, who takes it after
-            the owner's answer or step
-  waiting   nothing happens until something outside arrives: a time (wake), an anchor's event, another item's close (after), or news only the owner
-            relays; the post-wake mover judges the arrival
-
-This module is the data layer of that model, additive to today's fields: it reads an item and says which of the three it is, who the effective mover is
-(and whether the item stored it or the model defaulted it), and the effective wait. It changes no stored field and no page. The fields it reads, all
-optional and all in the item's metadata:
-
-  goal              the end-state in one sentence (shown by get and the brief; not used to derive anything)
-  mover             who moves an alive item now: the owner, a session name, or the project's background agent; on a waiting item, who picks it up when the wait ends
-  then              who takes an item after the owner's answer or step: it stands only while the owner is the mover (an alive item he moves, or a waiting one he picks up), whatever is stored
-  wait_kind         time | anchor | item | relay | event | list, what an item waits on (list: several waits at once, the lines in `waits`, `all` or `any` of them in `wait_mode`, the backstop day in `until`; waits/wait_list.py)
-  wait_anchor       the anchor (URL) an anchor wait watches
-  wait_event        the event expected: of the anchor (anchor wait), the party or event the owner relays (relay wait), or the fleet event an event wait watches for (event_waits.py)
-  ask_by            YYYY-MM-DD, the day a relay wait turns into a question to the owner
-  until             YYYY-MM-DD or YYYY-MM-DDTHH:MM, the one date a wait ends on (read as a wake is read): an open item that stores one is waiting, wait_kind or not (no kind = a wait on the date
-                    alone, kind time); with a kind it is the date the wait comes back anyway (the backstop), for a relay the day it turns into a question. Read first, the legacy wake and ask_by after
-  (the wait's other inputs are fields an item already had: wake for a time, after for an item; for an anchor or an item wait a wake is its backstop)
-  phase             alive | waiting, what the board SHOWS the open item as, written by every save of an open item (stamp._phase_stamp, the one place) and kept true as the clock moves by the
-                    minute set's phase sweep (stamp._phase_sweep: a dated wait's wake coming within the hour, local midnight (instance timezone), an `after` item closing). The readers (view) take the alive-or-waiting
-                    decision and the kind of the wait from this stored pair and from nothing else; the fields give the details of the item (its mover, the wake, the anchor), never the decision. Only
-                    the writer (view with check=False) works the pair out from the fields
-  waits_on          time | anchor | item | relay | event | list, the kind of the wait the board SHOWS a waiting open item as (shown_pair), stored beside `phase` by the same stamp (stamp._phase_stamp), absent for an
-                    alive item and dropped by a close. It is NOT `wait_kind`: that field is a behaviour switch (a stored one hands the item to the watchers), this one is a label
-
-Where nothing is stored, today's fields decide (design section 2: today's states map onto the three) and section 3's defaults give the mover. Pure
-functions of an item and a time, no server import (it reads states.py and waiting.py, as states.py does), so the server, the renderer and the guards
-of the next PR share one copy."""
+The module note is in docs/model-modules.md. Warnings: readers take alive or waiting from the stored `phase` and `waits_on` pair; only the writer works it out from the fields.
+"""
 from __future__ import annotations
 
 import dataclasses
@@ -45,6 +17,7 @@ from stackshot.model import states as _states
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, is_open, meta_of
 
 DEAD, ALIVE, WAITING = "dead", "alive", "waiting"
 PHASES = (ALIVE, WAITING)       # what an open item stores as `phase` (a closed item is dead and stores none)
@@ -76,13 +49,12 @@ ALIVE_STATES = ("doing", "your-call", "your-step")                  # today's st
 WAITING_STATES = ("outside", "blocked", "parked", "verifying")                # …and as waiting
 OWNER_STATES = ("your-call", "your-step")                                    # alive with the owner as the mover, whatever needs says
 KIND_WORDS = {"time": "a time", "anchor": "an anchor event", "item": "another item's close", "relay": "news only {owner} relays", "event": "a fleet event", "list": "several things"}
-_KINDS_IN_NEEDS = ("decision", "external")
 
 
 def is_moved_stub(item: dict[str, Any]) -> bool:
     """A completed item that is only the pointer a move to another board left behind (`metadata.moved_to`, or the close outcome `moved`): the work lives on as the copy on the other board, so no count of closed work takes it in."""
-    m = item.get("metadata") or {}
-    return item.get("status") == "completed" and (isinstance(m.get("moved_to"), dict) or clean(m.get("outcome")) == "moved")
+    m = meta_of(item)
+    return is_completed(item) and (isinstance(m.get("moved_to"), dict) or clean(m.get("outcome")) == "moved")
 
 
 def named_people(meta: dict[str, Any] | None = None, extra: Any = "") -> list[_members.Person]:
@@ -200,8 +172,8 @@ def waits_stored(meta: dict[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class Wait:
-    """What a waiting item waits on. `kind` is the stored wait_kind or the one the item's fields read as; `until` is the date the wait is read to end (a wake, a verifying
-    item's end, a relay's ask_by) and "" for one that ends on an event (an anchor, an item's close), `backstop` the wake that stands beside such an event (the date
+    """What a waiting item waits on. `kind` is the stored wait_kind or the one the item's fields read as; `until` is the date the wait is read to end (a wake, a relay's
+    ask_by) and "" for one that ends on an event (an anchor, an item's close), `backstop` the wake that stands beside such an event (the date
     the item comes back anyway). `due` is true when that date has come (the scheduler's to act on) or, for an item wait, every item it waits after is closed."""
     kind: str
     kind_explicit: bool
@@ -310,7 +282,7 @@ def owner_state(m: dict[str, Any], today: str) -> bool:
 def stray_then(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> bool:
     """Does an open item store a `then` that nothing reads? `then` stands only while the owner moves the item: the alive item's mover is the owner, or the waiting item's picker is the owner. On an item an
     agent moves (an alive agent mover, or a wait an agent picks up) a stored `then` is data nobody reads, and the write contract drops it."""
-    if item.get("status") != "open" or not norm_who((item.get("metadata") or {}).get("then")):
+    if not is_open(item) or not norm_who((meta_of(item)).get("then")):
         return False
     mod = derive(item, None, after_open)
     if mod.state == ALIVE:
@@ -333,14 +305,14 @@ def settle(item: dict[str, Any], was_his: bool = False, after_open: Callable[[di
       a stored `then` on an item that is not his (an alive agent mover, or a wait an agent picks up) → `then` goes: it stands only while he moves the item, and beside an agent it is data nobody reads
         (alone, {"then": ""}; with a mover change above, the same result carries `then` as that change leaves the item)
     A closed item settles nothing; an item with no stored mover settles only a stray `then`; an unnamed mover is the model's own default and needs no storing."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return None
     ch = _settle_mover(item, was_his, after_open, waiting)
     if ch is None:
         return {"then": ""} if stray_then(item, after_open) else None
     if "then" in ch:
         return ch
-    m = dict(item.get("metadata") or {})
+    m = dict(meta_of(item))
     for k, v in ch.items():
         if v:
             m[k] = v
@@ -351,7 +323,7 @@ def settle(item: dict[str, Any], was_his: bool = False, after_open: Callable[[di
 
 def _settle_mover(item: dict[str, Any], was_his: bool, after_open: Callable[[dict[str, Any]], Any] | None, waiting: bool) -> dict[str, str] | None:
     """The mover half of `settle`: the rules above, up to the stray `then`."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))
     if not mover_s:
         return None
@@ -375,13 +347,13 @@ def _settle_mover(item: dict[str, Any], was_his: bool, after_open: Callable[[dic
 
 def stood_his(item: dict[str, Any] | None, after_open: Callable[[dict[str, Any]], Any] | None = None) -> bool:
     """Was this item (a stored version, or None) alive and in a state that is the owner's move? False for a missing, closed or waiting one, or one that cannot be read."""
-    if not item or item.get("status") != "open":
+    if not item or not is_open(item):
         return False
     try:
         mod = derive(item, None, after_open)
     except Exception:  # noqa: BLE001
         return False
-    return mod.state == ALIVE and owner_state(item.get("metadata") or {}, mod.today)
+    return mod.state == ALIVE and owner_state(meta_of(item), mod.today)
 
 
 def _epoch_passed(ep: float | None, now: float) -> bool:
@@ -396,12 +368,12 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
 
     Where the fields store a model value it is used; where they do not, today's state decides: your-call and your-step → alive, the owner the mover; doing → alive, the
     agent; outside → waiting on an anchor event or the owner's relay; blocked → waiting on an item's close; parked and
-    verifying → waiting on a time (the wake, the end date); completed → dead. An item with no stored state reads states.derive's. A stored wait_kind makes the item waiting
+    verifying → waiting on a time (the wake); completed → dead. An item with no stored state reads states.derive's. A stored wait_kind makes the item waiting
     whatever today's state says (and is listed in `conflicts` when the state is an alive one)."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return Model(DEAD)
     now = time.time() if now is None else now
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     today, derived = _states.of(item, after_open)
     kind_set = _first(m, "wait_kind").lower()
     kind_set = kind_set if kind_set in WAIT_KINDS else ""
@@ -459,18 +431,12 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
         kind, explicit = "item", False
     else:
         kind, explicit = "time", False
-    wake, ask_by = clean(m.get("wake")), _first(m, "ask_by") or (clean(m.get("chase")) if today == "outside" else "")
+    wake, ask_by = clean(m.get("wake")), _first(m, "ask_by")
     until = backstop = ""
     due = False
     if kind == "time":
-        end = clean(m.get("end")) if today == "verifying" else ""
-        if su:
-            until, ep = su, _wt.wake_epoch(su)
-        elif wake:
-            until, ep = wake, _wt.wake_epoch(wake)
-        else:
-            until, ep = end, (_wt.due_epoch(end) if end else None)      # a verifying item's end date is its wait, like a wake
-        due = _epoch_passed(ep, now)
+        until = su or wake
+        due = _epoch_passed(_wt.wake_epoch(until) if until else None, now)
     elif kind == "relay":
         if su:
             until = su
@@ -490,7 +456,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
     then_s = norm_who(m.get("then")) if _members.is_member(picker) else ""         # `then` stands only while he is the one who picks the item up
     wait = Wait(kind=kind, kind_explicit=explicit, until=until, backstop=backstop,
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "",
-                event=(_first(m, "wait_event") or (clean(m.get("party")) if today == "outside" else "")) if kind in ("anchor", "relay") else (_first(m, "wait_event") if kind == "event" else ""),
+                event=_first(m, "wait_event") if kind in ("anchor", "relay", "event") else "",
                 after=tuple(_wt.after_of(m)) if kind == "item" else (), mover=picker, mover_explicit=bool(picker_s), by_until=bool(su), due=due,
                 basis=_wt.basis_of(m) if kind == "time" else "", owner_words=bool(kind == "time" and (su or wake) and isinstance(m.get("cap_ok"), dict) and m["cap_ok"].get("wake") == (su or wake)),
                 reason=_wt.reason_of(m) if kind == "time" else "")
@@ -501,7 +467,7 @@ def keep_wait_reason(item: dict[str, Any], wait_reason: str, after_open: Callabl
     """The reason a bare until was accepted with, on an open item's metadata (create and update): stored from wait_reason while the item waits on that date alone, bound to it, and dropped with any other wait or another date."""
     meta = item["metadata"]
     try:
-        wait = derive(item, time.time(), lambda i_: after_open(i_.get("metadata") or {})).wait
+        wait = derive(item, time.time(), lambda i_: after_open(meta_of(i_))).wait
     except Exception:  # noqa: BLE001  — a wait the model cannot read keeps no reason
         wait = None
     on_date = wait is not None and wait.kind == "time" and wait.by_until and bool(wait.until)
@@ -553,7 +519,7 @@ UNSTAMPED: dict[str, Any] = {"count": 0}      # reads of an open item that store
 
 def _alive_of(item: dict[str, Any], mod: Model) -> Model:
     """An alive reading for an item that stores `phase` alive while the fields read it as waiting (the clock or a write has since changed them and the sweep has not restamped it yet): the mover and `then` as section 3's defaults give them."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))
     mover = mover_s or _default_mover(m, mod.today)
     then = (then_s or _default_then(m)) if _members.is_member(mover) else ""
@@ -562,7 +528,7 @@ def _alive_of(item: dict[str, Any], mod: Model) -> Model:
 
 def _wait_of(item: dict[str, Any], mod: Model, kind: str) -> Model:
     """A waiting reading of the stored kind for an item the fields read as alive and not as a view-only wait (a stored wait the clock has outdated since the last restamp): the wake it stands on, and the mover as the post-wake mover."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     su = _wt.stored_until(m)
     wake = su or clean(m.get("wake"))
     picker_s = stored_picker(m)
@@ -602,31 +568,31 @@ def shown_waiting(item: dict[str, Any], now: float | None = None, after_open: Ca
     """Does the board show this item as waiting? True exactly when the phase the board draws for an open item (`view` of `derive`, the stored pair first) is waiting; an item the board shows alive ("on agent",
     or the owner's move) and a closed one are not. The one test the passes that look for a quiet item (the hourly audit line, the stall pass's `not_due`) use to leave a waiting item alone, so that what they skip is
     what the board shows as waiting and nothing else: a stored until (a date alone too), a hold with a wake and a wake with a wait_basis are waits, and a wake kept as a hand-off's backstop (no until) leaves the item on agent. Raises what `derive` raises for an item it cannot read."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return False
     return view(item, derive(item, now, after_open), now, after_open).state == WAITING
 
 
 def stored_phase(item: dict[str, Any]) -> str:
     """The phase an OPEN item stores, "" when it stores none (or a value that is not a phase, or the item is closed: a closed item is dead and stores neither phase nor wait)."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
-    v = _first(item.get("metadata") or {}, "phase").lower()
+    v = _first(meta_of(item), "phase").lower()
     return v if v in PHASES else ""
 
 
 def stored_waits_on(item: dict[str, Any]) -> str:
     """The waits_on an OPEN item stores ("" when none, or not one of the five kinds, or the item is closed)."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return ""
-    k = _first(item.get("metadata") or {}, "waits_on").lower()
+    k = _first(meta_of(item), "waits_on").lower()
     return k if k in WAIT_KINDS else ""
 
 
 def stamp_values(item: dict[str, Any], shown: Model) -> tuple[str, str]:
     """(phase, waits_on) an item stores for the model the board shows (`shown`, model.view of derive): ("alive", "") for an alive open item, ("waiting", <the wait's kind>) for a waiting one, ("", "") for a closed
     item (it is dead and stores neither). "" = the key is absent. The one place the two stored values are worked out: the save's stamp (stamp._phase_stamp) and the stamp pass (stamp._stamp_one) both call it."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return "", ""
     phase, kind = shown_pair(shown)
     return phase, (kind if phase == WAITING else "")
@@ -639,7 +605,7 @@ def raw_mover(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] 
         who = mod.mover if mod.state == ALIVE else (mod.wait.mover if mod.wait else "")
     except Exception:  # noqa: BLE001
         who = ""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     return who or clean(meta.get("mover")) or _wt.mover_of(meta)["who"]
 
 

@@ -46,7 +46,7 @@ def _noise_spans(text: str) -> list[tuple[int, int]]:
 
 def entries(path: str | None = None) -> tuple[list[dict[str, Any]], bool]:
     """(the retired-word entries, ask_writer_when_unclear); ([], False) with no file or one that cannot be read. An entry: word, regex (compiled), use (list of terms)."""
-    p = str(_cfg.get("glossary", "terms", default="") or "") if path is None else path
+    p = _cfg.GLOSSARY_TERMS.value() if path is None else path
     if not p:
         return [], False
     try:

@@ -31,7 +31,7 @@ the store before and after, at now + 1 minute, + 3 days and + 20 days. What is c
 An item acted on is one whose file the tick rewrote or one a tick message names. Deterministic (a fixed sample of the grid) and bounded.
 
     tests/run-suite until_migrate       -> exit 0 / 1"""
-import copy, json, logging, os, pathlib, re, shutil, subprocess, sys, time
+import copy, datetime, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _midnight, _env
@@ -51,14 +51,7 @@ WAITKEYS = ("until", "wait_kind", "wake", "ask_by", "hold", "hold_set")
 def mk_toml(root):
     """A config whose every path is inside `root`, with no GitHub mirror and no commit."""
     t = _instance.apply(_instance.base_toml(), owner=True)
-    t = t.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in t
-    for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
-                     ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-    t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
     t, n = re.subn(r'(?m)^git = true', 'git = false', t, count=1); assert n == 1
-    t, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{root}/no-such-root", "{root}/transcripts"]', t); assert n == 1
-    t, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", t); assert n == 1
     return t
 
 
@@ -66,9 +59,7 @@ def _setup(prefix):
     """The part's scratch folder with its instance (every path inside it, no GitHub mirror, no commit), the environment the server reads, the fleet, the project page and the registry.
     Returns (tmp, T, U, now0)."""
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp); _made.append(tmp)
-    (T / "stackshot.toml").write_text(mk_toml(tmp), encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, mk_toml(tmp), prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchors", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
     now0 = time.time()
@@ -127,12 +118,11 @@ def part_until_migrate():
     import stackshot.core.config as _cfg_
     from stackshot.service import store as _service_store
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc, watching as watching_svc
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -329,10 +319,25 @@ def part_until_migrate():
     check("10 the undo answers moved the same way and leaves the other writer's change", d_["results"][0]["action"] == "moved" and mt(86).get("until") == day(3) and mt(86).get("noted_by_a_writer_without_the_lock") == 2, d_["results"][0]["action"])
 
     # ---- 11. the two History renderers print the same date for a backstop
-    src = {f: pathlib.Path(os.path.join(STACK, f)).read_text() for f in ("stackshot/web/render.py", "stackshot/web/ui/render_item.py")}
-    lines = {f: [l.strip() for l in t.splitlines() if "backstop" in l and "ev.append" in l] for f, t in src.items()}
-    check("11 both renderers print the backstop and wake lines from wait_date_of (an old-form relay's ask_by logs the same line in both)", all(len(v) == 1 and v[0].startswith("w = wait_date_of(v);") for v in lines.values()) and
-          all(any(l.strip().startswith("w = wait_date_of(v);") and ("wake_set" in l or "wake {" in l) for l in t.splitlines()) for t in src.values()), lines)
+    from stackshot.web import render as old_render
+    from stackshot.web.ui import render as new_render
+    def history(prev, then):
+        """The wake and backstop lines each renderer's History gives for an item that went from `prev` to `then`."""
+        lines = []
+        for mod in (old_render, new_render):
+            put(95, **prev); a = raw(95); put(95, **then); b = raw(95)
+            bd = mod.Board(str(T / "store")); row = next(r for r in bd.rows if r["gid"] == "g95")
+            bd.item_versions = lambda r, a=a, b=b: [(now0 - 120, a), (now0 - 60, b)]
+            lines.append([re.sub(r"<[^>]+>", "", h) for _t, _k, h in bd.item_events(row)[0] if "backstop" in h or h.startswith("wake ")])
+        return lines
+    relay = lambda **kw: dict({"needs": [BACK], "wait_kind": "relay"}, **kw)
+    said = lambda lines, words, n: lines[0] == lines[1] and len(lines[0]) == 1 and lines[0][0].startswith(words) and lines[0][0].endswith(old_render.Board(str(T / "store")).when(datetime.date.fromisoformat(day(n))))
+    held = history(relay(hold=True, ask_by=day(3)), relay(hold=True, ask_by=day(5)))
+    loose = history(relay(ask_by=day(3)), relay(ask_by=day(5)))
+    moved = history(relay(hold=True, ask_by=day(3)), relay(hold=True, until=day(3)))
+    check("11 both renderers print the backstop and wake lines from wait_date_of (an old-form relay's ask_by logs the same line in both)",
+          said(held, "wake set to ", 5) and said(loose, "backstop set to ", 5) and moved == [[], []], (held, loose, moved))
+    (T / "store/g/95.json").unlink()
     CFGM["migration"] = False
 
     # ---- 12. an undo sees a later save of a neighbouring wait key; an item edited between the plan and the write, then a crash
@@ -508,11 +513,10 @@ def part_until_sweep():
     from stackshot.web.routes import client_api as _rt_client
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))

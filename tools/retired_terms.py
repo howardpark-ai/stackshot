@@ -17,7 +17,7 @@ The config (see tests/retired_terms.toml for the live one, with every allow entr
                                                  # default such as `or "the owner"` is excused without excusing the same words in a sentence
 
     [[scan]]
-    files   = ["*.py", "tests/tool_text.snapshot.json"]   # globs from the root (`*` stays in one directory, `**` crosses them); a Python file is read by its string literals (never its comments,
+    files   = ["*.py", "tests/tool_text.snapshot/*.json"]   # globs from the root (`*` stays in one directory, `**` crosses them); a Python file is read by its string literals (never its comments,
                                                           # docstrings, stderr prints, or a literal that is one bare identifier or path: a stored
                                                           # key), a .json file by its string values, anything else as plain text
     exclude = ["tests/*"]                # optional globs left out

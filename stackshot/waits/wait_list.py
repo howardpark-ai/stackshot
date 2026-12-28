@@ -1,23 +1,10 @@
 """wait_list.py — a wait on a LIST of waits (pure functions of an item's metadata, no I/O, no model import; the one module that reads `waits`).
 
-An item can wait on several things at once, of any kind (time, anchor, item, relay, event), and the list has a mode: `all` (the item comes back when every line has arrived) or `any`
-(when the first does). Either way it comes back on its backstop day at the latest. An item with ONE wait is not a list: it keeps its single-wait fields (wait_kind, wait_anchor, wait_event, after,
-until) and nothing here reads it. Mixed groups such as A and (B or C) are not supported.
+How it works: docs/wait-modules.md, "waits/wait_list.py".
 
-The stored shape (a contract):
-  wait_kind   "list" (the sixth kind)
-  wait_mode   "all" | "any"
-  until       the backstop day (required): the one date of the item, in the stored `until` format (YYYY-MM-DD or YYYY-MM-DDTHH:MM)
-  waits       2 to 8 dicts, each {"kind": time | anchor | item | relay | event, ...} with the fields of its kind:
-                time    until (a date or date-time in the stored `until` format)
-                anchor  anchor (the url) and event (the text of what is expected there)
-                item    after (ONE item id, a string)
-                relay   event (what the owner relays, text)
-                event   event (a fleet event spec: event_waits.py)
-              and, set by the server only, "arrived": {"at": <epoch seconds>, "what": <short text>}
-
-A list that does not hold (fewer than two lines or more than eight, an unknown kind, a missing field, a mode that is not all or any, no backstop day) is not a list: `valid` is false, `lines` is
-empty and the item reads as it would without it. Every caller goes through this module; nothing else reads `waits` by hand."""
+Pure functions of an item's metadata, no I/O, no model import. Every caller goes through this module; nothing
+else reads `waits` by hand.
+"""
 from __future__ import annotations
 
 import math
@@ -25,6 +12,7 @@ import time
 from typing import Any, Callable
 
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 LIST = "list"
 KINDS = ("time", "anchor", "item", "relay", "event")       # the kinds a line may be (the five single waits)
@@ -45,10 +33,10 @@ def _one(v: Any, cap: int | None = None) -> str:
     whitespace). Cutting a raw head anywhere leaves a normalised head that is a prefix of the whole one, so the clip is exact."""
     s = str(v or "")
     if cap is None:
-        return " ".join(s.split())
+        return one_line(s)
     n = cap * 4
     while True:
-        head = " ".join(s[:n].split())
+        head = one_line(s[:n])
         if len(head) >= cap or len(s) <= n:
             return head[:cap]
         n *= 4

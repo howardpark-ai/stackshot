@@ -2,9 +2,9 @@
 (web/ui/releasing.py, audit/busy_hold.py) and release.sh's running_start and running_end. Scratch folders, a stub ssh, release.sh run by the release suites' harness beside its stubs: no network, no real ssh,
 no systemd call, no GitHub.
 
-  1  entry     what is sent: the log's end and its age, a log that cannot be read, the command run on the other box and its time limit
+  1  entry     what is sent: the log's end and its age, a log that cannot be read, a FIFO or a device in the place of the log or the events, the command run on the other box and its time limit
   2  store     what the server box keeps: one file a release, only a newer stamp replaces an entry that counts, an ended one and an expired one are not listed, what is not an entry is refused
-  3  send      one send over ssh: bounded, never held by what ssh leaves behind, the real command run end to end against the real module, `end` and `put` from the command line
+  3  send      one send over ssh: bounded with the reading of what it sends, never held by what ssh leaves behind, the real command run end to end against the real module, `end` and `put` from the command line, the release feeder's waiting list
   4  beat      the sender beside a release: now and every interval, stopped with the send in flight, gone with its parent, a failure said once
   5  readers   the board's running list, the release log the busy hold reads and its words, the Queued for release label
   6  release   release.sh: with deploy_ssh it tells the other box from its start to its end (a failed release too), holds no lock and writes nothing into its log while it does; a send that fails or hangs fails
@@ -12,14 +12,13 @@ no systemd call, no GitHub.
 
     tests/run-suite release_running        -> exit 0 / 1"""
 from _release_harness import *
-import _scratch, _instance
+import resource, stat
+import _scratch, _instance, _env
+from _odd_files import MB_MAX, ODD, reads
 
 TMP = pathlib.Path(_scratch.mkdtemp(prefix="relrun-")); STATE = TMP / "state"; RUNDIR = STATE / "releases/running"
-toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml, n = re.subn(r'(?m)^state = "[^"]*"', f'state = "{STATE}"', toml); assert n == 1
-(TMP / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(TMP, _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")), timezone=None)
 (TMP / "home").mkdir(); (TMP / "home/stackshot").symlink_to(STACK)      # what `cd ~/stackshot` finds on the "server box"
-os.environ["STACKSHOT_CONFIG"] = str(TMP / "stackshot.toml")
 sys.path.insert(0, STACK)
 from stackshot.audit import busy_hold
 from stackshot.core import release_running as rr
@@ -71,6 +70,26 @@ CMD = "cd ~/stackshot && exec timeout -k 2 8 python3 stackshot/core/release_runn
 check("1 the command on the other box runs in the checkout there, under a time limit of what is left of the send's after the connect (20 s: 8 s), at least 1 s",
       rr.command(12, 20.0) == CMD and rr.command(12, 40.0).split(" -k 2 ")[1].startswith("28 ") and rr.command(12, 1.0).split(" -k 2 ")[1].startswith("1 ") and rr.CONNECT_S == 10, (rr.command(12, 20.0), rr.command(12, 1.0)))
 check("1 an entry counts for 300 s, more than three of release.sh's sends each given its whole limit", rr.EXPIRE_S == 300 and rr.EXPIRE_S >= 3 * (60 + 20), rr.EXPIRE_S)
+
+(TMP / "q").mkdir(); (TMP / "q/queue").write_text("12\n34\nx\n"); logfile("q/pr-12.log", "t\n")
+check("1 an entry carries release.sh's queue, read beside the log; a log with no queue beside it says nothing of one", json.loads(rr.entry(str(TMP / "q/pr-12.log"))).get("queued") == [12, 34] and "queued" not in a1, (rr.entry(str(TMP / "q/pr-12.log")), a1))
+(TMP / "ev.log").write_text("a line\n"); (TMP / "ev.events.jsonl").write_text("{}\n" * 5000 + '{"last": 1}\n')
+e = json.loads(rr.entry(str(TMP / "ev.log")))
+check("1 an entry carries the end of the events file beside the log, at most 8192 bytes of it; none without one, and both tails fit in what `put` reads",
+      e["events"].endswith('{"last": 1}\n') and len(e["events"]) == rr.TAIL_BYTES and m["events"] == "" and a1["events"] == "" and len(json.dumps(e)) < rr.ENTRY_MAX, (len(e["events"]), m, a1))
+
+MODS = f"import json, sys\nsys.path.insert(0, {STACK!r})\nfrom stackshot.audit import busy_hold\nfrom stackshot.core import release_running as rr\nfrom stackshot.web.ui import releasing"
+def odd(plant, p): p = pathlib.Path(p); p.parent.mkdir(parents=True, exist_ok=True); p.unlink(missing_ok=True); plant(p); return p
+for i, (what, plant) in enumerate(ODD):
+    olog = logfile(f"odd{i}.log", "a line\n"); odd(plant, TMP / f"odd{i}.events.jsonl")
+    got, grew = reads(MODS, f"json.loads(rr.entry({olog!r}))")
+    check(f"1 {what} where the events go: the entry is made at once without them, the log's end in it", isinstance(got, dict) and got["events"] == "" and got["tail"] == "a line\n" and grew < MB_MAX, (got, grew))
+    (TMP / f"oddq{i}").mkdir(); qlog = logfile(f"oddq{i}/pr-12.log", "a line\n"); odd(plant, TMP / f"oddq{i}/queue")
+    got, grew = reads(MODS, f"json.loads(rr.entry({qlog!r}))")
+    check(f"1 {what} where the release queue goes: the entry is made at once", isinstance(got, dict) and not got.get("queued") and got["tail"] == "a line\n" and grew < MB_MAX, (got, grew))
+    odd(plant, TMP / f"oddlog{i}.log")
+    got, grew = reads(MODS, f"json.loads(rr.entry({str(TMP / f'oddlog{i}.log')!r}))")
+    check(f"1 {what} where the log goes: as a log that cannot be read", isinstance(got, dict) and got["age"] is None and got["tail"] == "" and grew < MB_MAX, (got, grew))
 
 # ---- 2. store
 wipe()
@@ -171,8 +190,46 @@ fake("ok"); c = tool("end", "12", log, "box-b", "--limit", "20")
 check("3 `end` sends the ended entry once: exit 0, silent", c.returncode == 0 and c.stdout == "" and len(lines(FAKE / "calls")) == 1 and [x["ended"] for x in entries()] == [True], (c.returncode, c.stdout, c.stderr, entries()))
 fake("fail"); c = tool("end", "12", log, "box-b", "--limit", "20")
 check("3 `end` that is not stored: exit 1 and one line that says why", c.returncode == 1 and c.stdout.strip() == "exit status 255: ssh: connect to host box-b port 22: Connection refused", (c.returncode, c.stdout, c.stderr))
+for i, (what, _) in enumerate(ODD):      # made in 1
+    fake("ok"); t0 = time.monotonic()
+    try: c = subprocess.run([sys.executable, TOOL, "end", "12", str(TMP / f"odd{i}.log"), "box-b", "--limit", "3"], env=FENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))).returncode
+    except subprocess.TimeoutExpired: c = "hung"
+    check(f"3 `end` with {what} where the events go: the ended entry is sent, within the limit", c == 0 and [(x["ended"], x["events"]) for x in entries()] == [(True, "")] and time.monotonic() - t0 < 3, (c, time.monotonic() - t0, entries()))
+SLOW = f"import sys, time\nsys.path.insert(0, {STACK!r})\nfrom stackshot.core import release_running as rr\nrr.entry = lambda *a: time.sleep(60)\nsys.exit(rr.main(['end', '12', {log!r}, 'box-b', '--limit', '1']))"
+fake("ok"); t0 = time.monotonic()
+try: c = subprocess.run([sys.executable, "-c", SLOW], env=FENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20); c = (c.returncode, c.stdout.splitlines(), c.stderr)
+except subprocess.TimeoutExpired: c = "hung"
+check("3 the limit holds for the reading of the log and the events too: an entry that is never made is given up, said in one line, and nothing is sent", c[0] == 1 and len(c[1]) == 1 and "within 1 s" in c[1][0] and c[2] == "" and time.monotonic() - t0 < 10 and lines(FAKE / "calls") == [], (c, time.monotonic() - t0))
+real = rr.entry; rr.entry = lambda *a: (time.sleep(2.5), real(*a))[1]
+os.environ.update(PATH=FENV["PATH"], FAKE_DIR=str(FAKE)); fake("hang"); t0 = time.monotonic(); why = rr.send("box-b", 12, log, ended=True, limit=4.0); took = time.monotonic() - t0; rr.entry = real
+check("3 …and what the reading took is not given again to the ssh", why == "no answer within 4 s" and took < 6, (why, took))
 wipe(); c = tool("put", "21", stdin=ent(tail="by hand\n")); d = tool("put", "22", stdin="junk")
 check("3 `put` stores what is on standard input (exit 0); junk is exit 1 with the reason", c.returncode == 0 and d.returncode == 1 and "not a release entry" in d.stdout and set(rr.running()) == {21}, (c.returncode, c.stderr, d.returncode, d.stdout, rr.running()))
+# the release feeder's waiting list goes the same way, and is kept beside the running releases
+FDIR = STATE / "releases/feeder"; LIST = json.dumps({"12": "a" * 40})
+def fed(): return rr.waiting("acme/widgets")
+rr._cfg.release_deploy_ssh, was_ssh = (lambda: "box-b"), rr._cfg.release_deploy_ssh
+fake("run"); why = rr.send_waiting("acme/widgets", LIST, limit=40.0)
+check("3 the feeder's list, end to end over ssh: the other box stores it, and it reads back as numbers and heads", why == "" and fed() == {12: "a" * 40} and "release_running.py put-waiting acme/widgets" in "".join(lines(FAKE / "calls")), (why, fed(), lines(FAKE / "calls")))
+fake("ok"); bad = [rr.send_waiting("acme/widgets; id", LIST, limit=20.0), rr.send_waiting("acme/widgets", "junk", limit=20.0)]
+check("3 …a name that is not a repository, or a list that is not one, is refused and reaches no ssh", all(bad) and lines(FAKE / "calls") == [], (bad, lines(FAKE / "calls")))
+rr._cfg.release_deploy_ssh = lambda: ""
+c = rr.send_waiting("acme/widgets", "{}", limit=20.0)
+check("3 …with no other box it is stored here with no ssh, and an empty list replaces the one before", c == "" and fed() == {} and lines(FAKE / "calls") == [], (c, fed()))
+rr._cfg.release_deploy_ssh = was_ssh
+d = tool("put-waiting", "acme/widgets", stdin=json.dumps({"stamp": time.time_ns(), "waiting": {"12": "b" * 40, "x": "c", "13": ""}}))
+old = tool("put-waiting", "acme/widgets", stdin=json.dumps({"stamp": 1, "waiting": {"14": "d"}}))
+e = tool("put-waiting", "acme/widgets", stdin="junk")
+check("3 `put-waiting` stores a record; an older stamp does not replace it, junk is exit 1, and only a number with a head is read",
+      (d.returncode, old.returncode, e.returncode) == (0, 0, 1) and "not a feeder record" in e.stdout and fed() == {12: "b" * 40}, (d.returncode, d.stdout, d.stderr, old.returncode, e.returncode, fed()))
+rec = FDIR / "acme__widgets"; os.utime(rec, (time.time() - rr.FEEDER_EXPIRE_S - 5,) * 2)
+check("3 …a list older than the limit counts for nothing: a feeder that stopped silences nothing for long", fed() == {} and rr.FEEDER_EXPIRE_S == 1800, fed())
+wipe()
+def told_queue(n, stamp, queued, ended=False): return rr.put(n, json.dumps({"stamp": stamp, "ended": ended, "age": None, "tail": "", **({} if queued is None else {"queued": queued})}))
+told_queue(12, 1, [12, 34]); told_queue(21, 3, [21, 34, 56], ended=True); told_queue(30, 9, None)
+check("3 the release queue the server box reads is the newest entry's that carries one, an ended one too", rr.queue_told() == {21, 34, 56}, rr.queue_told())
+for n_ in (12, 21, 30): written_ago(n_, rr.EXPIRE_S + 5)
+check("3 …and nothing once no entry counts", rr.queue_told() == set(), rr.queue_told())
 os.environ["PATH"] = old_path
 if old_fake is None: os.environ.pop("FAKE_DIR", None)
 
@@ -194,6 +251,17 @@ try:
     fake("hang"); p = start_beat(os.getpid()); sending = until(lambda: lines(FAKE / "pids")); t0 = time.monotonic(); rc, out = stop(p, 10); took = time.monotonic() - t0
     gone = until(lambda: not any(alive(x) for x in lines(FAKE / "pids")), 5)
     check("4 stopped in the middle of a send, the sender ends at once and takes that ssh with it", sending and rc == 0 and took < 8 and gone, (sending, rc, took, gone))
+    # the signal right after the spawn, before the caller has the ssh: sent as Popen's constructor ends, in a process of its own, which keeps every Popen it made and ends what is left itself
+    SPAWNED = (f"import json, signal, subprocess, sys\nsys.path.insert(0, {STACK!r})\nfrom stackshot.core import release_running as rr\n"
+               "made, real = [], subprocess.Popen.__init__\n"
+               "def init(self, *a, **k):\n    real(self, *a, **k); made.append(self); signal.raise_signal(signal.SIGTERM)\n"
+               "subprocess.Popen.__init__ = init\n"
+               "try:\n    code = 'returned'\n"
+               "    try: rr.beat('box-b', 12, sys.argv[1], parent=int(sys.argv[2]), every=0.1, limit=20.0)\n    except SystemExit as e: code = e.code\n"
+               "    print(json.dumps([code, [p.poll() is None for p in made]]))\n"
+               "finally:\n    for p in made: p.kill(); p.wait()\n")
+    fake("hang"); c = subprocess.run([sys.executable, "-c", SPAWNED, log, str(os.getpid())], env=FENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    check("4 stopped as the ssh of a send is spawned, the sender ends and takes that ssh with it", c.returncode == 0 and c.stdout.strip() == "[0, [false]]", (c.returncode, c.stdout, c.stderr))
     fake("ok"); p = start_beat(1)
     try: rc = p.wait(timeout=15)
     except subprocess.TimeoutExpired: rc = None; stop(p)
@@ -261,8 +329,31 @@ check("5 …an expired entry holds nobody", live() == "", live())
 rr.put(12, ent(stamp=6, age=60.0, tail=QUEUED))
 SCOPED = {"a1": [f"https://github.com/{OWN}/pull/12"], "a2": [f"https://github.com/{OWN}/pull/13"]}
 check("5 the Queued for release label: the item of a pull request whose release runs on another box", releasing.queued_items(SCOPED, []) == {"a1"}, releasing.queued_items(SCOPED, []))
+wipe(); LOCAL.parent.mkdir(parents=True, exist_ok=True); LOCAL.with_suffix(".events.jsonl").write_text("here\n")
+check("5 nothing told: the events are this box's file", rr.events(12) is None and busy_hold.release_events(12) == "here\n", (rr.events(12), busy_hold.release_events(12)))
+rr.put(12, json.dumps({**json.loads(ent(stamp=1, tail=QUEUED)), "events": "told\n"}))
+check("5 what the release box told comes before the events file here", rr.events(12) == "told\n" and busy_hold.release_events(12) == "told\n", (rr.events(12), busy_hold.release_events(12)))
+rr.put(12, ent(stamp=2, tail=QUEUED))
+check("5 an entry with no events (an older release box): an old events file here is not read as this release's", rr.events(12) == "" and busy_hold.release_events(12) == "", (rr.events(12), busy_hold.release_events(12)))
+LOCAL.with_suffix(".events.jsonl").unlink(); wipe(); rr.put(12, ent(stamp=6, age=60.0, tail=QUEUED))
 rr.put(12, ent(stamp=7, ended=True))
+check("5 …and an ended entry's events are not told", rr.events(12) is None, rr.events(12))
 check("5 …gone once that release said it ended", releasing.queued_items(SCOPED, []) == set() and live() == "", (releasing.queued_items(SCOPED, []), live()))
+
+wipe()
+for what, plant in ODD:
+    odd(plant, LOCAL.with_suffix(".events.jsonl")); local(QUEUED, 0)
+    got, grew = reads(MODS, "busy_hold.release_events(12)")
+    check(f"5 {what} where the events go: a request that asks for them has none, at once", got == "" and grew < MB_MAX, (got, grew))
+    odd(plant, LOCAL)
+    got, grew = reads(MODS, "[busy_hold.release_log(12), releasing.stage_of(12, 5.0, 9.0)]")
+    check("5 …the log too: no log, and the board's label has no stage", got == [None, ["", 5.0]] and grew < MB_MAX, (got, grew))
+    LOCAL.unlink(); LOCAL.with_suffix(".events.jsonl").unlink(); odd(plant, RUNDIR / "pr-12")
+    got, grew = reads(MODS, "[rr.events(12), len(rr.running()), len(rr.started())]")
+    check(f"5 {what} where a told release stands: nothing is told", got == [None, 0, 0] and grew < MB_MAX, (got, grew))
+    got, grew = reads(MODS, f"[rr.put(12, {ent()!r}), sorted(rr.running())]")
+    check("5 …and the next entry takes its place", got == ["", [12]] and grew < MB_MAX, (got, grew))
+    wipe()
 
 # ---- 6. release.sh
 HOST = "deploy-host"
@@ -322,7 +413,7 @@ check("6 a release that fails before its merge says it ended too", s["rc"] == 1 
 def three(d): seen["three"] = until(lambda: len(lines(d / "running_calls")) >= 3)
 s = fast("run-fails", merge="ok", deploy_ssh=HOST, running_fails="1", hold="until-waiting", lockhook=three, extra={**QUIET, "RELEASE_RUNNING_BEAT": "0.2"})
 check("6 every send fails: the release is green, deployed and reports once, as ever",
-      s["rc"] == 0 and s["deployed"] and len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS) and seen.get("three") and told(s) is None, (s["rc"], s["msgs"], s["log"][-400:]))
+      s["rc"] == 0 and s["deployed"] and len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS) and seen.get("three") and told(s) is None, (s["rc"], s["deployed"], seen.get("three"), told(s), s["msgs"], s["log"][-400:]))
 check("6 …the sends beside it are said once, in the sender's own log, never in the release's",
       len(publog(s)) == 1 and "PR #23: deploy-host was not told that the release runs: exit status 255" in publog(s)[0] and "was not told that the release runs" not in s["log"], (publog(s), s["log"][-400:]))
 last = [l for l in s["log"].splitlines() if "was not told that this release ended" in l]
@@ -334,6 +425,17 @@ s = fast("run-hangs", merge="ok", deploy_ssh=HOST, running_hang="1", hold="until
 pids = [l.split()[0] for l in held_by(s)]
 check("6 a server box that never answers: the release is green and ends after the last word's limit, and no send of it is left behind",
       s["rc"] == 0 and s["deployed"] and "was not told that this release ended (no answer within 2 s)" in s["log"] and len(pids) == 2 and not any(alive(p) for p in pids) and senders(s["dir"]) == [] and s["secs"] < 25, (s["rc"], s["secs"], pids, s["log"][-400:]))
+
+FIFO = []
+def fifo(d): FIFO.append(odd(os.mkfifo, d / "releases/pr-23.events.jsonl"))      # from the wait for the lock on, the events file is a FIFO nobody writes to
+def let_go():      # what still waits on that FIFO (a red run) reads its end instead of staying behind this suite
+    for f in FIFO:
+        if f.exists() and stat.S_ISFIFO(f.stat().st_mode): os.close(os.open(f, os.O_RDWR | os.O_NONBLOCK))
+try: s = fast("run-fifo", merge="ok", deploy_ssh=HOST, hold="until-waiting", lockhook=fifo, secs=60, extra={**QUIET, "RELEASE_RUNNING_BEAT": "0.2", "RELEASE_RUNNING_LIMIT": "3"})
+except subprocess.TimeoutExpired: s = None
+finally: let_go()
+check("6 a FIFO where the events go: the release is green, ends, and the server box is told so",
+      s is not None and s["rc"] == 0 and s["deployed"] and len(s["msgs"]) == 1 and (told(s) or {}).get("ended") is True and told(s)["events"] == "" and "was not told" not in s["log"] and senders(s["dir"]) == [], s and (s["rc"], s["secs"], told(s), s["log"][-400:]))
 
 s = fast("run-onebox", merge="ok", extra=QUIET)
 check("6 one box (deploy_ssh unset): no sender, no ssh, no file of it, no line about it",

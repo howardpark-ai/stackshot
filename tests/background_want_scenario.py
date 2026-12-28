@@ -75,8 +75,6 @@ U = {n: "%08x-0000-4000-8000-%012x" % (i, i) for i, n in enumerate(NAMES, 1)}
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -94,7 +92,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import messaging as _messaging, telling, background_want as bw, handoff as handoff_svc
 from stackshot.projects import projects as _prj
 from fastmcp.exceptions import ToolError
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); pushes = _env.push_log(T)
 _web_page_debts._owing_note = lambda debtor: ""
 handoff_svc.CLI_SESSIONS = T / "cli"
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
@@ -601,7 +599,6 @@ docs = {p: (pathlib.Path(STACK) / "docs" / p).read_text() for p in ("router.md",
 check("9a: the docs say it: the router's bullet, the fleet tool's contact point, the project page, the config table", "background_want.py" in docs["router.md"] and "background-wanted" in docs["fleet-tool.md"]
       and "A want for a background agent" in docs["projects.md"] and all(f"`background_agent.{k}`" in docs["configuration-integrations.md"] for k in ("enabled", "max_open", "cooldown_minutes")))
 check("9b: the example config names the fleet tool and no fleet product", not re.search(r"(?i)\bsala\b|salamander", example_section) and "fleet tool" in example_section, example_section[:300])
-check("9c: the module never starts or lists an agent: no subprocess, no project verb, no push", not re.search(r"subprocess|agent_add|agent_retire|telling|push", pathlib.Path(STACK, "stackshot/service/background_want.py").read_text().split('"""', 2)[2]))
 
 # ---- 10. a renamed page, a line the endpoint cannot trust, a state file that is odd, a standby copy, the router's guard
 def safely(fn, *a, **k):

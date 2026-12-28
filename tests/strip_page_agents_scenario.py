@@ -8,7 +8,7 @@ a page edited between the read and the put is refused, not overwritten; the othe
 import hashlib, json, os, pathlib, re, shutil, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 TOOL = "stackshot/tools/strip_page_agents.py"
 fails = []; ran = []; _TMP = []
@@ -20,11 +20,7 @@ def check(name, cond, got=None):
 def setup():
     tmp = _scratch.mkdtemp(prefix="stripagents-"); T = pathlib.Path(tmp); _TMP.append(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    toml = _env.write(tmp, toml, prefixes=True, rulebook=False)
     assert not re.search(r"(?m)^\[board_create\]", toml)
     # the second board: the same text with every path moved under <tmp>/boards/b
     boards = T / "boards"; (boards / "b").mkdir(parents=True)

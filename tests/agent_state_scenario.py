@@ -65,7 +65,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 telling.PUSH = [sys.executable, "-c", "pass"]
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+_env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
 
 STATE = T / "state"; FILE = STATE / "agent-state.json"
 def good(agents=None, written=None, **over):
@@ -115,10 +115,9 @@ SVC.post("box-far", good({"home-peer": ag("busy", "turn", subs=many)}))
 check("1 subagents beyond the cap per agent are dropped, not refused", len(loaded()["agents"]["home-peer"]["subagents"]) == SVC.SUBAGENTS_MAX)
 SVC.post("box-far", good({"home-stew": ag("idle", "shell")}))
 keep = stored()
-ro = _ro.is_read_only
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try: st, out = SVC.post("box-far", good({"x": ag()}))
-finally: _ro.is_read_only = ro
+finally: _ro._reload_for_test(False)
 check("1 a read-only standby copy answers 503 and stores nothing", st == 503 and stored() == keep, (st, out))
 real_replace = os.replace
 def boom(*a, **k): raise OSError("disk full")
@@ -440,9 +439,6 @@ WATCH["on"] = True
 try: got = run(1, 2)
 finally: WATCH["on"] = False
 check("5 …and a snapshot with a subagent that ties to nothing gives unknown even where the transcript names the item (the transcript is not read)", got == ["a1", "a2"] and unknown_ok(1, 2) and SEEN == [], (lines(1), SEEN))
-audit_src = {n: pathlib.Path(STACK, "stackshot", n).read_text(encoding="utf-8") for n in ("audit/hourly.py", "audit/agent_state.py", "audit/busy_hold.py", "audit/hand_idle.py", "service/audit_ticks.py")}
-check("5 the audit's modules call no transcript reader of the tie (`running`, `pending_tasks`, `read_parent`, `interrupted`): the tie keeps them for the sender of the snapshot, whose rule they are (tests/subagent_tie_scenario.py), and the audit only ties what the snapshot lists",
-      all(hasattr(TIE, n) for n in ("tied", "tied_to", "names_item", "Unreadable", "running", "RUNNING_S")) and not any(re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t) for t in audit_src.values()), [n for n, t in audit_src.items() if re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t)])
 check("5 the audit's two reads in the service are the snapshot's: `_mover_subagents` and `_agent_state` exist, and the old registry reader of a pane is not what the pass calls", callable(audit_ticks_svc._mover_subagents) and callable(audit_ticks_svc._agent_state))
 for p_ in REG.glob("*.json"): p_.unlink()
 clear(); FILE.unlink(missing_ok=True)

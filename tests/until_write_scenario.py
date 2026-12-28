@@ -68,7 +68,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.audit import audit_checks as AC
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 telling.front_sender = lambda who: False
 BACK = "team-back"
 def bupd(i, **kw):
@@ -347,8 +347,8 @@ finally:
 check("5.11 a missing [model] wait_alias_until is warned once, naming the default it stands on", "wait_alias_until is missing" in miss11 and UW.ALIAS_UNTIL in miss11 and miss11.count("config:") == 1, miss11)
 import _start_order
 started11 = _start_order.start_order(server)
-check("5.11 the server's start calls the check, after the config notes and before the first migration, so the warning is in the log of every start (the check fails when the call is removed)",
-      _start_order.in_order(started11, "notes", "_wait_alias_check", "migrate_holds"), started11)
+check("5.11 the server's start calls the check, after the config notes and before the first start pass, so the warning is in the log of every start (the check fails when the call is removed)",
+      _start_order.in_order(started11, "notes", "_wait_alias_check", "_session_ids_pass"), started11)
 check("5.11 ...a date there is silent, and a value that is not a date is warned too", buf11b.getvalue() == "" and "not a date (soon)" in buf11c.getvalue(), (buf11b.getvalue(), buf11c.getvalue()))
 
 # 5.12 the keeper's relay names a date-only wait as the park it replaces, and the minute loop is woken by it
@@ -381,12 +381,17 @@ check("5.13 docs/waiting-and-doing.md's paragraph carries the hand-off exception
 # 5.14 no refusal text, state hint or comment teaches the date as a reminder that leaves the item active
 import pathlib as _pl14
 root14 = _pl14.Path(__file__).resolve().parent.parent
-from stackshot.model import model_guards as _mg14, states as _st14
-defer14 = _pl14.Path(_mg14.__file__).read_text(encoding="utf-8")
-check("5.14 the next_defers refusal says a bare date makes the item wait until then (outside a hand-off it parks), not that it is a reminder that leaves the item active",
-      "is a reminder that leaves the item active" not in defer14 and "until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item" in defer14, None)
-states14 = _pl14.Path(_st14.__file__).read_text(encoding="utf-8")
-check("5.14 the parked state's missing-field hint no longer says a wake alone is never a park", "a wake alone is a reminder, never a park" not in states14 and "a date alone makes the item wait until then, outside a hand-off" in states14, None)
+from stackshot.model import states as _st14
+item(880, needs=[BACK])
+(T / "store/g").mkdir(exist_ok=True)      # the open item the line defers on, in the store `board#N` names
+other14 = 881
+(T / f"store/g/{other14}.json").write_text(json.dumps({**rd(880), "id": str(other14)}))
+ref14 = f"board#{other14}"
+refused("5.14 the next_defers refusal says a bare date makes the item wait until then (outside a hand-off it parks), not that it is a reminder that leaves the item active",
+        lambda: bupd(880, next=f"{BACK}: send the reply after {ref14} closes"),
+        f"defers on {ref14}", "until=YYYY-MM-DD makes the item wait until then (outside a hand-off the date parks the item")
+hint14 = "; ".join(_st14.problems({}, "parked", dt.date.fromisoformat(w(0))))
+check("5.14 the parked state's missing-field hint no longer says a wake alone is never a park", "a wake alone is a reminder, never a park" not in hint14 and "a date alone makes the item wait until then, outside a hand-off" in hint14, hint14)
 import re as _re14
 # The phrases the old model used for a date (a reminder that leaves the item active, a check-back, never a park) and the ones the wake pass, the History and the docs used for it before until.
 # "reminder wake" is also the front agent's own sense (a front agent's wake only reminds it: its own wake on an item another session moves is refused), so that one phrase is allowed on a line that names a front agent.

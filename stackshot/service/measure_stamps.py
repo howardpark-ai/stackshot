@@ -20,6 +20,7 @@ from stackshot.model import ask_leaves as _askl
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.service import item_read as _item_read
+from stackshot.model.item import is_open as item_is_open, meta_of
 
 ASKED = "asked_at"
 DECIDED = "decided_at"
@@ -29,7 +30,7 @@ _MORE = re.compile(r"\s*\(\+\d+ more\)$")      # the count a split step's summar
 def _on_move(gid: str, item: dict[str, Any]) -> str:
     """The member whose move the item is now, "" for no one's."""
     it = dict(item, gid=gid)
-    mod = _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}))
+    mod = _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_)))
     return _members.person_of(mod.mover).name if mod.owner_moves else ""
 
 
@@ -58,9 +59,9 @@ def stamp(gid: str, before: dict[str, Any] | None, item: dict[str, Any], now: fl
     if not isinstance(meta, dict):
         return
     try:
-        was_meta = (before or {}).get("metadata") or {}
+        was_meta = meta_of(before or {})
         was = _on_move(gid, before) if before else ""
-        is_open = item.get("status") == "open"
+        is_open = item_is_open(item)
         if not was and not is_open:
             return
         now_on = _on_move(gid, item)
@@ -70,7 +71,7 @@ def stamp(gid: str, before: dict[str, Any] | None, item: dict[str, Any], now: fl
             return
         new_steps = _member_steps(meta) - _member_steps(was_meta)
         if new_steps and before:
-            new_steps -= _member_steps(settled().get("metadata") or {})
+            new_steps -= _member_steps(meta_of(settled()))
         handed_over = bool(was and now_on and now_on != was)      # from one member to another: put to the new one, whatever the checklist says
         if (now_on and _askl.changed(meta, was_meta)) or new_steps or handed_over:
             meta[ASKED] = [*(meta.get(ASKED) or []), now]

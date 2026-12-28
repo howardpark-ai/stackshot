@@ -1,72 +1,8 @@
 """hand_idle.py: an item on an agent that has sat an hour with nothing the audit could verify goes to a free builder, and the project's -main agent is told; the owner never is.
+It decides and the server writes (`audit_ticks._hand_idle_tick`). On by default (`[audit] hand_idle`).
 
-Part of the rule that no item an agent moves goes more than an hour without an update (audit/hourly.py is the line side). The hourly audit marks an item `idle, nothing verified` (kind `audit_idle`);
-this module reads that mark and decides which items are handed on. It decides and the server writes (`audit_ticks._hand_idle_tick`): the move is the minute pass's own write
-(service/handoff.py `handoff_exec` → `handoff_write_move`, the path of the audit's orphan hand-over), so the new mover is told by the hand-off notice and the hand-off audit then clocks it like any other. On by default
-(`[audit] hand_idle`).
-
-  enabled()                                     `[audit] hand_idle`, on unless a TOML false
-  due(items, gid, now, front, same, anchored, slept)   {"mover", "project", "line_at", "told_none", "started"} (and "sleeper" for a started item of a sleeping mover) when the item is to be handed on now, else None
-  due_all(items, now, front, same, anchored, slept)                    [(gid, row)] of every such item, in id order; reads only
-  busy_movers(items, now)                       the movers of the open items that are on an agent (a builder among them is not free)
-  pick_free(candidates, busy, status, dead, same, frm)   the first candidate that is free, "" when none is
-  mark_handed / mark_none                       the record `metadata.hand_idle` ({"handed_at", "from", "to", "none_at", "mover_told_at"}) that keeps the limits
-  handed_recently / none_told_recently          the 24-hour limits
-  mover_due / mover_first / mark_mover_told / idle_hours   the hourly tell of the mover of an item no builder was free to take (`MOVER_EVERY`), and which of its tells is the first of a stretch (`MOVER_STRETCH`)
-  skips(items, now, front, queue, same)         [(gid, gate)] of the items with an idle line that the hand-over leaves alone and the `GATE_*` text of the gate that did it (the mover tell tick logs each once an hour)
-  tell_enabled / tell_due / tell_all             the idle mover's tell (`[audit] mover_tell`, on by default), its own tick that runs whether or not `hand_idle` is on: the same clock, no builder asked for, no item moved (`audit_ticks._mover_tell_tick`)
-
-An item is handed on when all of these hold:
-
-  - the newest audit line on it is `idle, nothing verified` (`hourly.idle_marked`: kind `audit_idle` alone; a line that could not tell, kind `audit_unknown`, because a running subagent of the mover is tied to no item or the subagents could not be read, is no idle mark and the item stays), and not older than `FRESH` (the pass writes one at least every 6 hours while the item is on an agent and silent; an older
-    line means the hourly pass is off or the item was off the agent since), and nothing has moved the item since that line (`silence.clock` is not later than it: a step done, a state change, the
-    mover's own write, an event on an anchor, the owner's answer all count), and it has had no activity for a full hour (`hourly.HOUR`): the first audit line is owed after 45 minutes (`hourly.EVERY`), so an idle line can be younger than an hour of silence, and the item waits for the hour before it is handed on;
-  - it is open and on an agent as the board shows it, not held, and its hand-off, if it has one, was taken (an untaken hand-off is the hand-off audit's);
-  - if its mover is a front agent, no step of the owner's or of that agent's own is open on it (`_front_step_open`): such an item is left where it is by THIS pass: an open step of the owner's is his work and stays, and an open step of the agent's own is the front hand-on's (audit/front_handon.py: a free background agent takes it, or the pick-up, audit/front_pickup.py, starts the agent's turn). An item a front agent moves with no open step of either (the owner has answered and nothing is left to do) is idle like any other and goes to the project's builder;
-  - its mover has NOT STARTED it (`started_reason`, the balancer's own reading: a taken hand-off, a step of the mover with status in progress or done, a step marked done, a running subagent, an anchor, a pull request event). A mover that carries many items and works
-    one at a time looks idle on the ones it began, and a builder that knows nothing of them would only hand them back: a started item stays with its mover and gets the hourly mover tell below (the tell's one History line says the mover has started it). One bounded exception: a mover that is ASLEEP (`slept`, the audit's sleep mark) was told once since its sleep began (`told_since`) and that tell is `SLEEPER_BOUND` (2 hours) old, so the tell did not wake it: the item is then handed on like an unstarted one (`sleeper_told_long`; the History line says the mover was asleep and told and the item went on after the bound). An awake mover's started item is handed on only by the busy rule below;
-  - THE BUSY RULE (`busy_started`): a started item whose mover is awake stays unless it is RED on the board's label (`last_activity.red`: the same record and the same band as the red pill, strictly over an hour) and the mover is mid-turn on other work (`busy_on`: the agent-state snapshot says busy) with no step status in progress that is fresh (`silence.subagent_running`: a subagent is running on it), and it is no front agent's. It then goes to a free builder like any other (`pick_free`; with none free nothing is written, the mover tell goes on), and its note is `busy_why` (why, the last timeline line, the branch, the pull request or none). At most `BUSY_MAX_PER_TICK` (2) of these per pass, inside `MAX_PER_TICK`. The line the rule reads is the hourly audit's, which now leaves an untied running subagent out of the rule only for `hourly.UNTIED_S` (2 hours) of the item's quiet time.
-  - it was not handed on by this pass in the last 24 hours (`DAY`). An item handed on once and idle again after that may be handed again.
-
-A builder is free when it is not the mover of any open item that is on an agent (an item it is to take counts: an untaken hand-off names it as mover) and the fleet's last agent-state push says
-it is idle (`status(who) == "idle"`: audit/agent_state.py, fresh, naming the builder, its state read; a builder that is busy, missing from the push, not read, or whose push is stale or absent is UNKNOWN or busy, and is not free: the server cannot see a pane
-on another box, so no word is not "idle"). A name that is known to have no pane (`dead`) or whose status cannot be read is not free. The candidates are the item's project's
-background agents, best first, and no other project's (a project's work is built, reviewed and released by its own builder, so a builder of an unrelated project is never a candidate, however idle). With none free, a project with no background agent of its own included, nothing is handed on and -main is told that none was, once per
-item per 24 hours, and the item's MOVER is told as well (the owner's pick): the item stays on agent and the mover gets one message that it holds an item with no activity, again every hour (`MOVER_EVERY`) for as long as the item stays idle, so it
-ends when the mover works on the item (its clock moves) or hands it back; the owner is never told. That tell does not depend on this pass: `[audit] mover_tell` runs it as its own tick (`tell_all`), so a project that
-turned `hand_idle` off (one lead per project) still tells an idle mover every hour, and never hands the item to anyone; an item that reads waiting or is queued behind another of its mover's is not told of. At most `MAX_PER_TICK` items are handed on in one pass.
-
-THE BALANCER (`[audit] balance`, on by default; `audit_ticks._balance_tick`, its own minute tick ahead of the hand-off tick). The same module decides, the server writes. An item that is NOT STARTED (an untaken hand-off to a
-builder) or QUEUED BEHIND its mover's other item and has waited `[audit] balance_minutes` (default 10) goes to the builder of its OWN PROJECT with the FEWEST open items; the former mover is told to disregard it.
-
-  balance_enabled() / balance_minutes()         `[audit] balance` (on unless a TOML false) and `[audit] balance_minutes` (default 10, floor 1), both read at use
-  balance_queue(items, now, window, front)      the queue rule (model/queued.py) read over the balancer's own window, whatever `[model] queued_behind` says: {queued item: the item it waits behind}
-  balance_due(items, gid, now, minutes, front, behind, same, anchored, builder)    the row of an item to move now, else None
-  balance_all(...)                              [(gid, row)] in id order; reads only
-  load_counts / load_of / shift                 open items per builder (`busy_movers`, names merged with `same`), updated as the pass moves items
-  pick_least(...) / balance_ok(kind, to, frm)   the least-loaded builder, and whether moving to it is an improvement
-  mark_balanced / mark_balance_none / mark_balance_capped    the record `metadata.balance` ({"at", "from", "to", "count"} and `none_at` / `capped_at`), apart from `metadata.hand_idle`
-
-An item is moved when all of these hold:
-
-  - it is open, on an agent as the board shows it (`silence.reading`), not held, and its mover is a BUILDER (`builder(name)`: a background agent whose mandate says build, maintain, merge or engineer; a reviewer's or any other
-    session's item is never balanced) and no front agent;
-  - it waited the whole time: its hand-off (when its latest one names the mover) was delivered, else made, at least `balance_minutes` ago, and `silence.clock` is that old too;
-  - it is NOT STARTED (an untaken hand-off to a session, `handoff.awaiting_session`) or QUEUED (`balance_queue`: the mover has another item in hand with activity inside the window and this one has none);
-  - CONGESTED (a third kind, `balance_look`): the mover holds `CONGESTED_HELD` (2) or more STARTED items (`held_started`) and this one is untouched, not started and with no activity for `CONGESTED_MIN` (15) minutes; it goes to a
-    FREE builder (`pick_free_why`: no open item, a pane, agent state idle), oldest first, and only when the mover's agent state is readable (busy or idle; an unreadable state is unknown, never idle). The History line names the
-    started items held and why and the builders skipped and why (`congested_why`);
-  - the mover has NOT STARTED it: no `taken_at` (in the latest hand-off to it, nor in `handoff_history`), no step status in progress or done and no step marked done on a step that opens with the mover's name, no subagent running (`silence.subagent_running`), no anchor scoped to it, and
-    no pull request event (a CI result, review, comment, merge or commit) as its last activity;
-  - it was not moved by the idle hand-over (`metadata.hand_idle`) nor by the balancer in the last 24 hours and has been moved fewer than `BALANCE_LIFETIME` (2) times; one at the lifetime cap is left to the ladders, and -main is told once (`capped_at`).
-
-Which builder: the candidates are the builders only (`audit_ticks._balance_builders`: the item's own project's background agents whose mandate says build, maintain, merge or engineer, and no other project's) less any whose pane
-is known dead, the item's own mover, every name in the hand-off record's `tried` and any front agent; the pick is the one with the fewest open items (a busy pane only breaks a tie: an idle one first; then the candidates' order).
-The move must improve the spread, the mover's count including the item: an untaken hand-off moves when `to == 0 or to + 1 < from` (a lone item goes to an empty builder; a swap does not happen), a queued item only when
-`to + 1 < from`. At most `BALANCE_MAX_PER_TICK` (3) items are moved in a pass. With NO eligible candidate (no live builder) the item stays, one History line says so and -main is told once per item per 24 hours (`none_at`; the pass looks again every minute, so a builder that comes back is used at once and its move ends the note) and ONLY when the role map holds another builder than the mover, which is dead or gone (`balance_others`): with no
-other builder, or a pick that is no improvement, it is silent (a log line only). A project whose only builder is the mover therefore keeps its item, however idle another project's builders are.
-
-Pure: no server import, no file, no clock read. Stdlib plus the repo's modules."""
+The module note is in docs/audit-modules.md. Pure: no server import, no file, no clock read. It decides and the server writes; the owner is never told.
+"""
 from __future__ import annotations
 
 from typing import Any, Callable, Iterable

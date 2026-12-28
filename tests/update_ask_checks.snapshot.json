@@ -1,0 +1,187 @@
+{
+ "alone/ask adds the decision need": [
+  "updated a200.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "(added the decision need; the question is on his move now)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
+ ],
+ "alone/closed item adds nothing": [
+  "updated a205.",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"next\": \"home-front: do the thing\"}"
+ ],
+ "alone/options add the decision need to a stored ask": [
+  "updated a201.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "(added the decision need; the question is on his move now)",
+  "(note: the ask's Recommend part does not name the recommended option, “Now”; name it there so the two agree.)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\", \"options\": [{\"label\": \"Now\", \"line\": \"Ship it today.\", \"recommended\": true}, {\"label\": \"Later\", \"line\": \"Ship it next week.\", \"recommended\": false}]}"
+ ],
+ "alone/parked item keeps the ask without the need": [
+  "updated a204.",
+  "(the ask and its options are stored, but Oliver does not have the question: a204 is parked, so no decision need was added and it does not reach his move while it is parked; unpark it with clear_wait=true (and clear_hold=true if it holds) and needs=decision in one write)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"next\": \"home-front: do the thing\"}"
+ ],
+ "alone/status open still counts as alone": [
+  "updated a202.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "(added the decision need; the question is on his move now)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
+ ],
+ "alone/with a state of its own adds nothing": [
+  "Refusals: Refused: 2 problems. (1) a203 waits on news only Oliver relays but its input is missing: a relay wait names the party or event Oliver relays: wait_event=<who or what>. (2) a203's wait on news only Oliver relays has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived.",
+  "stored: {\"next\": \"home-front: do the thing\"}"
+ ],
+ "lift/a lifted ask with a long link is refused": [
+  "ToolError: Refused: the ask links a long page (https://example.com/notes/a), not a decision page. Oliver decides from the page the ask links, so link a short decision page made for this decision: an artifact, a document, or a mockup page from the web UI, with the decision, its choices and what is at stake on it. The long page stays on the project page, not in the ask or its options.",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "lift/first line of next is taken as the ask": [
+  "updated a206.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "(note: this call passed no ask, so the first line of next, which has the ask's form, was taken as the ask line.)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
+ ],
+ "notes/ask alone on a decision": [
+  "updated a226.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
+ ],
+ "notes/options": [
+  "updated a225.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "(note: the ask's Recommend part does not name the recommended option, “Now”; name it there so the two agree.)",
+  "stored: {\"ask\": \"Decide: which export do we ship · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: which export do we ship\", \"options\": [{\"label\": \"Now\", \"line\": \"Ship it today.\", \"recommended\": true}, {\"label\": \"Later\", \"line\": \"Ship it next week.\", \"recommended\": false}]}"
+ ],
+ "one/a write that reads none of it": [
+  "updated a223.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "stored: {\"ask\": \"Decide: which vendor do we use · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/alternatives not listed": [
+  "ToolError: Refused: this needs=decision item names alternatives (“choose between”) in its ask or description but lists no options. Put each alternative in as one option so Oliver reads them on the item and the page draws a card for each, not a bare Yes / No: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: “Decide: whether to …”). A yes/no decision lists two options, “Approve” and “Decline” (the one you recommend marked recommended), so Oliver gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/design with no link": [
+  "ToolError: Refused: this ask names a design to approve or pick but carries no link to it. Link the design in the ask: a page Oliver can open, not a path on a machine or a summary (a page in the project's brain or a doc; a link only in the description does not count). Put [design](<the page's link>) in the Decide part, with a short link text so the whole ask stays within 240 characters: ask=\"Decide: whether to approve the design [design](<the page's link>) · Recommend: … · Stakes: … · By: …\".",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/lifted second question": [
+  "ToolError: Refused: this ask (lifted from next's first line) puts two questions in its Decide part: “ship it?” and “who reviews it?”. A decision asks one question, and its answers are the options, so that Oliver can decide from the item page alone: ask the first one now and put the other on its own item (or fold it into the options, one option per combined answer).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/mockup in the text, description written": [
+  "ToolError: Refused: this needs=decision item names canvas 12 in its description in words. Pass canvas=12 (the board draws \"Canvas 12 · <title>\" on its own line right under the question) and take the words out of the description.",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/mockup off the ask": [
+  "ToolError: Refused: this needs=decision item links a mockup (https://claude.ai/artifact/abc123) in its description but not in its ask. Put [mockup](<the mockup link>) in the ask's Decide part, so Oliver opens the design from the question he answers: ask=\"Decide: <what to decide> [mockup](<the mockup link>) · Recommend: … · Stakes: … · By: …\" (≤ 240 chars; the link's address counts toward that limit, so keep the words short).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/needs put on a stored open question": [
+  "ToolError: Refused: this ask lists no options and its Decide part is an open question (“which vendor do we use”). The item page would show Yes / No under it, which cannot answer it. Give 2–6 options, each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). Or reword the Decide part as a yes/no (pass ask=“Decide: whether to … · Recommend: yes or no · Stakes: … · By: …” on the update) with a Recommend part that answers yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "stored: {\"ask\": \"Decide: which vendor do we use · Recommend: yes · Stakes: a week of delay · By: no date\", \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/open question": [
+  "ToolError: Refused: this ask lists no options and its Decide part is an open question (“which vendor do we use”). The item page would show Yes / No under it, which cannot answer it. Give 2–6 options, each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). Or reword the Decide part as a yes/no (pass ask=“Decide: whether to … · Recommend: yes or no · Stakes: … · By: …” on the update) with a Recommend part that answers yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/own action asked as a decision": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“did Oliver already sign”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, use step=\"<his action>\" instead, and take decision out of needs; the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/own action in next only": [
+  "updated a219.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: decide whether to sign the form\\nOliver: ship the export now\"}"
+ ],
+ "one/own action stored, needs written": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“did Oliver already sign”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, use step=\"<his action>\" instead, and take decision out of needs; the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.",
+  "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/own action stored, next alone written": [
+  "updated a220.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nhome-front: do the next thing\\nOliver: did Oliver already sign the form at the bank\"}"
+ ],
+ "one/own action stored, options written": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“did Oliver already sign”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, use step=\"<his action>\" instead, and take decision out of needs; the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.",
+  "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/recommend is no stance": [
+  "ToolError: Refused: this ask lists no options and its Recommend part (“the second vendor”) is not a yes or a no. With no options the item page draws only Yes / No under the ask, which cannot answer a question whose answer is a person, a topic, a date or anything else than a yes or no. Put the choices as options, options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. Or rephrase the Decide part as a yes/no question (“Decide: whether to …”) with a Recommend part of yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/second question": [
+  "ToolError: Refused: this ask puts two questions in its Decide part: “ship the export” and “say whether to tell the team”. A decision asks one question, and its answers are the options, so that Oliver can decide from the item page alone: ask the first one now and put the other on its own item (or fold it into the options, one option per combined answer).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/a lifted link refusal before the checks of the ask": [
+  "_Combined: Refused: 2 problems in this call; fix all of them and send the call once more.",
+  "(1) the ask links a long page (https://example.com/notes/a), not a decision page. Oliver decides from the page the ask links, so link a short decision page made for this decision: an artifact, a document, or a mockup page from the web UI, with the decision, its choices and what is at stake on it. The long page stays on the project page, not in the ask or its options.",
+  "(2) this ask lists no options and its Decide part is an open question (“which [the plan](https://example.com/notes/a)”). The item page would show Yes / No under it, which cannot answer it. Give 2–6 options, each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). Or reword the Decide part as a yes/no (pass ask=“Decide: whether to … · Recommend: yes or no · Stakes: … · By: …” on the update) with a Recommend part that answers yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "Not checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):",
+  "- the other checks of the decision's wording and options (one decision, alternatives, open question, Recommend, mockup, own action) (they read the ask and the options, which the fault above leaves open)",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/alternatives before open question": [
+  "ToolError: Refused: this needs=decision item names alternatives (“which is better, ship now or hold”) in its ask or description but lists no options. Put each alternative in as one option so Oliver reads them on the item and the page draws a card for each, not a bare Yes / No: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: “Decide: whether to …”). A yes/no decision lists two options, “Approve” and “Decline” (the one you recommend marked recommended), so Oliver gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/ask not in the form": [
+  "_Combined: Refused: 3 problems in this call; fix all of them and send the call once more.",
+  "(1) ask must read \"Decide: … · Recommend: … · Stakes: … · By: …\" in one line of at most 240 characters. This ask fails because the part Decide is missing (and Recommend, Stakes, By). By names a real date from outside (a meeting, a deadline someone else set), never a buffer you made up; with none, write \"By: no date\". An ask that passes, to copy the shape from:",
+  "Decide: ship the thing now · Recommend: yes · Stakes: a week of delay · By: no date",
+  "(2) this needs=decision item names alternatives (“choose between”) in its ask or description but lists no options. Put each alternative in as one option so Oliver reads them on the item and the page draws a card for each, not a bare Yes / No: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: “Decide: whether to …”). A yes/no decision lists two options, “Approve” and “Decline” (the one you recommend marked recommended), so Oliver gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "(3) this needs=decision item links a mockup (https://claude.ai/artifact/abc123) in its description but not in its ask. Put [mockup](<the mockup link>) in the ask's Decide part, so Oliver opens the design from the question he answers: ask=\"Decide: <what to decide> [mockup](<the mockup link>) · Recommend: … · Stakes: … · By: …\" (≤ 240 chars; the link's address counts toward that limit, so keep the words short).",
+  "Not checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):",
+  "- the checks of the ask's parts (one decision, an open question, the Recommend part, his own action) (they read the parts of the ask, which is not in the form (above))",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/beside faults outside the ask checks": [
+  "_Combined: Refused: 2 problems in this call; fix all of them and send the call once more.",
+  "(1) status must be open | completed; parked is a property of an open item: until=<date> with wait_kind=\"time\" and wait_basis (a park of the wait cap's days or less needs his recorded words); clear_hold=true releases it",
+  "(2) clear_hold releases the item and drops its wake; it does not go with hold or wake",
+  "Not checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):",
+  "- the checks of the item as this call would store it (its mover, the wait's reason and end, the decision, the steps, the hand-off) (they read what the faults above leave open)",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/family, design link, mockup, own action": [
+  "_Combined: Refused: 2 problems in this call; fix all of them and send the call once more.",
+  "(1) this ask lists no options and its Recommend part (“the second vendor”) is not a yes or a no. With no options the item page draws only Yes / No under the ask, which cannot answer a question whose answer is a person, a topic, a date or anything else than a yes or no. Put the choices as options, options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. Or rephrase the Decide part as a yes/no question (“Decide: whether to …”) with a Recommend part of yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "(2) this needs=decision item links a mockup (https://claude.ai/artifact/abc123) in its description but not in its ask. Put [mockup](<the mockup link>) in the ask's Decide part, so Oliver opens the design from the question he answers: ask=\"Decide: <what to decide> [mockup](<the mockup link>) · Recommend: … · Stakes: … · By: …\" (≤ 240 chars; the link's address counts toward that limit, so keep the words short).",
+  "Not checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):",
+  "- the other checks of the decision's wording and options (one decision, alternatives, open question, Recommend, mockup, own action) (they read the ask and the options, which the fault above leaves open)",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/one decision before alternatives and open question": [
+  "ToolError: Refused: this ask puts two questions in its Decide part: “which way, ship now or hold” and “say whether to tell the team”. A decision asks one question, and its answers are the options, so that Oliver can decide from the item page alone: ask the first one now and put the other on its own item (or fold it into the options, one option per combined answer).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/open question before recommend": [
+  "ToolError: Refused: this ask lists no options and its Decide part is an open question (“which vendor do we use”). The item page would show Yes / No under it, which cannot answer it. Give 2–6 options, each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). Or reword the Decide part as a yes/no (pass ask=“Decide: whether to … · Recommend: yes or no · Stakes: … · By: …” on the update) with a Recommend part that answers yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "order/refused options": [
+  "ToolError: Refused: options takes 2 to 6 entries, got 1: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
+ ],
+ "owed/a completion owes none": [
+  "updated a209.",
+  "stored: {}"
+ ],
+ "owed/needs decision without an ask": [
+  "updated a208.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "[ask] a needs=decision item carries an ask line: ask=\"Decide: … · Recommend: … · Stakes: … · By: …\" (≤ 240 chars)",
+  "[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.",
+  "stored: {\"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: answer the ask on the item\"}"
+ ],
+ "owed/refused beside the other checks": [
+  "ToolError: Refused: a needs=decision item needs an ask line: ask=\"Decide: … · Recommend: … · Stakes: … · By: …\" (≤ 240 chars). By names a real date from outside, never a buffer you made up; with none, write \"By: no date\". A client whose tool has no ask parameter writes the line as the first line of next instead.",
+  "stored: {\"next\": \"home-front: do the thing\"}"
+ ],
+ "owed/refused from the date": [
+  "ToolError: Refused: a needs=decision item needs an ask line: ask=\"Decide: … · Recommend: … · Stakes: … · By: …\" (≤ 240 chars). By names a real date from outside, never a buffer you made up; with none, write \"By: no date\". A client whose tool has no ask parameter writes the line as the first line of next instead.",
+  "stored: {\"next\": \"home-front: do the thing\"}"
+ ]
+}

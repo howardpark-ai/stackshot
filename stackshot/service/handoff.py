@@ -11,8 +11,8 @@ This module holds, in the order of the file: the switches and the readers of a s
 `handoff_his_over`, `handoff_follow` and the one-off repair); the delivery of every push about an item; the pass itself (`handoff_tick`, `handoff_exec` and the audit's hand-over of the items left with a gone
 session); and the display (`handoff_lines` for get, `handoff_brief` for the brief).
 
-The record is written through service/writes.py and the notices go through service/telling.py: the domain (waits/handoff.py) decides, the service writes. What the pass still reaches in server.py comes through `Hooks` in
-service/handoff_hooks.py, looked up when it runs, so a suite that replaces one on its owner module is the one called. A suite that replaces a function of this module sets it here, the cold call's names on
+The record is written through service/writes.py and the notices go through service/telling.py: the domain (waits/handoff.py) decides, the service writes. The pass calls what sits in service/ and below on its owner module (a service that imports this one back is imported at
+the call), so a suite that replaces one there is the one called; the publish and the session ids are web/'s and come through `Hooks` in service/handoff_hooks.py. A suite that replaces a function of this module sets it here, the cold call's names on
 service/handoff_cold.py.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -35,6 +35,7 @@ from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index, _store_ref
 from stackshot.github import ghsync as _gh
+from stackshot.model import holders as _holders
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
@@ -48,16 +49,19 @@ from stackshot.projects import projects as _prj
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import handoff_cold as _hcold
 from stackshot.service import telling as _telling
+from stackshot.service import item_read as _item_read
 from stackshot.service import writes as _writes
 from stackshot.service.handoff_hooks import hooks as _hooks
 from stackshot.service.items import item_rows
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load
+from stackshot.service.items import open_items as _open_items, readable_rows as _readable_rows
+from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import builderless as _bl
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import successor as _succ
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 _ho.STORE_REF = _store_ref      # the hand-off record names its `to` and `from` by the session's permanent id when the registry resolves one (a rename then leaves the record alone)
 
@@ -113,7 +117,7 @@ def ho_ident(who: str) -> str:
 
 
 def ho_derive(item: dict[str, Any]) -> "_model.Model":
-    return _hooks().model_of(item)
+    return _item_read._model_of(item)
 
 
 def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
@@ -136,7 +140,7 @@ def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
             reg_row = None
         try:
             roles = _anc.session_roles()
-            held = _hooks().role_name(roles, w)
+            held = _sr._role_name(roles, w)
         except Exception:  # noqa: BLE001
             roles, held = {}, ""
         if (reg_row and reg_row.get("state") != "live") or (held and roles[held].get("retired")):
@@ -210,7 +214,7 @@ def handoff_builder(project: str) -> list[str]:
 
 def handoff_exempt(item: dict[str, Any], who: str) -> bool:
     """Never clocked: a front agent (a session the owner talks to: no item notice wakes one, so nothing was delivered to start a clock), except the peer case (`handoff_peer`): a hand-off to a front agent of a front-only project by a session some page lists is told by a notice and then has nothing else watching it, so it is clocked like a builder's."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     return _telling.front_keeper(who, str(m.get("project") or ""))[0] and not handoff_peer(item, who)
 
 
@@ -219,7 +223,7 @@ def handoff_peer(item: dict[str, Any], who: str) -> bool:
     background agent, another project's front agent, a sender no page lists and the owner never are), and does `who` have someone above it to ask? The project's -main agent does not (nor does a project with none): the ladder's last rung asks the -main agent, and
     with none or with the quiet one being it the request would fall to the fleet's builder, so a hand-off there stays unclocked as before. The hander is never told anything; only `who` and, at the ladder's end, the -main agent are."""
     try:
-        proj = str((item.get("metadata") or {}).get("project") or "")
+        proj = str((meta_of(item)).get("project") or "")
         r = _ho.record_of(item)
         if not r or r.get("taken_at") or not (ho_same(r.get("to"), who) or ho_same(r.get("to_id"), who)) or not front_handed_by_peer(r, who, proj):
             return False      # a taken hand-off is no one's to watch (the stall pass treats the item as any quiet one)
@@ -234,13 +238,15 @@ def handoff_peer_tried(item: dict[str, Any], quiet: str, gid: str = "", gone: bo
     so the old words ("a fresh session's call and the sender") would be false. Built from what the record shows, not from the settings: a reminder only when `reminded_at` is set (ladder off), the ask and the look only
     as far as the item's ladder entry got (ladder on; an entry made for a gone pane took neither), and `gone` (the pane is gone now, a request that came before the clock ran out) says so. When the -main agent is the one that
     handed the item over, the line says so (it is the request's recipient too)."""
+    from stackshot.service import ladder as _laddersvc      # at the call: it imports this module
+    from stackshot.service import stall as _stallsvc      # at the call: it imports this module
     r = _ho.record_of(item) or {}
     m = f"{handoff_minutes():g} min"
     notice = f"the hand-off notice went to {quiet}" if r.get("delivered_at") else f"the hand-off notice was queued for {quiet}"      # a push that waits (a pane that is gone, an inbox) was not delivered
     if not r.get("delivered_at") and int(r.get("attempts") or 0) >= 2:
         did = f"two pushes of the hand-off notice to {quiet} failed"
-    elif _hooks().ladder_on():
-        ent = _hooks().stall_load().get(gid) or {} if gid else {}
+    elif _laddersvc.ladder_on():
+        ent = _stallsvc.stall_load().get(gid) or {} if gid else {}
         step = 0 if ent.get("gone") else int(ent.get("step") or 0)      # RUNGS: ask 0, look 1; the step is the next one due, so 1 means the ask was taken and 2 the look as well
         did = notice + ((f", was sent again after {m} with no work started, and its pane was looked at later" if step >= 2 else f" and was sent again after {m} with no work started") if step >= 1 else "")
     else:
@@ -248,7 +254,7 @@ def handoff_peer_tried(item: dict[str, Any], quiet: str, gid: str = "", gone: bo
     if gone:
         did += f"; {quiet}'s pane is gone"
     try:
-        main = _anc.fallback_main(str((item.get("metadata") or {}).get("project") or ""))
+        main = _anc.fallback_main(str((meta_of(item)).get("project") or ""))
         self_made = bool(main) and (ho_same(main, r.get("from")) or _hooks().session_id(main) == (_hooks().session_id(str(r.get("from") or "")) or str(r.get("from") or "")))
     except Exception:  # noqa: BLE001
         self_made = False
@@ -265,13 +271,14 @@ def handoff_reminder_target(who: str, roles: dict[str, Any] | None, front: bool 
         sid = _hooks().session_id(who)
         if not (_anc.is_id(sid) or _sr.resolve(sid)):
             return ""
-        entry = roles.get(_hooks().role_name(roles, who)) or {}
+        entry = roles.get(_sr._role_name(roles, who)) or {}
         return sid if entry.get("role") == ("front" if front else "back") and not entry.get("retired") else ""
     except Exception:  # noqa: BLE001
         return ""
 
 
 def handoff_env(now: float) -> "_ho.Env":
+    from stackshot.service import ladder as _laddersvc      # at the call: it imports this module
     idx = _sessions_index()          # read once for the pass
     cells: dict[str, Any] = {}       # read at most once per pass, and only when an item would act: the anchors, the role map
     reminded: dict[tuple[str, bool], str] = {}
@@ -284,7 +291,7 @@ def handoff_env(now: float) -> "_ho.Env":
                 except Exception:  # noqa: BLE001
                     cells["anchors"] = {}                       # unreadable: nothing counts as anchored, the clock runs as before
             at = float((_ho.record_of(item) or {}).get("at") or 0)      # an anchor older than the hand-off (an earlier pull request, one added before the hand-over) says nothing about it
-            return any(float(e.get("added") or 0) >= at for e in _hooks().scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, cells["anchors"]))
+            return any(float(e.get("added") or 0) >= at for e in _item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"]))
         except Exception:  # noqa: BLE001
             return False
 
@@ -301,8 +308,8 @@ def handoff_env(now: float) -> "_ho.Env":
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
                    gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
-                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_hooks().switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
-                   ladder=_hooks().ladder_on(), laddered=lambda g, w, at: _hooks().laddered(g, w, now, at))
+                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
+                   ladder=_laddersvc.ladder_on(), laddered=lambda g, w, at: _laddersvc.laddered(g, w, now, at))
 
 
 def handoff_minutes() -> float:
@@ -335,16 +342,16 @@ def handoff_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
 def sibling_words(before: dict[str, Any] | None, item: dict[str, Any], r: dict[str, Any]) -> str:
     """The owner's words behind the hand-off `r` that the save of `item` (out of `before`) just recorded, when one live front agent of the item's project handed it to another (waits/builderless.front_siblings): his sentence, cut to 240
     characters, from the checked `said` entries this very save added, read as the wake cap reads them (owner_words._owner_quote_on). "" for any other hand-off, a save with no such words, and a failing read."""
+    from stackshot.service import owner_words as _owner_words      # at the call: it imports this module
     try:
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         project = str(meta.get("project") or "")
-        h = _hooks()
-        roles, skey = h.role_of(str(r.get("from") or ""))
-        _r, tkey = h.role_of(str(r.get("to") or ""))
+        roles, skey = _holders._role_of(str(r.get("from") or ""))
+        _r, tkey = _holders._role_of(str(r.get("to") or ""))
         if not project or not skey or not tkey or skey == tkey or not _bl.front_siblings(roles.get(skey), roles.get(tkey), project):
             return ""
         fresh = [e for _n, e in _said.new_entries(before.get("metadata") if isinstance(before, dict) else None, meta)]
-        return _clip_line(h.owner_quote_on({}, fresh, _wt.cap_days())[1], 240) if fresh else ""
+        return _clip_line(_owner_words._owner_quote_on({}, fresh, _wt.cap_days())[1], 240) if fresh else ""
     except Exception as e:  # noqa: BLE001  — an extra: a hand-off with no words is told as before
         print(f"handoff: words of a sibling hand-off not read ({e.__class__.__name__}: {e})", file=sys.stderr, flush=True)
         return ""
@@ -362,7 +369,7 @@ def handoff_his_over(gid: str, item: dict[str, Any], author: tuple[str, str] | N
         if author and author[1] == "board" and (not _mgates.many() or _model.names_member(to, author[0])):
             why = f"{to} answered on the board"
         else:
-            mod = _hooks().model_of({**item, "gid": gid})
+            mod = _item_read._model_of({**item, "gid": gid})
             if mod.state == _model.ALIVE and _members.is_member(mod.mover):
                 return False
             why = f"it is no longer {to}'s to move"
@@ -393,7 +400,7 @@ def handoff_follow(gid: str, before: dict[str, Any] | None, item: dict[str, Any]
             return ""
         if before:      # `before` is the file as stored, `item` was loaded through the legacy readers: read both the same way
             before = json.loads(json.dumps(before))
-            _legacy_hold(before); _legacy_needs(before)
+            _legacy_needs(before)
         m0 = _ho.mover_of(before, derive, strict=True) if before else ""
         # own: the server's own save (the owner's answer and a hand-back from his state, m0 the owner, hand nothing to anyone: they end a stale record and make none); an unreadable `before`
         # is no known mover, so nothing is made new from it (a stale record still ends)
@@ -441,7 +448,7 @@ def handoff_repair_one(gid: str, p: Any, apply: bool, now: float) -> dict[str, A
             with open(p, encoding="utf-8") as f:
                 it = json.load(f)
         calc = json.loads(json.dumps(it))      # the legacy forms (a retired hold status, an old needs) are read as the model reads them, and never written back by this
-        _legacy_hold(calc); _legacy_needs(calc)
+        _legacy_needs(calc)
         mover = _ho.mover_of(calc, lambda i_: ho_derive({**i_, "gid": gid}), strict=True)
         if mover is None:      # a failed reading is not "no mover": the record is kept
             print(f"handoff: {gid} record kept: its mover could not be read", file=sys.stderr, flush=True)
@@ -475,10 +482,11 @@ def handoff_told_text(to: str, text: str, outcome: str, err: str = "", link_only
     in the inbox (handoff_pushed). Only a push that reached the inbox or the pane counts here; a failed one is the notice senders' own (tell_woken retries and falls back).
     `link_only`: the text must carry the item's own notice link (notice_link), not just cite its id. The router's push and the keeper's batch pass it: a batch cites other items in a subject,
     and a citation is no notice of that item; a message a session sends on purpose does not (a session names the item it means). Never raises."""
+    from stackshot.service import agent_names as _agent_names      # at the call: it imports this module
     try:
         if not str(outcome or "").startswith(("delivered", "queued", "inbox")) or not to:
             return
-        gids = [g for g in _hooks().item_refs(text) if (_ho.record_of(_hooks().load_or_none(g)) or {}).get("to")]
+        gids = [g for g in _agent_names._item_refs(text) if (_ho.record_of(_item_read._load_or_none(g)) or {}).get("to")]
         if link_only:
             gids = [g for g in gids if re.search(re.escape(_telling.notice_link(g)) + r"(?![\w])", str(text or ""))]
         if gids:
@@ -490,7 +498,7 @@ def handoff_told_text(to: str, text: str, outcome: str, err: str = "", link_only
 def handoff_text(gid: str, item: dict[str, Any], r: dict[str, Any], again: bool = False) -> str:
     """The notice a hand-off sends. `again`: the second one, after the pane was relaunched before the item was written to; it says so. A record whose mover was reminded
     (`reminded_at`) words it as the reminder: the item was handed over, no work on it has started, start its subagent alongside the current work."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     nxt = _clip_line((_steps.shown(meta.get("next")).strip().splitlines() or [""])[0], 160)
     by = _session_label(str(r.get("from") or "")) or "a session"      # the sender as its current name, whatever the record holds (a permanent id, an old name)
     if float(r.get("reminded_at") or 0) > float(r.get("resent_at") or 0):      # the later of the two is what this notice is (a reminder's retry stays a reminder; a resend after it is a resend)
@@ -510,8 +518,8 @@ def handoff_text(gid: str, item: dict[str, Any], r: dict[str, Any], again: bool 
 def front_handed_by_peer(rec: dict[str, Any], to: str, project: str) -> bool:
     """Is the hand-off `rec` (to the front agent `to`) one a session that some project page lists made to a front agent of a front-only project (anchors.front_only; the case gates.fix_front_mover lets through)?"""
     try:
-        _roles, key = _hooks().role_of(to)
-        return bool(key) and _hooks().front_handover_ok(str(rec.get("from") or ""), key, project)
+        _roles, key = _holders._role_of(to)
+        return bool(key) and _holders._front_handover_ok(str(rec.get("from") or ""), key, project)
     except Exception:  # noqa: BLE001
         return False
 
@@ -531,7 +539,7 @@ def handoff_pushed(gids: str, owner: str, outcome: str, why: str = "") -> None:
             with _writes.ITEM_LOCK:
                 it = _load(g)
                 r = _ho.record_of(it)
-                if it.get("status") != "open" or not r or r.get("recovery_at"):
+                if not is_open(it) or not r or r.get("recovery_at"):
                     continue
                 now = time.time()
                 if outcome.startswith("delivered"):
@@ -572,7 +580,7 @@ def handoff_acked(lines: list[dict[str, Any]]) -> None:
         for gid, to in list(_HO_QUEUED.items()):
             it = _load(gid)
             r = _ho.record_of(it)
-            if it.get("status") != "open" or not r or r.get("delivered_at") or not r.get("queued") or not ho_same(r.get("to"), to):
+            if not is_open(it) or not r or r.get("delivered_at") or not r.get("queued") or not ho_same(r.get("to"), to):
                 _HO_QUEUED.pop(gid, None)
                 continue
             pat = re.compile(rf"(?<![\w#]){_gh.forms_rx(_gh.shown(gid))}(?!\d)")      # board#N or <board name>#N: a line queued before the board had its name names it too
@@ -593,14 +601,8 @@ def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" =
         return []
     now = time.time() if now is None else now
     items: dict[str, dict[str, Any]] = {}
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(it, dict) and it.get("status") == "open" and (only is None or gid in only):
-            _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+    for gid, _p, it in _open_items():
+        if only is None or gid in only:
             it["gid"] = gid
             items[gid] = it
     env = handoff_env(now)            # one env for the plan and for the steps' re-check: the anchors and the role map are read once a tick
@@ -634,14 +636,9 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
     unread = {L for L in letters if not _fleet.read(L, "machine")}          # a machine whose machine.json cannot be read: its panes cannot be told gone from unseen
     partial = unread | {L for L in letters if not _fleet.read(L, "sessions")}      # …and one whose session list is empty or unreadable: a mover on it has no row, which proves nothing
     items: dict[str, dict[str, Any]] = {}
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(it, dict) and it.get("status") == "open":
-            _legacy_hold(it); _legacy_needs(it)
+    for gid, _p, it in _readable_rows(open_only=True):
+        if is_open(it):
+            _legacy_needs(it)
             it["gid"] = gid
             items[gid] = it
     reg = _prj.with_pending(_anc.registry(), made=True)       # an agent made through the New session form counts as its project's agent, as session_roles has it
@@ -689,17 +686,18 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
 def handoff_fallback(gid: str, why: str, cold_ok: bool = True, cold_at: float | None = None) -> list[str]:
     """An item that has a hand-off record and cannot go on (a push failed twice, the cold call failed): the next step of section 5 now, not at the next pass. Not when its mover has
     taken it since, or (`cold_at`: the cold call's own stamp) when the record is no longer the one that call was asked about."""
+    from stackshot.service import ladder as _laddersvc      # at the call: it imports this module
     now = time.time()
     with _writes.ITEM_LOCK:
         item = _load(gid)
         r = _ho.record_of(item)
-        if item.get("status") != "open" or not r or r.get("taken_at") or r.get("recovery_at"):
+        if not is_open(item) or not r or r.get("taken_at") or r.get("recovery_at"):
             return []
         if cold_at is not None and not (isinstance(r.get("cold"), dict) and r["cold"].get("at") == cold_at):
             return []
         if r.get("reason") and r["reason"] not in why:
             why = f"{r['reason']}; {why}"
-        if _hooks().ladder_on() and not r.get("stall"):      # the one ladder: two failed pushes mean the ask cannot reach the mover, so the item starts at the cold call
+        if _laddersvc.ladder_on() and not r.get("stall"):      # the one ladder: two failed pushes mean the ask cannot reach the mover, so the item starts at the cold call
             st = _ho.Step("enter", gid, why, str(r.get("to") or ""), via="gone")
         else:
             st = _ho.next_step({**item, "gid": gid}, r, str(r.get("to") or ""), why, handoff_env(now), gid=gid, cold_ok=cold_ok)
@@ -710,8 +708,8 @@ def handoff_write_move(item: dict[str, Any], st: "_ho.Step", now: float) -> None
     """The item-side write of a `move` step, shared by the minute pass (the builder or the sender takes an item nobody took) and the audit's hand-over to the closest live agent (`via` == "orphan"): the new mover
     heads `needs` (a stored mover that named the old one follows; for the audit's hand-over, `via` == "orphan", so does `then`, which the minute pass has never touched), and an alive item gets the hand-off record, from the server, with the way walked so far. A waiting item has no mover to record
     a hand-off for: it takes the new session in `needs` (its picker by default) and keeps no record. The caller saves with the History line. The item is changed in place."""
-    alive = st.via != "orphan" or _hooks().model_of({**item, "gid": st.gid}).state == _model.ALIVE       # read before the fields change
-    meta = dict(item.get("metadata") or {})
+    alive = st.via != "orphan" or _item_read._model_of({**item, "gid": st.gid}).state == _model.ALIVE       # read before the fields change
+    meta = dict(meta_of(item))
     keep = [x for x in _needs_of(meta) if x.lower() in _NEEDS_KINDS or not (ho_same(x, st.frm) or ho_same(x, st.to))]
     after = [st.frm] if st.keep_frm and st.frm and not ho_same(st.frm, st.to) else []      # the front agent that handed its step on stays named, behind the new mover (`keep_frm`)
     _needs_store(meta, _canon_needs([st.to, *keep, *after]))
@@ -731,6 +729,8 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
     Do the steps of a pass, each under the item lock on a fresh read (verify: the plan must still hold on it), then tell, one message per recipient listing its items.
     `env`: the pass's own (the tick passes the one it planned with), else a new one. `recheck(item, step)`: the caller's own look at the fresh item, under the lock; False skips the step (the audit's hand-over
     checks that the item still has the mover it found)."""
+    from stackshot.service import ladder as _laddersvc      # at the call: it imports this module
+    from stackshot.service import pane_recovery as _pane_recovery      # at the call: it imports this module
     env = env or handoff_env(now)
     to_new: list[tuple[str, str, str]] = []          # (recipient, gid, the item's line)
     told_front: set[str] = set()                     # items an orphan hand-over gave to a front agent of a front-only project: that holder is sent the notice (nothing else tells it, and no builder is)
@@ -746,7 +746,7 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
         try:
             with _writes.ITEM_LOCK:
                 item = _load(st.gid)
-                if item.get("status") != "open":
+                if not is_open(item):
                     continue
                 if recheck is not None and not recheck({**item, "gid": st.gid}, st):
                     continue
@@ -758,8 +758,8 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
                 if st.kind == "recover":
                     # nobody is left to hand the item to: the item stays with its mover and the fleet's builder (a front-only project's -main agent) is asked once for this record (mark_recovery returns None for one asked already)
                     peer_case = handoff_peer(item, st.frm)      # read before the record is marked: a peer's item was never put to the cold call or the builder
-                    target = _hooks().recovery_target(str((item.get("metadata") or {}).get("project") or ""), st.frm)      # once, on the raw session: the record, the wording of `tried` and the send all follow it
-                    r = _ho.mark_recovery(item, st, now, ho_same, _session_label, asked=_hooks().recovery_role()[target[1]])
+                    target = _pane_recovery._recovery_target(str((meta_of(item)).get("project") or ""), st.frm)      # once, on the raw session: the record, the wording of `tried` and the send all follow it
+                    r = _ho.mark_recovery(item, st, now, ho_same, _session_label, asked=_pane_recovery._RECOVERY_ROLE[target[1]])
                     if r is None:
                         continue
                     quiet = _session_label(st.frm) or st.frm
@@ -772,7 +772,7 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
                     to_recover.append((st.gid, dict(item), quiet, st.why, tried, target))
                 elif st.kind == "enter":
                     # the one ladder takes the item (ladder.py): its entry is written now, the first rung is taken below once the item lock is let go
-                    rec = _hooks().ladder_enter(item, st, now)
+                    rec = _laddersvc.ladder_enter(item, st, now)
                     if rec is None:
                         continue
                     entered.append((st.gid, st.frm, rec))
@@ -792,7 +792,7 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
                     if peer:
                         peer_remind.add(st.gid)
                     _writes.save(st.gid, item, note=f"{st.why}: its mover was reminded, and the clock restarts from the reminder")
-                    to_remind.append((st.gid, st.to, f"{_gh.shown(st.gid)} {_anc.notice_title(item)} ({(item.get('metadata') or {}).get('project') or ''}): handed to you by {r.get('from') or 'a session'}",
+                    to_remind.append((st.gid, st.to, f"{_gh.shown(st.gid)} {_anc.notice_title(item)} ({(meta_of(item)).get('project') or ''}): handed to you by {r.get('from') or 'a session'}",
                                       handoff_text(st.gid, item, r)))
                 elif st.kind == "cold":
                     _hcold.HO_COLD_THREADS[:] = [t for t in _hcold.HO_COLD_THREADS if t.is_alive()]
@@ -807,7 +807,7 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
                 else:
                     handoff_write_move(item, st, now)
                     _writes.save(st.gid, item, note=f"handed to {_session_label(st.to)}: {st.why}")
-                    subject, project = _anc.notice_title(item), str((item.get("metadata") or {}).get("project") or "")
+                    subject, project = _anc.notice_title(item), str((meta_of(item)).get("project") or "")
                     to_new.append((st.to, st.gid, f"{_gh.shown(st.gid)} {subject} ({project}): {st.why}" + ("; it comes back to you as its sender" if st.via == "return" else "")))
                     if st.gid in told and (_ho.record_of(item) or {}).get("at") == now:      # successor.pick wrote "sent the one hand-off notice" in the History line, and this move wrote the hand-off record: send what it says
                         told_front.add(st.gid)
@@ -817,9 +817,9 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
         except Exception as e:  # noqa: BLE001  — one item's failure never stops the rest of the pass
             print(f"handoff: {st.gid} step {st.kind} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for gid, who, rec in entered:
-        _hooks().ladder_first(gid, who, rec, now)
+        _laddersvc.ladder_first(gid, who, rec, now)
     for gid, it, quiet, why, tried, target in to_recover:
-        _hooks().recovery_tell(gid, it, quiet, why, tried, tag="handoff", now=now, target=target)
+        _pane_recovery._recovery_tell(gid, it, quiet, why, tried, tag="handoff", now=now, target=target)
     for gid, who, text in to_again:
         try:
             _telling.tell_woken(gid, _hooks().session_id(who) or who, text, tag="handoff")      # its push result makes the record delivered (or queued), which starts the clock again
@@ -870,7 +870,7 @@ def handoff_brief() -> str:
     try:
         all_open: dict[str, dict[str, Any]] = {}
         for gid, _p, it in item_rows(open_only=True):
-            if it.get("status") == "open":
+            if is_open(it):
                 _ip.read_through(it)
                 it["gid"] = gid
                 all_open[gid] = it
@@ -878,13 +878,13 @@ def handoff_brief() -> str:
         lines = _ho.brief_lines({g: it for g, it in all_open.items() if _ho.record_of(it)}, time.time(), _cfg.tz(), _gh.shown, _session_label, handoff_exempt)
         gone = _ho.gone_unrecorded(all_open, env)
         if gone:
-            lines.append(f"mover gone: {len(gone)} item{'' if len(gone) == 1 else 's'} whose mover has no pane " + ("(no hand-off record: the hand-off pass takes them at its next tick)" if _hooks().switchover_on()
+            lines.append(f"mover gone: {len(gone)} item{'' if len(gone) == 1 else 's'} whose mover has no pane " + ("(no hand-off record: the hand-off pass takes them at its next tick)" if _item_read._switchover_on()
                          else "(from before the hand-off machinery; the migration moves them, nothing does now)"))
-        if _hooks().switchover_on():           # step 4: an old wait (a hold, an after) no watcher owns waits on the old pass only (switchover_fallback), or on nothing
-            loose = [g for g, it in all_open.items() if ((it.get("metadata") or {}).get("hold") or _hooks().after_open(it.get("metadata") or {})) and not _watch.watches(it)]
+        if _item_read._switchover_on():           # step 4: an old wait (a hold, an after) no watcher owns waits on the old pass only (switchover_fallback), or on nothing
+            loose = [g for g, it in all_open.items() if ((meta_of(it)).get("hold") or _item_read._after_open(meta_of(it))) and not _watch.watches(it)]
             if loose:
                 lines.append(f"waits no watcher owns: {len(loose)} item{'' if len(loose) == 1 else 's'} ({', '.join(_gh.shown(g) for g in loose[:6])}{', ...' if len(loose) > 6 else ''}) "
-                             + ("end by the old wake pass until set by hand" if not _hooks().old_wait_off() else "end only when their mover writes: set the wait's input or end by hand"))
+                             + ("end by the old wake pass until set by hand" if not _item_read._old_wait_off() else "end only when their mover writes: set the wait's input or end by hand"))
         if handoff_paused():          # a held clock says what it holds: this is what fires, in one batch, when [model] pause is turned off
             n = len(_ho.plan(all_open, env))
             lines.append(f"hand-off clock paused ({'the migration pass holds the board' if _watch.holding() else '[model] pause = true'}): {n} item{'' if n == 1 else 's'} would fire now" + ("" if n else ", none due"))

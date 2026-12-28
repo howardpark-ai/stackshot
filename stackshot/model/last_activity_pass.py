@@ -1,25 +1,7 @@
 """last_activity_pass.py: the data change that fills `metadata.last_activity` for the open items that have no record yet (the ops lastact and unlastact of POST /client/migrate run it).
 
-The record (last_activity.py) is stamped by every save and by the hub's event pass from the day it shipped, so an item nobody has touched since carries none and its On agent row can say nothing about it. This pass
-works the record out from what the item's History already holds, with the same kinds of signal and the same newest-wins rule, and stores it. It writes `metadata.last_activity` and nothing else: no clock, no mover, no
-needs, no state, no step, no History line (the file is replaced whole under the item lock with a sha256 check, as the stamp, retire and until passes do).
-
-Where the time comes from (`signals`):
-  the item's own History, the store's git versions of its file replayed oldest first: each version against the one before it goes through the very function a save goes through (`last_activity.save_signals`, which
-  asks `progress.moved`): a step marked done or dropped, a state change, a pull request recorded as merged, and the first version as the item being created. Whether a version was someone's write about the work
-  (progress.moved's `real`) is read from the item's own `activity` clock, which a real write moves and the server's bookkeeping leaves: a version whose clock is later than what the version before it read as
-  (activity.at) was real. The version's time is its own (`updated` or `confirmed`, else the commit's); a version of the file on disk the store has not committed yet is the last one.
-  the hub's logs of pull request events, merge log and event log, tied to the item as the live pass ties them (`service/merge_progress.py`'s `_merge_tied`, the same anchors, bodies and words), each at the time the hub saw it.
-The record is the newest of them; of two at the same time the later given wins. Nothing is made up: an item whose History cannot be read, or holds a time ahead of the clock, is refused and listed.
-
-What it leaves alone: an item that already has a record (one that reads; a torn one, or one stamped further ahead of the clock than last_activity.SKEW_S, is no record and is replaced, its old value kept in the undo
-entry), a closed item, an item with no History to read.
-
-The refused class (`CLASS_HISTORY`): the History cannot be read (the store is outside git, git did not answer, a version does not parse or is missing; an item file git saw deleted and then added back is such a case, as no version of it stands at the deleting commit) or holds a time ahead of the clock (more than SKEW_S: a clock that
-jumped; a time inside it is read as now, as everywhere). Those items are refused, named in the output with the reason, and left as they are: the record is not guessed from a History that cannot be trusted. A hub log
-line stamped more than SKEW_S ahead is dropped as the live pass drops it (a torn line), and says nothing against the item.
-
-Pure functions of dicts and the git store, and `one` / `undo_one` / `write_op`, which take `S`, the server module (the running server passes `stamp.PassHost`; the item lock, the file helpers and the refusal shape are the migration route's own)."""
+The module note is in docs/model-modules.md. Warnings: nothing is made up: an item whose History cannot be trusted is refused and listed.
+"""
 from __future__ import annotations
 
 import json
@@ -29,7 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastmcp.exceptions import ToolError
 
@@ -38,6 +20,8 @@ from stackshot.model import ids as _ids
 from stackshot.model import migration as _mig
 from stackshot.model import last_activity as _la
 from stackshot.core import proc as _proc
+from stackshot.model.item import is_open
+from stackshot.model.schema import Item
 
 KEY = _la.FIELD                       # the one key the pass writes
 ENTRY_KEYS = frozenset({KEY})         # what an undo entry's before and after may name
@@ -58,7 +42,7 @@ def _num(v: Any) -> float:
 
 
 def vtime(v: dict[str, Any]) -> float:
-    """A stored version's own time: the later of its `updated` and `confirmed` clocks (the History's rule, _vtime in web/render.py and ui/render_state.py), 0.0 when it has neither."""
+    """A stored version's own time: the later of its `updated` and `confirmed` clocks (the History's rule, _vtime in web/ui/state_shared.py), 0.0 when it has neither."""
     return max(_num(v.get("updated")), _num(v.get("confirmed")))
 
 
@@ -154,7 +138,7 @@ def replay(versions: list[tuple[float, dict[str, Any]]], now: float) -> tuple[li
         if t > now + _la.SKEW_S:
             return [], f"a version of the item is stamped ahead of the clock (more than {int(_la.SKEW_S // 60)} minutes): its History is not trusted"
         real = prev is None or _num(v.get(_activity.FIELD)) > _activity.at(prev)
-        out += _la.save_signals(prev, v, min(t, now), real)
+        out += _la.save_signals(cast("Item | None", prev), cast(Item, v), min(t, now), real)
         prev = v
     return out, ""
 
@@ -219,7 +203,7 @@ def ties(S: Any, now: float) -> tuple[dict[str, list[dict[str, Any]]], str]:
         return {}, f"the events could not be tied to the items ({e.__class__.__name__}: {str(e)[:120]})"
 
 
-def has_record(meta_item: dict[str, Any], now: float) -> bool:
+def has_record(meta_item: Item, now: float) -> bool:
     """Does the item carry a record that reads (not torn, not further ahead of `now` than the skew)?"""
     return _la.read(meta_item, now) is not None
 
@@ -313,7 +297,7 @@ def undo_one(S: Any, w: Any) -> dict[str, Any]:
             h0 = S._stamp_sha(data)
             now = {KEY: raw["metadata"].get(KEY)}
             out = {"item": shown, "before": before, "after": after, "history": "", "dropped": [], "sha256_before": h0}
-            if raw.get("status") != "open":
+            if not is_open(raw):
                 return {**out, "action": "kept", "why": f"it was closed since the pass ({raw.get('status')}): left as it is", "now": now}
             if now == before:
                 return {**out, "action": "same", "why": "it already holds the record it had"}

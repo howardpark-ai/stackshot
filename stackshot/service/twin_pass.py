@@ -20,14 +20,16 @@ from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import store as _store
 from stackshot.core import xlock as _xlock
-from stackshot.core.store import _item_files
+from stackshot.core import statefile as _statefile
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
 from stackshot.model import similar as _sim
 from stackshot.model import title_label as _tl
 from stackshot.waits import waiting as _wt
 from stackshot.core import atomic as _atomic
+from stackshot.model.item import meta_of
 
 SHOWN = 10                  # the most pairs one message names
 DIR = "twin-pairs"          # <state>/twin-pairs/: the pairs told and the day marker
@@ -61,30 +63,19 @@ def marker() -> str:
 
 def told() -> set[str]:
     """The pairs told so far, each as `<older>-<newer>`; an unreadable record is no pair told (the pass then tells again, once, and writes the record whole)."""
-    try:
-        d = json.loads((_cfg.state(DIR) / SENT).read_text(encoding="utf-8"))
-        return {str(k) for k in d.get("pairs", [])} if isinstance(d, dict) else set()
-    except (OSError, ValueError):
-        return set()
+    d = _statefile.read_object(_cfg.state(DIR) / SENT)
+    return {str(k) for k in d.get("pairs", [])} if d is not None else set()
 
 
 def _stored() -> "list[tuple[str, dict[str, Any]]]":
-    out = []
-    for g, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001 — an item that does not read is no candidate
-            continue
-        if isinstance(it, dict):
-            out.append((g, it))
-    return out
+    held = _store.read_items(cached=False, must_list=True)      # read fresh: the run is under its lock, and its answer decides what is recorded as told
+    return sorted(held.items(), key=lambda kv: (kv[0][0], int(kv[0][1:])))
 
 
 def _line(older: str, newer: str, items: dict[str, dict[str, Any]], score: float) -> str:
     def one(g: str) -> str:
         it = items[g]
-        proj = _ip.key_of(it.get("metadata") or {}) or "no project"
+        proj = _ip.key_of(meta_of(it)) or "no project"
         where = ("parked, " if _wt.is_parked(it) else "") + proj
         return f'{_gh.shown(g)} "{" ".join(_tl.bare(it.get("subject")).split())[:80]}" ({where})'
     return (f"{_gh.shown(older)} · {KIND} · {one(older)} and {one(newer)} state the same goal in other words ({round(score * 100)}% of their goal words match); "
