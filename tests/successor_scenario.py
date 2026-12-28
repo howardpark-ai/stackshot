@@ -41,15 +41,13 @@ from stackshot.projects import projects as _prj
 from stackshot.github import ghsync as _gh
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import proofs as proofs_svc
-from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 TOLD = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None      # no push leaves this suite: what would be told is recorded
+_env.notices(lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None)      # no push leaves this suite: what would be told is recorded
 
 # ---------------------------------------------------------------- 1-3. pure: successor.py on a fake registry
 def page(front=(), back=(), **kw):

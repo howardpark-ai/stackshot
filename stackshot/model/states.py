@@ -13,7 +13,7 @@ The seven words, as an older item stored them:
   blocked    after names an item, and supplies: one line, what that item's output gives this one
   parked     on hold with a wake date (a date alone is a wait until it, outside a hand-off, and states no park), and either the owner's recorded words for it (cap_ok) or a wait_basis
   verifying  proof (one line: what proves it works) and end (YYYY-MM-DD, today to 30 days out, when the checking ends); needs names an agent session.
-             The end date stands as the item's wait, like a wake (waiting.py reads it): no separate wake, no idle nudge before it
+             A stored `end` is no date of a wait: the model and the watchers read none
 
 A closed item keeps status completed and its outcome and has no state: a close drops the state and its carry fields. The carry fields the
 states add are step, party, chase, supplies, proof and end (expected_by and expected_reason, which a doing item once carried, stay in CARRY_FIELDS only so that a write drops a stored one); the others (next, ask, after, wake, cap_ok, wait_basis, needs) are
@@ -23,22 +23,22 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import time
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.waits import waiting as _wt
-from stackshot.core.text import one_line as clean
+from stackshot.core.text import one_line, one_line as clean
+from stackshot.model.item import is_completed, meta_of
+from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
 STATES = ("doing", "your-call", "your-step", "outside", "blocked", "parked", "verifying")
 CARRY = {"doing": (), "your-call": (), "your-step": ("step",), "outside": ("party", "chase"),
          "blocked": ("supplies",), "parked": (), "verifying": ("proof", "end")}
 CARRY_FIELDS = ("expected_by", "expected_reason", "step", "party", "chase", "supplies", "proof", "end")      # the fields states add to metadata; a state change drops the ones its state does not own (expected_by and expected_reason: no state owns them now, so a write that touches the state drops a stored one)
 RETIRED_FIELDS = ("expected_by", "expected_reason")      # a doing item no longer carries an expected time: a write that passes one is accepted, nothing is stored, and the reply says so
-RETIRED_INPUT_FIELDS = ("party", "chase", "end", "proof")      # the fields of inputs no call passes any more (retired_inputs.py): an item an older write left one on keeps it, and the readers still take it (model.derive, watchers, the item page); no write drops one
-DATE_FIELDS = ("chase", "end")
+RETIRED_INPUT_FIELDS = ("party", "chase", "end", "proof")      # the fields of inputs no call passes any more (retired_inputs.py): an item an older write left one on keeps it (no write drops one, a close does); the model, the watchers and the item page do not read it
 DAY_S = 86400.0
 VERIFYING_MAX_DAYS = 30
 AGENT_STATES = ("doing", "blocked", "verifying")      # the states whose move is an agent's
@@ -50,7 +50,6 @@ STANDS_ON = {"doing": ("needs", "next"), "your-call": ("needs", "ask"), "your-st
              "blocked": ("after",), "parked": ("wake", "hold", "wait_basis"), "verifying": ("needs",)}    # the fields a stored state stands on besides its own carry fields: a write that touches none of them cannot unseat it
 LEGACY_STATES = {"queued": "doing"}        # a stored state no longer written: it loads as the state shown (a builder starts every item handed to it, so there is no waiting-in-line state any more)
 DROP_ON_CLOSE = ("state", *CARRY_FIELDS)
-_KINDS = ("decision", "external")
 _DATE_RX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -68,12 +67,12 @@ def step_text(v: Any) -> str:
             out.append(s)
             if s.strip() and set(s.strip()) == {fence[0]} and len(s.strip()) >= len(fence):
                 fence = ""
-        elif _forms.FENCE_RX.match(s):
-            fence = _forms.FENCE_RX.match(s).group(1)
+        elif opened := _forms.FENCE_RX.match(s):
+            fence = opened.group(1)
             out.append(s)
         elif s.strip():
             lead = s[:len(s) - len(s.lstrip())]
-            out.append(lead + " ".join(s.split()))
+            out.append(lead + one_line(s))
     return "\n".join(out).strip("\n")
 
 
@@ -92,8 +91,8 @@ def step_problem(v: Any) -> str:
         if fence:
             if ln.strip() and set(ln.strip()) == {fence[0]} and len(ln.strip()) >= len(fence):
                 fence = ""
-        elif _forms.FENCE_RX.match(ln):
-            fence = _forms.FENCE_RX.match(ln).group(1)
+        elif opened := _forms.FENCE_RX.match(ln):
+            fence = opened.group(1)
         elif len(ln) > STEP_LINE_MAX:
             return f"step at most {STEP_LINE_MAX} characters on a line outside a fenced block (a line of {len(ln)}; put a long command in a ``` block)"
     return ""
@@ -117,9 +116,9 @@ def kinds_of(m: dict[str, Any]) -> list[str]:
 
 def stored(item: dict[str, Any]) -> str:
     """The state stored on an open item, "" when it has none (or a value that is not a state)."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return ""
-    v = (item.get("metadata") or {}).get("state")
+    v = (meta_of(item)).get("state")
     v = LEGACY_STATES.get(v, v) if isinstance(v, str) else v
     return v if isinstance(v, str) and v in STATES else ""
 
@@ -138,9 +137,9 @@ def derive(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | N
       after names an item that is still open    → blocked   (after_open(item) → the open ones; without it, any after link counts)
       otherwise                                 → doing
     `item` is an item dict (status, metadata)."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return ""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     kinds = kinds_of(m)
     if "decision" in kinds:
         return "your-call"
@@ -159,7 +158,7 @@ def derive(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | N
 
 def of(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> tuple[str, bool]:
     """(state, derived?) of an item: the stored state, else the derived one. ("", False) for a closed item."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return "", False
     s = stored(item)
     return (s, False) if s else (derive(item, after_open), True)
@@ -173,7 +172,7 @@ def words(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | No
 
 def carry_of(item: dict[str, Any]) -> dict[str, str]:
     """The carry fields a stored state holds, {field: text}."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     return {k: carry_text(k, m[k]) for k in CARRY.get(stored(item), ()) if carry_text(k, m.get(k))}
 
 

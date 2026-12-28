@@ -33,6 +33,7 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchor_scope as _ascope  # noqa: E402  — which anchors count for an item, from every project's page
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.model import model as _model  # noqa: E402
 from stackshot.tools import next_report as _nr  # noqa: E402  — the store reader and the id words, shared
@@ -194,7 +195,7 @@ def check_item(item: dict[str, Any], gid: str, items: dict[str, dict[str, Any]],
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     held = _wt.is_held(item)
     out: list[tuple[str, str]] = []
     stored = _states.stored(item)
@@ -232,11 +233,7 @@ def check_item(item: dict[str, Any], gid: str, items: dict[str, dict[str, Any]],
 
 
 def load_anchors(store: Path | None = None) -> dict[str, Any]:
-    try:
-        d = json.loads(((store or _cfg.path("paths", "store")) / "anchors.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return _statefile.read_object((store or _cfg.path("paths", "store")) / "anchors.json") or {}
 
 
 def scan(items: dict[str, dict[str, Any]], anchors: dict[str, Any] | None = None, now: float | None = None) -> dict[str, Any]:
@@ -245,7 +242,7 @@ def scan(items: dict[str, dict[str, Any]], anchors: dict[str, Any] | None = None
     anchors = anchors or {}
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     findings: list[dict[str, str]] = []
     kinds = {k: 0 for k in KINDS}
     n_open = n_closed = n_items = 0

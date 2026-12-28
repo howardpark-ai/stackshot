@@ -61,6 +61,7 @@ from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, is_open, meta_of
 
 GUARDS = ("mover", "wait_input", "post_wake", "snooze", "filler", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover", "next_unnamed", "next_wait", "next_windows", "paste_unboxed", "alarm", "description")
 LABELS = {"mover": "mover", "wait_input": "wait input", "post_wake": "post-wake mover", "snooze": "snooze", "filler": "filler", "no_end": "wait with no end",
@@ -1636,9 +1637,9 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
     never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `said_in`: the `said` entries this write carried (gate_said's result), so the snooze refusal can say why none of them is his recorded words; None when the caller does not know. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
     `work_text`: the step status line this write sets (the update tool's `work`, not a done or cleared one), judged with work_wait on an alive item; "" judges none (a create, the report, a write that sets no status line).
     `named_open("board#N")` → the store id of that item when it exists and is open, else "" (the guard is off without it); `canon(id)` → an id as `after` stores it. A closed item is never judged. `old_end_ok`: an ask_by with no wait_kind counts as the wait's end: the update sets nothing of the wait (the audit's wait-end rule asks the mover for the repair), or it gives the ask_by itself (stored as a date that is read). `date_ends`: this write gives a date that replaces such an old ask_by, and that date is the end."""
-    if item.get("status") == "completed":
+    if is_completed(item):
         return [], []
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     full = touched is None
     tch = frozenset(touched or ())
     state_run = full or bool(tch & STATE_FIELDS)
@@ -1706,17 +1707,17 @@ def report(items: dict[str, dict[str, Any]], ctx: Ctx | None = None, *, anchors:
     rep = Report()
     scoped = _ascope.scoped_map(anchors if anchors is not None else _anc.load())      # the anchors that count for each item, from every project's page, read once
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return [g for g in _wt.after_of(meta_of(it)) if is_open(items.get(g) or {})]
     for gid, it in sorted(items.items(), key=lambda t: (t[0][:1], int("".join(c for c in t[0] if c.isdigit()) or 0))):
-        if it.get("status") == "completed":
+        if is_completed(it):
             rep.closed += 1
-            if not clean((it.get("metadata") or {}).get("outcome")):
+            if not clean((meta_of(it)).get("outcome")):
                 rep.ids.setdefault(CLOSED_NO_OUTCOME, []).append(gid)
             continue
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
         rep.open += 1
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         anchored = (lambda _it, _g=gid: bool(scoped.get(_g)))
         try:
             probs, flags = check(it, ctx, touched=None, gid=gid, after_open=after_open, anchored=anchored, one_mover=one_mover)
@@ -1742,12 +1743,12 @@ def owner_mover_rows(items: dict[str, dict[str, Any]], ctx: Ctx | None = None, *
     (metadata.owner as the session is named now: `ctx.label`), plus what is missing. The dry run of the guard, read only: tools/model_guard_report.py --owner-mover."""
     ctx = ctx or Ctx()
     scoped = _ascope.scoped_map(anchors if anchors is not None else _anc.load())      # the anchors that count for each item, from every project's page, read once
-    after_open = lambda it: [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+    after_open = lambda it: [g for g in _wt.after_of(meta_of(it)) if is_open(items.get(g) or {})]
     rows: list[dict[str, str]] = []
     for gid, it in sorted(items.items(), key=lambda t: (t[0][:1], int("".join(c for c in t[0] if c.isdigit()) or 0))):
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         anchored = (lambda _it, _g=gid: bool(scoped.get(_g)))
         try:
             mod = _model.derive(it, ctx.now, after_open, anchored)

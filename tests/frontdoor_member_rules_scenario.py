@@ -8,14 +8,12 @@ Then the path the app takes to that header: the grant the board's sign-in stores
 import asyncio, json, os, pathlib, re, socket, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _instance, _scratch
+import _instance, _scratch, _env
 
 tmp = _scratch.mkdtemp(prefix="memberrules-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("brain", f"{tmp}/brain")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=tmp)
+_env.write(tmp, toml, rulebook=False, rules=False, timezone=None)
+os.environ.update(HOME=tmp)
 
 fails = []; ran = []
 def check(name, cond, got=None):

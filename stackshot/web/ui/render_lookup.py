@@ -6,12 +6,13 @@ from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
 from stackshot.model import actor_names as _actors
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, esc, esc_dq, linkify, md_block, md_inline, when_words
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.web import board_home as _board_home, home as _home, i18n as _i18n
 from stackshot.service import member_scope as _scope
-from stackshot.model import item_project as _iproj, model as _model, said as _said, step_commands as _sc, work as _work
+from stackshot.model import item_project as _iproj, josa as _josa, model as _model, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
 from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
@@ -142,7 +143,7 @@ class LookupMixin:
         if not boxes: return fmt(x, own)
         marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
         words = _home.box_words_for(x)
-        line = _LINK_OR_CODE.sub(lambda m: words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
+        line = _josa.replace(x, [(m.start(), m.end(), words(*marks[m.start()], len(boxes))) for m, _k in boxes])
         seen: list[bool] = [False]      # the line's one shell link, over its boxes
         return fmt(line, own) + "".join(_cmd_blocks([_sc.boxed(m.group(3), k)], seen, context=x, label=_t("home.copy_the", label=_t("home.value" if k == "value" else "home.command"))) for m, k in boxes)
     def due_badge(self, r):
@@ -243,9 +244,10 @@ class LookupMixin:
                 sflag = "" if smach == "c" or (sx and _fleet.present(sx)) else "no session"
         out = [(st[0], st[1], "", False, srows, sflag, decl.get(sname, ""))] if st else []   # a keeper the page lists keeps its mandate
         rest, seen = [], set()
+        pair = _bf.pair()      # the board's own agents are its members on every project: never "unlisted"
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and name not in pair and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)

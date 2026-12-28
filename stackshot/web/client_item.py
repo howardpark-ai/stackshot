@@ -42,6 +42,7 @@ from stackshot.service.store import _load, _path
 from stackshot.web import answers as _web_answers
 from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _shown_needs
+from stackshot.model.item import is_completed, meta_of
 
 
 def _updated(item: dict[str, Any], gid: str) -> float:
@@ -82,8 +83,8 @@ def payload(key: str, locale: str = "en") -> tuple[int, dict[str, Any]]:
     except ToolError:
         return 404, {"error": f"no item {k[:80]!r}: an id as shown, <board name>#<n>, or its store id"}
     item = dict(item, gid=gid)
-    m = item.get("metadata") or {}
-    closed = item.get("status") == "completed"
+    m = meta_of(item)
+    closed = is_completed(item)
     w = _words.Words(locale)
     return 200, {
         "key": _gh.shown(gid), "title": w.title(gid, item.get("subject")),

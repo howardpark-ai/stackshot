@@ -6,7 +6,7 @@ session for the whole pass (`wake_tell`). `release_after` is the close's half (t
 a routine line releases a hold scoped to the anchor, and the notice is replayed for the stored anchor waits). The four tick bodies at the end (`minute_wake_pass`, `minute_wake_catchup`, `minute_anchor_pass` and
 `minute_wake_wait`) are what the table in service/runner.py calls.
 
-The pass writes through service/writes.py and tells through service/telling.py: the domain decides, the service writes. What the passes still reach in server.py (the item model's shared readers, the proof readers, the
+The pass writes through service/writes.py and tells through service/telling.py: the domain decides, the service writes. What the passes reach in web/ (the
 renderer's answers, the publish and the time zone) comes through `Hooks` in service/wake_hooks.py, looked up when it runs, so a suite that replaces one on its owner module is the one called. A suite that replaces a
 function of the passes sets it on this module, or on service/watching.py and service/event_waits.py, which hold the watchers and the event waits.
 
@@ -42,13 +42,18 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
-from stackshot.service.store import _legacy_hold, _load, _load_open, _remember_closed, _remembered_closed
+from stackshot.service.store import _load, _load_open, _remember_closed, _remembered_closed
 from stackshot.service.wake_hooks import hooks as _hooks
+from stackshot.service import event_activity as _event_activity
+from stackshot.service import item_read as _item_read
+from stackshot.service import mover_steps as _mover_steps
+from stackshot.model import holders as _holders
 from stackshot.waits import held as _held
 from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_open, meta_of
 
 
 _WAKE_RE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[T ]([0-9]{2}:[0-9]{2}))?")
@@ -104,7 +109,7 @@ def parse_wake(text: str) -> str:
             if not iso:
                 raise ValueError(text)
             wake_at(iso)                    # a real date and a real time of day
-            _calls.fixed("wake", f"wake {text.strip()} read as {iso} {_cfg.tz_abbr()}", fields=["wake", "until"], stored=iso, sent=text.strip())
+            _calls.fixed("wake", f"wake {text.strip()} read as {iso} {_cfg.tz_abbr()} (write YYYY-MM-DDTHH:MM in {_cfg.tz_abbr()}; for another moment send that time)", fields=["wake", "until"], stored=iso, sent=text.strip())
             return iso
         stored = m[1] + ("T" + m[2] if m[2] else "")
         wake_at(stored)                     # a real date and a real time of day (2026-02-30 and 24:00 fail here)
@@ -134,12 +139,11 @@ def wake_row(gid: str, p: Path) -> tuple[str, Path, dict[str, Any], dt.datetime]
             it = json.load(f)
     except Exception:
         return None
-    _legacy_hold(it)                    # a file from before the migration counts as held
-    if it.get("status") != "open":      # a closed item has no wake: the project it reads through is not looked up for it
+    if not is_open(it):      # a closed item has no wake: the project it reads through is not looked up for it
         _remember_closed(p, st)
         return None
     _ip.read_through(it)
-    meta = it.get("metadata") or {}
+    meta = meta_of(it)
     if _watch.watches(it):               # a watched wait comes due at its own moment (a wake, a relay's ask-by day, a backstop), the watchers' pass acts on it
         ep = _watch.next_moment(meta)
         until = _watching.WATCH_BACKOFF.get(gid, 0.0)           # a turn that failed is not looked at again before its back-off ends, even when the failure could not be written to the item
@@ -193,25 +197,25 @@ def wake_pass(now: dt.datetime | dt.date | None = None) -> list[str]:
     with _WAKE_LOCK:
         woke += _watching.watch_pass(epoch, wout)         # the waits the watchers own
         for gid, _p, it, at in wake_rows():
-            if _watch.watches(it) or not due(at) or _hooks().old_wait_off():       # a watched wait is the watchers', above; after the switchover (fallback off) the old pass stands down
+            if _watch.watches(it) or not due(at) or _item_read._old_wait_off():       # a watched wait is the watchers', above; after the switchover (fallback off) the old pass stands down
                 continue
             with _writes.ITEM_LOCK:         # the item read again under its lock, changed and saved: a write that landed since the scan (an update, an answer, a pass in another process) is kept, not overwritten
                 row = wake_row(gid, _p)
                 if row is None or _watch.watches(row[2]) or not due(row[3]):
                     continue
                 it = row[2]
-                meta = it.get("metadata") or {}
+                meta = meta_of(it)
                 wake = _wt.wake_value(meta)
                 had_u = bool(_wt.stored_until(meta))      # a date stored as until is a wait on it, not a backstop: its end releases the item like a hold's
                 if had_u:
                     meta.pop("wait_kind", None)   # the date has come: the wait is over, its date and its kind go together (a wait stored by the old fields keeps what it had: the stored items are migrated apart)
                 meta.pop("wake", None); meta.pop("until", None); meta.pop(_model.SERVER_END_KEY, None)      # (the mark of a backstop day the server stored goes with that day)
-                if had_u or _hooks().hold_flag(it):
+                if had_u or _holders._hold_flag(it):
                     meta.pop("ask_by", None)      # a wait that ended here (a stored until, or a hold on its wake): its old ask_by goes with it, so the item cannot read as a time park again; a backstop beside a live item has none to drop
                 meta.pop("watch_reason", None)    # a front agent's reason for watching belonged to this wake
                 meta.pop("wait_basis", None); meta.pop("wait_reason", None)      # a wait that stood on a real-world date: the wake is spent, so is its basis
-                _hooks().state_end(meta, "parked")        # a park that stood on that wake is over with it
-                if not (_hooks().hold_flag(it) or had_u):          # a notice: told once, the wake dropped, nothing else moves
+                _holders._state_end(meta, "parked")        # a park that stood on that wake is over with it
+                if not (_holders._hold_flag(it) or had_u):          # a notice: told once, the wake dropped, nothing else moves
                     it["metadata"] = meta
                     it["updated"] = time.time()  # the item's own clock; the state clock and the confirm stay (a filing edit, like a recycle done)
                     what = f"backstop (wake {wake})"
@@ -246,7 +250,7 @@ def back_words(meta: dict[str, Any], sh: Callable[[str], str] = str) -> str:
     ghsync.shown in a notice to a session (board#N), ghsync.ref in a History note (#N; an item
     with no issue yet keeps its shown form, board-tmp-<machine>#n), str (the store id) by default."""
     lane = _hooks().rmod_whose()[_hooks().rmod_needs_kind({"metadata": meta})]
-    still = _hooks().after_open(meta)
+    still = _item_read._after_open(meta)
     return f"still after {', '.join(sh(g) for g in still)}, out of the queue until it closes" if still else f"back in its lane ({lane}, by its needs)"
 
 
@@ -265,7 +269,7 @@ def wake_notify(gid: str, it: dict[str, Any], what: str, out: dict[str, list[tup
     says so. `reminder` (the flag's name): a backstop wake on an item not on hold (a hand-off's backstop, say) that came due, which never left its lane; it goes to the mover and
     the sessions in its needs (reminder_to) and says the item is still active. With `out` (the wake pass) nothing is sent
     here: each session's rows are collected there, for one message per session (wake_tell). → the session ids told."""
-    meta = it.get("metadata") or {}
+    meta = meta_of(it)
     told = []
     for sid, why in (reminder_to(meta) if reminder else _telling.notice_to(meta)):
         if out is not None:
@@ -281,8 +285,8 @@ def wake_notify(gid: str, it: dict[str, Any], what: str, out: dict[str, list[tup
 def _queue_line(row: "tuple[str, dict[str, Any], str, str, bool]") -> str:
     """The line of a woken row whose item is still after an open item (not a reminder): its place in the queue, which asks nothing yet. "" for any other row."""
     gid, it, what, _why, rem = row
-    meta = it.get("metadata") or {}
-    if rem or not _hooks().after_open(meta):
+    meta = meta_of(it)
+    if rem or not _item_read._after_open(meta):
         return ""
     return f"[stackshot] {_gh.shown(gid)} {what}: {_anc.notice_title(it)} ({meta.get('project') or ''}) — {back_words(meta, _gh.shown)} → {_telling.notice_link(gid)}"
 
@@ -316,7 +320,7 @@ def wake_tell(sid: str, rows: list[tuple[str, dict[str, Any], str, str, bool]], 
     keep = []
     for row in rows:
         gid, it, what, _why, rem = row
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         project, owner = str(meta.get("project") or ""), _telling.holder(it)
         if _front_queue_row(sid, row):      # a front agent's place in the queue asks nothing: filed for its next turn, whether or not the router holds the project
             continue
@@ -339,7 +343,7 @@ def wake_tell(sid: str, rows: list[tuple[str, dict[str, Any], str, str, bool]], 
     batch = os.urandom(3).hex() if len(rows) > 1 else ""
     lines, mine, others = [], False, False
     for gid, it, what, why, rem in rows:
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         project, owner = str(meta.get("project") or ""), _telling.holder(it)
         back = f"still active ({_hooks().rmod_whose()[_hooks().rmod_needs_kind({'metadata': meta})]}), check where it stands" if rem else back_words(meta, _gh.shown)
         subject, thn, oid = _anc.notice_title(it), _telling.then_part(it, to=sid), (_hooks().session_id(owner) if owner else "")
@@ -404,9 +408,9 @@ def release_after(gid: str, outcome: str, superseded_by: str, writer: str, reaso
     released = []
     notices: list[Callable[[], Any]] = []      # sent at the end (or handed to `defer`): never from inside a lock this function takes
     waiting_on: set[str] = set()        # the open items that had the closed one in `after`: the wake above is their notice
-    rep = _hooks().follow_superseded(superseded_by) if outcome == "superseded" and superseded_by else ""
+    rep = _mover_steps._follow_superseded(superseded_by) if outcome == "superseded" and superseded_by else ""
     try:
-        rep_open = bool(rep) and _load(rep).get("status") == "open"
+        rep_open = bool(rep) and is_open(_load(rep))
     except ToolError:
         rep_open = False
     wout: dict[str, list[tuple[str, dict[str, Any], str]]] = {}       # the watched waits this close ended, by recipient (one message each, below)
@@ -418,8 +422,8 @@ def release_after(gid: str, outcome: str, superseded_by: str, writer: str, reaso
                     it = _load(g)
                 except Exception:
                     continue
-                meta = dict(it.get("metadata") or {})
-                if it.get("status") != "open" or (gid not in _after_of(meta) and not _wl.lines_for_item(meta, gid, open_only=False)):      # a wait on a list is found by any of its item lines
+                meta = dict(meta_of(it))
+                if not is_open(it) or (gid not in _after_of(meta) and not _wl.lines_for_item(meta, gid, open_only=False)):      # a wait on a list is found by any of its item lines
                     continue
                 waiting_on.add(g)
                 if _wl.valid(meta):             # a wait on a list is the watchers' alone, never today's release below (two mechanisms must not end the same item)
@@ -430,13 +434,13 @@ def release_after(gid: str, outcome: str, superseded_by: str, writer: str, reaso
                     if _watching.watch_item_closed(g, it, gid, outcome, rep if rep_open else "", writer, wout, superseded_by):
                         released.append(g)
                     continue
-                if _hooks().old_wait_off():            # the switchover without its fallback: only a watcher ends a wait
+                if _item_read._old_wait_off():            # the switchover without its fallback: only a watcher ends a wait
                     continue
                 after = [x for x in _after_of(meta) if x != gid]
                 if rep_open and rep not in after and rep != g:
                     after.append(rep)
                 meta["after"] = after
-                left = _hooks().after_open(meta)
+                left = _item_read._after_open(meta)
                 if left:                  # another blocker is still open: the wait goes on, on the ones left (a dropped one is simply no longer waited on)
                     it["metadata"] = meta; it["updated"] = time.time()
                     _writes.save(g, it, note=f"{_gh.ref(gid)} closed as {outcome}" + (f", followed to {_gh.ref(rep)}" if rep_open else "")   # the History note: other items as #N
@@ -448,7 +452,7 @@ def release_after(gid: str, outcome: str, superseded_by: str, writer: str, reaso
                 meta.pop("ask_by", None)              # the wait is over: the old ask_by it stood on goes with its wake
                 if had_until and _watch.stored_kind(meta) == "item":
                     meta.pop("wait_kind", None)           # the wait it stood on is over: its date and its kind go together
-                _hooks().state_end(meta, "blocked", "parked")     # the item it waited on is closed: the wait is over
+                _holders._state_end(meta, "blocked", "parked")     # the item it waited on is closed: the wait is over
                 meta.pop("wait_failed", None); meta.pop("waiting", None)   # released: nothing is waited on, so no failed wait stays, and a `waiting` record an earlier version wrote goes too (the wake notice below is the one the keeper gets)
                 if "confirmed" not in it:
                     it["confirmed"] = _hooks().rmod_confirmed_at(it, _p)
@@ -517,7 +521,7 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
     def theirs(it: dict[str, Any]) -> bool:
         if not ruler or (wide and (_watching.watch_floor(it) if _watch.watches(it) else float(it.get("state_updated") or 0)) < wide):
             return True
-        return _scope.members_item(ruler, _model.norm_who((it.get("metadata") or {}).get("mover")), _telling.holder(it))
+        return _scope.members_item(ruler, _model.norm_who((meta_of(it)).get("mover")), _telling.holder(it))
 
     released = []
     failed: Exception | None = None
@@ -531,8 +535,8 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
                 it = _load(g)
             except Exception:
                 continue
-            date_wait = bool(_wt.stored_until(it.get("metadata") or {})) and not str((it.get("metadata") or {}).get("wait_kind") or "").strip()      # a wait on the date alone (until, no kind): what a hold with a wake was, released by the notice
-            if it.get("status") != "open" or not (_hooks().is_held(it) or date_wait) or (_watch.watches(it) and not date_wait) or at <= float(it.get("state_updated") or 0) or not theirs(it):      # a watched wait is the watchers' (_watching.watch_anchor_notice below)
+            date_wait = bool(_wt.stored_until(meta_of(it))) and not str((meta_of(it)).get("wait_kind") or "").strip()      # a wait on the date alone (until, no kind): what a hold with a wake was, released by the notice
+            if not is_open(it) or not (_holders._is_held(it) or date_wait) or (_watch.watches(it) and not date_wait) or at <= float(it.get("state_updated") or 0) or not theirs(it):      # a watched wait is the watchers' (_watching.watch_anchor_notice below)
                 continue
             meta = it["metadata"]
             had_until = bool(_wt.stored_until(meta))
@@ -540,7 +544,7 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
             meta.pop("ask_by", None)                  # the wait is over: the old ask_by it stood on goes with its wake
             if had_until and _watch.stored_kind(meta) == "anchor":
                 meta.pop("wait_kind", None)           # the wait it stood on is over: its date and its kind go together
-            _hooks().state_end(meta, "parked")
+            _holders._state_end(meta, "parked")
             it["updated"] = it["state_updated"] = time.time()
             what = f"woke: a notice from {url}, the anchor it waited on, {how}"
             _writes.save(g, it, note=f"{what}: {back_words(meta, _gh.ref)}")   # phase 2 prep: the note is the History line, written by the server; another item as #N
@@ -583,7 +587,7 @@ def anchor_pass() -> list[str]:
             continue
         if it is None:
             continue
-        wm = it.get("metadata") or {}
+        wm = meta_of(it)
         proj = str(wm.get("project") or "")
         urls = _watching.watched_anchors(it)
         if urls:
@@ -596,7 +600,7 @@ def anchor_pass() -> list[str]:
                 for page in dict.fromkeys([proj, *_ascope.holders(store, u, _watching.same_anchor)]):
                     watched.setdefault(page, set()).add(_watching.anchor_key(u))
                     floors[page] = min(floors.get(page, float("inf")), floor)
-        elif _hooks().is_held(it):
+        elif _holders._is_held(it):
             for e in _ascope.anchor_scope(store, gid, proj):
                 for page in e["pages"]:
                     held.setdefault(page, []).append(gid)
@@ -648,16 +652,18 @@ def minute_anchor_pass() -> None:
         released = []
         print(f"anchor pass: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     try:
-        moved = _hooks().merge_progress_tick()
+        from stackshot.service import merge_progress as _merge_progress  # noqa: PLC0415
+        moved = _merge_progress._merge_progress_tick()
     except Exception as e:  # noqa: BLE001  — the anchor pass is not stopped for it
         moved = []
         print(f"merge progress: not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     try:
-        _hooks().event_activity_tick()      # records only (metadata.last_activity), no publish for it: the home page is kept for 30 s, then drawn again, and the rows pick the record up
+        _event_activity._event_activity_tick()      # records only (metadata.last_activity), no publish for it: the home page is kept for 30 s, then drawn again, and the rows pick the record up
     except Exception as e:  # noqa: BLE001  — groundwork for a later part; the merge pass above is done and the next minute reads again
         print(f"last activity: not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     try:
-        _hooks().sent_mail_tick()      # a send step of his ticks when a mail he sent fits it (service/sent_match.py; the setting [anchor_hub] sent_mail_watch is off by default); the answer it makes publishes itself
+        from stackshot.service import sent_match as _sent_match  # noqa: PLC0415
+        _sent_match.sent_mail_tick()      # a send step of his ticks when a mail he sent fits it (service/sent_match.py; the setting [anchor_hub] sent_mail_watch is off by default); the answer it makes publishes itself
     except Exception as e:  # noqa: BLE001  — an extra of the pass: the passes above are done and the next minute reads again
         print(f"sent mail: not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if released or moved:

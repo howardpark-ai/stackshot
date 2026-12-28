@@ -41,11 +41,11 @@
   ],
   "stackshot_own": [
     {
-      "where": "stackshot/web/ui/render.py _ABOX_CSS",
+      "where": "stackshot/web/ui/static/answer-box.css",
       "what": "the box's layout (border, fill, focus ring, the one row of paperclip, text and Send, the Send arrow): stackshot's own rules for its own markup, written to look like sala's composer, not a copy of sala's style.css"
     },
     {
-      "where": "stackshot/web/ui/attach.py CSS and GLUE",
+      "where": "stackshot/web/ui/attach.py CSS and stackshot/web/ui/static/attach-glue.js",
       "what": "the page's colors for the module and the script that puts one instance on each note form; not in sala"
     }
   ]

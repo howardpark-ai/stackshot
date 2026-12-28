@@ -71,7 +71,6 @@ get and the wire `list` all read it, and derive (the guards, the router) is unch
     from stackshot.service import asks as asks_svc, wait_gates as wait_gates_svc, answer_handover as handover_svc
     from stackshot.github import ghsync as _gh
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import fleet_events as fleetev
     from stackshot.service import migrations as migsvc
     from stackshot.service import stamp as stamp_svc
@@ -86,7 +85,7 @@ get and the wire `list` all read it, and derive (the guards, the router) is unch
     from stackshot.service import owner_words as _owner_words
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     mt = lambda i, letter="a": rd(i, letter)["metadata"]
@@ -313,7 +312,6 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.service import writes; from stackshot.model import model
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
@@ -322,9 +320,9 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     SENT: list[tuple[str, str, str, str]] = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     NOTES: list[tuple[str, str]] = []                      # the History line of every save the server makes on its own (writes.save's note)
     _save = writes.save
     def _spy(gid, item_, *a, **kw):

@@ -74,7 +74,6 @@ injected clock, snapshot and sender; no network, no message really sent.
     from stackshot.core import config as _cfg
     from stackshot.model import model as _model
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import retire_passes as retire_svc
@@ -91,14 +90,13 @@ injected clock, snapshot and sender; no network, no message really sent.
     from stackshot.web.tools import sessions as _wt_sessions
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
-    from stackshot.service import telling
     from stackshot.audit import hourly as HR, silence as SL
     from stackshot.waits import stall as ST, handoff as HO
     from stackshot.audit import hourly_log as HL
     from stackshot.model import last_activity as LA, activity as ACT
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_owing_note()
+    _env.no_push()
     class _Clock:
         """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
         t = None
@@ -109,7 +107,7 @@ injected clock, snapshot and sender; no network, no message really sent.
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []                                                          # every message the server was asked to send: none is expected from this pass
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
-    telling.tell_woken = lambda *a, **k: sent.append(("tell_woken", a))
+    _env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", a))
     panes = {}                                                         # mover -> the pane's status as the hourly line reads it ("busy" for a pane in a turn); "boom" = unreadable
     def fake_status(who, idx=None):
@@ -274,9 +272,9 @@ injected clock, snapshot and sender; no network, no message really sent.
     check("5 …the same on the next tick (nothing is marked, so setting the key later tells)", o is None and got == [] and not MARKER.exists())
     _cfg.CFG["audit"]["stale_feed_project"] = PROJECT; feed(now0 + 20 * MIN, None)
     check("5 …and with the key set the outage is told", len(got) == 1 and asked == [PROJECT] and MARKER.exists(), (got, asked))
-    reset(); real_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+    reset(); _ro._reload_for_test(True)
     try: o = feed(now0, None)
-    finally: _ro.is_read_only = real_ro
+    finally: _ro._reload_for_test(False)
     check("5 a read-only copy sends nothing and writes nothing", o is None and got == [] and not MARKER.exists() and asked == [])
     reset()
     def boom_snapshot(): raise OSError("disk gone")
@@ -370,16 +368,15 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.web import server
     from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
-    from stackshot.service import telling
     from stackshot.github import ghsync as _gh
     from stackshot.core import config as _cfg
     from stackshot.audit import stale_waits as sw
+    from stackshot.audit import stale_waits_judge as swj
     from stackshot.audit import stale_waits_boards as swb
     from stackshot.service import stale_wait_close as swc
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: None
+    _env.no_owing_note()
+    _env.notices()
 
     fails = []; ran = []
     def check(name, cond, got=None):
@@ -449,8 +446,8 @@ The records are copies of real shapes with generic names: a calendar wait to del
         sent = []; r = sw.run(env(Judge(ok("DEFUNCT", "The snapshot was deleted last week by hand", "done")), sent))
         row = log()[0]
         check("2 a DEFUNCT with a quote that is not in the evidence is UNCLEAR", row["verdict"] == "UNCLEAR" and "downgraded from DEFUNCT" in row["reason"] and r["verdicts"] == {"UNCLEAR": 1}, row)
-        check("2 whitespace and case do not matter for the quote", sw.quote_in("DELETE the cloud  snapshot AFTER", "step (open): home-front: Delete the cloud snapshot after the retention date"))
-        check("2 a short or empty quote never counts", not sw.quote_in("the", "the the the the") and not sw.quote_in("", "x"))
+        check("2 whitespace and case do not matter for the quote", swj.quote_in("DELETE the cloud  snapshot AFTER", "step (open): home-front: Delete the cloud snapshot after the retention date"))
+        check("2 a short or empty quote never counts", not swj.quote_in("the", "the the the the") and not swj.quote_in("", "x"))
 
         # ---- 3. a wait citing a closed item is judged first; DEFUNCT twice, 12 hours apart, closes once
         clear(); closed(30)
@@ -716,7 +713,7 @@ fake clock, no live store, no network, no message really sent.
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
     from stackshot.web import server, wiring
     from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
-    from stackshot.service import handoff as handoff_svc, telling
+    from stackshot.service import handoff as handoff_svc
     from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -729,7 +726,7 @@ fake clock, no live store, no network, no message really sent.
     except ImportError:
         SW = None
     _env.no_publish()
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_push()
     class _Clock:
         t = None
         def __getattr__(self, n): return getattr(time, n)
@@ -739,7 +736,7 @@ fake clock, no live store, no network, no message really sent.
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []
     def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
     handoff_svc.handoff_status = lambda who, idx=None: ("idle", now0 - 3600)

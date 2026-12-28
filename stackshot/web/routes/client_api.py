@@ -4,7 +4,7 @@
 It is the surface's: it names the services and the status codes, and writes nothing itself. A suite that replaces a function of one of those services sets it on that module and calls `_client_post` here.
 
 A caller may hold a key of its own instead of a machine token (service/caller_pass.py): `POST /keys/enroll` and `POST /keys/pass` (no token) enroll a key and trade a signed claim for a pass, and the form's calls
-(`_PASS_VERBS`, the For you list's two writes, the color tool's routes) take `Authorization: Bearer <pass>` where a machine token goes (`_client_caller`); docs/client-contract.md, *A caller's own key*.
+(`_PASS_VERBS`, the For you list's two writes, the color tool's routes) take `Authorization: Bearer <pass>` where a machine token goes (`_client_caller`; the sign-in key's pass opens `may-sign-in` alone); docs/client-contract.md, *A caller's own key*.
 
 `register(mcp, *, client_get, recycle_wanted_tokens)` adds the routes to the server's `mcp` in the order they were declared in server.py. The two callables are the server's own
 (`_client_get` serves the read calls, `_recycle_wanted_tokens` the tokens a poll hands out) and are looked up when a call is made, never when the routes are added."""
@@ -54,7 +54,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import member_reach as _reach, stopping as _stopping
+from stackshot.web import member_reach as _reach, slots as _slots, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -131,9 +131,19 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     return hit
 
 
-def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
-    """Who a /client write is from -> (the machine a token proves, else "pass:<fingerprint>" for a live pass of an approved key, else ""; "pass" when a pass was refused for the verb). `verb_ok` False: a pass is
-    not taken here (the caller is a verb a pass does not open)."""
+def _token_gone(authorization: str) -> bool:
+    """Whether the token record was read and holds no such token. A record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    import hashlib
+    h = hashlib.sha256(authorization[7:].strip().encode()).hexdigest()
+    try:
+        return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
+    """Who a /client call is from -> (the machine a token proves, else "pass:<fingerprint>" for a live pass of an approved key, else ""; why a pass was refused: "pass" for the verb, "sign_in" for the sign-in key on
+    anything but its question). `verb_ok` False: a pass is not taken here. `sign_in` True: this is the sign-in question, the one call the sign-in key's pass opens (caller_pass.sign_in_only)."""
     auth = request.headers.get("authorization", "")
     machine = _client_machine(auth, request)
     if machine:
@@ -141,10 +151,15 @@ def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
     pm = _caller_pass.pass_machine(auth)
     if not pm:
         return "", ""
-    if not verb_ok:
+    only_sign_in = not sign_in and _caller_pass.sign_in_only(pm)
+    if not only_sign_in and not verb_ok:
         return "", "pass"
-    _requestlog.note(request, caller="key " + pm[len(_caller_pass.MACHINE_PREFIX):][:16])
-    return pm, ""
+    _requestlog.note(request, caller="key " + pm[len(_caller_pass.MACHINE_PREFIX):][:16])      # a refused call of the sign-in key is named too
+    return ("", "sign_in") if only_sign_in else (pm, "")
+
+
+def _sign_in_refused() -> JSONResponse:
+    return JSONResponse({"error": _caller_pass.SIGN_IN_ONLY}, status_code=403, headers={"Cache-Control": "no-store"})
 
 
 def _owner_named() -> str:
@@ -266,6 +281,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     """(status, why) when `who` is held to what is its own (service/member_scope.py) and this write reaches past it; None when it may go on. `message` is judged where the
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
+        return None
+    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
         return None
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
@@ -568,10 +585,12 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def _token_machines() -> set[str]:
-    """The machines that hold an ordinary token and are not held as a member's: the names a session's owner record may be set to. A member's machine may write no record, so one set to it could never leave it."""
+    """The sala machines ([fleet] sala_machines) that hold an ordinary token and are not held as a member's: the names that may claim a session's owner record or have one set to them. A member's machine may write no record, so one set to it could never leave it."""
     try:
         d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
-        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
+        named = _cfg.get("fleet", "sala_machines")
+        named = named if isinstance(named, list) else []
+        return {str(n) for n, v in d.items() if str(n) in named and isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
     except Exception:       # no readable clients file: no name is one
         return set()
 
@@ -717,13 +736,13 @@ async def client_write(request: Request):
     import asyncio
     from starlette.concurrency import run_in_threadpool
     what = str(request.path_params.get("what", ""))
-    machine, refused = _client_caller(request, what in _PASS_VERBS)
+    machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
     if refused:
         if what in _outside.ACCESS:
             _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
         if _caller_pass.held(pm := _caller_pass.pass_machine(request.headers.get("authorization", ""))):
             _reach.log_client_refusal(_scope.MACHINE + pm[:len(_caller_pass.MACHINE_PREFIX) + 16], "post", what)
-        return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
+        return _sign_in_refused() if refused == "sign_in" else JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     if what == _client_answer.VERB and (no := _client_answer.refusal(machine)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
@@ -778,7 +797,10 @@ async def client_write(request: Request):
         except Exception:
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
-        await run_in_threadpool(_clients.checkin, machine, sessions, body.get("facts") if isinstance(body.get("facts"), dict) else {}, bool(body.get("partial")))
+        facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")))
+        if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
+            _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
         live = {str(x.get("uuid") or x.get("sessionId") or "").lower(): str(x.get("name") or "") for x in sessions}
         mine = await run_in_threadpool(_clients.sessions_on, machine)        # only what the server holds for THIS machine is served
@@ -845,7 +867,9 @@ def _client_foryou_seen(machine: str, body: dict[str, Any]) -> tuple[int, dict[s
 
 async def _client_foryou_call(request: Request, fn: Any, *args: Any):
     from starlette.concurrency import run_in_threadpool
-    machine, _refused = _client_caller(request)
+    machine, refused = _client_caller(request)
+    if refused:
+        return _sign_in_refused()
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     try:
@@ -865,7 +889,9 @@ async def client_foryou_seen(request: Request):
 async def client_item(request: Request):
     """`GET /client/items/{key}[?locale=ko]`: one item, read only (web/client_item.py). A machine's token or a live pass of an approved key opens it (`_client_caller`); the other `/client` reads take the token alone."""
     from starlette.concurrency import run_in_threadpool
-    machine, _refused = _client_caller(request)
+    machine, refused = _client_caller(request)
+    if refused:
+        return _sign_in_refused()
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
     locale = _client_words.asked(request.query_params)
@@ -878,7 +904,9 @@ async def client_item(request: Request):
 async def client_canvas(request: Request):
     """`GET /client/canvases/{n}[?locale=ko]`: the current page of one canvas, read only (routes/canvas.py `client_payload`). The callers `client_item` lets in: a machine's token or a live pass of an approved key."""
     from starlette.concurrency import run_in_threadpool
-    machine, _refused = _client_caller(request)
+    machine, refused = _client_caller(request)
+    if refused:
+        return _sign_in_refused()
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
     locale = _client_words.asked(request.query_params)
@@ -891,6 +919,9 @@ async def client_canvas(request: Request):
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
+        # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
+        if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
+            return PlainTextResponse("not accepted: the token record cannot be read, or still holds this token", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down

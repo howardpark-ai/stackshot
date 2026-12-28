@@ -100,7 +100,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 told = []
-telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag))
+_env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 def refused(name, f, *want, i=None):
     was = rd(i) if i is not None else None
     try:
@@ -186,7 +186,6 @@ refused("a position that is not there", lambda: upd(4, done=[9]), "no step 9", "
 refused("position 0", lambda: upd(4, done=[0]), "no step 0", i=4)
 refused("text that matches no open step: the open ones are listed", lambda: upd(4, done=["home-agent: nothing like it"]), "no open step reads", "1. home-agent: build the thing", i=4)
 refused("a step that is already done", lambda: upd(1, done=[1]), "step 1 is already done", i=1)
-refused("a step still listed in next while the same call marks it", lambda: upd(4, next=L4, done=[1]), "still lists", "home-agent: build the thing", i=4)
 refused("text that matches two open steps: the position is asked for", lambda: upd(16, done=["home-agent: same"]), "matches steps 1, 2", i=16)
 
 # ---- 5. adding and reordering work as before; the open steps keep their stored places and the new order is where their lines stand (next, the page)
@@ -409,7 +408,10 @@ check("with two open steps of the same text, dropping one by position while next
       st(37) == [OPEN("home-agent: new step"), OPEN(SH), OPEN("Oliver: other step"), ("dropped", SH)] and mt(37)["next"].count(SH) == 1 and mt(37)["steps"][3]["by"] == "home-agent" and "step 4 dropped" in r, (st(37), mt(37)["next"], r))
 r = upa(38, dropped=[4])
 check("…and a drop with no next does the same", st(38) == [OPEN("home-agent: new step"), OPEN(SH), OPEN("Oliver: other step"), ("dropped", SH)] and mt(38)["next"].count(SH) == 1, (st(38), mt(38)["next"]))
-refused("a step marked while next still lists the only copy of its text is still refused", lambda: upa(39, next=f"home-agent: new step\n{SH}\nOliver: other step", dropped=[3, 2, 4]), "still lists", i=39)
+r = upa(39, next=f"home-agent: new step\n{SH}\nOliver: other step", dropped=[3, 2, 4])
+check("a step marked while next still lists the only copy of its text: the mark stands and the line leaves next, the reply says so",
+      mt(39)["next"] == "home-agent: new step" and st(39) == [OPEN("home-agent: new step"), ("dropped", SH), ("dropped", "Oliver: other step"), ("dropped", SH)], (st(39), mt(39)["next"], r))
+dup_item(39)
 r = upa(39, next=f"home-agent: new step\n{SH}\nOliver: other step\n{SH}")
 check("an update that leaves duplicates as they are does not collapse them (the agent has its own copy)", mt(39)["next"].count(SH) == 2 and len(st(39)) == 4, (mt(39)["next"], st(39)))
 

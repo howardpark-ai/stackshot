@@ -11,7 +11,7 @@ header made from a bearer token), so the caller is known from the board's own se
 (`behind_door_members.boards_of`, read at each request by file stamp: a member taken off a board is gone from the next request, in a session that is still open). Nothing else is read: never this board's store,
 so a person sees no text that names a board they are not on.
 
-The answer is read only: no store, no write, no cookie renewal, and `no-store` on every answer at `/`. Each row is a link to the board's home (this server's own board: its address here, `/index.html`
+The answer is read only: no store write (all_boards.py keeps each board's counts in the state folder), no cookie renewal, and `no-store` on every answer at `/`. Each row is a link to the board's home (this server's own board: its address here, `/index.html`
 until `[web] path_prefix` names it; another board: `/<address>/`) labelled with the board's one name (the same as the address in the link). Every text is escaped as it is put in."""
 from __future__ import annotations
 
@@ -278,6 +278,7 @@ async def root(request: Request) -> Response:
     own = bool(request.scope.get("board_own_address"))
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):      # no sign-in, or one whose address the file no longer lists on any board (struck out, or taken off the last board): the session has ended, as on every other page
+        _ended(who)
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         nxt = _ui.PREFIX + "/" if own else ROOT + ("?" + request.url.query if request.url.query else "")      # the query is kept: a combination survives sign-in (`_safe_next` lets only a path of this origin back)
@@ -303,7 +304,7 @@ async def root(request: Request) -> Response:
         return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     _rows.keep_board()
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request), closed_rows=False) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request), closed_rows=False, session=_signin._ui_session_of(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     if request.query_params.get("part") == "counts":      # the cards an item's page asks for (ui/brief.py `_COUNTS_JS`), whichever board serves that page: this server is the one that can read them all
         return HTMLResponse(await run_in_threadpool(_counts, reads or []), headers=_HEADERS)
     drawn = await _timing.in_thread(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
@@ -311,16 +312,22 @@ async def root(request: Request) -> Response:
 
 
 def _counts(reads: list) -> str:
-    """The header's count cards alone, the ones `page` draws for the same reads."""
+    """The header's count cards, the ones `page` draws for the same reads, then the notice of each board whose counts in them are from an earlier read."""
     from stackshot.core import store as _store
     from stackshot.web.ui import render as R
     board = _rows.kept_board() or R.Board(str(_store.STORE))
-    return board.home_counts(totals=_view.totals(reads), closed_href="/closed", home_href="/")
+    return board.home_counts(totals=_view.totals(reads), closed_href="/closed", home_href="/") + _view.notice([r for r in reads if r.data is not None], board.when)
 
 
 def _fresh(request: Request) -> bool:
     """The page's script has sent an answer (web/landing_live.py, ui/brief_assets.py): another board may have recorded it, which this server's kept reads do not show."""
     return request.headers.get("x-stackshot-fresh") == "1"
+
+
+def _ended(who: str) -> None:
+    """A session that is no member's any more: the rows kept for its address are deleted."""
+    if who:
+        _all_boards.forget(who)
 
 
 def _stream(request: Request, closed: bool) -> Response:
@@ -329,6 +336,7 @@ def _stream(request: Request, closed: bool) -> Response:
         from stackshot.web.routes import board_pages as _bp
         who = _signin._ui_signed_address(request)
         if not who or not _door_members.listed(who):
+            _ended(who)
             return None
         boards = _door_members.boards_of(who) or ()
         scope = asked(request, boards)
@@ -341,7 +349,7 @@ def _stream(request: Request, closed: bool) -> Response:
 
         async def drawn():
             _rows.keep_board()
-            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number, closed_rows=closed, cards=not closed) if boards else None
+            reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, number, closed_rows=closed, cards=not closed, session=_signin._ui_session_of(request)) if boards else None
             return _live.version(await run_in_threadpool(page, boards, member=member, reads=reads, scope=scope, closed=closed))      # off the event loop, as for a page view
 
         v = await _push.shared(("landing", who, member, scope, closed, number, _i18n.current()), _live.LOOK_S, drawn)
@@ -357,6 +365,7 @@ async def closed_review(request: Request) -> Response:
     One board is the same page with one section per list, a name that is no board of the person's the one 404 `root` gives, and a person who is signed out gets what `root` gives."""
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):
+        _ended(who)
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + quote("/closed" + ("?" + request.url.query if request.url.query else ""), safe="/"), status_code=302, headers=_HEADERS)
@@ -370,7 +379,7 @@ async def closed_review(request: Request) -> Response:
         return _stream(request, closed=True)
     at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
     _rows.keep_board()
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False, soft=_signin._ui_is_navigation(request))      # the page's own live fetch waits for every board, so it swaps a late one in
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1, fresh=_fresh(request), cards=False, soft=_signin._ui_is_navigation(request), session=_signin._ui_session_of(request))      # the page's own live fetch waits for every board, so it swaps a late one in
     member = bool(_signin._ui_email(request))
     if not member:
         log_board_page(who, "ok", "own_boards_closed")

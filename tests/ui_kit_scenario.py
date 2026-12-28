@@ -86,7 +86,6 @@ git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 logging.disable(logging.INFO)
 from stackshot.web import server
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web import app as _wapp
@@ -94,7 +93,7 @@ from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.auth import signin as _signin
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 from stackshot.core import config as _cfg
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 (T / "fakepush.py").write_text("import sys\nprint('delivered')\n"); telling.PUSH = [sys.executable, str(T / "fakepush.py")]

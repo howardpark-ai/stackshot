@@ -8,7 +8,7 @@ fake units and commits, a local HTTP server for the real healthz read; no system
   4  unreachable  a unit that does not answer: `unit_unreachable`, never fresh; one that answers with no running_commit (older code): `unit_unchecked`, no alarm, no message; a flap is told once a day
   7  restart rule a unit behind last-good is stale only when a file that differs between the two is one deploy.sh restarts it for (`deploy.sh --restarts-for`): a test-only diff is fresh, a code diff is stale, a
                   board unit follows the same rule, and git or deploy.sh that cannot answer leaves the unit stale
-  5  real read    the healthz read against a local server (running_commit read; a closed port or a redirect raises); 6 main() with a missing, empty or malformed last-good; the server module, the timer files and the installer
+  5  real read    the healthz read against a local server (running_commit read; a closed port or a redirect raises); 6 main() with a missing, empty or malformed last-good; the timer files
 
     tests/run-suite unit_freshness        -> exit 0 / 1"""
 import datetime as dt, http.server, json, os, pathlib, re, socket, sys, threading
@@ -195,13 +195,11 @@ for label, body, ok in (("missing", None, False), ("empty", "", False), ("blank 
         check(f"main with a {label} last-good record: exit 1, says unit_unchecked, sends nothing", rc == 1 and buf.getvalue().startswith("unit_unchecked why=no_readable_last-good_record") and not msgs, (rc, buf.getvalue(), msgs))
 check("main refuses an argument it does not know (exit 2)", UF.main(["--nope"]) == 2)
 
-pages = (pathlib.Path(STACK) / "stackshot/web/routes/board_pages.py").read_text(encoding="utf-8")
-check("the server reads its running commit once at load, never per request", re.search(r"(?m)^_RUNNING_COMMIT = _version\.head_short\(_HERE\)", pages) and '"running_commit": _RUNNING_COMMIT' in pages)
 tm = (pathlib.Path(STACK) / "units/stackshot-unit-freshness.timer.in").read_text(encoding="utf-8")
 sv = (pathlib.Path(STACK) / "units/stackshot-unit-freshness.service.in").read_text(encoding="utf-8")
-check("the timer is every 10 minutes and starts the service; the service runs the module as a oneshot with the labels of the other timers' services",
+check("the timer is every 10 minutes and starts the service; the service runs the program as a oneshot with the labels of the other timers' services",
       "\nOnUnitActiveSec=10min\n" in tm and "\nOnActiveSec=15min\n" in tm and "OnBootSec" not in tm and "\nUnit=stackshot-unit-freshness.service\n" in tm and "\nType=oneshot\n" in sv and "X-Runs-With=servers" in sv and "X-Model-Lane=none" in sv
-      and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.unit_freshness$", sv))
+      and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot unit-freshness$", sv))
 
 # ---- 7. behind, but the release restarted nothing for the unit (deploy.sh's file rules, `deploy.sh --restarts-for`)
 import subprocess

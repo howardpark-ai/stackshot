@@ -62,7 +62,6 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -78,7 +77,7 @@ try:
 except ImportError:                                  # before the change: every check that needs them fails, by name
     PM = FC = None
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 handoff_svc.CLI_SESSIONS = T / "cli"
 PASS_OVER = threading.Event(); PASS_OVER.set()
 def _cold_stub(msg):
@@ -88,8 +87,7 @@ def _cold_stub(msg):
     return {"status": "ok", "text": "no json at all here", "duration_s": 0.1, "usage": {}, "note": "stub"}
 hcold_svc.COLD_RUNNER = _cold_stub
 PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, who, note, tag="wake"):

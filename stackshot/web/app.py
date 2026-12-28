@@ -10,6 +10,7 @@ from typing import Any
 from fastmcp import FastMCP
 from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from starlette.routing import Match
 
 from stackshot import version as _version
 from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, readonly_standby as _standby, store as _store
@@ -55,6 +56,7 @@ from stackshot.web.routes import member_menu as _routes_member_menu
 from stackshot.web.routes import github_hook as _routes_github_hook
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
+from stackshot.web.routes import user_shell as _routes_user_shell
 from stackshot.web.ui import fragment as _fragment_mod
 from stackshot.web.routes import app_passthrough as _routes_app_passthrough
 from stackshot.web.routes import app_links as _routes_app_links
@@ -276,7 +278,7 @@ async def _held_request(request) -> bool:
     if (email := _signin._ui_email(request)) and _scope.restricted(email):
         return True
     auth = request.headers.get("authorization", "")
-    if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.restricted(_scope.MACHINE + machine):
+    if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.closed_out(_scope.MACHINE + machine):
         return True
     signed = request.headers.get(_ident.HEADER)
     if signed and (who := _door.check(signed).who) and _scope.restricted(who):
@@ -359,7 +361,7 @@ def _custom_route_ro(path, methods, **kw):
 # With [web] path_prefix set (ui.PREFIX = "/<name>"), the board's pages are also served at /<name>/..., and every other first path segment that is no route of the server is the
 # address of some other board, which this server answers the way it answers a board it does not have. One pure ASGI wrapper does both, around the plain app (so the layers outside it, the
 # frame guard and the request log, treat an answer from here and an answer from a route alike). With the key empty the wrapper is not installed: nothing is served differently.
-_MACHINE_PATHS = frozenset({"api", "app-signin", "app-update", "mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name
+_MACHINE_PATHS = frozenset({"api", "app-signin", "app-update", "mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name (but for the board's own /<name>/client/... where [web] client_api_under_name is true)
 
 
 class BoardAddress:
@@ -369,7 +371,8 @@ class BoardAddress:
     Anyone else, a path with a trick in it ("//", ".", "..", an encoded slash or backslash, other case) and every other first segment is one case: "no such board". Not signed in at all, a browser
     is sent to the sign-in with the address it asked for, a script gets the 401 the sign-in guard gives it; signed in, a person who is no member of this board, a board this server does not have and a
     path the board lacks all get the one 404 (the same status, headers and body: `my_boards.refused`, a page for a browser opening one, the plain `_not_found` for anything else). Root routes (the first segment is a route of the server, a page directory or a file name), the
-    machines' routes and the sign-in are served as before, at the root address only."""
+    machines' routes and the sign-in are served as before, at the root address only. The one exception, off by default ([web] client_api_under_name): a request the router would hand to a declared
+    `/client/...` route is also served under this board's own name, by the same route and its same token check."""
 
     def __init__(self, app: Any, prefix: str, aliases: tuple[str, ...] = ()):
         self.app = app
@@ -399,7 +402,8 @@ class BoardAddress:
 
     def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
         """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's.
-        ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names."""
+        ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names.
+        ("client", "/client/...") is a call of this board's client API under its own name, only with [web] client_api_under_name true."""
         path = str(scope.get("path") or "/")
         raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
         if path == "/" or not path.startswith("/"):
@@ -417,7 +421,18 @@ class BoardAddress:
         rest = path[len(first) + 1:] or "/"
         if rest == "/join" and first == self.prefix[1:] and _invites.settings().on:
             return "join", rest
+        if first == self.prefix[1:] and _cfg.web_client_api_under_name() and self._client_route(scope, rest):
+            return "client", rest
         return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("alias" if alias else "own", rest)
+
+    def _client_route(self, scope: dict[str, Any], rest: str) -> str:
+        """The pattern of the `/client/...` route the router would hand `rest` to, "" when it would hand it to none or to another route (so nothing but a declared client route is reached this way)."""
+        inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8")}
+        for route in self.app.routes:
+            if route.matches(inner)[0] == Match.FULL:
+                pattern = str(getattr(route, "path", ""))
+                return pattern if pattern.startswith("/client/") else ""
+        return ""
 
     @staticmethod
     async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -487,6 +502,14 @@ class BoardAddress:
         where, rest = self._address(scope)
         if where == "join":      # ahead of the sign-in and member check: the reader is not signed in yet
             await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
+            return
+        if where == "client":      # ahead of the sign-in and member check too: a machine has no sign-in, and the route asks for its token as it does at the root
+            _requestlog.note(scope, route=self._client_route(scope, rest).replace("{what}", "{other}"))      # the request log names the route as at the root; a handler that takes the verb names it
+            named = _scope.BY_NAME.set(True)      # held to this board's own sessions (member_scope._board_only)
+            try:
+                await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
+            finally:
+                _scope.BY_NAME.reset(named)
             return
         if where != "none" and scope.get("method") in ("GET", "HEAD"):      # the sala app's session (web/app_root_session.py), asked ahead of every check below that sends a browser to the sign-in
             from starlette.requests import Request
@@ -574,6 +597,8 @@ def install_board_address(mcp: Any) -> None:
     if not prefix:
         return
     plain = mcp.http_app
+    if _cfg.web_client_api_under_name():
+        print(f"board address: the client API is also served at {prefix}/client/... ([web] client_api_under_name), with the token checks of /client", file=sys.stderr, flush=True)
 
     from stackshot.core import board_names as _bn, behind_door_settings as _door
     try:
@@ -644,6 +669,7 @@ def build(
     _routes_sessions_proxy.install_framed_open(mcp)      # an item, canvas, Closed or Projects opened as a whole page goes to the manager's frame (chat_at_root)
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
+    _routes_user_shell.install(mcp)      # a request for a person's shell address ([user_vms]) is answered by web/routes/user_shell.py alone, never by a board route. Outside the board's address check; inside the frame guard
     _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
@@ -683,6 +709,7 @@ def build(
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_member_menu.register(mcp)      # `GET /not-set-up/<row>`: the page a sala screen's row of the left menu opens for a member without sala (web/routes/member_menu.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
+    _routes_user_shell.register(mcp)      # `GET /shell`: a person's own machine, handed over to their shell address (web/routes/user_shell.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
     _routes_app_signin_start.register(mcp)      # `GET /app-signin/start`: the app's browser sign-in, behind the board's own login for its owner (web/routes/app_signin_start.py); before the family's pass-through
     _routes_app_passthrough.register(mcp)      # `/app-signin/{nonce,google,signout}` and `/app-update/{latest,apk}`: the sala app's sign-in and update calls, passed through to the sala listener when [sala_app] is a table; every other address under them is a 404 (web/routes/app_passthrough.py); before the catch-all

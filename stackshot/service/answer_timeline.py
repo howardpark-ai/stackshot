@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import fcntl
 import json
 import sys
 import threading
@@ -32,12 +31,15 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 from stackshot.core.store import is_test
 from stackshot.model import item_project as _item_project
 from stackshot.model import title_label as _tl
 from stackshot.projects import brains as _brains
 from stackshot.core import atomic as _atomic
 from stackshot.core import statefile as _statefile
+from stackshot.model.item import meta_of
+from stackshot.model.answer_code import AnswerKind
 
 CUT = 300               # characters of his words on the line
 RETRY_S = 300.0         # seconds between two tries of a line that did not go
@@ -68,12 +70,8 @@ def _locked() -> Iterator[None]:
     """The state file's lock: the thread lock, and a file lock for the runner when it is another process."""
     with _LOCK:
         p = state_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p.with_suffix(".lock"), "a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+        with _flock.held(p.with_suffix(".lock"), mode="a"):
+            yield
 
 
 def _load() -> dict[str, dict[str, Any]]:
@@ -90,7 +88,7 @@ def _save(st: dict[str, dict[str, Any]]) -> None:
 
 def counts(rec: dict[str, Any]) -> bool:
     """Is this stored answer one that gets a line: the owner's own decision from the board (a record with a `by` is another member's: no line, it would be written as the owner's) that is no question and no tick of a step (a step's answer is `step` on the record)."""
-    return (rec.get("kind") == "decision" and rec.get("via", "board") == "board" and not rec.get("by") and not rec.get("question") and not rec.get("step")
+    return (rec.get("kind") == AnswerKind.DECISION and rec.get("via", "board") == "board" and not rec.get("by") and not rec.get("question") and not rec.get("step")
             and bool(rec.get("choice") or rec.get("text")))
 
 
@@ -120,7 +118,7 @@ def note(gid: str, item: dict[str, Any], rec: dict[str, Any], choice: str = "") 
             return False
         if is_test(item) and IO[0] is None:
             return False        # a test item writes nothing to a real page
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         page = _item_project.key_of(meta)
         if not page:
             return False

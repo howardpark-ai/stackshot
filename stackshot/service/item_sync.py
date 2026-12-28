@@ -31,6 +31,7 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model import title_label as _title_label
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.field_gates import _close_reason_max, _fit, next_faults
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -42,6 +43,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- an item a script keeps in step with a condition (client.py post item-sync)
@@ -63,8 +65,8 @@ def _itemsync_open_items() -> list[tuple[str, str, str]]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        meta = it.get("metadata") or {}
-        if it.get("status") == "open" and str(meta.get("item_sync") or ""):
+        meta = meta_of(it)
+        if is_open(it) and str(meta.get("item_sync") or ""):
             out.append((gid, str(meta["item_sync"]), str(meta.get("project") or "")))
     return out
 
@@ -86,7 +88,7 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     `… <marker> refresh --line "<fact>" [--line ...] [--sender L]` and `… <marker> close [--reason "<why>"] [--sender L]`: a script keeps ONE board item in step with a condition it checks.
     body: action (open | refresh | close), marker (`<kind>:<what>`, the item's mark: item-open's form), sender (the script's own label, one word; default client.py), and for open project (an id, a page key or a bare slug),
     subject (the action and its object, no tag: the server adds none), description (the bullets: a list of lines or one text of lines, as item-open takes them), mover (the person the instance names, or the
-    project's lead as the roster stores it: nobody else), then (an agent the project's page lists, front or background, or the lead that keeps the item: it takes the item after his step) and step (one line, what he does; his name is put before it, and one the caller wrote is not doubled); for refresh the description; for close an optional
+    project's lead as the roster stores it: nobody else), then (an agent the project's page lists, front or background, the lead that keeps the item, or the board record's back agent: it takes the item after his step) and step (one line, what he does; his name is put before it, and one the caller wrote is not doubled); for refresh the description; for close an optional
     reason (one line, cut to [close] reason_max; default says the script saw the condition gone). Any other key is refused.
     open: the item is filed through create_item (service/create.py), the create tool's own code, so the create tool's subject and next gates, the project page and the GitHub mirror all apply and a refusal is the tool's text (400); the description's line count and line length are item-open's own pre-checks; the caller picks no
     field the route does not take (no needs, ask, priority or date). The mover is the person, the item's `then` the agent, its creator the project's front agent (its -main first; else the configured one front; else its lead, as item-open: _itemopen_keepers), its only step his; the state is your-step, as the terminal prompt's row.
@@ -178,7 +180,9 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     front, lead = _item_open._itemopen_keepers(key, "item_sync")
     if not front and not lead:
         return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC_OR_PAGE}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
-    agents = {*front, *back, *([lead] if lead else [])}
+    from stackshot.core import board_fields as _bf      # at the call, as anchors.sole_front does
+    board_back = _bf.get(_bf.BACK)      # the board's own back agent belongs to no project: then may name it on any project of the board (the front agent is not added: it is sent nothing directly)
+    agents = {*front, *back, *([lead] if lead else []), *([board_back] if board_back else [])}
     to_lead = ""      # the lead that takes the item as mover, "" for an item on the person
     if not _members.is_member(mover):
         leads = list(dict.fromkeys([*_anc.stored_lead(key, lambda: [], "item_sync"), *([lead] if lead else [])]))
@@ -196,7 +200,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     if len(step) > _states.LINE_MAX:      # …and the step field's own limit, which a line with a long link can pass the gate above and still break
         return {}, (400, {"error": f"step is one line of at most {_states.LINE_MAX} characters — got {len(step)}; say what the mover does in one line"})      # a lead found on a sibling page is on none of this page's lists
     if then not in agents:
-        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted(agents))})
+        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page, nor the board's back agent. Allowed (its agents map): " + ", ".join(sorted(agents))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]
     subject = _svcstore._shown_ids(subject)
     while (hit := next((b for b in prefixes if subject.startswith(b) and (len(subject) == len(b) or subject[len(b)].isspace() or any(subject[len(b):].startswith(o) for o in prefixes))), "")):
@@ -210,7 +214,7 @@ def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) ->
     """close, under the locks: the item is completed when nothing of anyone else is open on it, and his step is ticked by that close. Another writer's open step (an agent's follow-up, a second agent's step) is never settled by a script: the item is left
     open and the answer says so. His step is not ticked on its own: the board lets only his answer tick it (a session's tick is refused), and a close settles it. The completing write is a session's close (the update's own refusal of a close over
     another session's step stands behind this check). The one exception is the line the route wrote for the lead (_ITEMSYNC_LEAD_KEY): it is dropped with the close."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     own = _steps.key(_states.clean(meta.get(_ITEMSYNC_LEAD_KEY)))      # the lead's line as the route wrote it: with the condition gone it is dropped, not waited for. A reworded line is the lead's own
     mine = [i for i in _steps.open_order(steps) if own and _steps.key(_steps.strip_opener(_steps.first_line(steps[i]["text"]))) == own]
@@ -224,7 +228,7 @@ def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) ->
 
 
 def _itemsync_answer(gid: str, marker: str, action: str, repeat: bool) -> dict[str, Any]:
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     held = str(meta.get("mover") or "") if _ITEMSYNC_LEAD_KEY in meta else ""      # an item filed for the lead says who holds it; one filed for the person says the person, as it always has
     mover = _sr._session_label(held) if held and not _members.is_member(held) else _model.item_name(meta)
     return {"item": _gh.shown(gid), "marker": marker, "action": action, "project": str(meta.get("project") or ""), "mover": mover,
@@ -265,8 +269,8 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     The step is then written (the update's step=) when no open line reads as it, when the item does not ask him now (its state is not your-step with a step), or when the step it asks is the route's own
     older one. A session's current step is never written over: the line that reads as the sent step is on his list beside it. The route's own older line is dropped, and no other line. The route's own step
     is the one it added to the list; a line that stood already without being its own stays the writer's. Steps are compared as the board stores them, his name off."""
-    meta = item.get("metadata") or {}
-    if step.lower() in _update_svc._hooks().ask_none:
+    meta = meta_of(item)
+    if step.lower() in _ASK_NONE:
         return {}
     checklist = _steps.view(meta)
     if meta.get(_hs.ANSWERED_KEY) or any(s["status"] == _steps.DONE and _steps.is_his(s["text"], unnamed_is_his=False) and _members.is_member(s["by"]) for s in checklist):
@@ -276,7 +280,7 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     want = _steps.owner_key(line)
     if sent and _steps.owner_key(_hs.line_of(sent, meta)) == want:
         return {}      # sent once: only a different step asks again
-    if _model.shown_waiting(item, None, lambda i_: _item_read._after_open(i_.get("metadata") or {})):
+    if _model.shown_waiting(item, None, lambda i_: _item_read._after_open(meta_of(i_))):
         return {}      # a step written onto a parked or held item asks him nothing: not recorded, so the next open after the wait sets it
     if meta.get("state") == "your-call" or "decision" in _states.kinds_of(meta):
         return {}      # a step set over a pending ask would take its Decide line off the list
@@ -306,11 +310,11 @@ def _itemsync_open(found: list[tuple[str, str]], projects: list[str], marker: st
         if was != key:
             return 400, {"error": f"{marker} is already open on {was}: a marker belongs to one item at a time; close it there first, or use another marker for {key}"}
         item = _svcstore._load(gid)
-        his = not plan["lead"] and _ITEMSYNC_LEAD_KEY not in (item.get("metadata") or {})      # a step is set only on an item filed for the person, by a call that names him
+        his = not plan["lead"] and _ITEMSYNC_LEAD_KEY not in (meta_of(item))      # a step is set only on an item filed for the person, by a call that names him
         _update_svc._update(gid, description=desc, sender=by, **(_itemsync_step_write(item, plan["step"]) if his else {}))      # one write: a step the board's gates refuse leaves the description, the list and the record as they were
         return 200, _itemsync_answer(gid, marker, "refreshed", True)
     step = plan["step"]
-    if step.lower() in _update_svc._hooks().ask_none:
+    if step.lower() in _ASK_NONE:
         return 400, {"error": f"step {step!r} is no step: a first open files the item with what he does (on a repeat open, none, clear and - set nothing)"}
     if projects.count(key) >= _ITEMSYNC_OPEN_MAX:
         return 400, {"error": f"{key} already has {projects.count(key)} open items filed by this route and the cap is {_ITEMSYNC_OPEN_MAX}: an open item must close before another is filed "

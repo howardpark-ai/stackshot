@@ -51,7 +51,6 @@ from stackshot.anchors import anchors as _anc
 from stackshot.service import checks as checks_svc
 from stackshot.service import update as _update_svc
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import complete as _wt_complete
@@ -60,7 +59,7 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from fastmcp.exceptions import ToolError
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []
 _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((tag, gid, owner, note)))
 def refused(name, f, *want):

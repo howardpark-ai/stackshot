@@ -24,21 +24,15 @@ Made-up board names, no network, no live store; the store is a scratch folder.
     tests/run-suite id_named_roundtrip        → exit 0 / 1"""
 import ast, contextlib, io, json, os, pathlib, re, sys, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _env
 BW = "bo" + "ard"  # the id word, built so no source line holds the literal id shape
 TMP_ID = "-".join((BW, "tmp", "box1")) + "#3"  # a temporary id, built from parts for the same reason
 tmp = _scratch.mkdtemp(prefix="idroundtrip-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, person=True, rulebook=False, timezone=None, home=True)   # never the host's sala store
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/g", "brain/projects", "fleet/a", "state", "touch", "secrets"): (T / d).mkdir(parents=True)
 (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
 (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -227,11 +221,10 @@ ALLOWED = {
     ("stackshot/waits/wait_loop.py", "waits_on"): "the refs are written with id_prefix() and looked up in an index keyed by every form (by_shown_of)",
     ("stackshot/tools/migrate_model.py", "main"): "one run's own maps: every key and every lookup is made by the same shown() in the same run",
     ("stackshot/tools/migrate_model.py", "<lambda>"): "the same run's sets, as main",
-    ("stackshot/web/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
-    ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
+    ("stackshot/web/ui/state_shared.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/projects/pages.py", "_debt_item"): "the reminder's text: the board word is swapped for the board's own name where this machine knows it only from its address, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
-    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
+    ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_read_board, ghsync.as_shown)",
 }
 
 def _fname(call):
@@ -332,9 +325,9 @@ GRAMMAR = "its name part is core/board_names.NAME, the grammar every board name 
 CENSUS = {
     **{("stackshot/" + f, o): PR for f, o in (
         ("anchors/merge_log.py", "_ANCHOR"), ("audit/audit_checks.py", "_PR_REF_RX"), ("audit/busy_hold.py", "_OTHER_PR"), ("audit/busy_hold.py", "_PR_NUM"), ("core/release_stage.py", "_LINES"),
-        ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/model_guards.py", "_PRECISE"), ("model/next_rules.py", "RX_PAST"), ("model/recheck_lines.py", "names_pr"), ("model/next_rules.py", "RX_STATUS"),
+        ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/merge_tie.py", "_CALLED_PR"), ("model/merge_tie.py", "_PR_MORE"),("model/model_guards.py", "_PRECISE"), ("model/next_rules.py", "RX_PAST"), ("model/recheck_lines.py", "names_pr"), ("model/next_rules.py", "RX_STATUS"),
         ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/green_tick.py", "WAITS_FOR_PR"), ("service/pr_anchor_auto.py", "_SHORT"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
-        ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
+        ("service/released_live.py", "RELEASED_MERGE"), ("service/released_live.py", "ROLLUP_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
         ("waits/wait_end.py", "_REPO_REF"), ("waits/wait_end.py", "_delivery_gap"), ("web/ui/releasing.py", "_OTHER_PR"), ("web/ui/releasing.py", "_PR_NUM"))},
     **{("stackshot/" + f, o): WORDS for f, o in (
         ("audit/send_recheck.py", "_BOARD_RX"), ("audit/folded_open.py", "_REF"), ("core/call_log.py", "kind_of"), ("fleet/client.py", "_ITEM_FORM"), ("fleet/stale_notice.py", "_ITEM"), ("github/ghsync.py", "_BOARD_ID"),
@@ -353,6 +346,8 @@ CENSUS = {
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/service/telling.py", "_NAMED_ID"): "takes a <word>#N token out of a line to see whether anything but a pointer is left (_pointer_line); a name with a dot or a slash is cut short, a word of it stays and the line tells, the safe side",
     ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
+    ("stackshot/service/translate.py", "_REF"): "counts the item and PR references of an option line against its Korean: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows",
+    ("stackshot/service/translate.py", "_THING_ID"): "matched whole against a marked token, to tell the model it is a thing: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, a temporary id's, other boards' and repositories' too",
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",
     ("stackshot/audit/audit_overview.py", "SHOWN"): "matched whole; item_path compares the word before the # with id_names() and the temporary prefix",

@@ -64,16 +64,16 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _own_members
+from stackshot.web import snapshot_dir
 OWNER = _own_members.first_name()
 from stackshot.model import decision_gates as _dg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import asks as _asks
 from stackshot.service import wait_gates as _wait_gates
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",
@@ -401,7 +401,7 @@ check("3c …links=False leaves the long-page rule out: a link in an option is r
 setk(KeyError)
 
 # ================================================================ 4. the text and the docs
-snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 for tool in ("create", "update"):
     d = json.dumps(snap[tool], ensure_ascii=False)
     check(f"4 text: {tool} says an ask's link is a short decision page, never a long project or notes page", "A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page." in d, tool)

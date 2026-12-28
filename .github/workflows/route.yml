@@ -1,0 +1,81 @@
+# May this run's jobs use a self-hosted runner? Code from a VM builder (a head branch under vm/) never does, nor does a merge-queue entry that holds such a pull request
+# (docs/ci.md, "VM builders' branches"). Every job with a runner choice needs this one and is hosted unless `self_hosted` is exactly `true`, so any failure here is hosted.
+# The decision is written out in this file, under .github/, which the delivery of a VM's branch refuses to change. It checks out nothing and reads no file of the tree.
+name: route
+on:
+  workflow_call:
+    outputs:
+      self_hosted:
+        value: ${{ jobs.decide.outputs.self_hosted }}
+jobs:
+  decide:
+    name: runner choice
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read        # the comparison of the entry with the default branch
+      pull-requests: read   # the pull request behind each commit of the entry
+    outputs:
+      self_hosted: ${{ steps.decide.outputs.self_hosted }}
+    steps:
+      - name: decide
+        id: decide
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          GROUP_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          import json, os, subprocess
+
+          def api(path):
+              r = subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/{path}"], capture_output=True, text=True, timeout=60)
+              if r.returncode:
+                  raise RuntimeError(r.stderr.strip() or f"gh api {path} failed")
+              return json.loads(r.stdout)
+
+          def group_refs(head):
+              """the head branch of every pull request in the entry: the entry is a chain of merge commits on the default branch, one per pull request, whose second parent is that pull request's head. Anything else raises"""
+              cmp = api(f"compare/{os.environ['BASE']}...{head}?per_page=250")
+              if cmp["total_commits"] != len(cmp["commits"]):
+                  raise RuntimeError("the entry has more commits than one reply holds")
+              parents = {c["sha"]: [p["sha"] for p in c["parents"]] for c in cmp["commits"]}
+              if head not in parents:
+                  raise RuntimeError("the entry's head is not among the commits ahead of the default branch")
+              refs = []
+              while head in parents:
+                  if len(parents[head]) != 2:
+                      raise RuntimeError(f"{head} is not a merge of one pull request")
+                  head, member = parents[head]
+                  found = [p["head"]["ref"] for p in api(f"commits/{member}/pulls?per_page=100") if p["head"]["sha"] == member]
+                  if not found:
+                      raise RuntimeError(f"no pull request has {member} as its head")
+                  refs += found
+              return refs
+
+          def may_self_host():
+              event, ref = os.environ["EVENT"], os.environ["REF"]
+              if event == "pull_request":
+                  head = os.environ["HEAD_REF"]
+                  return bool(head) and not head.lower().startswith("vm/")
+              if event == "merge_group":
+                  refs = group_refs(os.environ["GROUP_SHA"])
+                  print("pull requests in this entry, by head branch:", refs)
+                  return not any(r.lower().startswith("vm/") for r in refs)
+              if event in ("push", "schedule", "workflow_dispatch"):
+                  # queue/** stacks waiting pull requests, whose branches the push does not name
+                  return ref.startswith("refs/heads/") and not ref.lower().startswith(("refs/heads/vm/", "refs/heads/queue/"))
+              return False
+
+          try:
+              answer = may_self_host()
+          except Exception as e:
+              print(f"::warning::the runner choice could not be made, so this run is GitHub-hosted: {e}")
+              answer = False
+          print("self_hosted:", answer)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"self_hosted={'true' if answer else 'false'}\n")

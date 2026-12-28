@@ -1,0 +1,55 @@
+/* the tag: sentence case, tinted fill, no outline, never clickable */
+.tag{display:inline-block;flex:none;font-size:12px;line-height:20px;font-weight:500;padding:0 6px;border-radius:4px;white-space:nowrap;vertical-align:1px;margin-right:2px}
+.t-you{background:var(--t-you-bg);color:var(--t-you)}.t-agent{background:var(--t-agent-bg);color:var(--t-agent)}.t-release{background:var(--t-release-bg);color:var(--t-release)}
+.t-wait,.t-dropped,.t-superseded,.t-closed{background:var(--t-wait-bg);color:var(--t-wait)}.t-done{background:var(--t-done-bg);color:var(--t-done)}.t-p1{background:var(--t-red-bg);color:var(--t-red)}
+/* the row: a card (the board's quiet border --line, 10px corners, the card color) with a 3px edge on its left in the list's color (data-st; no data-st is the plain edge); the cards of a list stand in a column with a 12px gap; the row picked by its link (:target) a light orange tint with an orange edge; the title wraps, the age stays on the title line */
+ul.ir-rows{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+li.irow{--st:var(--line);padding:10px 14px 12px;border:1px solid var(--line);border-left:3px solid var(--st);border-radius:10px;background:var(--card);min-width:0;font-size:15px;line-height:22px;scroll-margin-top:calc(var(--hdr,0px) + 12px)}
+li.irow[data-st=you]{--st:var(--t-you)}li.irow[data-st=agent]{--st:var(--t-agent)}li.irow[data-st=release]{--st:var(--t-release)}li.irow[data-st=wait]{--st:var(--t-wait)}li.irow[data-st=new]{--st:var(--t-done)}
+li.irow:target{background:color-mix(in srgb,var(--acc) 8%,var(--card));box-shadow:inset 3px 0 0 var(--acc)}
+@media(max-width:480px){li.irow{padding:10px 12px 12px}}
+/* the project line: small and quiet above the title, a link to the project's page */
+.ir-proj{font-size:12px;line-height:16px;margin:0 0 2px;overflow-wrap:anywhere;color:var(--mut)}
+.ir-proj a.pjl{color:var(--mut)}.ir-proj a.pjl:hover{color:var(--acc)}
+.ir-top{display:flex;align-items:baseline;gap:8px;min-width:0}
+/* a row that is one link (the canvas list): the title's link covers the whole card */
+li.irow.cvrow{position:relative}li.cvrow a.ir-link::after{content:"";position:absolute;inset:0}
+.ir-title{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.ir-title a.ir-link{color:var(--fg)}.ir-title a.ir-link:hover{color:var(--acc)}
+.ir-id{font-weight:400;font-variant-numeric:tabular-nums}
+.ir-age{flex:none;font-size:13px;line-height:18px;color:var(--mut);white-space:nowrap}
+.ir-age.amber{color:var(--amber);font-weight:600}.ir-age.red{color:var(--red);font-weight:600}
+/* on a phone a Queued for release row's stage label is long, so it takes its own line under the title and the title keeps the row's width */
+@media(max-width:480px){li.irow[data-st=release]>.ir-top{flex-wrap:wrap;row-gap:2px}li.irow[data-st=release]>.ir-top>.ir-title{flex-basis:100%}}
+/* the last activity of an On agent row: the age on the title line and the pill and words under the mover take one of three bands (data-b: ok green under 45 minutes, warn amber to an hour, bad red past it; the page script moves them as time passes) */
+.ir-age[data-b=ok],.ir-pill[data-b=ok]{color:var(--t-done)}.ir-age[data-b=warn],.ir-pill[data-b=warn]{color:var(--amber)}.ir-age[data-b=bad],.ir-pill[data-b=bad]{color:var(--red)}
+.ir-age[data-b]{font-weight:600;font-variant-numeric:tabular-nums}
+.ir-actl{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:13px;line-height:18px;margin-top:2px;min-width:0}
+.ir-pill{flex:none;font-size:12px;line-height:16px;font-weight:600;padding:0 7px;border:1px solid currentColor;border-radius:999px;white-space:nowrap}
+.ir-lbl,.ir-lwhat{color:var(--mut);min-width:0;overflow-wrap:anywhere}
+.istat .ir-actl{flex:1 1 100%;margin-top:0}
+.ir-who{font-size:13px;line-height:18px;color:var(--mut);margin-top:2px;overflow-wrap:anywhere}
+.ir-who .attn{color:var(--t-you);font-weight:600}.ir-who a{color:var(--mut)}.ir-who a:hover{color:var(--acc)}.ir-who .own{color:var(--t-you);font-weight:600}
+.ir-det{margin-top:6px;padding-left:10px;border-left:2px solid var(--line);min-width:0;overflow-wrap:anywhere}
+.ir-det>:first-child{margin-top:0}.ir-det .hnote{margin-top:4px}
+.ir-act{margin-top:8px;padding-left:12px;min-width:0}
+.ir-act form.hanswer{margin:0;padding:0;border:0;background:none}
+.ir-act form.hanswer textarea{font-size:15px}
+.ir-act form.lclear,.ir-act form.lundo{margin:0}
+.lerr{color:var(--warn);font-size:.85em;margin-left:8px}
+.ir-act .abtns{margin-top:8px}.ir-act .abtns-opt{margin-top:0}.ir-act .abox{margin-top:8px}
+/* the actions of a row whose only action (the answer form) is still hidden take no room */
+.ir-act:has(>form[hidden]:only-child){display:none}
+.ir-det>.hnext+.hnext{margin-top:2px}.ir-det .hafter .dim{color:var(--mut)}
+/* Landed: the same row; Clear sits under the reason, a cleared row dims whole (title, age, who line, reason; the Undo stays bright) until the page is reloaded */
+li.irow.lrow{display:block}
+li.lrow.lcleared .ir-proj,li.lrow.lcleared .ir-top,li.lrow.lcleared .ir-who,li.lrow.lcleared .ir-det{opacity:.45}
+/* the item page: title as home shows it, the goal under it, one header line, the last change in plain words, Next with the earlier steps folded */
+main.itempage h1 .hid{font-family:inherit;font-weight:400;color:inherit}
+main.itempage .igoal{margin:-2px 0 10px;color:var(--mut)}
+main.itempage .istate{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px}
+main.itempage .ireason{margin:0 0 12px;font-size:13px;line-height:18px;color:var(--mut)}main.itempage .ireason{font-size:15px;line-height:22px;color:var(--fg)}
+main.itempage .istat{margin-bottom:6px}.imain>.ireason{order:0}
+details.iearlier{margin:8px 0 0}details.iearlier>summary{cursor:pointer;color:var(--mut);font-size:13px;line-height:18px;padding:4px 0}
+details.iearlier>ul.inext{margin-top:8px}
+@media(pointer:coarse){.b{min-height:44px}.b.ico{width:44px;height:44px;min-height:44px}}

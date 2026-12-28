@@ -6,7 +6,7 @@
 
 The sala app's webview opens the board's root with `__Host-sala_app` and no `stackshot_ui`. When, and only when, all of this holds, the answer to that request carries a `stackshot_ui`:
   * the method is GET or HEAD and the path is one of the board's pages the app's sidebar reaches (`page_path`: `/`, `/items/<key>`, `/closed`, `/projects`, a project's page, `/search`, `/runners`, `/audits`,
-    `/canvas`, `/canvas/<n>` and `/canvas/<n>/versions/<id>`; the new ones only as a page navigation, never a script's fetch), at the root address or under the board's name (`/<name>/...`: web/app.py `BoardAddress` asks
+    `/canvas`, `/canvas/<n>` and `/canvas/<n>/versions/<id>`) or an item's answer frame (`/items/<key>/answer-frame`, the app's iframe); all but `/` and `/items/<key>` only as a navigation, never a script's fetch), at the root address or under the board's name (`/<name>/...`: web/app.py `BoardAddress` asks
     for the grant first, before its own sign-in check, and hands the routes the session on the request). No other route and no write: a POST, an API, `/mcp`, `/client`, `/keys`, `/app-*` and a page's data subpaths never read the cookie here;
   * the board asks for its own sign-in (`[auth] ui_open = false`, auth mode not off) and `[sala_app]` is a table: behind the edge's sign-in the cookie is never looked at;
   * the request holds no valid `stackshot_ui` (a valid one always wins and is never replaced) and holds the sala cookie;
@@ -48,8 +48,10 @@ _CANVAS = re.compile(r"/canvas/[1-9][0-9]{0,9}(?:/versions/[0-9]{8}T[0-9]{6}\.[0
 
 
 def page_path(path: str) -> str:
-    """"root" for `/` and `/items/<key>` (the pages the swap always gave), "page" for another page the sidebar reaches, "" for any other path (no session is given)."""
+    """"root" for `/` and `/items/<key>` (the pages the swap always gave), "page" for another page the sidebar reaches, "frame" for `/items/<key>/answer-frame`, "" for any other path (no session is given)."""
     seg = path.split("/")
+    if len(seg) == 4 and seg[0] == "" and seg[1] == "items" and seg[2] and seg[3] == "answer-frame":
+        return "frame"
     if path == "/" or (len(seg) == 3 and seg[0] == "" and seg[1] == "items" and seg[2]):
         return "root"
     return "page" if path in _PAGES or _CANVAS.fullmatch(path) or (_legacy.is_project_page(path) and all(seg[1:]) and not path.endswith((".json", ".md", ".txt", ".xml", ".js"))) else ""      # a project's page, not a file or data path
@@ -60,20 +62,23 @@ def _asked(request, path: str | None = None) -> bool:
     kind = page_path(path if path is not None else request.url.path)
     if request.method not in ("GET", "HEAD") or not kind or request.scope.get("board_own_address"):
         return False
-    if kind == "page" and not _signin._ui_is_navigation(request):      # a page opened by the browser, not a script's fetch (the sign-in's own rule for sending a person to /ui/login)
+    if kind != "root" and not _signin._ui_is_navigation(request):      # a page opened by the browser, not a script's fetch (the sign-in's own rule for sending a person to /ui/login)
         return False
     if _signin._ui_open() or _signin._auth_mode() == "off" or not _sala.enabled():
         return False
-    return bool(_sala.cookie_of(request)) and not _signin._ui_email(request)      # no sala cookie (the main host's case), or a valid board session of any address: nothing to do
+    return bool(_sala.cookie_of(request)) and not _signin._ui_signed_address(request)      # no sala cookie (the main host's case), or a valid board session of any address, a member of this board or not: nothing to do
 
 
 @_timing.timed("auth")
 async def grant_for(request, path: str | None = None) -> Grant | None:
-    """The session this request may be given, or None. Never raises."""
+    """The session this request may be given, or None. Never raises. A request for the answer frame that sala was asked about leaves one line, granted or refused."""
     try:
         if not _asked(request, path):
             return None
-        return await _vouched(request)
+        grant = await _vouched(request)
+        if page_path(path if path is not None else request.url.path) == "frame":
+            print(f"app_root_session: answer frame session {'granted' if grant else 'refused'}", file=sys.stderr, flush=True)
+        return grant
     except Exception as e:  # noqa: BLE001  (the class only: the page is answered as it would be without the cookie)
         print(f"app_root_session: no session ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return None
@@ -113,7 +118,7 @@ def begin(request, grant: Grant | None) -> str:
     if grant is None:
         return ""
     scratch = Response()
-    _signin._ui_set_session(scratch, grant.email, secs=grant.seconds, fixed=True)
+    _signin._ui_set_session(scratch, grant.email, secs=grant.seconds, fixed=True, request=request)
     text = scratch.headers.get("set-cookie") or ""
     jar = SimpleCookie()
     jar.load(text)

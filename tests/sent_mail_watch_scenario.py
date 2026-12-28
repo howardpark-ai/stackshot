@@ -100,17 +100,15 @@ from stackshot.model import steps as _steps
 from stackshot.model import work as _work
 from stackshot.service import owner_words as _ow
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web import answers as answers_mod
 from stackshot.notify import foryou_rows as _fy
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 
 # the REAL telling path, with only the push script replaced by one that logs what it was asked to deliver (the front gate and the roles are the real ones)
 PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_pushed = _env.push_log(T)
 TH = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -120,7 +118,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while TH: TH.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return _pushed()
 def pushes_to(sid): return [p for p in pushes() if p[0] == sid]
 
 # the stub in place of the model call, and the setting
@@ -260,8 +258,19 @@ check("5 thread: the answer is not counted as his words (the store attributes on
 check("5 thread: no pending answer is filed for escalation, and the For you list does not count it as an answer of his", answers_mod._answers_load() == {} and _fy.watched(rd(101))[0] is False, (answers_mod._answers_load(), _fy.watched(rd(101))))
 check("5 thread: the History sentence is the server's, not his: the stored note says the server ticked the step on a mail he sent",
       "ticked by the server" in answers_mod._answer_note(a) and "answer:" not in answers_mod._answer_note(a), answers_mod._answer_note(a))
-src_ui = (pathlib.Path(STACK) / "stackshot/web/ui/render_item.py").read_text(encoding="utf-8"); src_rd = (pathlib.Path(STACK) / "stackshot/web/render.py").read_text(encoding="utf-8")
-check("5 thread: both History renderers fall back to the server's sentence when an answer has no text of his", 'a.get("server_note")' in src_ui and 'a.get("server_note")' in src_rd)
+import html as _html
+from stackshot.web import render as _render_old
+from stackshot.web.ui import render as _render_ui
+_after = rd(101); _before = json.loads(json.dumps(_after)); del _before["metadata"]["answers"]
+def history_answers(renderer):
+    """The History's answer entries for the server-ticked item, drawn by `renderer` from the two versions around the tick."""
+    bd = renderer.Board(str(T / "store"))
+    row = next(r for r in bd.rows if r["gid"] == "a101")
+    bd.item_versions = lambda r: [(now0 - 100, _before), (now0, _after)]
+    return [_html.unescape(ev["html"]) for ev in bd.item_log(row)[0] if ev["kind"] == "answer"]
+_drawn = {m.__name__: history_answers(m) for m in (_render_ui, _render_old)}
+check("5 thread: both History renderers fall back to the server's sentence when an answer has no text of his",
+      all(len(x) == 1 and a.get("server_note") in x[0] for x in _drawn.values()), _drawn)
 reset("on"); item(101); spool(row("m1", tid=THREAD, to=(("Oliver", "oliver@example.com"),)), row("m2", tid=THREAD, to=()))
 tick()
 check("5 thread: a mail on the thread to nobody but himself, or to nobody, is no reply", len(open_steps(101)) == 1 and not rd(101)["metadata"].get("answers"), counts())
@@ -465,12 +474,12 @@ with MATCH._LOCK: stale = [k for k, v in MATCH._RESULTS.items() if v[0] == "yes"
 check("9 thread: the answer of the abandoned call, when it comes at last, is thrown away (it ticks nothing)", not stale and len(open_steps(101)) == 1 and not rd(101)["metadata"].get("answers"), (stale, rd(101)["metadata"].get("answers")))
 # the runner is not blocked: a held board and a read-only copy run nothing at all
 reset("on"); item(101); spool(row("g2", tid=THREAD))
-_h, _r = MATCH._watch.holding, MATCH._ro.is_read_only
+_h = MATCH._watch.holding
 MATCH._watch.holding = lambda: True
 o1 = tick()
-MATCH._watch.holding = _h; MATCH._ro.is_read_only = lambda: True
+MATCH._watch.holding = _h; MATCH._ro._reload_for_test(True)
 o2 = tick()
-MATCH._ro.is_read_only = _r
+MATCH._ro._reload_for_test(False)
 check("9 held: a held board and a read-only standby copy run nothing: no tick, no call, the spool untouched, no file written", o1 == [] and o2 == [] and spooled() == ["g2"] and not SM.watch_path().exists() and len(open_steps(101)) == 1, (o1, o2, spooled()))
 
 # ---- 10. a question beside the step

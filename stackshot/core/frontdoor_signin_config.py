@@ -1,17 +1,6 @@
 """frontdoor_signin_config.py: the `[frontdoor_signin]` table, read and judged in one place.
 
-The sign-in service (`stackshot/frontdoor/signin.py`) is a separate program: the target of the reverse proxy's `forward_auth`. It asks a board who a connector's bearer token is
-for (the board's `GET /frontdoor/verify`), maps the address the board names to a member of the front door's members file and answers the proxy with the identity the front door
-trusts. Its settings live in the instance's config file, in the table `[frontdoor_signin]`. Nothing else reads them, and an instance that does not run the service has no such
-table and is told nothing. `board_name` names the first board, so an agent key's answer can be checked against it.
-
-    settings, problems = parse(cfg)
-
-`settings` is what the service runs with (always a value: a key that is missing or wrong reads as its default, or as empty when it has none), `problems` is one line for each
-thing a person should fix. The same lines are the config notes (`notes`, which the start and `doctor` print with every other note) and, for what the service cannot start
-without, what it says when it refuses to start (`blocking`).
-
-The values are text and numbers only: this module opens no file and no network connection (the files are read by the service), and imports nothing but the config module.
+See docs/core-modules.md, "frontdoor_signin_config.py": the table and what `parse` returns.
 """
 from __future__ import annotations
 
@@ -23,6 +12,7 @@ from urllib.parse import urlsplit
 
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
+from stackshot.core import text as _textlib
 
 TABLE = "frontdoor_signin"
 DEFAULT_PORT = 8021
@@ -48,10 +38,6 @@ class Settings:
     more_boards: tuple[tuple[str, str], ...] = ()   # (board name, that board's GET /frontdoor/verify): asked in this order for a token that board_verify_url's board refused
     board_name: str = ""                            # the name of board_verify_url's board: an agent key it answers for is accepted only when the key is for this board ("": no agent key is accepted from it)
     socket: str = ""                                # the Unix socket the service listens on in place of its port, "" = TCP
-
-
-def _text(v: Any) -> str:
-    return v.strip() if isinstance(v, str) else ""
 
 
 def _http_url(v: Any) -> bool:
@@ -105,27 +91,27 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
                        f"{'' if u.scheme == 'https' else ' in clear text'}; point it at the board on this machine")
     sf = t.get("verify_secret_file")
     secret_file = ""
-    if not _text(sf):
+    if not _textlib.text_or_empty(sf):
         out.append(f"[{TABLE}] has no verify_secret_file (a path), so the check the board is asked for cannot be signed and the service does not start: "
                    f"set it to the file the board's [behind_frontdoor] verify_secret_file names")
     else:
-        secret_file = _text(sf)
+        secret_file = _textlib.text_or_empty(sf)
         bad = _cfg.secret_file_mode_problem(os.path.expanduser(secret_file))
         if bad:
             out.append(f"[{TABLE}] verify_secret_file {os.path.expanduser(secret_file)} {bad}")
     mf = t.get("members_file")
-    members_file = _text(mf)
+    members_file = _textlib.text_or_empty(mf)
     if mf is not None and not members_file:
         out.append(f"[{TABLE}] members_file is not a path, so the [frontdoor] members_file is used")
     if not members_file:
-        members_file = _text(_cfg.get("frontdoor", "members_file", cfg=cfg))
+        members_file = _textlib.text_or_empty(_cfg.get("frontdoor", "members_file", cfg=cfg))
     if not members_file:
         out.append(f"[{TABLE}] has no members_file and [frontdoor] has none either, so the service cannot map an address to a member and does not start: "
                    f"set members_file = \"<the front door's JSON file of members>\"")
     own = t.get("identity_secret_file")
-    if own is not None and not _text(own):
+    if own is not None and not _textlib.text_or_empty(own):
         out.append(f"[{TABLE}] identity_secret_file is not a path, so it is not read")
-    named = (_text(own), _text(_cfg.get("frontdoor", "identity_secret_file", cfg=cfg)), _text(_cfg.get("behind_frontdoor", "identity_secret_file", cfg=cfg)))
+    named = (_textlib.text_or_empty(own), _textlib.text_or_empty(_cfg.get("frontdoor", "identity_secret_file", cfg=cfg)), _textlib.text_or_empty(_cfg.get("behind_frontdoor", "identity_secret_file", cfg=cfg)))
     identity_files = tuple(dict.fromkeys(x for x in named if x))
     if not identity_files:
         out.append(f"[{TABLE}] has no identity_secret_file and neither [frontdoor] nor [behind_frontdoor] names one, so the service cannot see that its verify secret is not the identity secret and does not start: "

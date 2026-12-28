@@ -3,17 +3,10 @@
 
     python3 tools/review_gate.py PR HEAD OWNER/REPO        in the checkout that is released
 
-The sensitive paths are `.github/second-review-paths` as origin/main has it. When the diff `origin/main...HEAD` changes one of them, the newest `verify:` comment on the
-pull request by an allowed author must be a PASS for that diff:
+Full notes: docs/tool-notes.md, "tools/review_gate.py".
 
-    verify: PASS patch-id=<40 hex> head=<40 hex>           (or PASS+NOTES)
-
-`patch-id` is `git diff --full-index origin/main...<head> | git patch-id --verbatim`. The verdict stands for HEAD when HEAD's patch id is the verdict's, or when HEAD reaches the
-verdict's head through clean merges of main alone. A comment by the pull request's own author does not count, unless that author is the shared bot account: builders and
-verifiers that are sessions post through that one account, so what this can require of them is that a verdict is recorded, not who wrote it.
-
-Exit 0: no sensitive path, or a standing PASS. Exit 1: refused, with the reason on stdout. Whatever cannot be read is refused. release.sh runs it before it puts a pull
-request into the merge queue, so it holds for a release by hand and for one a job starts. A merge made on GitHub itself does not pass through it. Standard library only."""
+Exit 0: no sensitive path, or a standing PASS. 1: refused, with the reason on stdout; whatever cannot be read is refused.
+"""
 from __future__ import annotations
 
 import fnmatch

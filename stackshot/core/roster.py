@@ -1,36 +1,9 @@
 """roster.py: the roster of a board's agents, one place that says which agents a board has, which of them are front, and what each does on which project.
 
-Agent membership is the project record's (`projects.<prj_id>.agents` of `<store>/project-record.json`): a page's front matter gives nobody membership or a front flag. There is no per-board list. This module reads the
-record, the page registry (page keys, statuses and keeper marks) and the other boards' `roles-own.json` (core/boards.py other_roles) and merges them: where the stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. The readers named in the migration plan will move onto it, stage by stage; so far `projects/roster_read.py` (the loader and the
-with-fallback calls), the `get roster` client verb, the writer of roles.json (projects/project_registry.py `_roles_sync`) and the front, lead and builder lookups of `anchors/anchors.py` read it. It is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
+See docs/core-modules.md, "roster.py": the data shape, the drift kinds and each membership rule.
 
-The data shape:
-
-    Entry       name, board (the one board the agent is on), kind, front, projects (one Membership each), aliases (old names of the agent)
-    Membership  project (the page key, else the permanent id of a pageless project), id, front (the agent is a front agent of that project), roles (any of lead, builder, keeper)
-    kind        "surface"  the agent is not a sala session (the record names a surface other than sala: a Slack agent); never a "user" agent, whatever its front flag
-                "user"     a front agent on some project: the one a person talks to
-                "project"  every other agent: background on every project it is listed on
-    front       the agent is front on at least one project (front over back, as anchors.session_roles keeps one role per name)
-    roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from the stored `role` of the record's agent entry (`front`, `lead` or `builder`, written by the record's own verbs); an agent with no stored role has none and lead_of and builder_of pass over it. `lead_of` answers the stored `lead`, else the stored `builder` (a project's lead is its builder: the old lookups named one agent for both); the entry's roles stay as stored. They are never derived from mandate wording or from the order of the map
-
-Drift kinds (each line names the agent, the board and what differs):
-
-    keeper-differs    the record flags one agent as the keeper and the page's `keeper:` line marks another of the record's agents
-    role-missing      the record's entry for the project lists the agent and stores no `role` for it (never guessed: the migration or `agent-role` stores it)
-    board-conflict    the agent is on this board and on another board (each other board's `roles-own.json`); this board's entry stands, the first other board's otherwise
-
-Membership rule (the one project_registry._overlay lays on the page rows, so the old lookup of a project's agents and the roster agree): a record entry's `agents` map gives the project's members alone and each one's front or background flag. A project whose entry has no `agents` map, or that has no entry, has no member.
-
-Project-less rule: an agent with a board and no project is in no list above; the caller hands its name in (`loose`) and it gets an entry on this board: background, on no project.
-
-Board-membership rule: the agent the board's record names as its front (`fields["front"]`, core/board_fields.py) is a member of the board whatever the lists say: with no list naming it anywhere it gets an entry of its own: front, a user agent, on no project.
-
-A record entry whose status is archived, and the page of one, is left out.
-Page-key rule (`Roster.projects`): the roster lists every non-retired page key of the page registry it is given, sub-pages and agentless pages included, each with exactly one board: the board that holds the live (not retired) record of the key's top-level
-project (the first two parts of the key: `projects/alpha` for `projects/alpha/notes`); where no board holds one, the board whose agent names the key or its top-level project in that board's own roles else this board. A key two boards hold live records of goes to this board, else to the first other board by name; a record that is retired is no board's. A key whose top-level project is retired (its record
-on any board, or its page's status, with no live record anywhere), or whose own page is retired, is not listed. A caller asking which board holds a page key looks it up exactly and walks no ancestors. The other boards' records come in as `other_records` (core/boards.py `other_records_by_board`).
-Pure: the functions here read no file, no clock and no config; the caller hands the data over. Stdlib only."""
+Read side only. The functions are pure: they read no file, clock or config.
+"""
 from __future__ import annotations
 
 import itertools
@@ -284,8 +257,10 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         else:
             projects[key] = (claimed.get(key) or claimed.get(top) or board, "")
 
-    if named and named not in acc:                        # the board's record names a front agent no list names: it is a member of the board all the same, on no project yet
-        acc[named] = _Acc()
+    behind = str((fields or {}).get("back") or "")
+    for n in (named, behind):                             # the board's record names a front or a back agent no list names: it is a member of the board all the same, on no project
+        if n and n not in acc:
+            acc[n] = _Acc()
     have = {n.casefold() for n in acc}
     for n in loose:                                       # a name a list above holds keeps what that list says of it
         if n.casefold() not in have:

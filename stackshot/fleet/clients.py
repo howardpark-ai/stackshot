@@ -70,6 +70,7 @@ from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.model.item import meta_of
 
 DIR: Path = _cfg.state("clients")
 STATE: Path = DIR / "state.json"
@@ -81,7 +82,7 @@ _online = _lv.online_window                                              # a mac
 SESSION_LINKS_DEFAULT = ""                                               # [client] session_links unset: no fleet tool's store, no session links
 POLL_MAX = 55.0                                                          # s: the longest a poll is held open (a proxy in front gives up at about a minute)
 PRUNE_EVERY = 3600.0                                                   # how often _expire looks for records past the horizon (it reads the items store to do it)
-_OPEN = ("open", "on_hold")                                              # item statuses that count as open (on_hold: the retired status, until the start-time migration)
+_OPEN = ("open", "on_hold")                                              # item statuses that count as open (on_hold: the retired status)
 PROVISIONAL = ("auto", "collision", "derived")                           # the CLI's nameSource values for a name it made up itself: "derived" is <cwd basename>-<2 hex> ("cwd-0e", "demo-5a")
 PLACEHOLDER_ANY = re.compile(r"^[a-z0-9._-]+-[0-9a-f]{2}$")              # the CLI's placeholder shape when the reporting machine's OS user is not known
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -619,7 +620,7 @@ def _open_owners() -> set[str] | None:
         for t in anchors.items():
             if str(t.get("status") or "") not in _OPEN:
                 continue
-            m = t.get("metadata") or {}
+            m = meta_of(t)
             out.update(str(o) for o in (m.get("owner"), t.get("owner"), m.get("owner_name")) if o)
         from stackshot.fleet import sessions_registry as _sr                                   # an owner stored as a permanent id keeps the fleet rows of its transcripts and names
         for o in [x for x in out if _sr.is_perm_id(x)]:

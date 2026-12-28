@@ -1,43 +1,12 @@
 """connectors.py — one name for every call to this instance's own connectors, whichever way it came in.
 
-A Claude Code session reaches the owner's own servers two ways: the direct claude.ai connector, one tool per upstream
-tool (`mcp__claude_ai_Stackshot__update`), or the MCP portal's Code Mode, one tool for everything
-(`mcp__claude_ai_<portal>__portal_codemode_execute`) with the upstream calls inside its JavaScript
-(`codemode.stackshot_update({...})`). Every hook that cares which server and tool a call reaches asks this module and writes
-its rule as a `server.tool` pattern (`stackshot.update`, `gbrain.*`, `*.send_gmail_message`), never as a connector name.
+A hook writes its rule as a `server.tool` pattern (`stackshot.update`, `gbrain.*`) and asks this module what a tool call reaches,
+direct connector or MCP portal script. How the catalog is built, how a server's names are matched and how a portal script is
+read (read, never run): docs/configuration-integrations.md, *The connector catalog*.
 
     resolve(tool_name, tool_input, mcp_server=None)
         → Resolution(route, calls=[Call(server, tool, args, …)], ok, why), or None when this box has no catalog
     matches(calls, patterns)  → the calls whose `server.tool` matches one of the fnmatch patterns
-
-Nothing in the catalog is typed in. `connectors.py build` (portal-sync.sh runs it after every sync) reads the portal's
-entries from the Cloudflare API ([portal] account_id, token_file; the portals that carry this instance's server_id): their
-ids, upstream URLs and tool lists; and the CLI's own connector list (`claude mcp list`: a name and a URL per connector);
-and joins the two on the upstream host. The portal entry id is the server's one name (stackshot, gbrain, notes, …). The
-direct tool prefix is derived as the CLI derives it: `mcp__` + the connector name with every character outside
-[A-Za-z0-9_-] turned into `_` (for a `claude.ai ` name the runs collapse and the ends are trimmed) + `__` — the CLI's own
-function, read from claude 2.1.296.
-
-A server can carry more than one name on a box: the claude.ai connector, and the same URL configured again as a CLI server
-(an API-key session's local `mcp-portal`). `claude mcp list` runs in a fresh empty directory, so only
-user-scope servers and claude.ai connectors appear and no folder's local server hides a claude.ai one; of a host's names the
-`claude.ai ` one is the primary ("connector", "prefix", as before), and every other name, from that list and from every
-server with a URL in ~/.claude.json (user scope and each project's), is an alias ("aliases": [{connector, prefix}]). resolve
-matches a server or the portal by any of its names and any of its prefixes. The board's own server is also known by its
-bare id, `mcp__stackshot__<tool>`, whether or not the catalog lists that name.
-
-The catalog goes to [portal] catalog_file (default <paths.state>/connectors.json); with [portal] catalog_commit = true and
-the file inside a git checkout, build commits and pushes it, which is how an instance's config repo carries it to every box.
-It does so from a temporary worktree at the freshly fetched remote branch and leaves that checkout's HEAD, index and files
-alone: whatever updates the checkout brings the file in. A hook on a box without a catalog gets None and keeps its old behaviour.
-
-A portal script is read, never run: `codemode.<entry>_<tool>(<args>)`, the entry being the longest catalog id that prefixes
-the name. The args are read as a literal (object, array, string, number, true/false/null); any other value (a variable, a
-call, a template with ${…}) is DYNAMIC, a placeholder that is truthy and not a str. A script the reader cannot vouch for
-leaves `ok` false and says why: `codemode` used other than as `codemode.<name>(…)` (an alias, `codemode[…]`, a bare
-reference, a call inside a template), a spread or a computed key in the args, an argument that is not an object literal,
-eval / Function, or an entry the catalog does not know. The calls it did read are still returned, so a page hook can count
-them; a call to an unknown entry comes back with server None.
 
 CLI:  connectors.py build [--quiet]        regenerate the catalog (one summary line; the token is never printed)
       connectors.py resolve  < hook.json   the Resolution of a hook's JSON (a probe)
@@ -116,7 +85,7 @@ def host_of(url: str) -> str:
 
 # -------------------------------------------------------------------------------------------------------- catalog
 def catalog_path() -> str:
-    v = _cfg.get("portal", "catalog_file")
+    v = _cfg.PORTAL_CATALOG_FILE.value()
     return os.path.expanduser(str(v)) if v else str(_cfg.state("connectors.json"))
 
 
@@ -695,12 +664,12 @@ def _names_for(host: str, old: dict, direct: dict, cfg: dict, cfg_err: str, cli_
 
 def build(quiet: bool = False) -> str:
     """Regenerate the catalog from the portal and the CLI; write it when it changed; commit it when configured. → the summary."""
-    acct = str(_cfg.get("portal", "account_id") or "")
+    acct = _cfg.PORTAL_ACCOUNT_ID.value()
     if not acct:
         raise SystemExit("connectors: [portal] account_id is empty; nothing to build")
     with open(_cfg.path("portal", "token_file"), encoding="utf-8") as f:
         token = f.read().strip()
-    sid = str(_cfg.get("portal", "server_id") or "")
+    sid = _cfg.PORTAL_SERVER_ID.value()
     portals = cf_get(f"/accounts/{acct}/access/ai-controls/mcp/portals", token) or []
     mine = [p for p in portals if isinstance(p, dict) and any(isinstance(s, dict) and s.get("id") == sid for s in p.get("servers") or [])]
     if not mine:
@@ -708,7 +677,7 @@ def build(quiet: bool = False) -> str:
     direct, cli_err = cli_connectors()
     cfg, cfg_err = config_connectors()
     path = catalog_path()
-    checkout = _checkout_of(path) if _cfg.get("portal", "catalog_commit") else None
+    checkout = _checkout_of(path) if _cfg.PORTAL_CATALOG_COMMIT.value() else None
     # with catalog_commit the pushed catalog is the previous one: the checkout's copy waits for that checkout's next update
     old = (_published(*checkout) if checkout else None) or _read_catalog() or {}
     old_servers = old.get("servers") or {}
@@ -747,7 +716,7 @@ def build(quiet: bool = False) -> str:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         _write(path + ".tmp", cat)
         os.replace(path + ".tmp", path)
-        state = "written; not in a git checkout" if _cfg.get("portal", "catalog_commit") else "written"
+        state = "written; not in a git checkout" if _cfg.PORTAL_CATALOG_COMMIT.value() else "written"
     missing = [k for k, v in servers.items() if not v["connector"]]
     n_alias = sum(len(v["aliases"]) for v in servers.values()) + len(paliases)
     summary = (f"connectors: {len(servers)} servers (" + ", ".join(f"{k} {len(v['tools'])}" for k, v in sorted(servers.items())) + ")"

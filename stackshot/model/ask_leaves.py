@@ -28,6 +28,7 @@ from typing import Any, Callable
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
 from stackshot.core.text import one_line
+from stackshot.model.answer_code import AnswerKind
 
 REC = "ask_rec"
 LEFT = "ask_left"
@@ -60,7 +61,7 @@ def author_says_wrong(texts: list[str]) -> str:
 
 
 def _norm_line(x: Any) -> str:
-    return " ".join(re.sub(r"^[\s\-*•]+", "", str(x or "")).lower().split())
+    return one_line(re.sub(r"^[\s\-*•]+", "", str(x or "")).lower())
 
 
 def new_lines(texts: list[str], old: str) -> list[str]:
@@ -209,9 +210,9 @@ def notes_since(meta: dict[str, Any], since: float, member: str) -> list[dict[st
     """The comments and step notes of `member` (the one the ask is asked of) made after `since` (an epoch), oldest first: [{ts, kind, text}]. Their answers to a decision are no notes (they closed the
     ask). On a board of several members another member's note is none of these (member_gates.said_by)."""
     out = []
-    for a in meta.get("answers") if isinstance(meta.get("answers"), list) else []:
-        if isinstance(a, dict) and a.get("kind") in ("comment", "step-reply") and float(a.get("ts") or 0) > since and str(a.get("text") or "").strip() and _mgates.said_by(a, member):
-            out.append({"ts": float(a["ts"]), "kind": a["kind"], "text": " ".join(str(a["text"]).split())})
+    for a in answers if isinstance(answers := meta.get("answers"), list) else []:
+        if isinstance(a, dict) and a.get("kind") in (AnswerKind.COMMENT, AnswerKind.STEPREPLY) and float(a.get("ts") or 0) > since and str(a.get("text") or "").strip() and _mgates.said_by(a, member):
+            out.append({"ts": float(a["ts"]), "kind": a["kind"], "text": one_line(str(a["text"]))})
     return sorted(out, key=lambda x: x["ts"])
 
 

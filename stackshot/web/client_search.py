@@ -20,7 +20,7 @@ listed. An item the index has not caught up with is read from its file, so a wri
 (web/routes/client_api.py)."""
 from __future__ import annotations
 
-import json
+import os
 import sqlite3
 from typing import Any
 
@@ -36,25 +36,22 @@ LIMIT = 10
 LIMIT_MAX = 100
 LINE = 160          # characters of the matching line
 
-_META: dict[str, tuple[tuple[int, int], str, float]] = {}      # item file -> ((mtime_ns, size), status, last write): a file is parsed once per version
-
 
 def _item_rows() -> list[dict[str, Any]]:
-    """The items a search may list: every item file but a test item's and a deleted one's."""
+    """The items a search may list, in the store's order: every item the store's cached reader gives (it leaves a test item out) but a deleted one. One with no `updated` takes its file's time."""
+    held = _store.read_items(must_list=True)
     rows = []
-    for gid, path in _store._item_files():
+    root = str(_store.STORE)
+    for gid in sorted(held, key=lambda g: (g[0], int(g[1:]))):
+        item = held[gid]
+        path = f"{root}/{gid[0]}/{gid[1:]}.json"
         try:
-            st = path.stat()
-            sig = (st.st_mtime_ns, st.st_size)
-            hit = _META.get(str(path))
-            if not hit or hit[0] != sig:
-                item = json.loads(path.read_bytes())
-                hit = (sig, str(item.get("status") or ""), float(item.get("updated") or st.st_mtime))
-                _META[str(path)] = hit
-        except (OSError, ValueError, TypeError, AttributeError):
+            status = str(item.get("status") or "")
+            updated = float(item.get("updated") or os.stat(path).st_mtime)
+        except (OSError, ValueError, TypeError):
             continue
-        if hit[1] != "deleted":
-            rows.append({"gid": gid, "_path": str(path), "status": hit[1], "updated": hit[2]})
+        if status != "deleted":
+            rows.append({"gid": gid, "_path": path, "status": status, "updated": updated})
     return rows
 
 

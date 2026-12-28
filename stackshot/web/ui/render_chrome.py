@@ -65,9 +65,9 @@ def state_fold(sid: str, title: str, n: int, body: str, which: str) -> str:
 # text colour and is underlined only on hover and keyboard focus (.site in the CSS). On the home page it also clears a #hash: a click on a link to "/" there
 # loads the page without it. `src` is the logo's address: the home page's is relative (its markup is published as a file), the others' absolute.
 def _account_title(src: str) -> str:
-    """The landing page's title, `stackshot: <display name>`, a link to `/` (my_boards.account_title); '' on a server with no sign-in, which keeps the board's own title."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    return _mb.account_title(src)
+    """The landing page's title, `stackshot: <display name>`, a link to `/` (my_boards_links.account_title); '' on a server with no sign-in, which keeps the board's own title."""
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    return _mbl.account_title(src)
 def _viewer_is_admin() -> bool:
     """Whether the page being drawn is the admin's (core/members.py is_admin_viewer): Machines, Runners, Anchor hub and Audit are drawn for the admin only."""
     from stackshot.web.board_home import viewer as _viewer
@@ -80,13 +80,13 @@ def _viewer_is_machine_admin() -> bool:
     return _members.is_machine_admin_viewer(_viewer())
 def _landing() -> str:
     """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    return "/" if _mb.enabled() else under("/")
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    return "/" if _mbl.enabled() else under("/")
 def _back_to_panel(key: str) -> str:
     """The button at the top of an item's own page. In the `/` shell it goes to `/`, the list (the page's script puts the person's chip on it, ui/brief.py); on a server that offers no shell, to the same item open
     in the side panel on the board's home, `<board's home>?item=<key>`."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    href, label = ("/", "brief.back_list") if _mb.enabled() else (under("/") + "?item=" + quote(key, safe=""), "brief.back")
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    href, label = ("/", "brief.back_list") if _mbl.enabled() else (under("/") + "?item=" + quote(key, safe=""), "brief.back")
     return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t(label))}</a></div>'
 
 
@@ -99,12 +99,12 @@ _STICK_JS = ("<script>(function(){var p=document.querySelector('#brief-page,.ihe
 
 def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    return _mb.own_view(path) if _mb.enabled() else under(path)
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    return _mbl.own_view(path) if _mbl.enabled() else under(path)
 def _at(path: str) -> str:
     """The address a form or a script of a page posts to or fetches (`/runners/switch`, `/audit/now`): the root address `path` in the `/` shell where it is offered (the shell's pages are at `/`, and these routes answer there, never moved), else under(path)."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    return path if _mb.enabled() else under(path)
+    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+    return path if _mbl.enabled() else under(path)
 def _audit_js() -> str:
     """The Audit card's script for a page's panel: its `/audit/status` and `/audit/now` at the root in the `/` shell (`_at`), as the module's text (filled with the prefix at import) otherwise."""
     return _AUDIT_JS.replace(PREFIX + "/audit/", _at("/audit/")) if PREFIX else _AUDIT_JS

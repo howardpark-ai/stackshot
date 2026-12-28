@@ -2,7 +2,7 @@
 
 sala's job-gap watcher (`sala job check`) finds a timer or service of the host that is not in git or has no X-Model-Lane; `post job-gap open` files one item per (timer, code), moved by the builder of the project
 that owns the repo holding the job's script, and `clear` closes it once the gap is fixed. Modelled on the terminal prompt (service/terminal_prompt.py, whose helpers it files its rows with): the same create path, a mark
-in the item's metadata, the look for an open item and the write under one lock (`_JOBGAP_LOCK`), a script's row that owes the page nothing. `_JOBGAP_REPOS` is the default of [job_gap.repos].
+in the item's metadata, the look for an open item and the write under one lock (`_JOBGAP_LOCK`), a script's row that owes the page nothing.
 
 A service module: it reads the config, the project record and the store and writes through `create_item` and the update tool's code. The route that calls it (`_client_post`) is the surface's.
 
@@ -31,6 +31,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- a gap in a scheduled job (client.py post job-gap)
@@ -40,7 +41,6 @@ from stackshot.service import writes as _writes
 # script's row that owes the page nothing. Unlike a terminal prompt the item is not the owner's: its builder is told (once, at the create, through the needs notice) and no front
 # agent is woken.
 _JOBGAP_LOCK = threading.Lock()
-_JOBGAP_REPOS: dict[str, str] = {}   # the default of [job_gap.repos] (no repo until the instance names its own): repo -> the project page that owns it
 _JOBGAP_DETAIL_MAX = 600          # --detail: at most this many characters (the description keeps a few lines of it)
 _JOBGAP_TIMER = re.compile(r"(?=.{1,120}\Z)[A-Za-z0-9](?:[A-Za-z0-9:_.\-]|(?<=[A-Za-z0-9])@(?=[A-Za-z0-9]))*")     # an @ only between letters or digits (a template unit, job@1.service): never one that starts a mention (a.@name)
 _JOBGAP_CODE = re.compile(r"[a-z][a-z0-9-]{0,39}")
@@ -63,13 +63,9 @@ _JOBGAP_FIX_OTHER = "see the watcher's report for the fix to {unit} (its unit fi
 
 
 def _jobgap_repos() -> dict[str, str]:
-    """[job_gap.repos]: "owner/repo" -> the project page key that owns it (lower-cased, through [github.moved]); absent = no repo is known (_JOBGAP_REPOS is empty). A table of another type reads as empty
+    """[job_gap.repos]: "owner/repo" -> the project page key that owns it (lower-cased, through [github.moved]); absent = no repo is known (the declared default is empty). A table of another type reads as empty
     (no repo is known, never a wider rule than the file says); an entry that is not text is skipped. Read where it is used, so a reload applies."""
-    sec = _cfg.get("job_gap")
-    tab = _JOBGAP_REPOS if not isinstance(sec, dict) or "repos" not in sec else sec["repos"]
-    if not isinstance(tab, dict):
-        return {}
-    return {_cfg.canon_repo(k): str(v).strip() for k, v in tab.items() if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}
+    return {_cfg.canon_repo(k): str(v).strip() for k, v in _cfg.JOB_GAP_REPOS.value().items() if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}
 
 
 def _jobgap_mark(timer: str, code: str) -> str:
@@ -86,7 +82,7 @@ def _jobgap_open_items(mark: str) -> list[str]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        if it.get("status") == "open" and str((it.get("metadata") or {}).get("job_gap") or "") == mark:
+        if is_open(it) and str((meta_of(it)).get("job_gap") or "") == mark:
             out.append(gid)
     return out
 
@@ -179,7 +175,7 @@ def _jobgap_clear(found: list[str], timer: str, code: str, sender: str, machine:
 
 def _jobgap_again(gid: str, repo: str, timer: str, code: str, by: str) -> None:
     """The gap is back on an item a `clear` left open: the fix step comes back and the mover is told, as at the first `open`."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     key = str(meta.get("project") or "")
     builder = _admission.pick_for(key)
     mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, str(meta.get("owner") or ""))
@@ -193,9 +189,9 @@ def _jobgap_again(gid: str, repo: str, timer: str, code: str, by: str) -> None:
 
 def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, code: str, detail: str, sender: str, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
     if found:
-        if (_svcstore._load(found[0]).get("metadata") or {}).get("job_gap_held"):
+        if (meta_of(_svcstore._load(found[0]))).get("job_gap_held"):
             _jobgap_again(found[0], repo, timer, code, by)
-        meta = _svcstore._load(found[0]).get("metadata") or {}
+        meta = meta_of(_svcstore._load(found[0]))
         return 200, {"item": _gh.shown(found[0]), "timer": timer, "code": code, "project": str(meta.get("project") or ""), "mover": _sr._session_label(str(meta.get("mover") or "")),
                      "owner": _sr._session_label(str(meta.get("owner") or "")), "repeat": True, "fallback": bool(meta.get("job_gap_fallback"))}
     key = rec["key"]
@@ -223,6 +219,6 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     if not builder:
         extra["job_gap_fallback"] = True
     gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ else "", priority="p2", mover=mover, by=by, extra=extra)
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     return 200, {"item": _gh.shown(gid), "timer": timer, "code": code, "project": str(meta.get("project") or key), "mover": _sr._session_label(mover), "owner": _sr._session_label(owner),
                  "repeat": False, "fallback": not builder}

@@ -35,18 +35,10 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
     tmp = _scratch.mkdtemp(prefix="waitend-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False, home=True)
     (T / "home/.claude/sessions").mkdir(parents=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other", "home-echo-main")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -88,7 +80,6 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     from stackshot.core import members as _own_members
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -96,7 +87,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     telling.front_sender = lambda who: False
     wait_gates_svc._evwait_preread = lambda kind, phrase: None                       # no GitHub call
     rlive_svc._own_repo = lambda: "acme/widgets"
@@ -649,7 +640,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     waiting(9803, needs=["external"], ask_by=day(-22))                                      # anchor-like: the link is only scoped to the item
     waiting(9804, keep_state="parked", needs=["team-back"], ask_by=day(9), mover="team-back")      # a day still ahead that nothing reads, on a session's parked item
     waiting(9805, needs=["external"])                                                       # no date at all
-    waiting(9806, keep_state="verifying", end=day(-3), proof="the page loads", needs=["team-back"])          # a verifying item's end date that no watcher reads
+    waiting(9806, keep_state="verifying", ask_by=day(-3), needs=["team-back"])                                # a verifying item's passed ask_by that no watcher reads
     waiting(9807, keep_state="parked", needs=["team-back"])                                      # parked with no day
     (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": SCOPED, "items": ["g9803", "g9825"], "added": now - DAY}]}))
     # the neighbors something does wake
@@ -679,7 +670,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("10 …and with the link only scoped to the item", 'wait_kind="anchor"' in got[9803][0]["fix"] and SCOPED in got[9803][0]["fix"], got[9803])
     check("10 an ask_by still ahead that nothing reads is found too, and is not called passed", f"ask_by {day(9)}" in got[9804][0]["detail"] and "passed" not in got[9804][0]["detail"], got[9804])
     check("10 no date at all", "no date" in got[9805][0]["detail"], got[9805])
-    check("10 a verifying item's end date", f"end {day(-3)} (that day has passed)" in got[9806][0]["detail"] and got[9806][0]["fix"] == 'update(until="YYYY-MM-DD", wait_reason="<why that day>")', got[9806])
+    check("10 a verifying item's passed ask_by", f"ask_by {day(-3)} (that day has passed)" in got[9806][0]["detail"] and got[9806][0]["fix"] == 'update(until="YYYY-MM-DD", wait_reason="<why that day>")', got[9806])
     check("10 none carries a fix the server makes", all(not f.get("gap") for v in got.values() for f in v), got)
     check("10 the items the owner picks up keep him as mover in the finding (routing decides who hears)", got[9801][0]["mover"] == OWN and got[9804][0]["mover"] == "team-back", (got[9801], got[9804]))
     # the old wake pass standing down: its date and its `after` count no more
@@ -1254,22 +1245,17 @@ Fixture items staged in a scratch store, messages replaced by recorders, no live
     import datetime as dt, json, os, pathlib, random, re, sys, time
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _stored_roles
     tmp = _scratch.mkdtemp(prefix="waitloop-"); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for key, val in (("agent", "falcon-audit"), ("builder", "falcon-engineer"), ("main", "falcon-main")):
         toml, n = re.subn(rf"(?m)^{key} = \"my-[a-z]+\"", f"{key} = \"{val}\"", toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, person=True, rulebook=False, home=True)      # never the host's sala store
     (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "brain/projects", "fleet/a", "state"): (T / d).mkdir(parents=True)
     (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -1657,20 +1643,11 @@ A wait is for what cannot be had now: an outside party, a vendor, a date, or a p
     sys.path.insert(0, STACK)
 
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml      # never the host's session store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1                 # never the host's transcripts
-    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
     toml, n = re.subn(r'(?m)^wait_alias_until = "[^"]*"', 'wait_alias_until = "2020-01-01"', toml); assert n == 1      # the window of the old wait parameters (wake, ask_by, hold) is shut for the whole suite: no write here may lean on one, so no date can end this suite
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root", "transcripts"), person=True, require_marks=False, home=True)      # never the host's session store or transcripts
     (T / "home/.claude/sessions").mkdir(parents=True)                                           # an isolated HOME
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "brain/projects", "fleet/a", "state", "transcripts/-home-x"): (T / d).mkdir(parents=True)
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-owner", "home-stew", "marsh-builder", "quill-agent", "home-other", "marsh-second"), 1)}
     (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("900")
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/quill": {"title": "Quill", "name": "Quill", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",

@@ -1,7 +1,10 @@
 """tools/crossing_report.py — the daily line of what crossed a board's boundary, or was refused at it.
 
 Reads the access log of every board of the registry (core/access_log.py: `<paths.state>/access/YYYY-MM.jsonl`) for one calendar day in the instance timezone and, only when that day had a crossing, a request not filed or a refusal of
-the board rule, sends ONE line to `[crossing_report] to` (default: `[audit] summary_to`) as a message that asks nothing (fyi). A day with none sends nothing. It reads the logs and never writes them.
+the board rule, sends ONE line as a message that asks nothing (fyi). A day with none sends nothing. It reads the logs and never writes them.
+
+The line is for `[crossing_report] to` (default: `[audit] summary_to`). A project there (page key or id) means its lead agent: a message to a project that asks nothing is archived by the router and reaches no agent. A front agent
+or a member never gets it; with no agent to send to, nothing is sent and the day stays unsent. The line names the first board by `boards.main_name()`, not its id.
 
     crossing_report.py run [--dry-run] [--force] [--day YYYY-MM-DD]
     audit.py crossings [--dry-run] [--force] [--day YYYY-MM-DD]        the same; the audit's unit runs it once a run, under the main board's config (audit/all_boards.py MAIN_SCANS)
@@ -27,6 +30,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import collections
 import datetime as dt
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -34,6 +38,7 @@ from typing import Any, Callable
 
 from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import members as _members  # noqa: E402
 from stackshot.tools.catch_report import _read_sent, _write_sent, deliver_client  # noqa: E402
 from stackshot.core.text import one_line as _one_line
 
@@ -64,14 +69,42 @@ def _word(v: Any) -> str:
     return _one_line(v)[:60] or "?"
 
 
+def _board_word(v: Any) -> str:
+    """A board as the line names it: the first board by its reader-facing name, never its internal id while it has one."""
+    word = _word(v)
+    return _word(_boards.main_name() or word) if word == _boards.MAIN else word
+
+
+def lead_of(to: str) -> str:
+    """The agent a line for `to` goes to: a project's lead (autospawn.report_to), a session name as it stands. "" when that is nobody, a front agent or a member."""
+    from stackshot.anchors import anchors as _anc  # noqa: PLC0415 — the registry is read only when a line is sent
+    from stackshot.projects import projects as _prj  # noqa: PLC0415
+    from stackshot.service import autospawn  # noqa: PLC0415
+    name = _prj.to_key(to)
+    if re.match(_cfg.page_dirs_re() + "/", name):
+        name = autospawn.report_to(name.removesuffix(".md"))
+    elif (_anc.session_roles().get(name) or {}).get("role") == "front":
+        name = ""
+    return "" if _members.is_member(name) else name
+
+
+def deliver_lead(to: str, text: str, sender: str) -> tuple[bool, str]:
+    """deliver_client to `lead_of(to)` -> (delivered, who and the server's answer, or why nothing was sent)."""
+    agent = lead_of(to)
+    if not agent:
+        return False, f"not sent: {to} names no lead agent (a front agent and a member never get this line)"
+    ok, said = deliver_client(agent, text, sender)
+    return ok, f"to {agent}: {said}"
+
+
 def classify(rec: dict[str, Any], board: str) -> tuple[str, str] | None:
     """(kind, what the report says) of a log line of `board`, or None when it is no crossing, failed filing or refusal of the board rule."""
     event, outcome, reason = rec.get("event"), rec.get("outcome"), rec.get("reason")
     detail = rec.get("detail") if isinstance(rec.get("detail"), dict) else {}
     who = _word(rec.get("actor"))
     if detail.get("from_board"):
-        who += f" of {_word(detail['from_board'])}"
-    where = _word(rec.get("board") or board)
+        who += f" of {_board_word(detail['from_board'])}"
+    where = _board_word(rec.get("board") or board)
     if event == "cross_board_request" and outcome in ("ok", "observed"):
         past = ", not through the front" if outcome == "observed" else ""
         return REQUEST, f"{who} to {_word(detail.get('to'))} on {where}{past}"
@@ -128,12 +161,12 @@ def build(day: dt.date, found: list[tuple[str, str]], unread: list[str]) -> str:
     if len(entries) > SHOWN:
         parts.append(f"+{len(entries) - SHOWN} more")
     if unread:
-        parts.append("could not read the log of " + ", ".join(map(_word, unread)))
+        parts.append("could not read the log of " + ", ".join(map(_board_word, unread)))
     return "; ".join(parts)
 
 
 def run(*, dry: bool = False, force: bool = False, day: dt.date | None = None, now: float | None = None, cfg: dict[str, Any] | None = None,
-        deliver: Deliver = deliver_client, state: Path | None = None) -> dict[str, Any]:
+        deliver: Deliver = deliver_lead, state: Path | None = None) -> dict[str, Any]:
     """-> {"day": the date, "text": the line, "sent": bool, "why": what happened}. Sends the line of yesterday (or `day`) once."""
     cfg = cfg or settings()
     d = day or _yesterday(now)
@@ -166,10 +199,10 @@ def _send(d: dt.date, key: str, text: str, cfg: dict[str, Any], deliver: Deliver
         _write_sent(sp, done)
     except OSError as e:
         return {"day": d, "text": text, "sent": True, "why": f"sent to {cfg['to']}, but not recorded ({e}): the next run will send it again until the record can be written"}
-    return {"day": d, "text": text, "sent": True, "why": f"sent to {cfg['to']}"}
+    return {"day": d, "text": text, "sent": True, "why": f"sent for {cfg['to']} {said}"}
 
 
-def report_failure(day: dt.date, error: BaseException, *, cfg: dict[str, Any] | None = None, deliver: Deliver = deliver_client, state: Path | None = None) -> None:
+def report_failure(day: dt.date, error: BaseException, *, cfg: dict[str, Any] | None = None, deliver: Deliver = deliver_lead, state: Path | None = None) -> None:
     """The one line of a run that failed, once a day; `day` stays unsent, so a later run that works still sends its line."""
     cfg = cfg or settings()
     sp = state or state_file()
@@ -179,7 +212,8 @@ def report_failure(day: dt.date, error: BaseException, *, cfg: dict[str, Any] | 
         _send(day, key, f"Cross-board report for {day.isoformat()} failed ({error.__class__.__name__}): see the audit unit's log", cfg, deliver, sp, done)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -213,4 +247,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

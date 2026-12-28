@@ -30,7 +30,6 @@ import math
 import os
 import re
 import stat
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +39,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import xlock as _xlock
 from stackshot.model.ids import _norm_id
+from stackshot.core import atomic as _atomic
 
 PATH = "/canvas"                      # the one place the address is written: <board>/canvas/<number>[/versions/<id>], and /raw after either for the page itself
 VERB = "canvas-import"                # the /client/<verb> of the import
@@ -234,16 +234,7 @@ def counter() -> int:
 def _write(path: Path, data: bytes) -> None:
     """Write `path` whole: a temporary file beside it, flushed to disk, renamed over it, and the folder flushed."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    _atomic.write_fresh(path, data, prefix=f".{path.name}.", suffix=".tmp", fsync=True)
     folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(folder)
@@ -262,7 +253,7 @@ def too_large(length: Any) -> str:
 
 def import_on() -> bool:
     """[canvas] import (default false): only a true written as TOML's true turns it on."""
-    return _cfg.get("canvas", "import", default=False) is True
+    return _cfg.CANVAS_IMPORT.value()
 
 
 def _whole(v: Any, name: str) -> int:

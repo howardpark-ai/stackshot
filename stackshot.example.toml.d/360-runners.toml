@@ -22,6 +22,7 @@ gate_file = "/var/lib/build-pool/halted"            # the runner units the local
 ssh_enabled = true                                  # false: the other boxes' switch is never read; their rows say "switch not read"
 ssh_cache_s = 120                                   # an ssh read of a box's switch is kept this long (a failed one at most 60 s)
 ssh_timeout_s = 12                                  # the whole ssh call per box (BatchMode, ConnectTimeout 5 inside it). Every machine's switch is read this way, in parallel
+test_slots_dir = ""                                 # the folder where the test runner that hands out test slots on your test hosts writes its record, on the machine that starts the runs (one JSON per run and a *total* file per host; fleet/testslots.py says the shape). That machine's puller, with this key in its config, sends the reading with its poll, and the CI runners page shows the slots in use, the runs and the waiting ones. Set it in the server's config too: "" there = not shown
 switch_script = ""                                  # the Disable / Enable button: the pool-mode.sh to run, as `bash <switch_script> off|on <box>` on this server (~ allowed). It turns a machine's CI switch off
                                                     # (a running job finishes, then the machine takes no new job) or on, and ssh's to the other machines itself. "" = no buttons, and POST /runners/switch refuses
 switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so

@@ -44,7 +44,6 @@ from stackshot.core.text import one_line
 
 ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT = "item", "pr", "box", "url", "stored", "delivery", "event"
 KINDS = (ITEM, PR, BOX, URL, STORED, DELIVERY, EVENT)
-EVENT_MISSING = "event-missing"      # the category of the message to the builder
 FIX_CAP = 10                         # fixes one pass makes at most (the rest wait for the next pass)
 OVERDUE_S = 86400.0                  # a wait's date counts as passed only this long after it fell due: on the day itself the wake pass is about to take the item
 
@@ -52,7 +51,7 @@ OVERDUE_S = 86400.0                  # a wait's date counts as passed only this 
 class Facts(NamedTuple):
     """What the detector reads of the world, handed in by the caller (the server hands in the real ones; a scenario its own). `machines`: lower-case host or fleet name → fleet name; `online`: the fleet names (lower case) whose
     puller checked in lately; `own_repo` and `released`: this repository and the lower-case names of [released.repos]; `item_prs(gid)`: the "owner/repo#n" pull requests the item is anchored to; `item_anchors(gid)`: the URLs
-    of the anchors scoped to the item; `anchor_url(url)`: whether the anchors tool takes the link; `old_off`: the old wake pass stands down for the items no watcher watches; `paused`: every wake is held ([model] pause)."""
+    of the anchors scoped to the item; `machines_closed(mover)`: whether the mover is told nothing of the fleet; `anchor_url(url)`: whether the anchors tool takes the link; `old_off`: the old wake pass stands down for the items no watcher watches; `paused`: every wake is held ([model] pause)."""
     machines: dict = {}
     online: frozenset = frozenset()
     own_repo: str = ""
@@ -62,6 +61,7 @@ class Facts(NamedTuple):
     anchor_url: Callable[[str], bool] = lambda url: False
     old_off: bool = False
     paused: bool = False
+    machines_closed: Callable[[str], bool] = lambda mover: False      # whether the fleet is not this mover's to hear of: a line that waits for a machine then names none and says nothing of its state
 
 
 class Gap(NamedTuple):
@@ -106,6 +106,18 @@ def sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
         if kind_of_token(tok) in kinds:
             _sf.unmark(meta, _sf.WAIT_END, tok)
             _sf.decline(meta, _sf.WAIT_END, tok)
+
+
+def merge_awaited(meta: dict[str, Any], own_repo: str = "") -> str:
+    """The pull request ("owner/repo#n") whose merge is, for certain, all the item waits for; "" in every other case. Only a stored `pr_merged` event wait says so (a bare #n is `own_repo`'s). No words are read: what an
+    anchor wait expects is free text ("PR 5 and 6 merged", "release notes merged"), and so was the line behind an event wait the server set itself (its WAIT_END mark). An `after` beside the event is one more wait."""
+    if _watch.stored_kind(meta) != "event" or _wt.after_of(meta) or any(kind_of_token(t) == PR for t in _sf.mark_tokens(meta, _sf.WAIT_END)):
+        return ""
+    try:
+        spec = _ew.resolved(_ew.parse(meta.get("wait_event")), own_repo, _cfg.canon_repo)
+    except _ew.EventWaitError:
+        return ""
+    return spec.key if spec.kind == _ew.PR_MERGED else ""
 
 
 # ---------------------------------------------------------------------------------------------------------------- which lines are read
@@ -397,6 +409,8 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
             return _g(PR, pos, text, key, ev + "; other work is open on the item: give the step its proof, step_proof=[{\"step\": " + str(pos) + ", \"proof\": \"" + phrase + "\"}]", {})
     # --- a machine
     if _BOX_UP.search(body) and _WAITW.search(body):
+        if ctx.machines_closed():
+            return _g(BOX, pos, text, "machine", f"{where} waits for a machine to come online and the item stores no event wait; only an instance admin sets that wait: ask one, or give the item a date", {})
         boxes = _boxes_in(body, facts)
         known = sorted({f for f in facts.machines.values()}, key=str.lower)
         ev0 = f"{where} ({_clip(body, 70)!r}) waits for a machine to come online and the item stores no event wait, so nothing tells it when that happens"
@@ -477,6 +491,7 @@ class Ctx(NamedTuple):
     proofs: dict
     anchored: Callable[[], frozenset]      # the "owner/repo#n" pull requests the item is anchored to, read on first use (most lines never ask)
     other_after: Callable[[int], bool]
+    machines_closed: Callable[[], bool] = lambda: False      # Facts.machines_closed of this item's mover, asked only for a line that waits for a machine
 
 
 def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap | None:
@@ -505,12 +520,11 @@ def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap 
 
 
 def _dates(meta: dict[str, Any]) -> list[tuple[str, str, float]]:
-    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by, and a verifying item's end (the end of that day)."""
-    end = meta.get("end") if meta.get("state") == "verifying" else ""
+    """[(field, value, the moment it falls due)] of the dates a waiting item stores, in the order its readers take them: until, wake, ask_by."""
     out = []
-    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by")), ("end", end)):
+    for key, value in (("until", _wt.stored_until(meta)), ("wake", meta.get("wake")), ("ask_by", meta.get("ask_by"))):
         v = str(value or "").strip()
-        ep = (_wt.due_epoch(v) if key == "end" else _watch.day_epoch(v)) if v else None
+        ep = _watch.day_epoch(v) if v else None
         if ep is not None:
             out.append((key, v, ep))
     return out
@@ -619,7 +633,7 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
             memo.append(frozenset(str(k).lower() for k in (facts.item_prs(gid) or ())))
         return memo[0]
 
-    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same))
+    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same), lambda: facts.machines_closed(mover))
     done = handled_hashes(meta)
     own_pos = {pos for pos, _t in mine}
     for pos, text in mine:

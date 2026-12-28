@@ -27,9 +27,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # The fast lane's qualifier (see docs/ci.md, "The fast lane"). It reads the diff and the newest suite map (for which suites read a docs page) and says `fast`; a failure here is no output, which is the full path. It has no condition: every event gets an answer.
+  route:   # hosted or not, for every job below: docs/ci.md, "VM builders' branches"
+    uses: ./.github/workflows/route.yml
+    permissions:
+      contents: read
+      pull-requests: read
   changes:
+    needs: route
+    if: ${{ !cancelled() }}
     name: fast lane qualifier
-    runs-on: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # hosted, so it needs no self-hosted runner; a merge-queue entry and a push to main run on QUEUE_RUNNER, where they wait for a free queue runner
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # hosted, so it needs no self-hosted runner; a merge-queue entry and a push to main run on QUEUE_RUNNER, where they wait for a free queue runner
     timeout-minutes: 10
     permissions:
       contents: read   # the checkout
@@ -79,10 +86,10 @@ jobs:
   # The fast lane's own check: runs only when `changes` says fast=true, in place of the shards. Only what covers the touched files: the catalog's validator and key suites, the stylesheet's brace balance and colour suites, the suites that read the changed docs pages (tools/fastlane.py: SUITES, and docs_readers).
   # No browser. clean-text.yml is its own workflow and runs as before. `suites` needs this job and fails when it did not pass.
   fast-check:
-    needs: changes
-    if: ${{ needs.changes.outputs.fast == 'true' }}
+    needs: [route, changes]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.fast == 'true' }}
     name: fast-lane checks
-    runs-on: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it runs a few suites: hosted, so a fork's pull request never runs on our machines; a merge-queue entry runs on QUEUE_RUNNER, where it waits for a free queue runner (the shape is the gate jobs' one; this job never runs on a push to main)
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it runs a few suites: hosted, so a fork's pull request never runs on our machines; a merge-queue entry runs on QUEUE_RUNNER, where it waits for a free queue runner (the shape is the gate jobs' one; this job never runs on a push to main)
     timeout-minutes: 20
     env:
       SUITE_T: 900
@@ -120,9 +127,10 @@ jobs:
   # The answer is the job's output `proven`: when it is `true` the shards and the measure jobs are skipped and the `suites` job runs no suite. The job never fails the run: `continue-on-error` at the job and on every step that can fail,
   # so a GitHub hiccup, an expired run or a 404 means `proven=false` and the whole run, never a red main or a skipped test. It asks for `actions: read` (the run list and the jobs of the same repository) and nothing else, and needs no checkout; it runs on a push to main only.
   proof:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: route
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     name: merge-queue proof
-    runs-on: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it reads one run; on QUEUE_RUNNER (hosted while unset or empty), so it does not queue for a hosted runner
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it reads one run; on QUEUE_RUNNER (hosted while unset or empty), so it does not queue for a hosted runner
     timeout-minutes: 10
     continue-on-error: true   # whatever goes wrong here is "not proven", never a failed run
     permissions:
@@ -178,10 +186,10 @@ jobs:
   # it is given and nothing else, so a cache miss in one of them cannot make it plan differently from the others (a suite run twice, or by none). The shard count is in two places,
   # the matrix (the plan's `matrix` output: all six for a full run, fewer for a smaller pull request selection) and --of below; tests/suitemap_scenario.py checks that they agree with tests/suitemap.py's SHARDS, that every suite is in exactly one list, and that every shard reads the plan.
   shards:
-    needs: [proof, changes]
+    needs: [route, proof, changes]
     if: ${{ !cancelled() && needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); never a fast-lane change (`changes`: no plan, and the `measure` jobs need the plan); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
     name: main shard plan
-    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # it only reads a map and lists suites; the light runner while LIGHT_RUNNER names one, hosted otherwise and for a fork's pull request; a merge-queue entry runs on QUEUE_RUNNER
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # it only reads a map and lists suites; the light runner while LIGHT_RUNNER names one, hosted otherwise and for a fork's pull request; a merge-queue entry runs on QUEUE_RUNNER
     timeout-minutes: 15
     permissions:
       contents: read   # the checkout
@@ -280,14 +288,19 @@ jobs:
           # a pull request plans its selection alone (an empty one plans nothing: `--only` with no name); a merge-queue entry plans its picks and slice (the select step never hands on an empty one: that is every suite); main's push plans every suite
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = merge_group ] && [ -n "$SELECTED" ]; }; then only="--only $SELECTED"; fi
           uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --runs 10 --map .suitemap/map.json $only | tee -a "$GITHUB_OUTPUT"
+      # A pull request with a large selection only: the lint ratchet of the `suites` job, run here as well, so that a new finding stops the run before the shards start (`measure` needs this job) instead of after they ran.
+      # The `suites` job still runs it and is still what gates: it fails at its own step on the same commit. The base is the pull request's, HEAD^1, as there.
+      - name: no new lint finding, before the shards start
+        if: github.event_name == 'pull_request' && steps.plan.outputs.large == 'true'
+        run: uv run --locked --only-group tests python tools/lint_ratchet.py check --base HEAD^1
   measure:
-    needs: [proof, shards]
+    needs: [route, proof, shards]
     if: ${{ !cancelled() && needs.shards.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.shards.outputs.large == 'true')) }}   # as `shards`, and only when the plan was made; a pull request only for a large selection
     name: main shard ${{ matrix.shard }}
     strategy:
       fail-fast: false   # one failing shard must not cancel the others: the run's verdict names every failure at once
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}   # {"shard":[0,…]}: a selection of fewer suites runs fewer shards, and a shard not planned is not started (a matrix leg cannot be skipped by an `if`)
-    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). A pull request: HEAVY_RUNNER names heavy self-hosted runners while enough are free; unset or empty it is a hosted runner. A merge-queue entry: QUEUE_RUNNER, which names our queue runners while at least 8 are free
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). A pull request: HEAVY_RUNNER names heavy self-hosted runners while enough are free; unset or empty it is a hosted runner. A merge-queue entry: QUEUE_RUNNER, which names our queue runners while at least 8 are free
     timeout-minutes: 60   # a shard runs about 50 suites plainly in 8 to 10 minutes; a suite that hangs is stopped by its own limit (SUITE_T)
     env:
       SUITE_T: 900       # seconds a suite gets on a plain run (as in the suites job)
@@ -329,9 +342,10 @@ jobs:
           retention-days: 2
           overwrite: true   # a re-run of the job (same run id) uploads the same artifact name again; without this the second upload fails
   start-set:
+    needs: route
     name: start set, real registry
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a fork's pull request stays hosted
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a fork's pull request stays hosted
     timeout-minutes: 20
     env:
       SUITE_T: 900
@@ -354,13 +368,14 @@ jobs:
       - name: run the start set
         run: exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" board_start neutral_install reload frontdoor_realcall   # exec: a cancel's signal reaches suitemap.py
   client-probe:
+    needs: route
     name: client probe, Python 3.11, ${{ matrix.os }}
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ fromJSON(matrix.os == 'windows-latest' && '["windows-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # Windows has no self-hosted runner
+    runs-on: ${{ fromJSON(matrix.os == 'windows-latest' && '["windows-latest"]' || needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # Windows has no self-hosted runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -373,10 +388,10 @@ jobs:
     # The gate (see docs/ci.md, "The gate"). On a merge-queue entry and on a push to main that is not proven, this job runs after the plan and the shards (needs; `!cancelled()` so that a failing shard still gets its verdict here) and checks their reports.
     # On a push to main that the proof job proved it runs no suite: it says so. On a queue branch the proof, the plan and the shards are skipped (skipped needs do not stop it) and it runs the selection itself. On a pull request the plan job has made the selection: a small one runs here (the selection the plan job handed on), a large one ran in the shards and is only judged here.
     # It is never skipped on a merge_group event: GitHub counts a skipped job as passing, and this is the merge queue's required check (tests/suitemap_scenario.py evaluates this `if` for it).
-    needs: [proof, changes, shards, measure, fast-check, start-set, client-probe]
+    needs: [route, proof, changes, shards, measure, fast-check, start-set, client-probe]
     if: ${{ !cancelled() }}
     # Runs on GitHub's hosted runners (ubuntu-latest, 2 cores), except for a merge-queue entry and a push to main, which run on QUEUE_RUNNER (hosted while it is unset or empty).
-    runs-on: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
     # 180 min: a short limit once cancelled a passing run on a hosted runner, which is small. The limit counts the job's run time, not the wait for a runner (a merge-queue entry may wait for a free queue runner first).
     # Each suite has its own limit (SUITE_T below).
     timeout-minutes: 180   # a generous limit, sized for a run of suites on a small hosted runner (to be tightened once measured); a merge-queue entry's job runs no suite
@@ -404,6 +419,9 @@ jobs:
           GATE_SHARDS: ${{ needs.shards.result }}
           GATE_MEASURE: ${{ needs.measure.result }}
         run: python3 tools/fastlane.py judge
+      # `review` is one commit status, posted from outside this repository: no job here takes the name and no step posts it (tools/review_name.py).
+      - name: no workflow takes the name review
+        run: uv run --locked --only-group tests python tools/review_name.py
       - name: uv.lock is current
         run: uv lock --check
       - name: every script's lock is present and current
@@ -437,7 +455,11 @@ jobs:
             git fetch --no-tags $deep --refmap= origin "${want:?no base commit for this run}" "$(git rev-parse HEAD)"
             base=$(git rev-parse FETCH_HEAD)
           fi
+          echo "RATCHET_BASE=$base" >> "${GITHUB_ENV:-/dev/null}"   # the type ratchet's step compares with the same commit
           uv run --locked --only-group tests python tools/lint_ratchet.py check --base "$base"
+      # THE TYPE RATCHET (tools/type_ratchet.py): fails on a pyright error in stackshot/model that the base commit does not have.
+      - name: no new type error
+        run: uv run --locked --only-group tests python tools/type_ratchet.py check --base "$RATCHET_BASE"
       # The newest map, which the refresh saved to main's cache (a pull request and an entry read main's cache: a cache saved on a merge-queue ref is not readable from anywhere else): the one the selection steps below pick by.
       - name: the suite map
         uses: actions/cache/restore@v4
@@ -542,7 +564,7 @@ jobs:
           [ "$START_SET" = success ] || { echo "::error::the start set did not pass ($START_SET): see the job \"start set, real registry\""; exit 1; }
           [ "$PROBE" = success ] || { echo "::error::the client probe did not pass ($PROBE): see the client probe jobs"; exit 1; }
   # The tool's text changes in the same release as the tool: a pull request that changes the body of an MCP tool
-  # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot.json is unchanged fails here, unless its body has the line
+  # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot/ is unchanged fails here, unless its body has the line
   # `tool-text: unchanged: <reason>`. The other two gates run in the suites job as suites: tool_text (the live registry equals the snapshot) and retired_terms.
   # No model reads the text in CI: whether the words still say what the code does is read before the merge by the maintainer's reviewer subagent (CONTRIBUTING.md, "The tool-text gates", item 4).
   # It needs no token beyond the job's own: the body is read with `gh pr view` (so a re-run after the author added the line sees it; the event's copy, with a
@@ -550,8 +572,9 @@ jobs:
   # repository's default token has no pull-request access, so on a repository with that default the read failed every time, unseen, and a re-run judged the body
   # of the push that started the run.
   tool-text:
-    if: github.event_name == 'pull_request'
-    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
+    needs: route
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     permissions:
       contents: read        # the checkout
@@ -581,12 +604,13 @@ jobs:
             printf '%s' "$PR_BODY" > "$body"
           fi
           uv run --no-project python tools/tool_text.py touched --base "$BASE_SHA" --head "$HEAD_SHA" --body-file "$body"
-  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot.json), and a pull request that edits one passes only when
+  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot/), and a pull request that edits one passes only when
   # the file is what its generator writes (tools/single_writer.py, tests/single_writer_scenario.py), and fails when it deletes or renames one. The checkout is the merge of the PR into its base, the tree
   # that lands; a listed file the PR does not touch is not looked at. A listed file with no generator is a configuration error, so only generated files go on the list.
   single-writer:
-    if: github.event_name == 'pull_request'
-    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
+    needs: route
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     permissions:
       contents: read        # the checkout

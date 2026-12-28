@@ -18,7 +18,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
@@ -39,6 +38,8 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
+from stackshot.model.item import meta_of
 
 
 # ----------------------------------------------------------------------------- a pane waiting in its terminal (client.py post terminal-prompt)
@@ -53,7 +54,7 @@ _TERMINAL_REASON = "the pane stopped waiting"
 
 def _terminal_fallback() -> str:
     """[terminal] fallback_project ("" = none): the project a terminal-prompt item is filed under when the session's own project has no front agent listed (in the board's roster) and no one front is configured. Read where used, so a reload applies."""
-    return str(_cfg.get("terminal", "fallback_project") or "").strip()
+    return _cfg.TERMINAL_FALLBACK_PROJECT.value()
 
 
 def _terminal_same(a: str, b: str) -> bool:
@@ -66,7 +67,7 @@ def _script_recovered(gid: str, own: Callable[[str], bool], history: str, by: st
     """A script saw its own condition gone. With no open step but the route's own (`own(line)`), False: the caller closes the item. With any other open step (a session's, or a person's), a close would tick work
     nobody did (a script's close is not held by gate_close_steps, which judges a session's), so the same count is made here (steps.others_open, no writer excused, the person's steps held too): only the route's own
     steps are marked done, the item stays open, moved by whoever owns the first step left (an owner the board takes as no mover, an outside party or a session that is gone, leaves the mover as it was), and History says `history` (when a step was marked now, or `news`). → True: left open."""
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     open_ix = _steps.open_order(steps)
     mine = [i for i in open_ix if own(_steps.strip_opener(_steps.first_line(steps[i]["text"])))]
@@ -92,7 +93,7 @@ def _script_refailed(gid: str, step: str, own: Callable[[str], bool], mover: str
     """The condition is back on an item `_script_recovered` left open: the route's own step is open again, `mover` moves the item, and `tell` (who a first failure names in needs) hears it as at the create, by the needs
     notice. With the route's own step already open (a session wrote it back), nothing."""
     item = _svcstore._load(gid)
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     if any(own(_steps.strip_opener(_steps.first_line(steps[i]["text"]))) for i in _steps.open_order(steps)):
         return
@@ -115,17 +116,11 @@ def _terminal_bullets(*lines: str) -> str:
 
 
 def _terminal_open_items(session: str) -> list[str]:
-    """The ids of the open items marked as `session`'s terminal prompt. A file is read as text first (the mark is a key in its JSON), so a store of thousands is cheap to scan."""
+    """The ids of the open items marked as `session`'s terminal prompt."""
     out = []
-    for gid, p in _item_files():
-        try:
-            if '"terminal_prompt"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
-        mark = str((it.get("metadata") or {}).get("terminal_prompt") or "")
-        if it.get("status") == "open" and mark and _terminal_same(mark, session):
+    for gid, _p, it in _open_items():
+        mark = str((meta_of(it)).get("terminal_prompt") or "")
+        if mark and _terminal_same(mark, session):
             out.append(gid)
     return out
 
@@ -259,7 +254,7 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     nxt = _terminal_next(name, question)
     if found:
         gid = found[0]
-        meta = _svcstore._load(gid).get("metadata") or {}
+        meta = meta_of(_svcstore._load(gid))
         if str(meta.get("next") or "").strip() != nxt.strip():
             _update_svc._update(gid, next=nxt, sender=f"a script on {machine}", dropped=[i + 1 for i, x in enumerate(_steps.view(meta)) if x["status"] == _steps.OPEN and _terminal_question_line(x["text"])])       # a script's line is the creator's (the item's first writer), which this write replaces (next_writer in _update); the old question is a dropped step
         if meta.get("state") != "your-step" or not _states.clean(meta.get("step")):
@@ -287,5 +282,5 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
         except Exception as e2:  # noqa: BLE001
             print(f"terminal prompt: {_gh.shown(gid)} left open half made, not closed: {e2}", file=sys.stderr, flush=True)
         raise
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     return 200, {"item": _gh.shown(gid), "session": name, "project": str(meta.get("project") or key), "repeat": False}

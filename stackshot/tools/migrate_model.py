@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import proc as _proc
+from stackshot.core import statefile as _statefile
 
 HERE = Path(__file__).resolve().parents[2]
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "migration-dryrun"
@@ -92,11 +93,8 @@ def load_all() -> dict[str, dict[str, Any]]:
         gid = p.parent.name + p.stem
         if not re.fullmatch(r"[a-z]\d+", gid):
             continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
+        d = _statefile.read_object(p)
+        if d is not None:
             out[gid] = d
     return out
 
@@ -526,7 +524,7 @@ def write_report(rep: dict[str, Any], d: Path, stamp: str, tag: str) -> tuple[Pa
 
 
 # ---------------------------------------------------------------------------------------------------------------- main
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Migrate every item onto the item model: the script plans, the server writes.")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="the whole pass on a copy of the store (--store); nothing live is touched")
@@ -728,4 +726,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

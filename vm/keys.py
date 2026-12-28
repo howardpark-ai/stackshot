@@ -1,13 +1,15 @@
 """vm/keys.py: the sign-ins of one user VM, made and ended on the box that hosts the member's board. It runs with that board's config (`STACKSHOT_CONFIG`).
 
-  python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
+  python3 vm/keys.py issue --machine VM --member NAME --front A --back B --url URL --bundle DIR
       refuses, before anything is made, unless both agents are NAME's own on this board (`member_scope.owns_agent`), and otherwise
       makes DIR (which must not exist; folder 0700, files 0600) holding what the guest needs and nothing else:
         client.token, client.url      the VM's machine token, recorded with the member (`client mint --member`), and the address the guest calls
         agent-keys/<agent>.key        one key per agent (`stackshot/tools/agent_keys.py issue`), recorded with the member: it reaches that member's own sessions alone (service/member_scope.py)
-      The create step copies DIR into the guest once and deletes it. The host then holds hashes only.
+                                      and says whether it is the member's cos front or cos back: by their keys, the two write to each other (`member_scope.vm_pair`)
+      VM is the VM's name. Carry DIR to the VM's host as the secret it is: `vm/create.py create|rebuild VM --signins DIR` puts it into the guest and deletes it there.
+      This box then holds hashes only; delete any copy of DIR left here.
   python3 vm/keys.py revoke --machine VM
-      ends the machine token and both keys. It works from the server's records, so it needs no bundle.
+      ends the machine token and both keys. It works from the server's records, so it needs no bundle. The keys also stop working when the token leaves the record any other way.
 
 No token or key is printed. Exit 0, 1 for a refusal or a failure (nothing issued is left signed in), 2 for a bad call."""
 from __future__ import annotations
@@ -56,13 +58,15 @@ def _refuse_before(machine: str, member: str, agents: list[str]) -> None:
             raise Refused(f"{a} is not an agent of {member}'s on this board: list it as theirs first")
 
 
-def issue(machine: str, member: str, agents: list[str], url: str, bundle: Path) -> None:
+def issue(machine: str, member: str, front: str, back: str, url: str, bundle: Path) -> None:
+    agents = [front, back]
     _refuse_before(machine, member, agents)
     bundle.mkdir(mode=0o700)
     minted = False
     try:
         token_copy = _client.mint(machine, member)
         minted = True
+        _client._log_command_mint(machine)
         records = _client._clients()      # the agents go on the token's record before their keys exist, so `revoke` finds every one
         records[machine]["agents"] = agents
         _client._write_private(_client.CLIENTS, json.dumps(records, indent=1) + "\n")
@@ -70,8 +74,8 @@ def issue(machine: str, member: str, agents: list[str], url: str, bundle: Path) 
         if not _scope.restricted(_scope.MACHINE + machine):
             raise Refused(f"{member!r} runs this instance: the token would reach every board")
         _client._write_private(str(bundle / "client.url"), url.rstrip("/") + "\n")
-        for a in agents:
-            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member) + "\n")
+        for side, a in zip(_store.SIDES, agents, strict=True):
+            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member, side=side, mark=_store.VM_HELD, vm_token=records[machine]["sha256"]) + "\n")
     except BaseException:
         shutil.rmtree(bundle, ignore_errors=True)
         if minted:
@@ -89,7 +93,11 @@ def revoke(machine: str) -> list[str] | None:
         return None
     for a in agents:
         _store.revoke(a)
-    _client.revoke(machine)
+    _client.command_revoke(machine)
+    try:      # `_clients` reads a record it cannot read as an empty one, and then nothing was revoked
+        json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise Refused(f"the keys of {', '.join(agents)} are ended, but the token record cannot be read, so the token of {machine} is not confirmed ended: fix the record, then run this again") from None
     return agents
 
 
@@ -98,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("issue", help="make the VM's token and its two agents' keys, into a new private folder")
     i.add_argument("--member", required=True)
-    i.add_argument("--agent", action="append", required=True, dest="agents")
+    i.add_argument("--front", required=True, help="the member's cos front agent")
+    i.add_argument("--back", required=True, help="the member's cos back agent")
     i.add_argument("--url", required=True, help="the board's address as the guest reaches it")
     i.add_argument("--bundle", required=True, type=Path)
     r = sub.add_parser("revoke", help="end them all")
@@ -107,8 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         if a.cmd == "issue":
-            issue(a.machine, a.member, a.agents, a.url, a.bundle)
-            print(f"issued the token of {a.machine} and the keys of {', '.join(a.agents)} into {a.bundle} (not shown)")
+            issue(a.machine, a.member, a.front, a.back, a.url, a.bundle)
+            print(f"issued the token of {a.machine} and the keys of {a.front}, {a.back} into {a.bundle} (not shown)")
             return 0
         ended = revoke(a.machine)
         if ended is None:

@@ -45,13 +45,13 @@ from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import agents as _agents
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import create as _wt_create
 from stackshot.service import telling
+from stackshot.web import snapshot_dir
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 
@@ -165,7 +165,7 @@ rm = _docs.page("configuration-integrations")
 check("the docs say how to set it", "`handoff.builder_by_page`" in rm and "[handoff.builder_by_page]" in _docs.page("item-model") and "falls back to the least-loaded builder" in rm)
 _cdecl = _wt_create._CREATE_DESC
 check("create's description names the mapped builder", "for a page the instance maps to a builder, that one when the project lists it" in _cdecl, _cdecl[:200])
-check("the tool-text snapshot carries it", "for a page the instance maps to a builder, that one when the project lists it" in pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))
+check("the tool-text snapshot carries it", "for a page the instance maps to a builder, that one when the project lists it" in json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot")), ensure_ascii=False))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

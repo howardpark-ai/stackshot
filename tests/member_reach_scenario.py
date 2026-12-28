@@ -7,10 +7,11 @@
   * an agent's name is plain text on the member's pages.
 
     tests/run-suite member_reach        -> exit 0 / 1"""
-import asyncio, contextlib, hashlib, inspect, io, json, logging, os, pathlib, re, sys
+import asyncio, contextlib, hashlib, io, json, logging, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
+from _import_graph import compared, parse
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="member-reach-"); T = pathlib.Path(tmp)
 toml = _instance.set_person(_instance.base_toml(), "Alder")
@@ -57,8 +58,8 @@ check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.RO
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
 CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session
 check("every write of /client/{what} is fleet-wide, listed in member_reach.CLIENT_WRITES, or closed here", not writes - _reach.CLIENT_WRITES - CLOSED_WRITES, sorted(writes - _reach.CLIENT_WRITES))
-src = inspect.getsource(_client._client_api_read)
-reads = set(re.findall(r'what == "([a-z-]+)"', src)) | {n for group in re.findall(r"what in \(([^)]*)\)", src) for n in re.findall(r'"([a-z-]+)"', group)}
+dispatcher = next(n for n in parse("stackshot/web/routes/client_api.py").body if getattr(n, "name", "") == _client._client_api_read.__name__)
+reads = compared(dispatcher, "what")
 CLOSED_READS = set()      # reads closed to such a member on purpose
 check("the reads of /client/{what} were found in the dispatcher", len(reads) > 15, sorted(reads))
 check("every read of /client/{what} is listed in member_reach.CLIENT_READS, or closed here", not reads - _reach.CLIENT_READS - CLOSED_READS - set(_outside.READS), sorted(reads - _reach.CLIENT_READS))
@@ -211,8 +212,9 @@ check("a member's request opens none, on a read or a write", not _asked_by(MEMBE
 drawn = []
 from stackshot.web.routes import search_json as _search_route
 
-real = _app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed
-_signin._ui_open, _signin._auth_mode = (lambda: False), (lambda: "google")
+real = _app_root.owner_of, _signin._ui_open, _search_route._own, _search_route._members.listed
+_signin._ui_open = lambda: False
+signin_back = _env.sign_in("google")
 _search_route._own = lambda q, limit, viewer="": drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
 _search_route._members.listed = lambda who: True
 for who, want in ((ADMIN, True), (MEMBER, False)):
@@ -223,7 +225,8 @@ for who, want in ((ADMIN, True), (MEMBER, False)):
     signed[0] = ""
     asyncio.run(_search_route.search_json(Request({"type": "http", "method": "GET", "path": "/search.json", "headers": [], "query_string": b"q=build"})))
     check(f"/search.json by the app's cookie for {who}: links {want}", drawn == [want], drawn)
-_app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed = real
+_app_root.owner_of, _signin._ui_open, _search_route._own, _search_route._members.listed = real
+signin_back()
 
 # the front door's home rows: the admin's are drawn with links, a member's without
 from stackshot.web import home_rows as _rows

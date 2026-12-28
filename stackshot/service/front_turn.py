@@ -30,6 +30,7 @@ from stackshot.core import members as _members
 from stackshot.fleet.front_door import door_back, door_for, door_front as _door_front
 from stackshot.model.needs import _tell_him_of, _waits_decision
 from stackshot.service.store import _load
+from stackshot.model.item import is_completed, is_open, meta_of
 
 log = logging.getLogger(__name__)
 
@@ -41,25 +42,25 @@ RESULT_TURN_CAP_PER_HOUR = 6   # the most result turns one session may start in 
 
 def to_background_senders() -> list[str]:
     """`[front] to_background_senders`: the front agents (case-folded names) that send nothing to a front agent: their messages go to the target project's background agent (service/messaging.py). None by default; a value that is no list of names lists nobody (config.notes() says so)."""
-    raw = _cfg.get("front", "to_background_senders", default=[])
+    raw = _cfg.FRONT_TO_BACKGROUND_SENDERS.raw()
     return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
 
 
 def request_item_senders() -> list[str]:
     """`[front] request_item_senders`: the agents (case-folded names) whose handoff message files an item by itself (service/request_item.py). None by default; a value that is no list of names lists nobody (config.notes() says so)."""
-    raw = _cfg.get("front", "request_item_senders", default=[])
+    raw = _cfg.FRONT_REQUEST_ITEM_SENDERS.raw()
     return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
 
 
 def result_turn_agents() -> list[str]:
     """`[front] result_turn_agents`: the front agents a session they handed work to may start a turn of with its result (names, case-folded). [] when the key is missing, is no list, or holds no name: nothing changes for the instance."""
-    raw = _cfg.get("front", "result_turn_agents", default=[])
+    raw = _cfg.FRONT_RESULT_TURN_AGENTS.raw()
     return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
 
 
 def result_turn_hours() -> float:
     """`[front] result_turn_hours` (24 by default): how long after a message of the front agent to a session that session's reply may start a turn. A value that is no finite number above 0 (a boolean, a string, nan, inf, an integer too large for a float) reads as 24 (`config.notes` says so)."""
-    raw = _cfg.get("front", "result_turn_hours", default=RESULT_TURN_HOURS)
+    raw = _cfg.FRONT_RESULT_TURN_HOURS.raw()
     try:
         v = float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 0.0
         return v if math.isfinite(v) and v > 0 else float(RESULT_TURN_HOURS)
@@ -69,19 +70,19 @@ def result_turn_hours() -> float:
 
 def result_turn_cap_per_hour() -> int:
     """`[front] result_turn_cap_per_hour` (6 by default): the most turns one sender may start in one listed front agent in an hour; past it a message is held as it is without the key (the loop stop). 0 turns the case off. A value that is no whole number from 0 reads as 6."""
-    raw = _cfg.get("front", "result_turn_cap_per_hour", default=RESULT_TURN_CAP_PER_HOUR)
+    raw = _cfg.FRONT_RESULT_TURN_CAP.raw()
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
 
 
 def turn_senders() -> list[str]:
     """`[front] turn_senders`: the names of scripts whose message to a front agent starts its turn (bare names, case-folded: the name the script sends as, without the label `(a script on <machine>)`). [] when the key is missing, is no list, or holds no name: no script starts a turn and nothing changes for the instance."""
-    raw = _cfg.get("front", "turn_senders", default=[])
+    raw = _cfg.FRONT_TURN_SENDERS.raw()
     return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
 
 
 def turn_sender_cap_per_hour() -> int:
     """`[front] turn_sender_cap_per_hour` (6 by default): the most turns one listed script may start in one front agent in an hour; past it the message is handled as without the key. 0 turns the case off. A value that is no whole number from 0 reads as 6."""
-    raw = _cfg.get("front", "turn_sender_cap_per_hour", default=RESULT_TURN_CAP_PER_HOUR)
+    raw = _cfg.FRONT_TURN_SENDER_CAP.raw()
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
 
 
@@ -155,9 +156,9 @@ def asked(agent: str, subject: Iterable[str] | str, closed: bool = False) -> boo
     for gid in _gids(subject):
         try:
             it = _load(gid)
-            if it.get("status") == "completed" and not closed:
+            if is_completed(it) and not closed:
                 continue
-            if any(_anc.same_session(agent, ob) for ob in _tell_him_of(it.get("metadata") or {})):
+            if any(_anc.same_session(agent, ob) for ob in _tell_him_of(meta_of(it))):
                 return True
         except Exception:  # noqa: BLE001  — an unreadable item records no ask
             continue
@@ -178,9 +179,9 @@ def his_items(subject: Iterable[str] | str) -> list[str]:
     for gid in _gids(subject):
         try:
             it = _load(gid)
-            if it.get("status") != "open":
+            if not is_open(it):
                 continue
-            if _waits_decision(it.get("metadata") or {}):
+            if _waits_decision(meta_of(it)):
                 out.append(gid)
                 continue
         except Exception:  # noqa: BLE001  — an unreadable item is no item of his
