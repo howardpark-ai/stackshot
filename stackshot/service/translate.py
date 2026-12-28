@@ -3,7 +3,7 @@
 The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model on Amazon Bedrock;
 `stackshot translate --backfill` does the same for the items that were there before. Nothing here writes an item file. The result is one file per item, `<state>/translations/ko/<id>.json`:
 
-    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}}
+    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}, "lines": {<sha256 of a line>: {<role>: <its Korean>}}}
 
 so an edited string has a new key and is translated again, and deleting the folder undoes everything. What a model must not touch (code, links, ids, names) is swapped for placeholders before the call
 (`prepare`), and an answer that lost any of it is thrown away (`Prepared.restore`). Item text goes to the model as data in the user turn, as numbered lines.
@@ -819,29 +819,28 @@ def _reuse(prepared: Prepared, have: dict[str, Any]) -> bool:
     """Put the stored Korean in the place of each line of the field that has one, so that only new and changed lines are sent. A stored line that does not fit the field's role is sent again. True when any was put."""
     put = False
     for i, prefix, body in _lines_of(prepared.source, prepared.parts):
-        ko = kept(have["strings"], body)
+        made = have["lines"].get(key(body), {})       # {role it was translated under: Korean}; a field with a role takes its own only
+        said = made.get(prepared.role) if prepared.role else next(iter(made.values()), None)
+        ko = said if isinstance(said, str) and said.strip() and not commentary(body, said) else kept(have["strings"], body)
         if ko is not None and "\n" not in ko and key(body) not in have["redo"] and not _form_fault(body, ko, prepared.role, True):
             prepared.parts[i] = prefix + ko
             put = True
     return put
 
 
-def _labeled(source: str, out: str) -> Iterator[tuple[str, str, str]]:
-    """(English, Korean, role) of each text that a field states under a label and a page also draws without it: the `Goal:` of a description, and the parts of an ask. Nothing when the Korean is not cut the same way."""
-    label = re.compile(f"^(?:Goal|Decide|Recommend|Stakes|By|[{chr(0xAC00)}-{chr(0xD7A3)} ]{{1,12}}):\\s*(?=\\S)")
-    if source.startswith(_bullets.GOAL_LABEL):
-        if m := label.match(out):
-            yield source[len(_bullets.GOAL_LABEL):].strip(), out[m.end():].strip(), "goal"
-        return
+def _labeled(source: str, out: str) -> Iterator[tuple[str, str]]:
+    """(English, Korean) of each part of an ask, which a page also draws without its label. Nothing when the Korean is not cut the same way."""
+    label = re.compile(f"^(?:Decide|Recommend|Stakes|By|[{chr(0xAC00)}-{chr(0xD7A3)} ]{{1,12}}):\\s*(?=\\S)")
     a, b = source.split(_ASK_SEP), out.split(_ASK_SEP)
     if _ASK_LABEL.match(source) and len(a) == len(b):
         for x, y in zip(a, b, strict=True):
             if _ASK_LABEL.match(x) and (m := label.match(y)):
-                yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip(), ""
+                yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip()
 
 
-def _store_lines(c: dict[str, Any], prepared: Prepared, out: str, remade: bool) -> None:
-    """Keep each line of the stored field `out` by its own English too, so that a later or another field holding the same line sends it no more. A line already stored keeps its Korean unless this one was made again."""
+def _store_lines(c: dict[str, Any], prepared: Prepared, out: str) -> None:
+    """Keep each line of the stored field `out`, and each part of an ask, by its own English under `lines` with the role it was translated under, so that a later or another field holding the same text sends it no more. They are
+    not entries of `strings`: a field takes one only through `_reuse`, under its own role and checks, and an option never does."""
     a, b = prepared.source.strip().split("\n"), out.split("\n")
     if len(a) != len(b) or len(a) != len(prepared.parts):
         return
@@ -850,16 +849,9 @@ def _store_lines(c: dict[str, Any], prepared: Prepared, out: str, remade: bool) 
         body, ko = body.strip(), got[len(prefix):].strip()
         if not got.startswith(prefix) or not _LATIN.search(body) or not _HANGUL.search(ko):      # a line kept as written, or left in English
             continue
-        lk = key(body)
-        if remade or lk in c["redo"] or kept(c["strings"], body) is None:
-            c["strings"][lk] = ko
-            c["tries"].pop(lk, None)
-            c["parked"].pop(lk, None)
-            if lk in c["redo"]:
-                c["redo"].remove(lk)
-        for part, said, role in _labeled(body, ko):
-            if part and _HANGUL.search(said) and kept(c["strings"], part) is None and not _form_fault(part, said, role, True):
-                c["strings"][key(part)] = said
+        for english, korean in [(body, ko), *_labeled(body, ko)]:
+            if english and _HANGUL.search(korean):
+                c["lines"].setdefault(key(english), {})[prepared.role] = korean
 
 
 def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
@@ -981,9 +973,11 @@ def _read(path: Path) -> dict[str, Any]:
         d = json.loads(path.read_text(encoding="utf-8"))
         parked = d.get("parked")
         redo = d.get("redo")        # the strings to be made again: the stored Korean stands until the new one is accepted
-        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else []}
+        lines = d.get("lines")
+        lines = {k: v for k, v in lines.items() if isinstance(v, dict)} if isinstance(lines, dict) else {}
+        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else [], "lines": lines}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"strings": {}, "tries": {}, "parked": {}, "redo": []}
+        return {"strings": {}, "tries": {}, "parked": {}, "redo": [], "lines": {}}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -1000,7 +994,7 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _read(d / f"{gid}.json")
         yield value
-        for table in ("parked", "redo"):
+        for table in ("parked", "redo", "lines"):
             if not value[table]:
                 del value[table]            # a file with nothing parked or to be made again is written as it always was
         _write(d / f"{gid}.json", value)
@@ -1044,11 +1038,7 @@ class Translator:
         have = _read(cache_dir() / f"{gid}.json")
         if kept(have["strings"], source) is not None and k not in have["redo"]:
             return True
-        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
-            return True
-        if self.unsaved[gid, k] >= MAX_TRIES:
-            return False                    # not sent again by this process; after a restart the item is still due
-        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
+        prepared =(prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
         prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
         prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
@@ -1057,6 +1047,10 @@ class Translator:
             if not option and k not in have["redo"] and _reuse(prepared, have) and not prepared.sent:     # every line is stored: no call
                 self._save(gid, k, prepared, prepared.join([]))
                 return True
+        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):      # after the reuse: stored lines settle a string that is out of tries
+            return True
+        if self.unsaved[gid, k] >= MAX_TRIES:
+            return False                    # not sent again by this process; after a restart the item is still due
         return not prepared.sent or self._string(gid, k, prepared, put)
 
     def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
@@ -1273,7 +1267,7 @@ class Translator:
             if put is None and remade:
                 c["redo"].remove(k)
             if prepared.source:
-                _store_lines(c, prepared, text, remade)
+                _store_lines(c, prepared, text)
         self.stored += 1
 
     def _failed(self, gid: str, k: str, why: str) -> bool:

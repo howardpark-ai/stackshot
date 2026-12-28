@@ -28,7 +28,7 @@
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
   31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
   33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
-  35  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all
+  35  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all; an option and a field with a role of its own never take another's
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -243,7 +243,7 @@ fake = Fake(labelled)
 translator(fake).item("a40", item)
 have = cache_of("a40")["strings"]
 check("lines: every string of the item has its Korean", all(tr.kept(have, x) for x in tr.item_strings(item)), [x for x in tr.item_strings(item) if not tr.kept(have, x)])
-check("lines: one save calls once a field, not again for a step, the goal or an ask's part", len(fake.calls) == 4, (len(fake.calls), bodies(fake)))
+check("lines: one save calls once a field, not again for a step or an ask's part; the goal has its own call and instructions", len(fake.calls) == 5 and [u for s, u in fake.calls if tr.ROLES["goal"] in s] == [f"1| {GOAL}"], (len(fake.calls), bodies(fake)))
 check("lines: a step's Korean is its line of next", tr.kept(have, f"demo-agent: {ONE}") == f"demo-agent: {KO} {ONE}" and tr.kept(have, GOAL) == f"{KO} {GOAL}" and tr.kept(have, ADVISED) == f"{KO} {ADVISED}", have)
 
 item["metadata"]["next"] = f"demo-agent: {ONE}\ndemo-agent: {NEW}"
@@ -271,7 +271,27 @@ with tr._cache("a42") as c:
     c["redo"].append(tr.key(whole))
 remade = Fake(lambda u: "\n".join(f"{n}| {KO}{KO} {t}" for n, t in sent_lines(u)))
 translator(remade)._source("a42", whole, [])
-check("lines: a field marked to be made again sends every line, and its lines take the new Korean", bodies(remade) == [ONE, TWO_] and tr.kept(cache_of("a42")["strings"], ONE) == f"{KO}{KO} {ONE}", (bodies(remade), cache_of("a42")))
+later = Fake()
+translator(later)._source("a42", f"* {ONE}", [])
+check("lines: a field marked to be made again sends every line, and its lines take the new Korean", bodies(remade) == [ONE, TWO_] and not later.calls and tr.kept(cache_of("a42")["strings"], f"* {ONE}") == f"* {KO}{KO} {ONE}", (bodies(remade), cache_of("a42")))
+
+# an option's label or line never takes a stored part or line: not from the ask's Recommend part of the same save, nor from a description line of an earlier one
+PICK, DOES = "keep the old pages for now", "the old pages stay until the release is checked"
+choice = {"id": "44", "subject": "Move the saved pages to the new store", "status": "open", "description": f"- {DOES}\n- the pages live in the old store for now",
+          "metadata": {"needs": ["decision"], "ask": f"Decide: {ASKED} \u00b7 Recommend: {PICK}"}}
+reset()
+translator(Fake(labelled)).item("a44", choice)
+choice["metadata"]["options"] = [{"label": PICK, "line": DOES}, {"label": ADVISED, "line": GOAL}]
+opts = Fake(labelled)
+translator(opts).item("a44", choice)
+asked_as = {t: s for s, u in opts.calls for _, t in sent_lines(u)}
+check("lines: an option's line is sent with the option's instructions, though the same text is stored as a description line", "is an option of a decision" in asked_as.get(DOES, "") and tr.ROLES["line"] in asked_as[DOES], sorted(asked_as))
+reset()
+same = {"id": "45", "subject": "Move the saved pages to the new store", "status": "open",
+        "metadata": {"ask": f"Decide: {ASKED} \u00b7 Recommend: {PICK}", "options": [{"label": PICK, "line": DOES}]}}
+once = Fake(labelled)
+translator(once).item("a45", same)
+check("lines: ... and in one save, the label the ask recommends is still sent as a label", [s for s, u in once.calls if u.splitlines()[0] == f"1| {PICK}" and tr.ROLES["choice"] in s and "is an option of a decision" in s] != [], bodies(once))
 
 reset()
 with tr._cache("a43") as c:
