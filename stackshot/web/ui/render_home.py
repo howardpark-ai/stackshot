@@ -172,8 +172,8 @@ class HomeMixin:
         with _ww.in_language(self.words_language(ref)):
             return self._decision_rows(ref, *a, **k)
     def pick_step(self, r, x):
-        """A finished step of a decision (`<step> \u2192 <option label>`, which the board writes when he picks; the answer carries the same time) as a Korean page draws it: the step in Korean, then the picked option's Korean label
-        taken from the item's own options (item_words.tr), so that the label is never put into Korean on its own as the tail of a sentence. Any other step, and every step on a page not in Korean, as it is."""
+        """A finished step of a decision (`<step> \u2192 <option label>`, which the board writes when he picks; the answer carries the same time) as a page read in translation draws it: the translated step, then the picked option's translated label
+        taken from the item's own options (item_words.tr), so that the label is never translated on its own as the tail of a sentence. Any other step, and every step with no translation in use, as it is."""
         if x.get("status") != _steps.DONE or not _words.active(): return x
         text = str(x.get("text") or "")
         try: at = float(x.get("at") or 0)
@@ -206,7 +206,7 @@ class HomeMixin:
             if waited: ch, ln = _ww.label(ask, ch), _ww.line(ask, ln)
             lab = ch
             if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])
-            if ch and _words.active() and not waited: body = _t("item.step.picked", label=lab) + (f" ({ln})" if ln else "")      # in Korean the option's own Korean label, never one put into Korean on its own
+            if ch and _words.active() and not waited: body = _t("item.step.picked", label=lab) + (f" ({ln})" if ln else "")      # the option's own translated label, never one translated on its own
             elif ch: body = _t("wait_ask.picked", choice=ch) + (f" ({ln})" if ln else "")
             elif tx: body = tx if len(tx) <= 160 else tx[:159].rstrip() + "…"
             else: continue

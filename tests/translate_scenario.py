@@ -30,9 +30,10 @@
   33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
   35  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all; an option and a field with a role of its own never take another's
   36  fewer answers are thrown away: a long think still fits, a line or mark repeated to no effect is taken, a retry is told what was wrong, and the newest stored line wins
+  37  every supported language: Korean text gets its English after the Korean calls, into translations/en/, under the same cap and with no backfill; readers pick by language
 
     tests/run-suite translate  -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
+import contextlib, hashlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -529,7 +530,7 @@ del sys.modules["boto3"]
 reset(); configure(enabled=True, daily_cap_usd=1)
 old = put(1, "An item nobody has touched since before the switch on")
 os.utime(old, (time.time() - 3600, time.time() - 3600))
-fake = Fake()
+fake = Fake(lambda u: good(u) if hangul not in u else "\n".join(f"{n}| a Korean line in English" for n, _ in sent_lines(u)))
 w = tr.Watcher(make_model=lambda s: fake)
 w.run_once()
 check("watcher: the first pass translates no old item (that is the backfill's)", not fake.calls)
@@ -539,19 +540,19 @@ korean = put(4, hangul * 20)
 sums = {p: p.read_bytes() for p in (old, new, test_item, korean)}
 w.run_once()
 check("watcher: the saved item gets a cache file", list(cache_of("a2").get("strings", {}).values()) == [f"{KO} A new item saved after the switch on"], cache_of("a2"))
-check("watcher: a test item and a Korean one are not sent", len(fake.calls) == 1 and not cache_of("a3") and not cache_of("a4"), len(fake.calls))
+check("watcher: a test item is not sent, a Korean one only for its English", len(fake.calls) == 2 and not cache_of("a3") and not cache_of("a4") and tr.cached("a4", tr.EN), len(fake.calls))
 check("watcher: item files byte-identical", all(p.read_bytes() == b for p, b in sums.items()))
 w.run_once()
-check("watcher: nothing changed, nothing sent", len(fake.calls) == 1)
+check("watcher: nothing changed, nothing sent", len(fake.calls) == 2)
 put(2, "A new item with its title rewritten")
 w.run_once()
-check("watcher: an edited string is translated again, the old one kept", len(fake.calls) == 2 and len(cache_of("a2")["strings"]) == 2, cache_of("a2"))
+check("watcher: an edited string is translated again, the old one kept", len(fake.calls) == 3 and len(cache_of("a2")["strings"]) == 2, cache_of("a2"))
 w2 = tr.Watcher(make_model=lambda s: fake)
 w2.run_once()
-check("watcher: after a restart cached text is not sent again", len(fake.calls) == 2, len(fake.calls))
+check("watcher: after a restart cached text is not sent again", len(fake.calls) == 3, len(fake.calls))
 put(5, "Saved while the server was down for a while")
 tr.Watcher(make_model=lambda s: fake).run_once()
-check("watcher: what was saved while it was down is picked up", len(fake.calls) == 3 and cache_of("a5") != {}, len(fake.calls))
+check("watcher: what was saved while it was down is picked up", len(fake.calls) == 4 and cache_of("a5") != {}, len(fake.calls))
 
 # ---------------------------------------------------------------- 9  the backfill
 reset()
@@ -1812,6 +1813,116 @@ stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="line")
 stored_as(t, "a36", f"- {X}\n- {Z}", AGAIN, role="step")
 got, sent_ = stored_as(t, "a36", f"* {X}\n* {Y}", KO)
 check("newer: a field with no role takes the Korean stored last", got == f"* {AGAIN} {X}\n* {KO} {Y}" and not sent_, (got, sent_))
+
+# ---------------------------------------------------------------- 37  every supported language: Korean text gets its English too
+from stackshot.service import canvas as cv, client_words as cw, page_nodes as pn      # noqa: E402
+from stackshot.web import i18n as web_i18n                                            # noqa: E402
+from stackshot.web.ui import item_words as iw                                         # noqa: E402
+
+K_SUBJECT = "\uBC30\uD3EC \uC804\uC5D0 \uBCC0\uACBD \uC0AC\uD56D\uC744 \uAC80\uD1A0\uD558\uAE30"
+K_DATE = "12\uC6D4 3\uC77C\uC5D0 \uBC31\uC5C5\uC744 \uD655\uC778\uD558\uAE30"
+K_LABEL = "\uBCF4\uB958"
+E_SUBJECT = "Send the release note to the whole team"
+HANGUL = re.compile("[\uAC00-\uD7A3]+")
+
+
+def both(system, user):
+    """Korean for an English call, English for a Korean one."""
+    if "from Korean to English" in system:
+        return "\n".join(f"{n}| english {HANGUL.sub('w', text)}" for n, text in sent_lines(user))
+    return good(user)
+
+
+class Both(Fake):
+    def __call__(self, system, user, max_tokens):
+        self.calls.append((system, user))
+        return tr.Reply(both(system, user), 100, 100, "end_turn")
+
+
+def en_of(gid):
+    return tr.cached(gid, tr.EN)
+
+
+check("english: Korean text wants English and English text does not", tr.wants(K_SUBJECT, tr.EN) and not tr.wants(E_SUBJECT, tr.EN) and not tr.wants(K_SUBJECT)
+      and tr.wants(K_LABEL, tr.EN) and not tr.wants("`" + K_LABEL + "`", tr.EN))
+p = tr.prepare(f"- {K_SUBJECT}\n- {E_SUBJECT}", to=tr.EN)
+check("english: only the Korean lines of a field are sent", [x for _, x in sent_lines(p.request())] == [K_SUBJECT], p.request())
+check("english: the call asks for English, with no Korean register rules", "from Korean to English" in p.system() and "from English to Korean" not in p.system())
+p = tr.prepare(K_DATE, to=tr.EN)
+check("english: a month written as a number may be written by its name", p.restore("1| Check the backup on December 3rd") == "Check the backup on December 3rd")
+
+
+def refused(answer):
+    try:
+        p.restore(answer)
+    except tr.Rejected as e:
+        return str(e)
+    return ""
+
+
+check("english: a lost day is still refused", refused("1| Check the backup in December") == "a digit is lost")
+check("english: an answer left in Korean is refused", refused(f"1| {K_DATE}") == "the answer is still in Korean")
+
+reset()
+configure(enabled=True, daily_cap_usd=1)
+old = put(70, K_SUBJECT)
+os.utime(old, (time.time() - 3600, time.time() - 3600))
+fake = Both()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+check("english: what was written before is left alone", not fake.calls and not en_of("a70"), fake.calls)
+put(71, K_SUBJECT, wait_reason=E_SUBJECT)
+w.run_once()
+check("english: a saved item gets both languages", en_of("a71").get(tr.key(K_SUBJECT), "").startswith("english ") and cache_of("a71")["strings"].get(tr.key(E_SUBJECT), "").startswith(KO), (en_of("a71"), cache_of("a71")))
+check("english: the Korean calls go first", ["from Korean to English" in s for s, _ in fake.calls] == sorted("from Korean to English" in s for s, _ in fake.calls) and len(fake.calls) == 2, len(fake.calls))
+check("english: the item file is as written", json.loads((T / "store/a/71.json").read_text())["subject"] == K_SUBJECT)
+
+reset()
+configure(enabled=True, daily_cap_usd=0.0000001)
+fake = Both()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+put(72, K_SUBJECT)
+put(73, E_SUBJECT)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+check("english: at the cap the one call is the Korean one", len(fake.calls) == 1 and "from English to Korean" in fake.calls[0][0] and not en_of("a72"), [s[:90] for s, _ in fake.calls])
+configure(enabled=True, daily_cap_usd=1)
+
+# the readers
+reset()
+item = {"id": "74", "gid": "a74", "subject": K_SUBJECT, "description": "", "status": "open", "metadata": {}}
+translator_en = tr.Translator(Both(), kind=spend.DAILY, cap=lambda: Decimal("1"), model_id="global.anthropic.claude-haiku-5-5", to=tr.EN)
+translator_en.item("a74", item)
+english = en_of("a74").get(tr.key(K_SUBJECT))
+with web_i18n.use("en"):
+    with iw.drawing(item):
+        shown = iw.tr(K_SUBJECT)
+    switch = iw.control(item)
+    with iw.reading({iw.COOKIE: "a74"}), iw.drawing(item):
+        original = iw.tr(K_SUBJECT)
+check("english: an English page shows the English, with the switch to the original", english and shown == english and "iorig" in switch and original == K_SUBJECT, (shown, english, original))
+with web_i18n.use("ko"), iw.drawing(item):
+    korean_page = iw.tr(K_SUBJECT)
+check("english: a Korean page shows the Korean writing as it is", korean_page == K_SUBJECT, korean_page)
+check("english: a client that names en gets the English, one that names no language the stored text",
+      cw.Words(cw.asked({"locale": "en"}))("a74", K_SUBJECT) == english and cw.Words(cw.asked({}))("a74", K_SUBJECT) == K_SUBJECT)
+
+# a canvas page that says it is Korean
+PAGE = f'<!doctype html><html lang="ko"><body><h1>{K_SUBJECT}</h1></body></html>'
+check("english: a Korean page gets an English copy and no Korean one", pn.as_written(PAGE) and not pn.as_written(PAGE, tr.EN))
+check("english: translate=no and another language stay as written", pn.as_written('<html lang="ko" translate="no">', tr.EN) and pn.as_written('<html lang="fr">', tr.EN))
+data = PAGE.encode()
+sha = hashlib.sha256(data).hexdigest()
+folder = cv.root() / "8"
+folder.mkdir(parents=True, exist_ok=True)
+(folder / f"{sha}.html").write_bytes(data)
+version = {"id": "20261203T000000.000000Z", "sha256": sha, "bytes": len(data), "modified": time.time(), "session": "demo-agent"}
+(folder / "canvas.json").write_text(json.dumps({"schema": 1, "number": 8, "title": K_SUBJECT, "item": "a74", "current": {k: version[k] for k in ("sha256", "bytes", "modified", "session")}, "versions": [version]}))
+translator_en.canvas(8)
+copy = tr.canvas_page(8, sha, PAGE, tr.EN)
+check("english: the Korean page and its title are read in English", bool(copy) and "english " in copy and not HANGUL.search(copy) and tr.canvas_title(8, K_SUBJECT, tr.EN).startswith("english "), copy)
+check("english: ... and in Korean as written", tr.canvas_page(8, sha, PAGE) is None and tr.canvas_title(8, K_SUBJECT) == K_SUBJECT)
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

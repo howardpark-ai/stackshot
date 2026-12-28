@@ -104,7 +104,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
         return "", ""
     recs = [r for r in every if r["number"] != old]
     _t = _i18n.t
-    original = "&lang=en" if _i18n.current() == _translate.LANG and not _iw.translated(gid) else ""      # the item's switch to its original covers its canvases
+    original = "" if _iw.translated(gid) or _i18n.current() not in _translate.LANGS else "&lang=en" if _i18n.current() == _translate.LANG else "&lang=original"      # the item's switch to its original covers its canvases
 
     def one(rec: dict[str, Any], older: bool) -> str:
         n = rec["number"]

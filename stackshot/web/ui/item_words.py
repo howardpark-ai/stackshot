@@ -1,6 +1,6 @@
-"""item_words.py: an item's own words in Korean on the item page, in the side panel, in the answer frame and in the lists (docs/item-translation.md).
+"""item_words.py: an item's own words in the reader's language (Korean or English) on the item page, in the side panel, in the answer frame and in the lists (docs/item-translation.md).
 
-The translator (service/translate.py) keeps each field's Korean beside the item; this module only reads it. Inside `drawing(item)`, on a page drawn in Korean, `tr(text)` gives the Korean of a piece of that
+The translator (service/translate.py) keeps each field's translation beside the item; this module only reads it. Inside `drawing(item)`, on a page drawn in a supported language, `tr(text)` gives that language's words for a piece of that
 item's text, or the text itself when there is none, so a field not translated yet stands as written. It is asked at the last step, where a piece becomes HTML (Board.linkify, md_line, md_html and the few
 places that escape by hand): everything that reads the text (who a step is for, what an option posts, the question's parts) reads the original. A page draws pieces of a field as often as whole fields (one
 line, a step without its `<name>: ` opener, a line without its commands), so those forms of a translated field are looked up too.
@@ -25,11 +25,11 @@ COOKIE = "ss_orig"          # the ids of the items this browser reads in the ori
 KEEP = 40                   # the newest ones kept, so the cookie stays small
 
 _ORIGINALS: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("stackshot_item_originals", default=frozenset())
-_WORDS: contextvars.ContextVar[Mapping[str, str]] = contextvars.ContextVar("stackshot_item_words", default={})
+_WORDS: contextvars.ContextVar[tuple[str, Mapping[str, str]]] = contextvars.ContextVar("stackshot_item_words", default=("", {}))      # (the language of the words, the words)
 
 _PREFIX = re.compile(r"^(\s*(?:(?:#{1,6}|[-*+>]|" + chr(0x2022) + r"|\d{1,3}[.)])\s+)*(?:\[[ xX]\]\s+)?)(.*)$")      # a line's list or heading marker, and the rest
 _OPENER = re.compile(r"^(\*{0,2}[^:*\n]{1,40}:\*{0,2}\s+)(.+)$")      # `<name>: ` in front of a line
-_LATIN = re.compile(r"[A-Za-z]")
+_SOURCE_LETTERS = {_translate.LANG: re.compile(r"[A-Za-z]"), _translate.EN: re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}]")}      # what a line holds that a translation into the language would change
 
 
 @contextlib.contextmanager
@@ -43,11 +43,14 @@ def reading(cookies: Mapping[str, str]) -> Iterator[None]:
 
 
 def _cached(item: dict[str, Any]) -> dict[str, str]:
-    """{source string: its Korean} of the item's fields that are translated."""
-    have = _translate.cached(str(item.get("gid") or ""))
-    if _translate.held(str(item.get("gid") or ""), item, have):      # an open decision whose Korean is not all stored: the whole item in English, never a mix
+    """{source string: its words in the page's language} of the item's fields that are translated."""
+    lang = _i18n.current()
+    if lang not in _translate.LANGS:
         return {}
-    return {s: ko for s in _translate.item_strings(item) if (ko := _translate.kept(have, s)) is not None} if have else {}
+    have = _translate.cached(str(item.get("gid") or ""), lang)
+    if not have or _translate.held(str(item.get("gid") or ""), item, have, lang):      # an open decision whose translation is not all stored: the whole item as written, never a mix
+        return {}
+    return {s: said for s in _translate.item_strings(item) if (said := _translate.kept(have, s, lang)) is not None}
 
 
 def _index(item: dict[str, Any]) -> Mapping[str, str]:
@@ -92,11 +95,11 @@ def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str], cat
 
 @contextlib.contextmanager
 def drawing(item: dict[str, Any]) -> Iterator[None]:
-    """Draw this item: on a Korean page `tr` knows its translations, unless the reader asked for its original. Nothing is read for any other language."""
+    """Draw this item: on a page in a supported language `tr` knows its translations, unless the reader asked for its original."""
     words: Mapping[str, str] = {}
     if translated(str(item.get("gid") or "")):
         words = _index(item)
-    tok = _WORDS.set(words)
+    tok = _WORDS.set((_i18n.current(), words))
     try:
         yield
     finally:
@@ -106,7 +109,7 @@ def drawing(item: dict[str, Any]) -> Iterator[None]:
 @contextlib.contextmanager
 def as_written() -> Iterator[None]:
     """Inside `drawing`, a part that shows the item's text as written (the History and the comments)."""
-    tok = _WORDS.set({})
+    tok = _WORDS.set(("", {}))
     try:
         yield
     finally:
@@ -125,14 +128,15 @@ def _line(line: str, words: Mapping[str, str]) -> str | None:
 
 
 def active() -> bool:
-    """Is the item being drawn read in Korean right now (inside `drawing`, with a translation to use)?"""
-    return bool(_WORDS.get()) and _i18n.current() == _translate.LANG
+    """Is the item being drawn read in a translation right now (inside `drawing`, with a translation to use)?"""
+    lang, words = _WORDS.get()
+    return bool(words) and _i18n.current() == lang
 
 
 def tr(text: Any) -> Any:
-    """`text` in Korean where the item being drawn has it, else `text` itself. Of several lines, all or none: a piece is never half translated. What it gives is plain text, to be escaped as the original is."""
-    words = _WORDS.get()
-    if not words or not isinstance(text, str) or _i18n.current() != _translate.LANG:      # (the History is drawn in English inside a Korean page)
+    """`text` in the page's language where the item being drawn has it, else `text` itself. Of several lines, all or none: a piece is never half translated. What it gives is plain text, to be escaped as the original is."""
+    lang, words = _WORDS.get()
+    if not words or not isinstance(text, str) or _i18n.current() != lang:      # (the History is drawn in English inside a Korean page)
         return text
     t = text.strip()
     if not t:
@@ -142,7 +146,7 @@ def tr(text: Any) -> Any:
     out, fenced = [], False
     for line in t.split("\n"):
         fence = line.lstrip().startswith(("```", "~~~"))
-        if fence or fenced or not _LATIN.search(line):
+        if fence or fenced or not _SOURCE_LETTERS[lang].search(line):
             fenced ^= fence
             out.append(line)
             continue
@@ -154,12 +158,12 @@ def tr(text: Any) -> Any:
 
 
 def translated(gid: str) -> bool:
-    """Is item `gid` read in Korean: a Korean page, and no switch of this browser to the item's original?"""
-    return _i18n.current() == _translate.LANG and str(gid or "") not in _ORIGINALS.get()
+    """Is item `gid` read in translation: a page in a supported language, and no switch of this browser to the item's original?"""
+    return _i18n.current() in _translate.LANGS and str(gid or "") not in _ORIGINALS.get()
 
 
 def options(opts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The options as a page words them: what is shown in Korean, `label` and `line` (what a pick posts and is matched on) as stored."""
+    """The options as a page words them: what is shown in the page's language, `label` and `line` (what a pick posts and is matched on) as stored."""
     return [{**o, "shown": unkeep(tr(o.get("shown", o["label"]))), "shown_line": unkeep(tr(o.get("shown_line", o["line"])))} for o in opts]      # a `{keep}` marker is never drawn: the lookup above is on the stored text, the markers go after it
 
 
@@ -169,8 +173,8 @@ _ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fil
 
 
 def control(item: dict[str, Any]) -> str:
-    """The switch at an item's title that flips the whole item to its original and back; "" on a page not in Korean and for an item with nothing translated."""
-    if _i18n.current() != _translate.LANG or not _cached(item):
+    """The switch at an item's title that flips the whole item to its original and back; "" for an item with nothing translated into the page's language."""
+    if not _cached(item):
         return ""
     gid = str(item.get("gid") or "")
     original = gid in _ORIGINALS.get()
