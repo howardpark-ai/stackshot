@@ -9,6 +9,8 @@ machines, five receivers, long paths, code and links; no live store, no network)
   - the item page: the state line, then Your step or the ask, then Next, Background, History and Comments in that order, with a long History entry inside the screen;
   - the comment box: on an open item he does not move (doing, waiting on a date, verifying) it takes the answer box's slot, open, under the state line and ahead of Next, at 360, 390 and 430 px and at 1280 px,
     light and dark: whole on the first screen (the text box and Send), inside it, the Comments fold closed with no form; an item he moves has the one answer form and no second comment form;
+  - the header facts of a drafted email, on an item page, the panel and the home row, at 360 and 390 px, light and dark: every address wraps inside the card, every row shows one under
+    the other with no gap, and the page is the screen's width;
   - the root element paints each theme's --bg (the overscroll and gesture-bar area on a phone) and its color-scheme
     follows the system, and the theme switch's saved choice over the system;
   - the home lists: at 360, 412 and 1440 px, light and dark, Your move and Queued for release open and On agent and Waiting closed as the page
@@ -2170,5 +2172,44 @@ body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui}main{padd
     note = pg.text_content("#ct-pop>.ct-foot #xp-colors")
     check("stackshot: the panel's note is stackshot's own wording (passed in cfg.text), unchanged, behind the \"?\" beside Reset", note == _ctm.TEXT["note"] and "fleet tool" in note and not pg.query_selector("#ct-pop>p.ct-small"), note)
     ctx.close()
+    # ---- the header facts of a drafted email (metadata.draft_head) on a phone, on the item page, in the panel (ui/brief.py) and on the home row: every address wraps inside the card and every row
+    # shows, one under the other. Its items are written here, after every other page is drawn, so no list above counts them. Addresses are made up.
+    CC = ", ".join(f"person.number.{n}@a-long-made-up-domain.example.org" for n in range(1, 7))
+    MAIL_HEAD = {"from": "oliver.long.from.address." + "f" * 40 + "@example.com", "to": "first.reader@example.com, second.reader.with.a.longer.name@department.example.org", "cc": CC,
+                 "subject": "Re: the follow up, with one unbroken token " + "s" * 60}
+    MAIL = dict(draft="Hello,\n\nThe plan is attached.", draft_head=MAIL_HEAD)
+    item(95, A, "projects/alpha", "[home] a mail decision with a long cc list", age=1 * H, needs=["decision"], contact=CLX, next="Oliver: decide",
+         ask="Decide: whether to send the follow up · Recommend: send it · Stakes: the other side waits · By: Fri",
+         options=[{"label": "Send", "line": "Send it now.", "recommended": True}, {"label": "Hold", "line": "Keep it.", "recommended": False}], **MAIL)
+    item(96, A, "projects/alpha", "[home] a mail step with a long cc list", age=1 * H, state="your-step", step="Read the mail below and send it from your own box", next="Oliver: send it", **MAIL)
+    b3 = render.Board(str(T / "store"), now=now)
+    from stackshot.web.ui import brief as ui_brief
+    mail_pages = {"home": b3.html()}
+    for gid in ("a95", "a96"):
+        box = {"action": f"/items/{gid}/answer", "token": "T", "sent": ""}
+        mail_pages[f"item page {gid}"] = b3.item_html(gid, answer=box); mail_pages[f"panel {gid}"] = ui_brief.page(b3, gid, box)
+    ROWS = """() => [...document.querySelectorAll('.dmeta')].filter(d => d.getClientRects().length).map(d => { const c = d.getBoundingClientRect(), o = [], rows = [...d.querySelectorAll('.dmrow')];
+      let prev = null;
+      if (rows.length !== 4) o.push('rows: ' + rows.length);
+      if (c.left < -0.5 || c.right > innerWidth + 0.5) o.push('the block is off the screen ' + Math.round(c.left) + ' ' + Math.round(c.right));
+      for (const row of rows) { const r = row.getBoundingClientRect(), t = row.querySelector('dt'), v = row.querySelector('dd'), name = t.textContent, vr = v.getBoundingClientRect();
+        if (vr.right > c.right + 0.5 || v.scrollWidth > v.clientWidth + 1) o.push(name + ': the value runs past the block, to ' + Math.round(vr.right) + ' of ' + Math.round(c.right));
+        if (t.getBoundingClientRect().left < c.left - 0.5 || r.right > c.right + 0.5) o.push(name + ': the row is outside the block');
+        if (vr.width < c.width / 2) o.push(name + ': the value is squeezed to ' + Math.round(vr.width));
+        if (prev !== null && (r.top < prev - 0.5 || r.top > prev + 4)) o.push(name + ': not right under the row before, ' + Math.round(r.top - prev) + ' px');
+        prev = r.bottom; }
+      return o; })"""
+    for nm, html_ in mail_pages.items():
+        f = OUT / "items" / ("mail-" + nm.replace(" ", "-") + ".html"); f.write_text(html_, encoding="utf-8")
+        for w in (360, 390):
+            for scheme in ("light", "dark"):
+                ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme); pg = ctx.new_page()
+                pg.goto(f.as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(50)
+                got = pg.evaluate(ROWS); sw, vw, wide = pg.evaluate(WIDE)
+                check(f"mail {nm} {w} {scheme}: every mail row wraps inside its block and shows, one under the other", bool(got) and all(g == [] for g in got), got)
+                check(f"mail {nm} {w} {scheme}: the page is the screen's width", sw == vw == w, (sw, vw, wide))
+                if os.environ.get("PHONE_WIDTH_SHOTS") and (w, scheme) == (390, "dark"):
+                    pg.screenshot(path=os.path.join(os.environ["PHONE_WIDTH_SHOTS"], f.stem + "-390-dark.png"), full_page=True)
+                ctx.close()
     br.close()
 print(f"ok: phone width check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)
