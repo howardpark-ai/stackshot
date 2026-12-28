@@ -280,6 +280,19 @@ def current(machine: str) -> dict[str, Any]:
     return out
 
 
+def reporting(st: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Current name -> the record that speaks for the box: among its records that report a puller VERSION, the one whose puller checked in last (a box minted again under
+    a new name leaves its old record behind). A box whose letter is not drawn ([fleet] retired_letters) is left out."""
+    gone, table = _flt.not_drawn(), _flt.renamed()
+    out: dict[str, dict[str, Any]] = {}
+    for name, m in (st or load())["machines"].items():
+        if not m.get("puller_version") or m.get("letter") in gone: continue
+        now = _flt.current_name(str(m.get("fleet") or name), table)
+        if now not in out or str(m.get("puller") or "") > str(out[now].get("puller") or ""):      # one format (_iso): text order is time order
+            out[now] = m
+    return out
+
+
 def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """(hostname, reported, current) for every box whose puller reports a VERSION behind this checkout's, sorted by hostname
     (a box can run version 2 while the host runs version 5, when nothing provisioned it after a bump; the fleet tool's
@@ -289,12 +302,11 @@ def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     cur = puller_current()
     if not cur: return []
     out = []
-    gone = _flt.not_drawn()
-    for name, m in (st or load())["machines"].items():
-        rep = str(m.get("puller_version") or "")
-        if not rep or rep == cur or m.get("letter") in gone: continue
+    for name, m in reporting(st).items():
+        rep = str(m["puller_version"])
+        if rep == cur: continue
         behind = int(rep) < int(cur) if rep.isdigit() and cur.isdigit() else True
-        if behind: out.append((_flt.current_name(str(m.get("fleet") or name)), rep, cur))
+        if behind: out.append((name, rep, cur))
     return sorted(out)
 
 

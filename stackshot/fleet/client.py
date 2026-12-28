@@ -648,6 +648,7 @@ import datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, s
 
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
+from stackshot.core import machine_names as _mn
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
 
@@ -678,6 +679,10 @@ def _clients() -> dict:
     except Exception: return {}
 
 
+class FormerName(ValueError):
+    """A first mint of a name the names table lists as another name of a renamed machine."""
+
+
 def _mintable(machine: str, member: str, operations: bool, jobs_only: bool) -> None:
     """ValueError for a mint that no token on file could make right."""
     if not machine or machine.startswith("-") or not all(c.isalnum() or c in "-_." for c in machine):
@@ -690,6 +695,10 @@ def _mintable(machine: str, member: str, operations: bool, jobs_only: bool) -> N
         raise ValueError(f"{machine} already holds an ordinary token: revoke it first, or pick another name (as {machine}-jobs)")
     if jobs_only and machine == socket.gethostname():   # it would replace this box's own client.token
         raise ValueError("--jobs-only takes a name of its own, not this box's hostname")
+    if machine not in d and machine != socket.gethostname():   # a name that has a token is re-minted as before; this box's own token goes by its hostname
+        now = _mn.current_name(machine)
+        if now.lower() != machine.lower():
+            raise FormerName(f"{machine} is another name of the machine {now} in the names table (paths.fleet_names): mint its token as {now}")
 
 
 def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bool = False) -> str:
@@ -730,7 +739,7 @@ def command_mint(name: str, rotate: bool, member: str = "", operations: bool = F
         had = _may_mint(name, rotate, member, operations, jobs_only, named)
         path = mint(name, member, operations, jobs_only)
     except ValueError as e:
-        _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
+        _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "former_name" if isinstance(e, FormerName) else "refused")
         raise
     _log_command_mint(name, rotated=had)
     return path, had

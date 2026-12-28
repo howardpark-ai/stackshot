@@ -48,7 +48,7 @@ def _read() -> bytes | None:
 def renamed() -> dict[str, str]:
     """Every name a machine goes by, lower-cased -> its current name, from the rows of paths.fleet_names that carry an id (6th column): the current name is the 2nd column, and the
     1st, the 2nd and the comma-separated 7th column (former or coming names) all lead to it. Rows sharing an id are one machine. A retired row and a row with no id (`-` or empty)
-    are left out, so a table without the column gives {}: nothing is renamed."""
+    are left out, so a table without the column gives {}: nothing is renamed. A name that rows of two ids claim is left out too: it names neither."""
     rows: dict[str, list[list[str]]] = {}
     try:
         for ln in open(_cfg.path("paths", "fleet_names"), encoding="utf-8"):
@@ -58,13 +58,15 @@ def renamed() -> dict[str, str]:
     except Exception:
         return {}
     out: dict[str, str] = {}
-    for same in rows.values():
+    claims: dict[str, set[str]] = {}
+    for ident, same in rows.items():
         now = same[0][1]
         for c in same:
             for n in [c[0], c[1], *(c[6].split(",") if len(c) >= 7 else [])]:
                 if n.strip() not in ("", "-"):
                     out[n.strip().lower()] = now
-    return out
+                    claims.setdefault(n.strip().lower(), set()).add(ident)
+    return {n: now for n, now in out.items() if len(claims[n]) == 1}
 
 
 def current_name(name: str, table: "dict[str, str] | None" = None) -> str:

@@ -3,7 +3,6 @@ web/render.py (board.md and the brief) and ui/render_state.py (the pages) both i
 import datetime, os
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
-from stackshot.core import machine_names as _mn
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
@@ -154,7 +153,7 @@ def provision_lag(now) -> list[tuple[str, bool]]:
     try:
         from stackshot.fleet import clients as _cl
         st = _cl.load(); ts = now.timestamp()
-        on = {_mn.current_name(str(m.get("fleet") or k)): _cl.online(m, ts) for k, m in st["machines"].items()}
+        on = {name: _cl.online(m, ts) for name, m in _cl.reporting(st).items()}
         return [(h, on.get(h, False)) for h, _, _ in _cl.puller_lag(st)]
     except Exception:
         return []

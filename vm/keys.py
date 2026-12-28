@@ -64,7 +64,11 @@ def issue(machine: str, member: str, front: str, back: str, url: str, bundle: Pa
     bundle.mkdir(mode=0o700)
     minted = False
     try:
-        token_copy = _client.mint(machine, member)
+        try:
+            token_copy = _client.mint(machine, member)
+        except _client.FormerName:
+            _client._log_command_mint(machine, "former_name")
+            raise
         minted = True
         _client._log_command_mint(machine)
         records = _client._clients()      # the agents go on the token's record before their keys exist, so `revoke` finds every one

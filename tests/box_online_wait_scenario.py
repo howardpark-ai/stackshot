@@ -314,6 +314,25 @@ _st["machines"]["host-b"].update(puller_version="1", puller=iso(time.time()))
 (T / "state/clients/state.json").write_text(json.dumps(_st))
 _lag = _shared.provision_lag(datetime.datetime.now(datetime.timezone.utc))
 check("renamed: a machine behind on its puller is listed under the current name, and as online", _lag == [("lab-b", True)], _lag)
+# the machine was minted again under its new name and the old record is still there: the record that checked in last speaks for it
+def _records(**by_name):
+    st = json.loads((T / "state/clients/state.json").read_text())
+    st["machines"] = {n.replace("_", "-"): {"letter": "b", "fleet": f, "puller_version": v, "puller": iso(time.time() - ago)} for n, (f, v, ago) in by_name.items()}
+    (T / "state/clients/state.json").write_text(json.dumps(st))
+    return _shared.provision_lag(datetime.datetime.now(datetime.timezone.utc))
+_cur = _clients.puller_current()
+_lag = _records(lab_b=("lab-b", _cur, 0), host_b=("box-b", "1", 86400))
+check("renamed, two records: a current machine that checked in is not listed for the stale record under its old name", _lag == [], _lag)
+_lag = _records(lab_b=("lab-b", "1", 0), host_b=("box-b", "1", 86400))
+check("renamed, two records: a machine behind is listed once, online as its newest record says", _lag == [("lab-b", True)], _lag)
+_lag = _records(host_b=("box-b", "1", 86400), lab_b=("lab-b", "1", 0))
+check("renamed, two records: the order of the records does not matter", _lag == [("lab-b", True)], _lag)
+# a name that two ids claim names neither machine
+_good = (T / "names.tsv").read_text()
+(T / "names.tsv").write_text("lab-b\tlab-b\tb\t\t\tid-2\tshared,box-b\nlab-c\tlab-c\tc\t\t\tid-3\tShared\n")
+check("renamed: a name claimed by two machine ids renames nothing, and the other names still do",
+      MN.current_name("shared") == "shared" and MN.current_name("box-b") == "lab-b" and "shared" not in MN.renamed(), MN.renamed())
+(T / "names.tsv").write_text(_good)
 write_state()
 (T / "names.tsv").write_text("host-a\tbox-a\ta\nhost-b\tbox-b\tb\nhost-c\tbox-c\tc\n")
 check("renamed: a table with no id column renames nothing", _fl.names().get("b") == "box-b" and EW.parse("box_online host-b").machine == "host-b" and "lab-b" not in _clients.names_table(), _fl.names())
