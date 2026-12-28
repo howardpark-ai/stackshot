@@ -125,9 +125,6 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
     return out, before
 
 
-CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}"      # a canvas whose script adopted the block draws the options, so the form's own cards are not drawn again; its note box, Send and notices stay as on every decision
-
-
 def _newest_page(gid: str) -> str | None:
     """The current page's text of the newest canvas that names the item `gid`; None when there is none or it cannot be read."""
     meta, text = _read(gid)
