@@ -6,7 +6,7 @@ has no golden answer or an answer has no case:
   rules.json   for each rule of the write guards (`check` of stackshot/model/model_guards.py), writes it refuses and writes just inside its limits that no rule refuses (tests/_refusal_cases_rules.py),
                each with the whole verdict: every problem in its order, or "accepted", and the text of the problems of the case's own rule.
   model.json   the refusals worded in stackshot/model/ (tests/_refusal_cases_model.py): the text; for one that is raised, its class too.
-  gates.json   the same for the write gates of stackshot/service/gates.py (tests/_refusal_cases_gates.py).
+  gates.json   the same for the write gates of stackshot/service/gates.py and the options gate of service/wait_gates.py (tests/_refusal_cases_gates.py).
 
 Only what a case reaches is held. A refusal no case gives, the HTTP status a route answers with and the wording of every other module are not: a list of the source's own texts was tried, went out
 of date with more than one merge in five, and could only say again what the diff of the source shows.

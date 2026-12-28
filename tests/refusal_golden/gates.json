@@ -251,6 +251,60 @@
  "gates/observers-unknown": [
   "ToolError: Refused: observer 'home-nobody' names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists"
  ],
+ "gates/options-empty-other-keys": [
+  "ToolError: Refused: option 2 has no label and no line. It carries the keys 'a', 'b', 'c', 'd' and 2 more; the form takes label, line and recommended only. Each option is one object with a label and a line: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). An example that passes: options=[{\"label\": \"Approve\", \"line\": \"Ship it now.\", \"recommended\": true}, {\"label\": \"Decline\", \"line\": \"Keep it as it is.\", \"recommended\": false}]"
+ ],
+ "gates/options-label-long": [
+  "ToolError: Refused: option 2's label is longer than 40 characters; put the detail in its line"
+ ],
+ "gates/options-line-long": [
+  "ToolError: Refused: option 2 (Later): its line is longer than 160 characters; one sentence"
+ ],
+ "gates/options-link": [
+  "ToolError: Refused: option 2 (Later) carries a link (https://github.com/example/repo/pull/1). An option is a clickable card that selects or unselects, so a link in it shows as raw text and can take the select click: take the link out of the option and put it in the ask's Decide part, where a mockup goes as [mockup](<the mockup link>); the option's line says in words what it is."
+ ],
+ "gates/options-lone-letter": [
+  "ToolError: Refused: option 2 (B: later) opens with a lone letter (B:). The board letters the options itself (A, B, C by place in the list you give), so a letter in a label can cross its own: the same option could read as A on the card and B in the label. Name each design of a mockup by name, and use the same words in the mockup and in the options: label=\"One-line strip\", not \"B: one-line strip\"."
+ ],
+ "gates/options-no-label": [
+  "ToolError: Refused: option 2 has no label. Each option is one object with a label and a line: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). An example that passes: options=[{\"label\": \"Approve\", \"line\": \"Ship it now.\", \"recommended\": true}, {\"label\": \"Decline\", \"line\": \"Keep it as it is.\", \"recommended\": false}]"
+ ],
+ "gates/options-no-line-one-other-key": [
+  "ToolError: Refused: option 2 has no line. It carries the key 'note'; the form takes label, line and recommended only. Each option is one object with a label and a line: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). An example that passes: options=[{\"label\": \"Approve\", \"line\": \"Ship it now.\", \"recommended\": true}, {\"label\": \"Decline\", \"line\": \"Keep it as it is.\", \"recommended\": false}]"
+ ],
+ "gates/options-none-recommended": [
+  "ToolError: Refused: exactly one option is recommended (recommended: true), got 0"
+ ],
+ "gates/options-not-a-list": [
+  "ToolError: Refused: options must be a list: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)"
+ ],
+ "gates/options-not-an-object": [
+  "ToolError: Refused: option 2 is not an object: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)"
+ ],
+ "gates/options-not-json": [
+  "ToolError: Refused: options must be a list: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)"
+ ],
+ "gates/options-one-entry": [
+  "ToolError: Refused: options takes 2 to 6 entries, got 1: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)"
+ ],
+ "gates/options-same-label": [
+  "ToolError: Refused: two options are labelled now"
+ ],
+ "gates/options-several-faults": [
+  "Refusals: Refused: 3 problems in this call; fix all of them and send the call once more.",
+  "(1) option 1 has no label. Each option is one object with a label and a line: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended). An example that passes: options=[{\"label\": \"Approve\", \"line\": \"Ship it now.\", \"recommended\": true}, {\"label\": \"Decline\", \"line\": \"Keep it as it is.\", \"recommended\": false}]",
+  "(2) option 2 is not an object: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)",
+  "(3) exactly one option is recommended (recommended: true), got 0"
+ ],
+ "gates/options-too-many": [
+  "ToolError: Refused: options takes 2 to 6 entries, got 9: options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended)"
+ ],
+ "gates/options-two-lines": [
+  "ToolError: Refused: option 2 (Later): its label and line are one line each"
+ ],
+ "gates/options-two-recommended": [
+  "ToolError: Refused: exactly one option is recommended (recommended: true), got 2"
+ ],
  "gates/owner-step-create": [
   "ToolError: Refused: the first line of next is Oliver's step ('Oliver: press the button') but the item's state is doing, an agent's, so his step would sit hidden under it (<item 1>). Set needs=decision with an ask (a create stores no state or step), or open next with the agent who takes the step. Nothing was written. The item model: docs/design."
  ],
