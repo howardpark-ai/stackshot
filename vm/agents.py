@@ -13,7 +13,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -118,7 +117,7 @@ def prepare(board: str, signins: Path, managed: Path, env) -> None:
         raise Refused(f"{signins}/agent-keys does not hold the keys of {names[0]} and {names[1]} (it holds: {', '.join(there) or 'nothing this account can see'}): "
                       f"issue them with `vm/keys.py issue` and give the folder to `vm/create.py rebuild --signins`")
     keys = {n: line_of(signins / "agent-keys" / f"{n}.key", SHAPES["agent-keys"]) for n in names}
-    url = line_of(signins / "client.url", SHAPES["client.url"]).rstrip("/")
+    line_of(signins / "client.url", SHAPES["client.url"])
     home = Path(env["HOME"])
     email = signed_in(env, settings_files(home, managed))
 
@@ -133,9 +132,8 @@ def prepare(board: str, signins: Path, managed: Path, env) -> None:
         print(f"signed in to Claude as {email}: check that it is yours")
     print(f"made {home}/cos/front and {home}/cos/back")
     print(f"put the keys of {names[0]} and {names[1]} in {store} (not shown)")
-    print("no agent is started. Next, the agent software's install (contrib/member/install.sh of salamander), with your address:")
-    print(f"  contrib/member/install.sh --board {board} --email YOUR-ADDRESS --mcp-url {shlex.quote(url + '/mcp')} \\\n"
-          f"      --proxy-key-file {GUEST_DIR}/relay.key --tls-cert {GUEST_DIR}/tls.crt --tls-key {GUEST_DIR}/tls.key")
+    print("no agent is started. Next, with your own address and the address your browser opens:")
+    print(f"  python3 vm/start.py --board {board} --email YOUR-ADDRESS --origin https://HOST")
 
 
 def main(argv: list[str] | None = None) -> int:
