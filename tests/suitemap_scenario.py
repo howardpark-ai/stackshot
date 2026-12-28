@@ -1878,7 +1878,7 @@ measure_step = next(st for st in mj["steps"] if st.get("name") == "run this shar
 suites_steps = [st.get("name") for st in uj["steps"]]
 prj = y["jobs"]["proof"]
 check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix the plan hands on (0..{sm.SHARDS - 1} for a whole run) with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
-      pj["needs"] == ["proof", "changes"] and mj["needs"] == ["proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
+      pj["needs"] == ["route", "proof", "changes"] and mj["needs"] == ["route", "proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
       and mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and json.loads(next(l for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines() if l.startswith("matrix=")).split("=", 1)[1]) == {"shard": list(range(sm.SHARDS))} and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
 # one plan: made once, in the shards job, from the map, handed on as six outputs; every shard of the matrix runs the list it is given and plans nothing
 check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan --of {sm.SHARDS}` with the cached map, and its {sm.SHARDS} lists are the job's outputs",
@@ -1902,7 +1902,7 @@ check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n>
       and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 2
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
 check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
-      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
+      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "route", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
       and suites_steps.index("the shards' reports") < suites_steps.index("check that every suite ran") < suites_steps.index("run every suite, measured"), (uj.get("needs"), suites_steps))
 reports_step = next(st for st in uj["steps"] if st.get("name") == "the shards' reports")
 check_step = next(st for st in uj["steps"] if st.get("name") == "check that every suite ran")
@@ -2011,6 +2011,7 @@ check("…the two settings of `suites` expect different runs for a queue branch 
 def pool(expr, event, ref, hosted_var, hosted_input, heavy_var=None, light_var=None, fork=False, queue_var=None):
     """the labels a `runs-on:` expression gives: GitHub's && and || return an operand like Python's and/or, so the file's `A && 'x' || B && C && 'y' || 'z'` shape is evaluated as it stands, then fromJSON"""
     e = " ".join(str(expr).replace("${{", " ").replace("}}", " ").split())
+    e = e.replace("needs.route.outputs.self_hosted != 'true'", "False")   # a run that is not a VM builder's (tests/vm_runner_scenario.py judges the ones that are)
     e = re.sub(r"vars\.CI_HOSTED == 'true'", repr(hosted_var), e)
     e = re.sub(r"vars\.HEAVY_RUNNER", repr(heavy_var), e)   # the repository variable: None (unset) or its JSON text
     e = re.sub(r"vars\.LIGHT_RUNNER", repr(light_var), e)   # likewise
