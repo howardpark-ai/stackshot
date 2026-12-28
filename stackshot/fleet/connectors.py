@@ -232,38 +232,60 @@ _CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")
 
 
 def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
-    """Every `codemode.<entry>_<tool>(<args>)` of a Code Mode script → ([Call], [what keeps it from being read with confidence])."""
+    """Every `codemode.<entry>_<tool>(<args>)` of a Code Mode script → ([Call], [what keeps it from being read with confidence]).
+
+    Whether a `/` opens a regex literal is told by the token before it, which can be wrong. So the script is read twice,
+    with and without regex literals: what only the second reading finds is returned as well, and is a problem."""
     entries = sorted(cat.get("servers") or {}, key=len, reverse=True)
     regexes: list[tuple[int, int]] = []
     masked, spans = mask(code, regexes)
-    pairs = closers(masked)
+    plain_masked, plain_spans = mask(code, regex_literals=False)
     problems: list[str] = []
-    if re.search(r"(?<![\w$.])(?:eval|Function)\s*\(", masked) or re.search(r"\bnew\s+Function\b", masked):
-        problems.append("eval/Function")
-    if any(re.search(r"(?<![\w$])codemode(?![\w$])", code[a:b]) for a, b in spans):
-        problems.append("codemode inside a template literal")
+    for text, parts in ((masked, spans), (plain_masked, plain_spans)):
+        if re.search(r"(?<![\w$.])(?:eval|Function)\s*\(", text) or re.search(r"\bnew\s+Function\b", text):
+            problems.append("eval/Function")
+        if any(re.search(r"(?<![\w$])codemode(?![\w$])", code[a:b]) for a, b in parts):
+            problems.append("codemode inside a template literal")
     if any(re.search(r"(?<![\w$])codemode(?![\w$])", code[a:b]) for a, b in regexes):
         problems.append("codemode inside a regex literal")
     calls: list[Call] = []
+    read: dict[int, Call | None] = {}        # where the first reading met `codemode`, and the call it read there
+    for at, call, why in _codemode_uses(code, masked, entries):
+        read[at] = call
+        if call:
+            calls.append(call)
+        if why:
+            problems.append(why)
+    for at, call, why in _codemode_uses(code, plain_masked, entries):
+        first = read.get(at)
+        if at in read and (not call or (first and (not call.clean or call.args == first.args))):
+            continue
+        problems.append("codemode read differently without regex literals")
+        if call:
+            calls.append(call)
+        if why:
+            problems.append(why)
+    return calls, list(dict.fromkeys(problems))
+
+
+def _codemode_uses(code: str, masked: str, entries: list[str]):
+    """(index, the Call read there or None, what is wrong with it or "") of every `codemode` in one reading's masked text."""
+    pairs = closers(masked)
     for m in re.finditer(r"(?<![\w$.])codemode(?![\w$])", masked):
         mm = _CALL.match(masked, m.end())
         if not mm:
-            problems.append("codemode used other than as codemode.<name>(…)")
+            yield m.start(), None, "codemode used other than as codemode.<name>(…)"
             continue
         ident = mm.group(1)
         open_at = mm.end() - 1
         close_at = pairs.get(open_at, -1)
         if close_at < 0:
-            problems.append(f"codemode.{ident}: unbalanced call")
+            yield m.start(), None, f"codemode.{ident}: unbalanced call"
             continue
         args, clean, note = read_args(code, masked, pairs, open_at + 1, close_at)
         server, tool = split_entry(ident, entries)
-        calls.append(Call(server, tool, args, "portal", known=server is not None, clean=clean, note=note))
-        if server is None:
-            problems.append(f"codemode.{ident}: unknown entry")
-        elif not clean:
-            problems.append(f"codemode.{ident}: {note}")
-    return calls, list(dict.fromkeys(problems))
+        why = f"codemode.{ident}: unknown entry" if server is None else "" if clean else f"codemode.{ident}: {note}"
+        yield m.start(), Call(server, tool, args, "portal", known=server is not None, clean=clean, note=note), why
 
 
 def split_entry(ident: str, entries: list[str]) -> tuple[str | None, str]:
@@ -273,11 +295,12 @@ def split_entry(ident: str, entries: list[str]) -> tuple[str | None, str]:
     return None, ident
 
 
-def mask(code: str, regexes: list | None = None) -> tuple[str, list[tuple[int, int]]]:
+def mask(code: str, regexes: list | None = None, regex_literals: bool = True) -> tuple[str, list[tuple[int, int]]]:
     """The code with every string, template, regex literal and comment blanked (same length, newlines kept), so a scan
     sees only structure (a regex's two slashes become quotes); and the spans of the templates' outermost ${…} parts,
     which are blanked too. `regexes`, when given, gets the span of every regex literal. No recursion, and time grows
-    with the code's length alone."""
+    with the code's length alone. Without `regex_literals` a `/` never opens one, and a ${…} part has no comments:
+    read_script()'s second reading."""
     out = list(code)
     n = len(code)
     spans: list[tuple[int, int]] = []
@@ -369,11 +392,11 @@ def mask(code: str, regexes: list | None = None) -> tuple[str, list[tuple[int, i
                 i += 2
             else:
                 i += 1
-        elif c == "/" and d == "/":
+        elif c == "/" and d == "/" and (regex_literals or not subs):
             j = code.find("\n", i)
             j = n if j < 0 else j
             blank(i, j); i = j
-        elif c == "/" and d == "*":
+        elif c == "/" and d == "*" and (regex_literals or not subs):
             j = code.find("*/", i + 2)
             j = n if j < 0 else j + 2
             blank(i, j); i = j
@@ -382,7 +405,7 @@ def mask(code: str, regexes: list | None = None) -> tuple[str, list[tuple[int, i
             blank(i + 1, j); i = j + 1
         elif c == "`":
             template = i; i += 1
-        elif c == "/" and regex_may_start(i) and (j := regex_end(i)) > 0:
+        elif c == "/" and regex_literals and regex_may_start(i) and (j := regex_end(i)) > 0:
             if regexes is not None:
                 regexes.append((i, j + 1))
             out[i] = out[j] = '"'
