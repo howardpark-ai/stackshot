@@ -290,25 +290,6 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
           _anc2.notice_title(_it_boom) == "Fix the broken one", _anc2.notice_title(_it_boom))
     check("7 telling._title is the same one helper (not a second copy of the wording)", _telling2._title is _anc2.notice_title, _telling2._title)
 
-    NOTICE_SITES = [
-        ("stackshot/service/telling.py", ["item.get('subject')", 'item.get("subject")', "it.get('subject')", 'it.get("subject")', "closed.get('subject')"]),
-        ("stackshot/service/wakes.py", ["it.get('subject')", 'it.get("subject")']),
-        ("stackshot/service/handoff.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/handoff_cold.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/ladder.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/stall.py", ["item.get('subject')"]),
-        ("stackshot/service/watching.py", ["it.get('subject')"]),
-        ("stackshot/service/audit_ticks.py", ["items[gid].get('subject')"]),
-        ("stackshot/service/pane_recovery.py", ["item.get('subject')"]),
-        ("stackshot/service/github_events.py", ["item.get('subject')"]),
-        ("stackshot/service/event_waits.py", ['it.get("subject")']),
-    ]
-    for relpath, patterns in NOTICE_SITES:
-        body_lines = [ln for ln in (pathlib.Path(STACK) / relpath).read_text(encoding="utf-8").splitlines() if "file=sys.stderr" not in ln]      # a stderr debug print is a developer's line, not a notice; it is left alone
-        hit = next((p for ln in body_lines for p in patterns if p in ln), None)
-        check(f"7 {relpath} never builds a notice line straight off a raw tagged subject again", hit is None, hit)
-        del hit
-
     # 8  the leftovers of the first round: every other place a title is shown reads it the same way
     check("8 bare: a dash that stands alone after the tag is the tag's own punctuation, taken off with it",
           TL.bare("[work] - Fix the export") == "Fix the export" and TL.bare("[work]  \u2013  Fix") == "Fix" and TL.bare("[work][home] \u2014 Fix") == "Fix" and TL.bare("[work] : Fix") == "Fix", TL.bare("[work] - Fix the export"))

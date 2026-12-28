@@ -3,21 +3,16 @@
 process is gone is not counted, and a reading that is old or missing is told as such, never as no slot in use. A token held to its member's own is not listened to.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
+import hashlib, json, logging, os, pathlib, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnersslots-"); T = pathlib.Path(tmp)
 OWNER, MEMBER = "owner@example.test", "second@example.test"
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = (_instance.drop_members(toml) + f'\n[[members]]\nname = "Pat Example"\nadmin = true\nemails = ["{OWNER}"]\n'
         f'\n[[members]]\nname = "Sam Example"\nemails = ["{MEMBER}"]\n')
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, home=True, timezone=None)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(HOME=f"{tmp}/home", STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets", "touch", "home"): (T / d).mkdir(parents=True)
 (T / "store/projects.json").write_text('{"pages": {}}'); (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.WARNING)

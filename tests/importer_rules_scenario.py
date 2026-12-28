@@ -1,11 +1,12 @@
 """Scenario test for who may import or use a part of the package: the import and name graph (tests/_import_graph.py), no import is executed, no server, no network.
 
 tests/import_rules_scenario.py holds what one module may import. This suite holds the rules that name a target and say who may reach it, or that forbid a module
-a set of functions. A module that moves changes its path here and in no behavior suite.
+a set of functions, and the rules on how a module's code is written (what it raises, what it calls, what its strings say, the order it wires in).
+A module that moves changes its path here and in no behavior suite.
 
     tests/run-suite importer_rules  -> exit 0 / 1"""
-import ast, sys
-from _import_graph import parse, modules, imports, imports_any, used, taken_from, names_file, literals, reads_off_loaded, process_calls, defined
+import ast, re, sys
+from _import_graph import STACK, parse, modules, imports, imports_any, used, taken_from, names_file, literals, reads_off_loaded, process_calls, defined, strings, calls, span, mentions
 fails = []; ran = []
 def check(name, ok, detail=""):
     ran.append(name)
@@ -119,6 +120,141 @@ for module in ("audit/hourly", "audit/agent_state", "audit/busy_hold", "audit/ha
     path = f"stackshot/{module}.py"
     bad = tie_reads(parse(path), path)
     check(f"{module}.py takes no transcript reader from the tie: the audit only ties what the snapshot lists", not bad, bad)
+
+# ---- imports that would close a cycle
+def graph(path): return parse(path), path
+for path, target, why in (("stackshot/web/board_home.py", "stackshot", "web/live imports it, so it takes no module of the package"),
+                          ("stackshot/web/ui/releasing.py", "stackshot.audit", "it reads a release from core/: audit/ stays out of the cycle")):
+    got = imports_any(*graph(path), (target,))
+    check(f"{path.removeprefix('stackshot/')} imports nothing of {target}: {why}", not got, got)
+planted(lambda t, p: imports_any(t, p, ("stackshot.audit",)), "stackshot/web/ui/releasing.py", "from ...audit import runner", "from stackshot import audit",
+        "def f():\n    from stackshot.audit.runner import run", "importlib.import_module('stackshot.audit.runner')")
+check("web/ui/releasing.py does read the release stage from core/", bool(imports_any(*graph("stackshot/web/ui/releasing.py"), ("stackshot.core.release_stage",))))
+def names_provider(tree, path): return [n for n in imports(tree, path) if "provider" in n.split(".")]
+got = names_provider(*graph("stackshot/frontdoor/infer.py"))      # provider imports infer, so the refusal texts both use live in infer
+check("frontdoor/infer.py does not import provider, inside a function either", not got, got)
+planted(names_provider, "stackshot/frontdoor/infer.py", "def f():\n    from . import provider", "from stackshot.frontdoor.provider import BOARD_PARAM")
+
+# ---- the agent key store is not wired into anything else
+def words(tree, path): return used(tree) | literals(tree) | set(imports(tree, path)) | defined(tree)
+STORE = "stackshot.service.agent_key_store"
+got = sorted(p for p, t in PACKAGE if p.split("/")[1] in ("web", "router", "service", "core", "model", "projects") and p.rsplit("/", 1)[-1] not in ("agent_key_store.py", "agent_keys.py")
+             and reaches(t, p, STORE, True))
+check("only service/agent_keys.py imports the agent key store", not got and reaches(*graph("stackshot/service/agent_keys.py"), STORE), got)
+def key_tool(tree, path): return sorted(n for n in words(tree, path) if "agent_key" in n.replace("agent_keys", "")) + imports_any(tree, path, ("stackshot.tools.agent_keys",))
+got = key_tool(*graph("stackshot/web/server.py"))
+check("the tool server names neither the agent key store nor the operator's key tool", not got, got)
+planted(key_tool, "stackshot/web/server.py", "from stackshot.service import agent_key_store", "from stackshot.tools import agent_keys", "x = 'agent_key'")
+
+# ---- the delivery programs do not read the owner mark
+def reads_mark(tree, path): return sorted(n for n in words(tree, path) | used(tree) if re.search(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", n.replace("\\", "")))
+for path in ("stackshot/fleet/push.py", "stackshot/fleet/inbox.py"):
+    got = reads_mark(*graph(path))
+    check(f"{path.removeprefix('stackshot/')} has no test of the owner mark (nothing there reads `[for ...]`)", not got, got)
+planted(reads_mark, "stackshot/fleet/push.py", "re.match(r'\\[for [a-z]+\\]', t)", "t.startswith('[for ')", "def for_owner(t): pass", "x = FOR_OWNER")
+
+# ---- the audit's notices to an agent are written in one place
+def notices(tree): return sum(isinstance(n, ast.Attribute) and getattr(n.value, "id", None) == "_notice" for n in ast.walk(tree))
+for module, want in (("audit_ticks", 10), ("runner", 1), ("pane_recovery", 1)):      # the sentences themselves are rendered by tests/rest_names_scenario.py (service/audit_notice.py)
+    tree = parse(f"stackshot/service/{module}.py")
+    check(f"service/{module}.py: {want} notice(s) come from audit_notice and none says it in its own words",
+          notices(tree) == want and not any("nothing here is for" in s for s in strings(tree)), notices(tree))
+
+# ---- retired wordings are in no string of the code that said them
+def says(paths, phrases): return sorted((p, w) for p in paths for w in phrases for s in strings(parse(p)) if w in s)
+got = says([f"stackshot/{m}.py" for m in ("projects/pages", "web/page_debts", "service/update", "service/update_close", "service/update_hooks", "service/create")],
+           ("retry then", "not a broken mirror", "follows GitHub about every 5 minutes", "then retry this write", "you owe a project-page update", "refuses your next board write"))
+check("no write path says the retry-later sentence about the copy's lag, or that a page debt refuses a write", not got, got)
+
+# ---- the order the server wires itself in (web/wiring.py: the order it had in server.py before the move)
+def wiring_step(st):
+    v = st.value if isinstance(st, (ast.Expr, ast.Assign, ast.Return)) else None
+    if isinstance(st, ast.Expr) and isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute) and v.func.attr in ("install", "configure") and isinstance(v.func.value, ast.Name):
+        return f"{v.func.attr} {v.func.value.id}"
+    if isinstance(st, ast.Assign) and isinstance(st.targets[0], ast.Attribute) and isinstance(st.targets[0].value, ast.Name):
+        return f"set {st.targets[0].value.id}.{st.targets[0].attr}"
+    if isinstance(st, ast.Return) and isinstance(v, ast.Call) and ast.unparse(v.func) == "_app.build":
+        return "build"
+got = {fn.name: [w for w in map(wiring_step, fn.body) if w] for fn in parse("stackshot/web/wiring.py").body if isinstance(fn, ast.FunctionDef) and fn.name in ("install_early", "build", "install_late")}
+want = {"install_early": ["install _writes", "set _gh.on_rekey", "set _gh.on_comment", "set _wt.FALLBACK_MOVER", "set _pages.LOCAL_ONLY", "configure _router_live", "configure _queued"],
+        "build": ["build"],
+        "install_late": ["set _ho.SERVER"] + [f"install {m}" for m in ("_item_read", "_telling", "_runner", "_wake_hooks", "_handoff_hooks", "_stall_hooks", "_checks_hooks", "_passes_hooks",
+                                                                       "_foryou_hooks", "_save_hooks", "_create_svc", "_gates", "_update_svc")]}
+check("the wiring runs its statements in this order: the write path's steps, the mirror's two hooks, the default mover, the page gate's, router's and queue's switches; the build; the hand-off clock's name and the tables, the item readers first and the update's last",
+      list(got.items()) == list(want.items()), got)
+steps = [c.func.attr for st in parse("stackshot/web/server.py").body if isinstance(st, (ast.Expr, ast.Assign)) and isinstance(c := st.value, ast.Call) and ast.unparse(c.func).startswith("_wiring.")
+         and (isinstance(st, ast.Expr) or ast.unparse(st.targets[0]) == "mcp")]
+check("... and the server calls the three steps once each, at the top of its module, in that order", steps == ["install_early", "build", "install_late"], steps)
+
+# ---- the publisher moves the live tree only by a fast-forward, and leaves a brain's pages alone
+tree = parse("stackshot/web/publish.py")
+sync = span(tree, "_gitsync", "publish")
+got = sorted(s for s in literals(sync) if s in ("rebase", "stash", "checkout", "reset", "switch") or "--autostash" in s)
+check("publish.py _gitsync runs no rebase, stash, checkout or reset", not got, got)
+def arguments(call): return [a.value if isinstance(a, ast.Constant) else ast.unparse(a) for a in call.args]
+got = [a[a.index("--ff-only"):][:2] for a in map(arguments, calls(tree, "_git", "run")) if "--ff-only" in a]
+check("every fast-forward the publisher runs says --no-autostash", got == [["--ff-only", "--no-autostash"]] * 2 and strings(tree).count("--ff-only") == 2, got)
+got = [arguments(c) for c in calls(sync, "_git") if arguments(c)[:1] == ["merge"]]
+check("the only step that moves the live tree is a fast-forward-only merge", got == [["merge", "--ff-only", "--no-autostash", "--quiet", "target"]] and {"merge-tree", "--write-tree", "commit-tree"} <= literals(sync), got)
+pages, after = span(tree, "CommitFailed", "bump"), span(tree, "bump")
+outside = ast.Module(body=[n for n in tree.body if n not in pages.body], type_ignores=[])
+got = [(n.lineno, type(n.ctx).__name__) for n in ast.walk(outside) if isinstance(n, ast.Name) and n.id == "PAGES_REL"]
+check("nothing outside the pages section names PAGES_REL beyond its own line", [c for _, c in got] == ["Store"], got)
+got = [w for part in (sync, span(tree, "publish", "CommitFailed"), after) for w in literals(part) | used(part) if w.startswith("pages") or "_pages_on" in w]
+check("publish(), _gitsync and the CLI never name pages/ or the switch", not got, got)
+got = imports_any(tree, "stackshot/web/publish.py", ("threading.local",))
+check("no threading.local in the publisher (the server's thread checks refuse one)", not got, got)
+
+# ---- the board links route does not import the cookie guard: the guard imports it (their shared scope key is in web/auth/__init__.py)
+def names_guard(tree, path): return [n for n in imports(tree, path) if "render_cookie" in n.split(".")]
+got = names_guard(*graph("stackshot/web/routes/my_boards_links.py"))
+check("routes/my_boards_links.py does not import web/auth/render_cookie.py, at the top or inside a function", not got, got)
+planted(names_guard, "stackshot/web/routes/my_boards_links.py", "from stackshot.web.auth import render_cookie", "def f():\n    from ..auth import render_cookie as r")
+
+# ---- the board's sign-in cookie is written in one place and deleted in one place: a new way to sign in or out goes through the two functions that end what the replaced sign-in opened
+def cookie_writes(tree, path):
+    def the_board(a): return getattr(a, "id", getattr(a, "attr", None)) == "_UI_COOKIE" or getattr(a, "value", None) == "stackshot_ui"
+    hits = [c for c in calls(tree, "set_cookie", "delete_cookie") if any(map(the_board, c.args[:1] + [k.value for k in c.keywords if k.arg == "key"]))]
+    return [(path, c.func.attr) for c in sorted(hits, key=lambda c: c.lineno)]
+got = [w for rel, tree in PACKAGE for w in cookie_writes(tree, rel)]
+check("the board's cookie is written in one place and deleted in one place", got == [("stackshot/web/auth/signin.py", "set_cookie"), ("stackshot/web/auth/signin.py", "delete_cookie")], got)
+planted(cookie_writes, "stackshot/web/fake.py", "resp.set_cookie(_signin._UI_COOKIE, v)", "resp.delete_cookie('stackshot_ui', path='/')", "r.set_cookie(key=_UI_COOKIE, value=v)")
+
+# ---- shadow.jsonl has no writer in the package
+def names_shadow(tree, path): return mentions(tree, "shadow.jsonl")
+got = [rel for rel, tree in PACKAGE if not rel.endswith("/groundskeeper.py") and names_shadow(tree, rel)]
+check("shadow.jsonl has no writer in the package: no module but the groundskeeper names it (only the test harness tests/shadow_harness.py writes it)", not got, got)
+planted(names_shadow, "stackshot/service/fake.py", "open(f'{x}/shadow.jsonl', 'a')", "P = 'shadow.jsonl'")
+
+# ---- the tool's limit file and sign-in state: no code of this repo reads them. When one does, it must compare lane words by lanes.code, and this rule is edited with it
+def names_lane_state(tree, path): return sorted(s for s in literals(tree) if re.search(r"lane-signin|salamander-limit|limit_file|\.seen$", s))
+repo = [f.relative_to(STACK).as_posix() for f in STACK.rglob("*.py") if not {".git", ".claude", ".venv", "tests", "__pycache__"} & set(f.relative_to(STACK).parts)]
+got = [(rel, s) for rel in sorted(repo) for s in names_lane_state(*graph(rel))]
+check("no code of the repo names the limit file or the sign-in state", len(repo) > 20 and not got, (len(repo), got))
+planted(names_lane_state, "stackshot/service/fake.py", "p = f'{x}/lane-signin.json'", "d['limit_file']", "p = base + '.seen'")
+
+# ---- a notice line is never built straight off a raw tagged subject (a stderr debug print is a developer's line, not a notice)
+NOTICE_SITES = {
+    "stackshot/service/telling.py": ('item', 'it', 'closed'),
+    "stackshot/service/wakes.py": ('it',),
+    "stackshot/service/handoff.py": ('item',),
+    "stackshot/service/handoff_cold.py": ('item',),
+    "stackshot/service/ladder.py": ('item',),
+    "stackshot/service/stall.py": ('item',),
+    "stackshot/service/watching.py": ('it',),
+    "stackshot/service/audit_ticks.py": ('items[gid]',),
+    "stackshot/service/pane_recovery.py": ('item',),
+    "stackshot/service/github_events.py": ('item',),
+    "stackshot/service/event_waits.py": ('it',),
+}
+def raw_subjects(tree, path):
+    debug = {id(n) for p in calls(tree, "print") if any(k.arg == "file" and ast.unparse(k.value) == "sys.stderr" for k in p.keywords) for n in ast.walk(p)}
+    reads = [ast.unparse(c) for c in calls(tree, "get") if id(c) not in debug]
+    return [want for want in NOTICE_SITES.get(path, ()) if any(f"{want}.get('subject')" in r for r in reads)]
+for rel in NOTICE_SITES:
+    got = raw_subjects(*graph(rel))
+    check(f"{rel} never builds a notice line straight off a raw tagged subject", not got, got)
+planted(raw_subjects, "stackshot/service/telling.py", "f'{item.get(\"subject\")}'", "x = closed.get('subject')")
 
 print(("ok" if not fails else "FAILED") + f": importer rules scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)

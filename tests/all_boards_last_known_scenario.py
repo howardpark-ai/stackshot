@@ -7,12 +7,9 @@ import asyncio, importlib, json, logging, os, pathlib, re, stat, sys, threading,
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK)
-import _scratch
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="lastknown-"); T = pathlib.Path(tmp)
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^emails = \[[^\]]*\]', 'emails = ["ada@example.invalid"]', toml); assert n == 1
 MEMBERS = T / "members.json"
 toml += f'''
@@ -28,9 +25,8 @@ members_file = "{MEMBERS}"
 '''
 for i, n in enumerate(("main", "barn")):
     toml += f'\n[[frontdoor.backends]]\nname = "{n}"\nurl = "http://127.0.0.1:{i + 1}/mcp"\ntoken_file = "{tmp}/secrets/{n}-token"\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, timezone=None)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
 for n in ("identity", "main-token", "barn-token"):
     (T / "secrets" / n).write_text("made-up-" + "x" * 40); (T / "secrets" / n).chmod(0o600)

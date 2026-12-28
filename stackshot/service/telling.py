@@ -54,7 +54,7 @@ from stackshot.model.said import _owner_words
 from stackshot.projects import keeper as _kp
 from stackshot.router import router_live as _router_live, routing as _routing
 from stackshot.service import agents as _agents, item_read as _item_read, foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, wake_route as _wake_route, writes as _writes
-from stackshot.service.store import _load, _path
+from stackshot.service.store import _load, _load_open, _path
 from stackshot.waits import builderless as _bl, handoff as _ho, held as _held, quiet as _frontq
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
@@ -1698,11 +1698,13 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
         if g == gid or g in (skip or set()):
             continue
         try:
-            it = _load(g)
+            it = _load_open(g)
         except Exception:  # noqa: BLE001
             continue
+        if it is None:
+            continue
         m = meta_of(it)
-        if not is_open(it) or not (rx.search(str(m.get("next") or "")) or rx.search(str(it.get("description") or ""))):
+        if not (rx.search(str(m.get("next") or "")) or rx.search(str(it.get("description") or ""))):
             continue
         try:
             mover = _item_read._model_of({**it, "gid": g}).mover
