@@ -10,6 +10,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
   - a host's own elements that share an id with the fragment's (decoys before the mount point) are neither read nor written, and each kind's own action acts on the fragment's elements;
+  - every page, for the owner and for a member, on one board and on several, at 1280 and 390 px and under a shell's styles, leaves room above its first words;
   - the pages proved here are the pages of the registry the route list is drawn from (ui/fragment.py PAGES; tests/fragment_routes_scenario.py proves the list itself);
   - the Open items page (`/open`, four tabs, one per state) is swapped in like the others; opened as a page at 1280, 800 and 390 px its four tabs render inside the screen, the tab asked is marked, and a tap on another tab changes the address and the rows;
   - the item's page and its brief page show the title once, keep it in view under the header while the page scrolls and clear of the answer box, at 1280 and 390 px, light and dark, and in a shell;
@@ -167,7 +168,7 @@ from stackshot.web.app import BoardAddress
 SITE = re.compile(r'<(?:h1|p) class="site[" ]')
 (T / "members.json").write_text(json.dumps({"ada": {"boards": [NAME, "eastwind"], "emails": [ADA]}}), encoding="utf-8")
 _cfg.CFG["behind_frontdoor"] = {"members_file": str(T / "members.json"), "board_name": NAME, "identity_secret_file": str(T / "secrets/identity")}
-SEVERAL = {}
+SEVERAL, MEMBER = {}, {}
 try:
     with _page_files.whole(TestClient(BoardAddress(app, "/" + NAME), base_url=BOARD, raise_server_exceptions=False)) as c:
         c.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -177,8 +178,21 @@ try:
             check(f"{key} on a several-board server: the fragment has no site title", not SITE.search(frag.text), SITE.search(frag.text))
             full = c.get(f"/{NAME}{path}")
             check(f"{key} on a several-board server: the full page keeps the site title ({full.status_code})", full.status_code == 200 and bool(SITE.search(full.text)), full.text[:300])
+    BOB, members = "bob@example.invalid", _cfg.CFG["members"]
+    (T / "members.json").write_text(json.dumps({"ada": {"boards": [NAME, "eastwind"], "emails": [ADA]}, "bob": {"boards": [NAME, "eastwind"], "emails": [BOB]}}), encoding="utf-8")
+    _cfg.CFG["members"] = [*members, {**members[0], "name": "bob", "emails": [BOB]}]
+    try:
+        with _page_files.whole(TestClient(BoardAddress(app, "/" + NAME), base_url=BOARD, raise_server_exceptions=False)) as c:
+            c.cookies.set(_signin._UI_COOKIE, _signin._ui_sign(json.dumps({"email": BOB, "exp": time.time() + 3600})))
+            for key, path in PATHS.items():
+                page = c.get(f"/{NAME}{path}", headers=HDR)
+                if page.status_code == 200 and 'data-ss-fragment="1"' in page.text:      # a page a member may not open is no page to measure
+                    MEMBER[f"member-{key}"] = page
+    finally:
+        _cfg.CFG["members"] = members
 finally:
     del _cfg.CFG["behind_frontdoor"]
+check(f"a member opens pages of the several-board server ({sorted(MEMBER)})", {"member-item", "member-projects", "member-search", "member-open"} <= set(MEMBER))
 
 # the same fragments for a person reading in a second language (made-up words): the panel button is labelled in that language and still belongs to the shell
 from stackshot.web import uiprefs as _uiprefs
@@ -275,8 +289,8 @@ class H1(http.server.BaseHTTPRequestHandler):
         elif p == "/host":
             HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
-        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO, **LEFT, **SEVERAL}:
-            body, ct = {**FRAG, **KO, **LEFT, **SEVERAL}[p[6:]].text, "text/plain; charset=utf-8"
+        elif p.startswith("/frag/") and p[6:] in {**FRAG, **KO, **LEFT, **SEVERAL, **MEMBER}:
+            body, ct = {**FRAG, **KO, **LEFT, **SEVERAL, **MEMBER}[p[6:]].text, "text/plain; charset=utf-8"
         else:
             self.send_response(404); self.end_headers(); return
         self.send_response(200); self.send_header("Content-Type", ct); self.end_headers(); self.wfile.write(body.encode("utf-8"))
@@ -423,6 +437,27 @@ try:
                 pg.evaluate(MOUNT, key)
                 n = pg.evaluate("() => { const h = document.querySelector('#host header.top'); return h ? [h.querySelectorAll('.site').length, h.querySelector('.hbar').getClientRects().length] : null }")
                 check(f"{key} at {width} px: in the host the header has no site title and no row left for it ({n})", n == [0, 0], n)
+                ctx.close()
+        # No page sits flush against the top of the pane: every fragment page (ui/fragment.py PAGES, so a new page is measured), as the person who runs the server and as a member, on one board and
+        # on several, keeps room above its first words. The host draws the fragment as sala does: a box for the wrapper, and no row for a header that holds nothing.
+        SALA = ("#host > [data-ss-fragment]{display:block !important;container:none !important;box-sizing:border-box}"
+                "#host header.top.bare:has(> .hbar:only-child):not(:has(#rendered.old)){display:none}")
+        TOP = """(sel) => { const root = document.querySelector(sel), from = sel === 'body' ? 0 : root.getBoundingClientRect().top; let top = Infinity, what = '';
+          for (const e of root.querySelectorAll('*')) {
+            if (!(Array.from(e.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()) || ['IMG', 'INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(e.tagName))) continue;
+            if (['SCRIPT', 'STYLE', 'OPTION'].includes(e.tagName) || !e.checkVisibility({visibilityProperty: true})) continue;
+            let fixed = false; for (let n = e; n && n !== root; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') fixed = true;
+            const r = e.getBoundingClientRect();
+            if (!fixed && r.width > 1 && r.height > 1 && r.top - from < top) { top = r.top - from; what = e.outerHTML.slice(0, 100); } }
+          return [Math.round(top), what]; }"""
+        for key in [*FRAG, *SEVERAL, *MEMBER]:
+            for width, phone in ((1280, False), (390, True)):
+                ctx = br.new_context(viewport={"width": width, "height": 800}, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page()
+                pg.goto(ORIGIN + ("/host-phone" if phone else "/host"), wait_until="load")
+                pg.add_style_tag(content=SALA)
+                pg.evaluate(MOUNT, key)
+                gap, what = pg.evaluate(TOP, "#host")
+                check(f"{key} at {width} px: room above the first words ({gap} px, {what})", 8 <= gap < 200, (gap, what))
                 ctx.close()
         # The Open items page, opened as a page: four tabs, the one asked marked, a tap on another changes the address and the rows.
         TABS = """() => { const q = Array.from(document.querySelectorAll('nav.otabs a.otab')), w = document.documentElement.clientWidth;
