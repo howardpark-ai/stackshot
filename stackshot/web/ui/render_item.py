@@ -674,7 +674,8 @@ class ItemMixin:
             running = None if done else max(_work.in_progress(m), key=lambda l: l["ts"], default=None)
             first = steps_[0] if steps_ and not done and running is None and (kind_ == _ui.AGENT or not (until or wtext)) else None
             at = running.get("step") if running else _steps.first_line(first["text"]) if first else None
-            current = running["text"] if running else _actors.text(_steps.without_owner(at)) if first else ""      # the box names no session
+            moved = first and any(x and same_ref(_steps.opener(at), x) for x in (mod.mover, m.get("mover")))      # the line opens with the item's mover, which a board with no registry cannot tell is a session
+            current = running["text"] if running else (_steps.strip_opener(at) if moved else _actors.text(at)) if first else ""      # the box names no session
             current_since = running["ts"] if running else since if first else 0
             nline, after_now = (next((_actors.text(_steps.first_line(x["text"])) for x in steps_ if _steps.first_line(x["text"]) != skip), "") for skip in (None, at))
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
