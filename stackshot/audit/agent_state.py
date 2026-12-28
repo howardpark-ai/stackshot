@@ -1,21 +1,7 @@
 """agent_state.py: is a registered agent busy or idle, as the fleet's session manager last told the server (service/agent_state.py, `POST /client/agent-state`).
 
-The hourly audit (audit/hourly.py), the idle hand-over and the busy-hold guard (audit/busy_hold.py) need the mover's state and the subagents it has running. The server reads neither a pane registry nor a
-transcript of its own: the machine that runs the panes pushes one snapshot of the whole fleet about every five minutes, and this module reads the last one.
-
-  state_of(name, now, snap, aliases)   -> AgentState(state, why, pane, since, subagents): `busy` or `idle` only when a FRESH snapshot names the agent, says it was read and says so itself; else `unknown` and why
-  pane_of(st)                          the pane word the hourly line reads: "busy" for a pane in a turn, the pane's own word otherwise, "" when the state is unknown
-  subagents_of(st)                     the subagent entries of a busy agent as the audit ties them: {"id", "description", "brief", "text", "at", "quiet"?, "unreadable"?}
-  feed_why(now, snap)                  "" when the snapshot reads and is fresh, else the feed-level reason (absent or torn, no time, older than `MAX_AGE_S`, dated ahead): the whole push is quiet, whatever the agent
-  feed_fault(why)                      True for exactly those four reasons (the audit tells the builder of the project named in `[audit] stale_feed_project` ONCE per outage, service/audit_ticks.py `_stale_feed_tick`, and writes no fault per item or mover while it lasts)
-  snapshot()                           the stored snapshot, else the shared one (`[agent_state] shared_path`, for a board whose box gets the push on another board), None when there is none that reads
-
-FAIL CLOSED. A snapshot that is absent, torn, of another schema, older than `MAX_AGE_S` (15 minutes: three missed pushes) or dated ahead of the clock by more than `SKEW_S`, an agent the snapshot does not name, an entry whose
-`read` is false and a `state` that is not busy or idle are all UNKNOWN, never idle: the audit then writes its unknown line, flags nothing and hands nothing on. The sender decides the state (busy: the pane is in a turn or a
-subagent runs, quiet or unreadable ones included when it counts them; idle: neither), so this module trusts `state` and uses the subagents only for the words a line says and for tying a subagent to an item
-(audit/subagent_tie.py). An idle agent has no subagents here: whatever the entry lists is not running as the sender counts it.
-
-Pure but for reading the one file: no ssh, no pane registry, no transcript (the caller may pass the sessions index's other name of the agent as an alias). Stdlib plus the repo's modules."""
+The module note is in docs/audit-modules.md. Warning: fail closed. A snapshot, an agent or a state that cannot be read, or is old, is `unknown`, never `idle`.
+"""
 from __future__ import annotations
 
 from typing import Any, Iterable, NamedTuple
