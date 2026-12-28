@@ -84,7 +84,7 @@ def _itemopen_lines(raw: Any) -> tuple[list[str], str]:
         return [], "description is bullets: a list of lines, or one text of lines"
     if any((ord(c) < 32 and c not in "\n\t") or ord(c) == 127 for c in raw):
         return [], "description holds a control character"
-    lines = [_owner_words._no_ping(" ".join(t.split())) for t in _bt.clean_lines(raw)]
+    lines = [_owner_words._no_ping(one_line(t)) for t in _bt.clean_lines(raw)]
     max_lines, line_max = _description_limits()
     if not lines:
         return [], "description has no line of words: send the item's background as short lines, one fact each"
