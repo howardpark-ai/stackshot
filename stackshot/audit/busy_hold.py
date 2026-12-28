@@ -26,8 +26,8 @@ from typing import Any, Callable
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import subagent_tie as _tie
 from stackshot.core import release_stage as _rs
+from stackshot.core import text as _text
 from stackshot.model import steps as _steps
-from stackshot.core.text import one_line
 
 DESC_MAX = 80      # characters of a subagent's description the refusal quotes
 RELEASE_WORDS = "a release of PR #"      # what the words of a running release begin with: service/gates.py `BUSY_RELEASE_PREFIX` is the same string (the gate picks the release refusal by it; gates.py imports no audit/ module, so each side holds it and the suite compares them)
@@ -87,7 +87,7 @@ _STAGES: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], str]], ...] = (
 
 def stage_of(text: str) -> str:
     """The stage of a release one line of its log names, in the log's own words: "in the merge queue (QUEUED position 1)", "waiting on the PR's checks", "checks on <sha>", "merged by the merge queue", "deploying", "main's run <id>"; "" for a line that names none."""
-    t = one_line(text)
+    t = _text.one_line(text)
     for rx, say in _STAGES:
         m = rx.search(t)
         if m:
