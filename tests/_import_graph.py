@@ -149,3 +149,38 @@ def defined(tree):
     """the functions, classes and assigned names a module defines"""
     return ({n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
             | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)})
+
+
+def strings(tree):
+    """every string constant of a module, docstrings too (an f-string's parts each); a comment is none"""
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+def calls(tree, *names):
+    """the calls of a function of one of these names, called bare or off anything"""
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", None)) in names]
+
+
+def mentions(tree, text):
+    """the text stands somewhere in a module's code: a name, an argument, a string; a comment is none"""
+    return text in ast.dump(tree)
+
+
+def read_off(tree, name):
+    """the attributes a module reads off the name"""
+    return {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == name}
+
+
+def compared(tree, name):
+    """the strings a name is compared to, by `==` or by `in` a written-out group"""
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Compare) and isinstance(n.left, ast.Name) and n.left.id == name and isinstance(n.ops[0], (ast.Eq, ast.In)):
+            out |= {c.value for c in ast.walk(n.comparators[0]) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    return out
+
+
+def span(tree, first, stop=None):
+    """the top statements of a module from the function or class `first` up to, not including, `stop` (None: to the end), as a module of their own"""
+    at = {n.name: i for i, n in enumerate(tree.body) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    return ast.Module(body=tree.body[at[first]:at[stop] if stop else None], type_ignores=[])

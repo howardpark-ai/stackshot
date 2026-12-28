@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from typing import Iterable
+from stackshot.core.text import one_line
 
 HEADLESS_MIN = 12          # non-space characters the `headless try:` marker needs after it
 
@@ -47,8 +48,8 @@ def refusal(texts: Iterable[str], *, sets_wait: bool, skip: Iterable[str] = ()) 
     already stores (a re-sent one is no new reason)."""
     if not sets_wait:
         return ""
-    same = {" ".join(str(s or "").split()).lower() for s in skip if str(s or "").strip()}
-    mine = [str(t) for t in texts if str(t or "").strip() and " ".join(str(t).split()).lower() not in same]
+    same = {one_line(s).lower() for s in skip if str(s or "").strip()}
+    mine = [str(t) for t in texts if str(t or "").strip() and one_line(str(t)).lower() not in same]
     if not any(names_browser(t) for t in mine) or any(states_try(t) for t in mine):
         return ""
     return REFUSAL

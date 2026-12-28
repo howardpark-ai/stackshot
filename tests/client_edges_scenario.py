@@ -76,12 +76,11 @@ every call that names a machine is one send line with `source` client, the machi
     from stackshot.github import ghsync as _gh
     from stackshot.service import telling
     from stackshot.web import answers as _web_answers
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web import publish as _web_publish
     from stackshot.web.auth import signin as _signin
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     for n in ("tell_woken", "tell_kind", "tell_own_move"): setattr(telling, n, lambda *a, **k: None)
     telling.gate_result = lambda: ("", "")
     telling.tell_comment = lambda *a, **k: []

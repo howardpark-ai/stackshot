@@ -12,3 +12,7 @@ body.aframe::before,body.aframe::after{display:none}
 .afpick .adesc{white-space:pre-line}
 .aftext{margin:8px 0 0;white-space:pre-wrap}
 #afmsg .isent{margin:8px 0 0}
+#aframe .acards .apress{width:100%;min-height:44px;grid-template-columns:minmax(0,1fr);align-content:center;line-height:1.5}
+#aframe .acards .apress.arec{border-color:var(--acc)}
+#aframe .acards .apress:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#aframe .acards .apress:disabled{opacity:.5;cursor:default}

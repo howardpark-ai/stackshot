@@ -73,6 +73,10 @@ stackshot translate --item <id> --cap-usd 1
 
 `python3 -m stackshot.tools.translation_names_report [--json] [--max N]` is a read-only report: for every open item of every board the server knows it lists the words that look like a person's name (a capitalized word or two in the English text, with a stoplist; the heuristic is in the file's docstring), the English and Korean sentence beside each, whether the Latin name still stands in the Korean text and whether the names file has it. A name gone from the Korean comes first. It prints counts, ids, subjects and snippets only, at most 200 rows, and always exits 0.
 
+## The product name `sala`
+
+In Korean script `sala` is two syllables, U+C0B4 U+B77C. The prompt says so, and an answer that writes U+C0AC U+B97C U+B77C where the English does not is thrown away and counts as a try. A translation stored before stays until its item is made again with `--item`.
+
 ## The item's sense
 
 A phrase is read in the sense its item gives it. Each string of an item goes to the model with the item's context in the instructions (never in the numbered lines): the subject, the goal and the item's other strings, each cut to 240 characters and 1,200 in all, the string itself left out. The model is told that this text is only for the sense of a phrase and is never translated or copied into the answer; it is not stored. So "the school site" in an item about an event called FHE School 2027 is the event's site, not a public school.

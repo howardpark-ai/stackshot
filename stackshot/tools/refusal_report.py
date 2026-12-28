@@ -52,6 +52,7 @@ from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import datewords as _datewords  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
 from stackshot.core import atomic as _atomic  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 
 SENDER = "stackshot refusal report"
 HEADLINE = ("create", "update")          # the calls the share is measured on
@@ -360,11 +361,8 @@ def collect(monday: dt.date) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _read_sent(p: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"weeks": []}
-    return d if isinstance(d, dict) and isinstance(d.get("weeks"), list) else {"weeks": []}
+    d = _statefile.read_object(p)
+    return d if d and isinstance(d.get("weeks"), list) else {"weeks": []}
 
 
 def _write_sent(p: Path, d: dict[str, Any]) -> None:
