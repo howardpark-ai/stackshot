@@ -4,10 +4,14 @@ The menu is for a signed-in member of a board (this one or another) who has no s
 routes/sessions_proxy.py), so that is who has one: the owner keeps sala's menu and gets nothing from here. The rows are sala's (ui/member_menu.py). A row stackshot has a page for goes to it; a row
 that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. Chat is the exception for a member with a personal board of their own: `/<board>/chat` is that page on their board,
 and the Chat row and `/chat` go there. The Shell row of a person with a machine of their own leads to `/shell` (routes/user_shell.py). Nothing here reads a board's items, and nothing here links, proxies
-or passes on a sala screen or the owner's shell."""
+or passes on a sala screen or the owner's shell.
+
+The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot: <name>` title is taken out), at its foot the account row, whose popup
+holds the sign-in address, the theme, the language and sign out."""
 from __future__ import annotations
 
 import html
+import re
 import sys
 from urllib.parse import quote
 
@@ -36,6 +40,7 @@ _NO_STORE = {"Cache-Control": "no-store"}
 # The rows stackshot has a page for: the row's id -> (the page, whether the `/` shell draws it for one board only, so with none to name it goes to `/`, every board)
 _VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True), "canvas": ("/canvas", True)}
 _HEADER = '<header class="top">'      # where a page's header starts (render_panel.py `page_header`)
+_ACCOUNT_TITLE = re.compile(r'<(p|h1) class="site acct-n">.*?</\1>', re.S)      # the header's `stackshot: <name>` (my_boards_links.account_title): the menu holds the icon and the name instead
 _SIGN_IN_PAGES = ("/ui/", "/app-signin/", "/app-update/")      # the sign-in's own pages carry no menu (the signed-out page still sends the cookie it deletes)
 
 
@@ -101,6 +106,12 @@ def _here(request: Request) -> str:
     return next((rid for rid, (path, _one) in _VIEWS.items() if path == "/" + last), "")
 
 
+def _account(who: str) -> dict:
+    """What the menu's account row shows and where it sends: the person's address and name, sign out, and the language's save address on each server that draws their pages (the root's and each of their boards')."""
+    theirs = ["/" + quote(name, safe="") + "/prefs/lang" for name, _label in (_door_members.boards_of(who) or ())]
+    return {"email": who, "name": _links.account_name(who) or _i18n.t("boards.account"), "out": _links.LOGOUT, "saves": ["/prefs/lang", *theirs]}
+
+
 def put(request: Request, resp, lang: str):
     """`resp` with the menu in front of the page's frame and its button in the page's header, for a whole page a browser opens for a member without sala; any other answer as it is (a fragment, a frame's load, a script's
     fetch, a refusal). A page that cannot be changed is served as it was, never refused for it."""
@@ -116,7 +127,9 @@ def put(request: Request, resp, lang: str):
         own = _own_board(who)
         shell = _shell.has_shell(who)
         with _i18n.use(lang):
-            button, menu = _menu.draw(lambda row: _href(row, board, own, shell), _here(request))
+            from stackshot.web.ui import render as R      # at the call, as `_soon` does
+            button, menu = _menu.draw(lambda row: _href(row, board, own, shell), _account(who), R.icon_href("favicon.svg"), _here(request))
+        page = _ACCOUNT_TITLE.sub("", page, count=1)
         resp.body = page.replace(_chrome.LAYOUT, menu + _chrome.LAYOUT, 1).replace(_HEADER, _HEADER + button, 1).encode("utf-8")
         resp.headers["content-length"] = str(len(resp.body))
     except Exception as e:  # noqa: BLE001

@@ -4,11 +4,21 @@
 #mm{position:fixed;inset:0 auto 0 0;box-sizing:border-box;width:min(260px,82vw);height:100%;max-height:none;margin:0;border:0;border-right:1px solid var(--line);background:var(--bg);color:var(--fg);
 padding:calc(8px + env(safe-area-inset-top)) 8px calc(16px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));overflow-y:auto;overscroll-behavior:contain;flex-direction:column}
 #mm:popover-open{display:flex}#mm::backdrop{background:var(--scrim)}
+.mm-head,.mm-mark{display:flex;align-items:center;gap:8px;min-width:0;min-height:44px}.mm-head{flex-shrink:0;margin-bottom:4px}.mm-mark{flex:1;color:var(--fg);text-decoration:none;font-weight:600}.mm-mark .mm-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mm-a{display:flex;align-items:center;gap:10px;min-height:44px;padding:2px 8px;border:0;border-radius:8px;background:none;color:var(--fg);font:inherit;font-size:15px;line-height:1.25;text-align:left;text-decoration:none;cursor:pointer}
+.mm-a svg{flex:none;color:var(--mut)}#mm-fold{flex:none;justify-content:center;width:44px}#mm-language{cursor:default}.mm-v{margin-left:auto;color:var(--mut)}
+.mm-foot{margin-top:auto;display:flex;flex-direction:column;flex-shrink:0;padding-top:6px}#mm-acc{min-width:0}#mm-acc .mm-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mm-av{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600}
+#mm-pop{position:fixed;inset:auto auto calc(64px + env(safe-area-inset-bottom)) 8px;margin:0;box-sizing:border-box;width:min(244px,calc(100vw - 16px));max-height:calc(100% - 80px);overflow-y:auto;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg)}
+#mm-pop:popover-open{display:flex;flex-direction:column}.mm-who{margin:0;padding:6px 8px;font-size:13px;color:var(--mut);overflow-wrap:anywhere}.mm-who:empty{display:none}
+.mm-lang{min-width:44px;min-height:36px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--fg);font:inherit;font-size:13px;cursor:pointer}.mm-lang:first-of-type{margin-left:auto}.mm-lang[aria-pressed=true]{background:var(--card);font-weight:600}
 .mm-g{display:flex;flex-direction:column;flex-shrink:0}.mm-g+.mm-g{margin-top:6px;padding-top:4px;border-top:1px solid var(--line)}
 .mm-h{margin:0;padding:6px 8px 2px;font-size:12px;font-weight:600;color:var(--mut)}
 .mm-r{display:flex;align-items:center;gap:10px;min-height:44px;padding:2px 8px;border-radius:8px;color:var(--fg);text-decoration:none;font-size:15px;line-height:1.25}
 .mm-r svg{flex:none;color:var(--mut)}.mm-r[aria-current]{background:var(--card);font-weight:600}.mm-off{color:var(--mut);opacity:.6}
 @media(hover:hover){a.mm-r:hover{background:var(--card)}}
 @media(min-width:@DOCK@px){#mm-show{display:none}#mm{display:flex;width:@MENU_PX@px;z-index:10}html body{padding-left:@BODY_PX@px}
-html a.hcard{height:auto;min-height:60px;align-content:start;padding-block:7px}html a.hcard span{white-space:normal}}
+html a.hcard{height:auto;min-height:60px;align-content:start;padding-block:7px}html a.hcard span{white-space:normal}
+html[data-mm=folded] #mm{width:60px;padding-inline:8px}html[data-mm=folded] body{padding-left:76px}html[data-mm=folded] :is(.mm-mark){display:none}
+html[data-mm=folded] :is(.mm-head,.mm-g,#mm-acc) :is(.mm-l,.mm-h){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 @media(min-width:@DOCK@px) and (max-width:@BELOW_STRIP@px){@ISTRIP@}

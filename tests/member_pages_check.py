@@ -7,7 +7,7 @@ tests/_member_boards.py; the browser's requests are handed to them with that mem
   - there is no script error.
 
 Then the left menu of that member, who has no sala account, at both widths, light and dark: at 390 px a button opens it and a tap outside closes it, at 1280 px it stands at the left, clear of the page;
-every row is there, a tap on each opens its page (a sala screen's row, the not-set-up page), and the button lies over no control and no words. Screenshots: the menu, the Chat page, the Shell page.
+the frame is the owner's (a fold button, the icon and the account name at the menu's head, no `stackshot: <name>` title on the page, the account row at the foot with the address, theme, language and sign out; folded, the docked menu is icons alone and its popup keeps its words), every row is there, a tap on each opens its page (a sala screen's row, the not-set-up page), and the button lies over no control and no words. Screenshots: the menu, the Chat page, the Shell page.
 
 At 1100 px, the narrowest width with the menu docked, an item page with the side panel pinned shows every count card's label whole, also with the longest Korean one. Last, a member on two boards, one of them their own: from `/` a tap on Search, Open items or Projects opens that board's page.
 
@@ -163,6 +163,35 @@ def handler(boards, who):
     return handle
 
 
+def walk_frame(page, here, touch, press, opened, shot):
+    """The owner's frame around a member's menu: its head, its account row and popup, and on a wide screen the fold."""
+    check(f"{here}: no `stackshot: <name>` title on the page", page.locator(".acct-n").count() == 0, page.locator(".acct-n").all_inner_texts())
+    opened()
+    head = [page.locator(s).is_visible() for s in ("#mm-fold", "#mm .mm-mark img", "#mm .mm-mark .mm-l", "#mm-acc")]
+    check(f"{here}: the fold button, the icon, the account name and the account row are in the menu", all(head) and page.locator("#mm .mm-mark .mm-l").inner_text() == "zed", head)
+    press(page.locator("#mm-acc"))
+    words = page.locator("#mm-pop").inner_text() if page.locator("#mm-pop").is_visible() else ""
+    check(f"{here}: the account row opens the address, theme, language and sign out", all(w in words for w in ("zed@example.invalid", "Theme", "Language", "Sign out")), words)
+    box = page.locator("#mm-pop").bounding_box()
+    size = page.viewport_size
+    check(f"{here}: the popup is whole on the screen", bool(box) and box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= size["width"] and box["y"] + box["height"] <= size["height"], (box, size))
+    shot("account")
+    page.keyboard.press("Escape")
+    if touch:
+        return
+    wide = page.locator("#mm").bounding_box()["width"]
+    press(page.locator("#mm-fold"))
+    narrow = page.locator("#mm").bounding_box()["width"]
+    check(f"{here}: the fold button leaves a strip of icons", narrow < 80 < wide and page.locator("#mm-fold").get_attribute("aria-expanded") == "false", (wide, narrow))
+    shot("folded")
+    press(page.locator("#mm-acc"))
+    label = page.locator("#mm-signOut .mm-l").bounding_box()
+    check(f"{here}: folded, the popup keeps its words", bool(label) and label["width"] > 20, label)
+    page.keyboard.press("Escape")
+    press(page.locator("#mm-fold"))
+    check(f"{here}: the fold button brings the words back", page.locator("#mm").bounding_box()["width"] == wide)
+
+
 def walk_menu(boards, browser):
     """The left menu of zed, who has no sala account: opened, every row tapped and followed, at both widths, light and dark."""
     for width, height, touch in ((390, 844, True), (1280, 900, False)):
@@ -202,6 +231,8 @@ def walk_menu(boards, browser):
                 check(f"{here}: a tap outside closes the menu", not page.evaluate(MENU_LOOK)["menu"])
             else:
                 check(f"{here}: the page starts clear of the menu", got["start"] >= got["reach"], (got["reach"], got["start"]))
+            page.goto(BOARD + "/")
+            walk_frame(page, here, touch, press, opened, shot)
 
             for rid, name, to in MENU:
                 page.goto(BOARD + "/")

@@ -2,6 +2,8 @@
 has sala) and the boards `shop` and `barn` behind the same address; zed is on `shop`, pia on both, neither on `main`.
 
   - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them (less sala's "(in preparation)" on a row stackshot has a page for);
+  - the frame is the owner's: the fold button, the icon and the account name at the menu's head, no `stackshot: <name>` title, and at its foot the account row with the sign-in address, theme, language and sign out;
+  - every row and popup entry of the record that is not the admins' is drawn for a member, and no admin one;
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
   - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager;
@@ -50,7 +52,10 @@ RAIL = """
     machines: '<path d="M4 4h16v6H4z"/>',
     usage: '<path d="M4 20h16"/>',
     shell: '<path d="M4 6l4 4-4 4"/>',
+    audits: '<path d="M4 8h16"/>',
   };
+  const runnersRow = rowOf("runners", "v3.menu.runners", "./");
+  const auditsRow = boardRow("audits", "app.tab.audits", "./");
   const screens = groupNav("v3-screens", "v3.menu.sessions");
   const SCREENS = [["chat", "ui.hdr.chat", ""], ["overview", "common.overview", "#overview"], ["machines", "common.machines", "#machines"], ["usage", "common.usage", "#usage"]];
   top.append(L.chat);
@@ -59,7 +64,17 @@ RAIL = """
   const boardNav = groupNav("v3-board-group", "v3.menu.board");
   const searchIc = el("button", { type: "button", id: "v3-nav-search", class: "v3-nav", label: "common.search" }, icon(IC.search));
 """
-WORDS = {"common.search": "Search", "ui.hdr.chat": "Chat", "common.overview": "Overview", "common.shell": "Shell", "v3.board.open": "Open items", "v3.menu.board": "Board", "v3.menu.sessions": "Sessions", "common.machines": "Machines", "common.usage": "Usage"}
+WORDS = {"common.search": "Search", "ui.hdr.chat": "Chat", "common.overview": "Overview", "common.shell": "Shell", "v3.board.open": "Open items", "v3.menu.board": "Board", "v3.menu.sessions": "Sessions", "common.machines": "Machines", "common.usage": "Usage", "app.tab.audits": "Audits",
+         "v3.menu.color": "Theme", "side.lang": "Language", "v3.menu.advanced": "Advanced", "v3.menu.signOut": "Sign out"}
+FOOT = """
+  const ROW_ICON = {
+    theme: '<path d="M4 4h4"/>',
+    language: '<path d="M4 8h4"/>',
+    advanced: '<path d="M4 12h4"/>',
+    signOut: '<path d="M4 16h4"/>',
+    notifications: '<path d="M4 20h4"/>',
+  };
+"""
 
 
 def the_record():
@@ -82,8 +97,9 @@ def the_record():
     (root / "shared").mkdir(parents=True)
     static = sala / "web/src/sala_web/static"; static.mkdir(parents=True)
 
-    def write(rail):
+    def write(rail, foot=FOOT):
         (sala / sync.RAIL).write_text(rail, encoding="utf-8")
+        (sala / sync.FOOT).write_text(foot, encoding="utf-8")
         (sala / sync.LABELS).write_text("window.EN = {\n" + "".join(f"  {json.dumps(k)}: {json.dumps(v)},\n" for k, v in WORDS.items()) + "};\n", encoding="utf-8")
 
     def commit():
@@ -95,13 +111,18 @@ def the_record():
     run = lambda *more: sync.main(["--sala", str(sala), "--root", str(root), *more])
     check("the tool: a record that is not there differs from sala", run() == 1)
     check("the tool: --apply writes it", run("--apply") == 0 and sync.verify(root) == [], sync.verify(root))
-    got = {g["id"]: [(r["id"], r["kind"], r["label"]) for r in g["rows"]] for g in sync.load(root)["groups"]}
-    check("the tool: the groups and rows are the rail's, less Machines and Usage", got == {"top": [("search", "view", "Search"), ("chat", "screen", "Chat")], "board": [("open", "view", "Open items")],
-                                                                  "sessions": [("overview", "screen", "Overview"), ("shell", "screen", "Shell")]}, got)
+    got = {g["id"]: [(r["id"], r["kind"], r.get("admin", False)) for r in g["rows"]] for g in sync.load(root)["groups"]}
+    check("the tool: the groups and rows are the rail's and the account popup's, the admins' marked", got == {
+        "top": [("search", "view", False), ("chat", "screen", False)], "board": [("open", "view", False), ("audits", "view", True)],
+        "sessions": [("overview", "screen", False), ("machines", "screen", True), ("usage", "screen", True), ("shell", "screen", False)],
+        "foot": [("theme", "foot", False), ("language", "foot", False), ("advanced", "foot", True), ("signOut", "foot", False)]}, got)
     check("the tool: the written record matches sala", run() == 0)
     rec = root / sync.RECORD
     rec.write_text(rec.read_text(encoding="utf-8").replace('"Chat"', '"Talk"'), encoding="utf-8")
     check("a record edited by hand is found", bool(sync.verify(root)) and run() == 1, sync.verify(root))
+    for what, rail, foot in (("a rail row", RAIL + '  const x = rowOf("fresh", "common.shell");\n', FOOT), ("an account popup entry", RAIL, FOOT.replace("notifications:", "fresh:"))):
+        write(rail, foot)
+        check(f"the tool: {what} it does not know is an error", run("--apply", "--allow-dirty") == 2)
     write(RAIL.replace("top.append(L.chat);", ""))
     check("the tool: a changed sala tree is not applied", run("--apply") == 2)
     check("the tool: a menu it cannot read is an error, never a shorter menu", run("--apply", "--allow-dirty") == 2)
@@ -190,6 +211,38 @@ def board_admin_only(boards):
         boards.members.write_text(was, encoding="utf-8")
 
 
+def whole_menu(text):
+    """Which of the record's rows and popup entries a page draws, and whether that is exactly the ones that are not the admins'. Read from the record itself, so a group the renderer drops is found."""
+    groups = json.loads((pathlib.Path(STACK) / "shared/sala-menu.json").read_text(encoding="utf-8"))["groups"]
+    missing = [r["id"] for g in groups for r in g["rows"] if not r.get("admin") and f'id="mm-{r["id"]}"' not in text]
+    shown = [r["id"] for g in groups for r in g["rows"] if r.get("admin") and f'id="mm-{r["id"]}"' in text]
+    return missing, shown
+
+
+def frame(boards, who, address):
+    """The owner's frame on a member's page: the menu's head, no title in the header, and the account row with its popup."""
+    r = boards.get(address, who)[0]
+    text = r.text
+    missing, shown = whole_menu(text)
+    check(f"{who} {address}: every row and account entry that is not the admins' is drawn, and no admin one", not missing and not shown, (missing, shown))
+    nav = text.split('<nav id="mm"', 1)[-1].split("</nav>", 1)[0]
+    check(f"{who} {address}: the fold button, the icon and the account name head the menu", all(w in nav for w in ('id="mm-fold"', 'class="mm-mark" href="/"', f'<span class="mm-l">{who}</span>')), nav[:600])
+    check(f"{who} {address}: no `stackshot: <name>` title on the page", 'class="site acct-n"' not in text)
+    said = re.findall(r'id="mm-email">([^<]*)<', nav)
+    check(f"{who} {address}: the account row opens a popup with their own sign-in address", 'popovertarget="mm-pop"' in nav and said == [f"{who}@example.invalid"], said)
+    check(f"{who} {address}: nobody else's address", set(re.findall(r"[\w.]+@example\.invalid", nav)) == {f"{who}@example.invalid"}, nav[-900:])
+    check(f"{who} {address}: theme, language and sign out", all(w in nav for w in ('id="mm-theme"', 'data-lang="en"', 'data-lang="ko"')) and re.search(r'<a [^>]*id="mm-signOut" href="/ui/logout"', nav), nav[-900:])
+    saves = html.unescape((re.findall(r'data-save="([^"]*)"', nav) or [""])[0]).split()
+    mine = {"/prefs/lang", *(f"/{b}/prefs/lang" for b in _member_boards.ON[who] if b != BOARD_AT_ROOT)}
+    check(f"{who} {address}: the language is saved on the root and each of their boards, no other", set(saves) == mine, saves)
+    for to in saves:
+        a = boards.send("POST", to, who, {"origin": BOARD, "content-type": "application/json"}, content=json.dumps({"lang": "en"}).encode())
+        check(f"{who} POST {to}: saved", a.status_code == 200, (a.status_code, a.text[:200]))
+
+
+BOARD_AT_ROOT = "main"
+
+
 def pages(boards):
     send, get = boards.send, boards.get
     rows_wanted = VIEWS | SCREENS | GREYED
@@ -227,6 +280,8 @@ def pages(boards):
     two, _r = shows_menu("/", who="pia")
     check("pia, on two boards with none named: Search, Open items, Projects and Canvas go to `/`, Closed to every board's", [two.get(i) for i in ("search", "open", "projects", "canvas", "done")] == ["/", "/", "/", "/", "/closed"], two)
     follows(two, "/", who="pia")
+    for who, address in (("zed", "/"), ("zed", "/shop/items/a2"), ("pia", "/"), ("pia", "/projects?board=barn")):
+        frame(boards, who, address)
     named, _r = shows_menu("/projects?board=barn", who="pia", here="projects")
     check("pia, on a board's page: the rows name that board", all(named.get(i, "").endswith("?board=barn") for i in VIEWS), named)
 
