@@ -133,7 +133,7 @@ def report(rows: list[dict[str, Any]], title: str) -> int:
     return len(diff) + len(unst)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Read-only before/after comparison of the fields reading and the stored-pair reading of the open items.")
     ap.add_argument("--store", help="a store directory to read (default: [paths] store of the live config)")
     ap.add_argument("--hours", type=float, default=0.0, help="also read the store this many hours on from now (the stored pairs are then as old as the live sweep left them)")
@@ -183,4 +183,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

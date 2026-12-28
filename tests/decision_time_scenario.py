@@ -67,6 +67,7 @@ def done(i, minute, outcome="done", **meta):
 
 
 git("init", "-q")
+git("config", "maintenance.auto", "false")      # a commit otherwise starts maintenance that outlives it and writes in .git (maintenance.lock, packs) between the two snapshots of check 8
 ver(1, 0); done(1, 100)
 ver(2, 0, HIS); ver(2, 30); ver(2, 90, status="completed", commit=False, outcome="done")      # the newest version not committed yet
 ver(3, 0); ver(3, 10, HIS); ver(3, 40); done(3, 100)
@@ -178,6 +179,7 @@ two = [line("PR acme/other#9", 30)]
 ver(17, 0); ver(17, 30, timeline=two); done(17, 40, timeline=two, merged_seen=["acme/other#9"])
 ver(18, -2 * 1440)
 boards_toml = toml + f'\n[board_create]\nboards_dir = "{T / "boards"}"\n[released.repos]\n"acme/other" = {{ checkout = "{CO}" }}\n'
+boards_toml, found = re.subn(r'(?m)^repos = \[\]', 'repos = ["other", "nowhere"]', boards_toml); assert found == 1
 MAINCONF = T / "all.toml"; MAINCONF.write_text(boards_toml.replace(f'store = "{tmp}/store"', f'store = "{ONE}"'), encoding="utf-8")
 second = toml.replace(f'store = "{tmp}/store"', f'store = "{S2}"').replace(f'state = "{tmp}/state"', f'state = "{B2 / "state"}"')
 (B2 / "stackshot.toml").write_text(second + '\n[behind_frontdoor]\nboard_name = "second-board"\n', encoding="utf-8")
@@ -194,6 +196,7 @@ opened = {x["board"]: x for x in rec.get("open", [])}
 check("11 the merges of the last 24 hours, and each item's completion for the page's window", rec.get("merged", {}).get("acme/other") == sum(time.time() - 86400 <= (today - dt.timedelta(days=1)).timestamp() for _ in range(2))
       and all("completed" in x and b["recent_left_out"] == 0 for b in rec.get("boards", []) for x in b["items"]), (rec.get("merged"), rec.get("boards")))
 check("11 each board's open items and their age", opened.get("second-board", {}).get("n") == 1 and opened["second-board"]["oldest_text"] == "5d" and rec.get("unread") == [], rec.get("open"))
+check("11 the merges per day of the pages' repositories, today last and not yet merged in; one with no checkout is not counted as zero", rec.get("daily_merged") == {"other": [2] * 13 + [0], "nowhere": None}, rec.get("daily_merged"))
 r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.service.decision_time import duration; print([duration(x) for x in (0, 59.4, 143, 886, 2879, 2880, 31680)])",
                     STACK], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
 check("11 how a duration reads", r.stdout.strip() == "['0m', '59m', '2h 23m', '14h 46m', '47h 59m', '2d', '22d']", r.stdout + r.stderr)
@@ -209,6 +212,50 @@ got = json.loads(r.stdout or "{}").get("o/a", {"days": [], "week": None}); days 
 check("12 the daily medians are of 14 days in the board's zone, today last", len(days) == 14 and list(days)[-1] == "2026-12-20" and list(days)[0] == "2026-12-07", (r.stderr, list(days)))
 check("12 an item counts on the board's day it was completed; a day with none is a gap, not zero", (days.get("2026-12-20"), days.get("2026-12-19"), days.get("2026-12-18"), days.get("2026-12-12")) == ((2, 200), (1, 50), (0, None), (1, 900)), days)
 check("12 the 7-day median is over the items of the last 7 days together", got["week"] == 100, got["week"])
+
+# which files the figures and the open ages read, and that a long-running reader opens an unchanged one once
+PIN = T / "pin"; (PIN / "a").mkdir(parents=True)
+def put(n, **kw):
+    (PIN / f"a/{n}.json").write_text(json.dumps({"id": str(n), "status": "open", "updated": time.time() - 100, "metadata": {**AGENT, "project": "projects/alpha"}, **kw}))
+put(1); put(1, status="completed", metadata={**AGENT, "outcome": "done"}); put(2)
+put(3, status="completed", metadata={**AGENT, "outcome": "done", "test": True}); put(6, metadata={**AGENT, "test": True})
+(PIN / "a/4.json").write_text("{not json"); (PIN / "a/10.json").write_text("[]")
+for a in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "pin"]):
+    subprocess.run(["git", "-C", str(PIN), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True)
+PROBE = """
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from stackshot.core import filecache
+from stackshot.service import decision_time as d
+filecache.FRESH_NS = 0
+store = Path(sys.argv[2])
+def answer():
+    rows, unread = d.collect(store, time.time(), 14)
+    ages, bad = d.open_ages(store, time.time())
+    return {"rows": [r["item"] for r in rows], "unread": [[u["item"], u["why"].split(":")[0]] for u in unread], "open": len(ages), "bad": bad}
+first = answer()
+opened, loads, load = [], json.loads, json.load
+def seen(f, *a, **k):
+    opened.append(Path(f.name).name)
+    return load(f, *a, **k)
+json.load = seen
+text = Path.read_text
+def read(self, *a, **k):
+    if self.parent == store / "a": opened.append(self.name)
+    return text(self, *a, **k)
+Path.read_text = read
+again = answer()
+(store / "a/2.json").write_text(json.dumps({"id": "2", "status": "completed", "metadata": {}}))
+print(json.dumps({"first": first, "again": again, "opened": sorted(set(opened)), "after": answer()["open"]}))
+"""
+r = subprocess.run([sys.executable, "-c", PROBE, STACK, str(PIN)], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
+got = json.loads(r.stdout or "{}"); first = got.get("first", {})
+short = lambda ids: [x.rpartition("#")[2].lstrip("a") for x in ids]
+check("13 the done item is listed, a test item never; a torn file and one that holds no item are named in the order of their paths", short(first.get("rows", [])) == ["1"]
+      and short(u[0] for u in first.get("unread", [])) == ["10", "4"] and first.get("open") == 1 and short(first.get("bad", [])) == ["10", "4"], (r.stderr, first))
+check("13 a second read answers the same and opens no unchanged done or test item (the open one for its created time, and those that do not parse)", got.get("again") == first and set(got.get("opened", ["1.json"])) <= {"2.json", "4.json", "10.json"}, got)
+check("13 a write is seen by the next read", got.get("after") == 0, got)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)

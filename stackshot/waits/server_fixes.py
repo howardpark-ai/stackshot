@@ -1,33 +1,10 @@
 """server_fixes.py: the server's facts-only fixes, and the record that keeps them from fighting a mover.
 
-A write or a stored item that is not quite right in a way the server can tell from facts it already holds (a wake that is the whole of a wait, a front agent named mover where the
-project has a builder, a wait reason written in the item's own next or description, a past pick quoted in a wait's words) is put right by the server, which then says what was wrong:
-the write goes through, the fix is a line in History (`stall.note`, shown as "stackshot: ..."), and the reply (or a message, for a fix made by a pass) names it. The server never closes an
-item, never writes an ask, and never changes an item the owner moves (needs decision, the owner as mover).
+How it works: docs/wait-modules.md, "waits/server_fixes.py".
 
-The fixes (each a key of FIXES):
-  wake_park     a wake that is the whole of the mover's wait is parked: hold=true with a wait_basis made from the step's own words (the write: service/wait_fixes `_date_only_wait`; the ten-minute filing
-                pass: service/wait_fixes `_wake_park`, through audit_run.Env.wake_park)
-  front_mover   mover or then set to a front agent by another session is set to the project's builder instead (service/gates.py `fix_front_mover`); with no builder the write is refused as before, except a `mover` or `then` set to a live front agent of the item's own front-only project by a session some project page lists (a mover's target is told by a notice, a then's by the answer or the wake); and a value that a live front agent of the item's own project sets to a sibling front agent of it with the owner's words in `said` is kept as sent and told (a mover's target by the hand-off notice)
-  wait_reason   a hold with a wake and no reason, whose own next or description already says what the item waits for on the wake's day, takes that line as its wait_basis (`_fix_loose_reason` in service/update.py)
-  wait_end      a next line that waits in words for another item, a pull request, a machine coming online or a link, with nothing telling the item when that happens, gets the wait the line names
-                (after, an event wait, an anchor wait, or a step proof), with a backstop day; the ten-minute filing pass only (service/wait_fixes `_wait_end_fix`, wait_end.py, through audit_run.Env.wait_end)
-  outside_park  an idle item whose every open step is an outsider's (a name that is no session and no member) is stored as a relay wait on that outsider, until a day within the wait cap; the ten-minute filing
-                pass only (audit/outside_park.py decides, service/wait_fixes `_outside_park` writes, through audit_run.Env.outside_park); no message is sent
-  dated_step    a step of the owner's that names a time ahead ("call the clinic after 08:00 Thu"), on his move with no wait, is stored as a wait until ten minutes before that time; the item keeps his
-                step and he is the mover when the wait ends (model/step_moment.py reads the moment; service/wait_fixes `_dated_step_park`: after an update or create tool write, and in the ten-minute pass through
-                audit_run.Env.dated_step_park). A write that ends the wait (clear_wait, clear_hold, clear_wake, until none) records the moment in `metadata.fix_declined` and it is parked no more; no message is sent
-  settled_pick  not a write: the readers that take words for a wait on the owner (board_report's mislabeled-state check, the server's hold note) skip a quoted span and a pick he already made
-                (`settled_out`), so a past answer quoted in a wait is no wait on him
-
-A mover who disagrees sends that fix back and the server leaves the field alone: for wait_end `clear_after`, `clear_wait` or `step_proof=none` on what the server set records the line's token in
-`metadata.fix_declined` and the pass leaves that line alone; for wake_park `clear_hold=true` on the item the server parked records the wake in `metadata.fix_declined`,
-and neither the write nor the pass parks that wake again; for outside_park `clear_wait=true` records the steps' words (`send_back`) and the pass parks the same words no more; for front_mover the same mover value sent again by the session whose write was fixed, less than a day after, goes through as sent
-(`metadata.server_fixed` holds the value it substituted, bound to that sender and the time, until it is sent or a day passes; another session sending the value is substituted as a new case);
-for wait_reason the mover's own wait_basis in the call is used as given, and for settled_pick nothing is sent back (it is a reading, not a write). A fix is bound to a token (the wake, the
-field=value), so a changed value is a new fact. Both keys are the server's bookkeeping and move no clock of the item. Each fix made while a write runs is counted in the call log (`call_log.counted`), and the same writer's next write on the item within an hour that sends it back is counted there as a bounce-back
-(`call_log.undone`), for the weekly report; a fix a pass makes (no writer) is not counted, and its send-back stays in `fix_declined` alone.
-Stdlib plus the repo's stall module."""
+The server never closes an item, never writes an ask, and never changes an item the owner moves.
+Stdlib plus the repo's stall module.
+"""
 from __future__ import annotations
 
 import re

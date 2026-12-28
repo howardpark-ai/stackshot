@@ -40,11 +40,8 @@ tests/audit_names_scenario.py pins the same sentences on a board of one.
             check(f"{k}: ran and said something", v and "Traceback" not in v and v != "None", v)
             check(f"{k}: on an item of {who}'s, names {who} and no other member", who in v and not any(n in v for n in others), v)
 
-    # the notices to an agent name no member: a board of several has no first member to say "nothing here is for"
+    # the notices to an agent name no member (that audit_notice writes each of them: tests/importer_rules_scenario.py)
     check("member_word with no item is the item's member", model.member_word() == "the item's member", model.member_word())
-    SRC = {f: open(os.path.join(A.STACK, "stackshot", "service", f), encoding="utf-8").read() for f in ("audit_ticks.py", "runner.py", "pane_recovery.py")}
-    for f, want in (("audit_ticks.py", 10), ("runner.py", 1), ("pane_recovery.py", 1)):      # the sentences themselves are rendered by tests/rest_names_scenario.py (service/audit_notice.py)
-        check(f"{f}: {want} notice(s) come from audit_notice and none says it in its own words", SRC[f].count("_notice.") == want and "nothing here is for" not in SRC[f], SRC[f].count("_notice."))
     print(("FAIL " + ", ".join(fails)) if fails else f"ok audit_names_members ({n_checks[0]} checks)"); sys.exit(1 if fails else 0)
 
 

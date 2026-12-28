@@ -192,6 +192,8 @@ take (get with `answer`): each is refused with the shape named, nothing is writt
     shape("create: step is next, title is subject, both offered", call("create", sender="home-front", title="[home] x", step="y", description=DESC, project="projects/alpha"), "Did you mean: 'title' is 'subject'; 'step' is 'next'")
     shape("create: title is subject", call("create", sender="home-front", title="[home] x", description=DESC, project="projects/alpha"), "create takes no 'title'", "'title' is 'subject'")
     shape("canvas: canvas_id is number", call("canvas", action="read", canvas_id=3), "canvas takes no 'canvas_id'", "'canvas_id' is 'number'")
+    shape("create: work says where the status line is set", call("create", sender="home-front", subject="[home] x", description=DESC, project="projects/alpha", work="assigned"), "create takes no 'work'", "set it with update(work=)")
+    shape("update: clear_step says how to withdraw a step", upd(1, clear_step=True), "update takes no 'clear_step'", 'step="none"')
     err, text = call("get", item_id="a1", answer="yes")
     check("a name that is no near miss gets no guess", err and "Did you mean" not in text, text[:300])
     err, text = call("get", id="a1")

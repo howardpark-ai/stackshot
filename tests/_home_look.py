@@ -274,8 +274,9 @@ def edge(path: str) -> bool:
     return re.match(rf"^/{OTHER_NAME}(/|$|\?)", path) is not None
 
 
-def _free_port() -> int:
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+def _held_port() -> socket.socket:
+    """A socket bound to a port of its own, handed to its server later: no other server can take the port."""
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); return s
 
 
 class Env:
@@ -298,7 +299,8 @@ class Env:
 def start() -> Env:
     env = Env(); env._stops = []
     tmp = _scratch.mkdtemp(prefix="homelook-"); T = pathlib.Path(tmp); env.tmp = tmp
-    server_port, stand_port = _free_port(), _free_port()
+    server_sock, stand_sock = _held_port(), _held_port()
+    server_port, stand_port = server_sock.getsockname()[1], stand_sock.getsockname()[1]
     env.base = f"http://127.0.0.1:{server_port}"
     SECRET = "[masked secret]" + "s" * 32
     (T / "members.json").write_text(json.dumps({"ada": {"boards": [OWN, OTHER], "emails": [ADA], "display_name": ADA_NAME}, "dee": {"boards": [OWN], "emails": [DEE]}}), encoding="utf-8")
@@ -409,18 +411,18 @@ token_file = "{tmp}/secrets/{OTHER}-token"
         env.opens.append(("home-rows", who))
         return JSONResponse(other_board_rows(request.query_params.get("lang", "")))
 
-    def serve(app, port):
-        srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical", lifespan="auto"))
-        th = threading.Thread(target=srv.run, daemon=True); th.start()
+    def serve(app, sock):
+        srv = uvicorn.Server(uvicorn.Config(app, log_level="critical", lifespan="auto"))
+        th = threading.Thread(target=srv.run, kwargs={"sockets": [sock]}, daemon=True); th.start()
         for _ in range(200):
             if srv.started: break
             time.sleep(0.05)
         if not srv.started: raise SystemExit("a test server did not start")
         env._stops.append(lambda: (setattr(srv, "should_exit", True), setattr(srv, "force_exit", True), th.join(5)))
 
-    serve(Starlette(routes=[Route("/frontdoor/home-rows", lists)]), stand_port)
+    serve(Starlette(routes=[Route("/frontdoor/home-rows", lists)]), stand_sock)
     _ab.TIMEOUT_SECONDS = 60.0      # the checks on this board are about what the page draws: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
-    serve(server.mcp.http_app(), server_port)
+    serve(server.mcp.http_app(), server_sock)
     from stackshot.web import ui as _ui
     assert _ui.PREFIX == "/" + OWN_NAME, f"the board's own address is not the prefix: {_ui.PREFIX!r}"
     return env

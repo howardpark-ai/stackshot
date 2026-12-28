@@ -10,7 +10,8 @@ folder of the letter folders, a git repository) with that config. The window is 
 Each repository an item has a live line for gets the figure ending at its own last line (`--repo` names the repository of a bare "PR #n" line, default: this checkout's origin). `--all-boards` reads every
 board of this machine (core/boards.py: the config's own, the boards folder's and the home one), each with its own config in a run of its own, and prints one record over them all: a row per repository
 with the median day's pull requests merged into its live checkout (PRs live per day), the repositories with merges and no live time, and each board's open items and their age. The CI runners page and the
-weekly release report show that record; the page shows its last 24 hours alone (decision_time.recent), the report all --days.
+weekly release report show that record; the page shows its last 24 hours alone (decision_time.recent), the report all --days. The record also holds `daily_merged`, the pull requests merged per day
+into each repository of [runners] repos, which the page draws beside the items completed per day.
 
 Exit status: 0 the report was printed, 2 the store or its git cannot be read."""
 from __future__ import annotations
@@ -66,6 +67,17 @@ def per_day(times: list[float] | None, days: int, now: float) -> float | None:
     return quantile(list(counts.values()), 0.5)
 
 
+def ci_repo_times(own: str, known: dict[str, list[float] | None]) -> dict[str, list[float] | None]:
+    """{name in [runners] repos: its merge times}, the repositories the CI runners page serves; None where neither this checkout nor a [released.repos] one holds it. `known` saves a second read."""
+    from stackshot.core import config as cfg  # noqa: PLC0415
+    from stackshot.service import released_live as live  # noqa: PLC0415
+    out: dict[str, list[float] | None] = {}
+    for name in [str(r) for r in cfg.get("runners", "repos") or []]:
+        full = next((s for s in [own, *live.released_named()] if s.split("/")[-1].lower() == name.lower()), None)
+        out[name] = None if full is None else known[full] if full in known else merge_times(full, own)
+    return out
+
+
 def board_run(args: argparse.Namespace, config: str, own: str) -> dict:
     """The record of one board, from a run of this program with that board's config ("" the config of this process): a process reads one config."""
     cmd = [sys.executable, os.path.abspath(__file__), "--json", "--open", "--days", str(args.days), "--repo", own] + (["--config", config] if config else [])
@@ -98,7 +110,8 @@ def all_boards(args: argparse.Namespace, own: str, now: float) -> dict:
     times = {repo: merge_times(repo, own) for repo in found}
     merges = {repo: per_day(t, int(args.days), now) for repo, t in times.items()}
     merged = {repo: None if t is None else sum(since <= at <= now for at in t) for repo, t in times.items()}
-    return {"generated": now, "days": args.days, "boards": got, "unreadable": unreadable, "per_day": merges, "merged": merged, **decision_time.combine(got, unreadable, merges)}
+    daily = {name: None if t is None else decision_time.day_counts(t, now) for name, t in ci_repo_times(own, times).items()}
+    return {"generated": now, "daily_merged": daily, "days": args.days, "boards": got, "unreadable": unreadable, "per_day": merges, "merged": merged, **decision_time.combine(got, unreadable, merges)}
 
 
 def summary(rows: list[dict]) -> dict:

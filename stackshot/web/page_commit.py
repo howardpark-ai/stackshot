@@ -24,6 +24,7 @@ import sys
 
 from stackshot.core import members as _members
 from stackshot.web import page_notes as _notes
+from stackshot.core.text import one_line
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         res = _notes.note_page_write(slug, who.name, a.deleted, a.rename_from)
         if "error" in res:
             failed += 1
-            print(f"{slug}: failed: {' '.join(str(res['error']).split())}")
+            print(f"{slug}: failed: {one_line(str(res['error']))}")
         elif res.get("skipped"):
             print(f"{slug}: skipped, {res['skipped']}")
         else:

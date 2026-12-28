@@ -35,6 +35,7 @@ import tomllib
 from pathlib import Path
 
 from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -98,11 +99,11 @@ def point_at_copy(store: str) -> Path:
 
 def short(text: str, n: int = 80) -> str:
     """A description on one line, cut to n characters with an ellipsis."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="restore_close_descriptions.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("--store", help="a COPY of the live store's repository (a directory with its own stackshot.toml)")
     ap.add_argument("--live", action="store_true", help="work on the live store (the config this process is pointed at)")
@@ -145,4 +146,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

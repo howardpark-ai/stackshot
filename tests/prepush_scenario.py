@@ -23,7 +23,7 @@ ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(T), "XDG_CON
 # a stand-in `uv` for the lint ratchet alone (the real one would fetch ruff into this empty HOME): it records its words and exits
 # LINT_EXIT; any other use of uv goes to the real one, when there is one
 UVBIN = T / "uvbin"; UVBIN.mkdir()
-(UVBIN / "uv").write_text('#!/bin/sh\ncase "$*" in *tools/lint_ratchet.py*) echo "uv $*" >>"$LINT_CALLS"; echo "lint said ${LINT_EXIT:-0}"; exit "${LINT_EXIT:-0}";; *tools/type_ratchet.py*) echo "uv $*" >>"$TYPE_CALLS"; echo "types said ${TYPE_EXIT:-0}"; exit "${TYPE_EXIT:-0}";; esac\n'
+(UVBIN / "uv").write_text('#!/bin/sh\ncase "$*" in *tools/lint_ratchet.py*) echo "uv $*" >>"$LINT_CALLS"; echo "lint said ${LINT_EXIT:-0}"; [ -z "$LINT_SAY" ] || echo "$LINT_SAY"; exit "${LINT_EXIT:-0}";; *tools/type_ratchet.py*) echo "uv $*" >>"$TYPE_CALLS"; echo "types said ${TYPE_EXIT:-0}"; exit "${TYPE_EXIT:-0}";; esac\n'
                           + (f'exec "{shutil.which("uv")}" "$@"\n' if shutil.which("uv") else "exit 127\n"))
 (UVBIN / "uv").chmod(0o755)
 ENV["PATH"] = f"{UVBIN}:{ENV['PATH']}"
@@ -93,7 +93,7 @@ rc, out = run()
 check("a clean branch passes", rc == 0 and "every check that ran passed" in out, (rc, out))
 check("it names what it ran", "ran 6 check(s): commit and PR text, retired terms, tool text, single writer, lint ratchet, suite pick" in out, out)
 check("it names what is left: the whole-tree suites, the picked ones and the PR text",
-      "left to you:" in out and f"run -T 600 {' '.join(WHOLE)}\n" in out and "run -T 600 alpha\n" in out and "--title and --body-file" in out, out)
+      "left to you:" in out and f"run -j 4 {' '.join(WHOLE)}\n" in out and "run -j 4 alpha\n" in out and "--title and --body-file" in out, out)
 check("without --suites no suite runs, and the pick is asked for the branch's own change", calls() == [f"select --base {base} --to HEAD"], calls())
 (T / "body.md").write_text("Counts the widgets.\n")
 rc, out = run("--title", "Count the widgets", "--body-file", "body.md")
@@ -166,7 +166,7 @@ check("a new type error fails the command, showing what the ratchet said", rc ==
 # ---- the pick
 branch("fix/pick"); commit()
 rc, out = run(PICK="all")
-check("a pick of every suite is said, not turned into a command", rc == 0 and "the pick is every suite" in out and " run -T 600 all" not in out, (rc, out))
+check("a pick of every suite is said, not turned into a command", rc == 0 and "the pick is every suite" in out and " run -j 4 all" not in out, (rc, out))
 rc, out = run(PICK_EXIT="1")
 check("a pick that cannot be made fails", rc == 1 and line(out, "suite pick") == "FAIL" and "could not be made" in out, (rc, out))
 
@@ -187,7 +187,7 @@ check("--suites with --hook is wrong usage", rc == 2, (rc, out))
 branch("fix/suites"); commit()
 rc, out = run("--suites", DIO_RUN="1")
 check("--suites under a runner runs every whole-tree suite in place", rc == 0 and calls()[1:] == [f"suite {n}" for n in WHOLE], (rc, calls(), out))
-check("and leaves only the other picked suites", "run -T 600 alpha\n" in out and "the whole-tree suites," not in out, out)
+check("and leaves only the other picked suites", "run -j 4 alpha\n" in out and "the whole-tree suites," not in out, out)
 rc, out = run("--suites", BAD="neutral_install", DIO_RUN="1")
 check("a failing suite fails the command and shows its failing check once", rc == 1 and line(out, "suite neutral_install") == "FAIL" and out.count("a planted check") == 1
       and line(out, "suite suitemap") == "ok  ", (rc, out))
@@ -253,7 +253,7 @@ check("a failing extra check fails the command", rc == 1 and line(out, "extra ch
 rc, out = fresh(STACKSHOT_PREPUSH_EXTRA="no-such-command-here")
 check("an extra check that cannot run fails the command", rc == 1 and line(out, "extra check") == "FAIL", (rc, out))
 rc, out = fresh("--hook", STACKSHOT_PREPUSH_EXTRA="exit 3")
-check("--hook runs the retired-terms lint only", rc == 0 and "extra check" not in out and "tool text" not in out and not any(c.startswith("suite ") for c in calls()), (rc, calls(), out))
+check("--hook runs the two lints only", rc == 0 and "extra check" not in out and "tool text" not in out and not any(c.startswith("suite ") for c in calls()), (rc, calls(), out))
 
 # ---- the pre-push hook
 def push(sha, ref="refs/heads/fix/x"):
@@ -264,11 +264,24 @@ def push(sha, ref="refs/heads/fix/x"):
 branch("fix/hook"); good = commit()
 rc, out = push(good)
 check("the hook passes a clean checked-out commit", rc == 0 and "ok   retired terms" in out and calls() == [], (rc, out))
+(T / "lint-calls").write_text("")
+rc, out = push(good)
+check("the hook runs the lint ratchet against origin/main",
+      rc == 0 and "ok   lint ratchet" in out and (T / "lint-calls").read_text().splitlines() == ["uv run --locked --only-group tests python tools/lint_ratchet.py check --base origin/main"], (rc, out))
+ENV.update(LINT_EXIT="1", LINT_SAY="lint ratchet: 1 file/rule pair(s) have more findings")
+rc, out = push(good)
+check("the hook refuses a push with a new lint finding", rc == 1 and "FAIL lint ratchet" in out and "tools/prepush --hook failed" in out, (rc, out))
+del ENV["LINT_SAY"]
+for code in ("1", "2"):
+    ENV["LINT_EXIT"] = code
+    rc, out = push(good)
+    check(f"a lint ratchet that cannot run (exit {code}) warns and does not stop the push", rc == 0 and "warn lint ratchet: not run, CI runs it" in out, (rc, out))
+del ENV["LINT_EXIT"]
 write("docs/notes.md", "A gizmo.\n"); bad = commit()
 rc, out = push(bad)
 check("the hook refuses a push of the checked-out commit that holds a retired word", rc == 1 and "FAIL retired terms" in out and "tools/prepush --hook failed" in out, (rc, out))
 rc, out = push(good)
-check("another commit than the checked-out one: the hook says the lint was not run", rc == 0 and "lint was not run" in out and "retired terms" not in out.replace("retired-terms", ""), (rc, out))
+check("another commit than the checked-out one: the hook says the lints were not run", rc == 0 and "lint ratchet were not run" in out and "lint ratchet:" not in out and "retired terms" not in out.replace("retired-terms", ""), (rc, out))
 rc, out = push("0" * 40)
 check("a delete runs no lint", rc == 0 and "prepush" not in out, (rc, out))
 branch("fix/words"); words = commit("Fix the zeppelin row")

@@ -33,7 +33,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.router import page_debt as _page_debt  # noqa: E402
-from stackshot.projects import pages as _pages  # noqa: E402
 from stackshot.projects import project_archive as _arc  # noqa: E402
 from stackshot.projects import project_registry as _pr  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
@@ -60,7 +59,8 @@ def candidates(io, reg: dict, only: list[str], every: bool) -> tuple[list[dict],
     return arch, wait, unread
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("keys", nargs="*", help="only these project pages")
     ap.add_argument("--apply", action="store_true", help="archive the projects that qualify (default: list only)")
@@ -95,4 +95,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

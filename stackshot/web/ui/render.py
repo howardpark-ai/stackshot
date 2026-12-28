@@ -3,109 +3,42 @@ carries the model (sessions, projects, anchors) and draws the pages from it. Eve
 under() (ui/__init__.py: the board is at the root address). The markdown and the brief are render.py's; the icon, font and manifest files stay at their shared addresses.
 Board is built here from its loader (__init__), the page entry points (render, html, _page) and five mixins, one module each: render_lookup (names and lookups), render_item (the item page),
 render_brief (brief, board.md, stylesheet), render_home (the home lists and rows, Closed, Landed) and render_panel (the project page, Projects, audits, the summary panel). The tables and small helpers
-they share are render_parts; every name those modules took out of this one is imported back here."""
-import json, os, sys, glob, datetime, re, subprocess, hashlib, textwrap, html as H
-from pathlib import Path
-from urllib.parse import quote, urlsplit
+they share are render_parts; the names those modules took out of this one that are still read through it are imported back here."""
+import json, os, datetime, subprocess
 from stackshot.web.ui import PREFIX, under   # the (empty) root prefix: every address this page writes goes through under()
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
-from stackshot.web.ui import groups as _grp   # rows in one foldable subsection per scope: home's four lists and the Closed page (groups.py)
-from stackshot.web.ui import explain as _xp   # the "?" control that holds a page's explainer text (explain.py)
-from stackshot.web.ui import canvas as _ui_canvas   # the item's canvases, drawn on its page and in its brief (canvas.py)
-from stackshot.web.ui.render_css import (_ISTRIP_CSS, _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _ABOX_CSS, _MFILES_CSS, _CARDS_CSS,
-    _MACH_CSS, _AUDITS_CSS, _RUN_CSS)   # the page CSS constants (render_css.py), under the names this module always had
-from stackshot.web.ui.render_js import (_THEME_KEY, _THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS, _STAMP_JS, _COPY_JS,
-    _SAID_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
-    _PANEL_DOCK_PX, _AUDIT_GROUPS, _AUDIT_NOTES)   # the page scripts and head blocks (render_js.py), under the names this module always had
+from stackshot.web.ui.render_css import _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _ABOX_CSS, _RUN_CSS   # the page CSS constants (render_css.py), under the names this module always had
+from stackshot.web.ui.render_js import (_THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS,
+    _STAMP_JS, _COPY_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
+    _PANEL_DOCK_PX)   # the page scripts and head blocks (render_js.py), under the names this module always had
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
-from stackshot.web.ui.render_text import (split_outside, next_steps, sentences, nested_html, _sent, when_words, age_words, link_label, m_link, anchor_key, dur, ago,
-    landed_ago, cli_behind, esc, esc_dq, _update_word, _cmd_block, _cmd_blocks, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS, _ADDR_RX,
-    _addresses, _board_host, _url_own, _a_html, _bare_link, linkify, _linkify_run, _linkify_plain, _md_drop_bad_links, _md_bare_urls, _md_text, _md_own_links,
-    _md_link_open, _md_link_close, _md_image, _md_make, _md, _MD_LIST, _MD_FENCE, _md_prep, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
-from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, num, due_of, sort_key, needs_of, NEEDS_KINDS, needs_sessions,
-    needs_kind, shown_ref, same_ref, after_of, state_words, observers_of, answers_of, after_open, is_parked, is_verifying, n_apart, waits_on_end, anchor, is_held,
-    _when_of, wake_of, wait_date_of, wake_key, HOLD_WHY, clean_anchor_entries, hold_whys, HOLD_AT_MAX, hold_set_of, hold_at, hold_by, new_holds, provision_lag,
-    _fact_time, CHECKOUT_WHAT, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE,
-    ASK_FORM, parse_ask, OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX, _watcher_ask, options_of, open_options, YESNO_OPTIONS, yesno_options, option_lines,
-    confirmed_at, _FRESH_KEY, freshness, ask_of, open_ask, mockup_url, ref_links, draft_head_html, mockup_link, canvas_line, stale_tip, _vtime, id_href, item_href, shown_full, shown,
-    rid, issue_url, rid_full, _page_key, proj_key, proj_top, NO_OUTCOME, outcome_word, _OUTCOME_KEYS, outcome_ui, outcome_of, one_read)   # the item and row state helpers (the render_state.py module), under the names this module always had
-from stackshot.web.ui.render_chrome import (_panel_btn, _PANEL_BTN, _PANEL_BTN_CLOSED, _RELOAD_FAB, _TOTOP_LINK, _FAB_PAIR, _top_fold, new_head,
-    completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _site_title, _AGE_AT, _rendered_line, _panel_frame,
-    _audit_word, _AUDIT_PACES, _AUDIT_MODES, _PANEL_LABELS, _PANEL_MOVES, panel_label, _PGRIP_SVG, _pgrip, _PSEC_RX,
-    apply_panel_order, _scoped, _frame_open, _PANEL_BODY, _PANEL_BODY_CLOSED, apply_panel_open, _CHROME, apply_lang, _abox, _SEND_ICON, _step_done_chip,
-    _decision_send_chip, _send_btn, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had
-from stackshot.core.theme import CSS as _THEME_CSS   # the page colors: every :root color variable, in core/theme.css
+from stackshot.web.ui.render_text import (next_steps, sentences, nested_html, when_words, age_words, link_label, dur, ago, landed_ago, esc, esc_dq, _update_word,
+    _cmd_block, _cmd_blocks, linkify, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
+from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, sort_key, needs_of, needs_sessions, needs_kind,
+    same_ref, after_of, state_words, answers_of, after_open, is_parked, is_verifying, is_held, wake_of, wake_key, HOLD_WHY, hold_whys, hold_at,
+    provision_lag, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE, parse_ask,
+    OPTION_LABEL_MAX, OPTION_LINE_MAX, options_of, open_options, yesno_options, option_lines, confirmed_at, freshness, open_ask, mockup_url, ref_links, mockup_link,
+    canvas_line, stale_tip, id_href, item_href, shown_full, shown, rid, issue_url, rid_full, proj_key, proj_top, NO_OUTCOME, outcome_word, one_read)   # the item and row state helpers (the render_state.py module), under the names this module always had
+from stackshot.web.ui.render_chrome import (_PANEL_BTN, _PANEL_BTN_CLOSED, _FAB_PAIR, _viewer_is_admin, _landing, _at,
+    _rendered_line, _panel_frame, _AUDIT_PACES, _AUDIT_MODES, _PANEL_MOVES, _PSEC_RX, apply_panel_order, _frame_open, _PANEL_BODY, _PANEL_BODY_CLOSED,
+    apply_panel_open, apply_lang, _SEND_ICON, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had
 from stackshot.web.ui import attach as _attach   # the files of a note: the attachment module in the note box (attach.py)
-from stackshot.service import memo_files as _memo_files   # the files of a note: the size words and the id check the History uses
-from stackshot.web.ui import releasing as _rel   # which pull requests are in the release script's queue (an item anchored to one is Queued for release)
-from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
-from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
-from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
-from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
-from stackshot.model import ask_ref as _askref  # the reference of an open question, a hidden field of the forms that answer it (ask_ref.py)
-from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
-from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
 from stackshot.core import behind_door_members as _bdm   # the name this board is shown under: the header's and the tab's title
-from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
-from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
-from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
-from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting, named by that line (said_wait.py)
-from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
-from stackshot.model import work as _work   # a step's status line, what is in motion on an item (a row's "engineer: migrating", the item page's Next and History)
-from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
-from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
-from stackshot.waits import event_waits as _ew   # a fleet event line of a wait on a list, in words
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
-from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
-from stackshot.anchors import receiver_health as _rh   # when a receiver's last check is too old to call it healthy (receiver_health.py)
-from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
-from stackshot.model import draft as _draft   # an item's draft: the verbatim text the owner pastes elsewhere, drawn in a block with a Copy button (draft.py)
-from stackshot.web import all_boards_view as _abv   # the shell header's CSS (HEADER_CSS)
-from stackshot.web import itempage as _ip   # the item page's words on the item model: since, next lines
-from stackshot.web import item_history as _ihist   # the commits of an item's file in the store's git, kept per item (item_history.py)
-from stackshot.model import step_commands as _sc   # the step of a your-step item: numbered list, commands to copy (step_commands.py)
-from stackshot.model import step_howto as _howto   # the description's how-to bullets, drawn under his open step (step_howto.py)
-from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
-from stackshot.model import owner_steps as _os   # the step the server makes on the checklist for his your-step or decision (owner_steps.py)
-from stackshot.model import member_gates as _mgates   # on a board of several members, whom an item asks: only they get its answer form (member_gates.py)
-from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
-from stackshot.waits import watchers as _wat   # the waits' watchers: the chases logged on a wait
-from stackshot.audit import hourly_log as _hlog   # the hourly audit lines written on an item (History lines)
-from stackshot.waits import stall as _stall   # the steps of the stall pass written on an item (History lines)
-from stackshot.waits import handover as _hov   # a finished step handed the item on: the record behind a History line (handover.py)
-from stackshot.waits import quiet as _quiet   # what a front agent was or was not told of an item, one History line each
-from stackshot.waits import handoff as _hand   # a hand-off not yet taken
-from stackshot.web import whatschanged as _wc  # what changed in the tools in the last 7 days: a line in the brief
-from stackshot.web import uiprefs as _up   # the signed-in person's panel order (uiprefs.py): the default order, normalize
-from stackshot.web import wait_words as _ww   # the server's own wait question and its buttons, drawn in the reader's language
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web.i18n import t as _t
-from stackshot.service import machines_panel as _mpanel  # the Machines panel's rows from the machine list a fleet manager posts, only while one is paired (service/machines_panel.py)
-from stackshot.service import landed as _ldsvc  # the Landed list's file: the closes of agents that the owner did not make, and which he has cleared (service/landed.py)
-from stackshot.notify import landed as _ld  # the Landed list's rules: its outcomes, its keys and how long a record is kept (notify/landed.py)
-from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
-from stackshot.web import plan_steps as _plan   # the plan steps a project page's text names (plan_steps.py)
-from stackshot.projects import pages as _pgs   # the page's text in the pages checkout (the plan section is read from it)
 from stackshot.projects import projects as _prj   # the project record: an agent registered there whose page line is still owed (with_pending)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
 from stackshot.model import last_activity as _lastact   # the item's last-activity record: the On agent rows and the item page show it (act_parts)
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py)
-from stackshot.waits import handoff as _ho   # "handed to X, not yet taken" on an On agent row (handoff.py)
-from stackshot.waits import watchers as _watch   # a relay's subject and the chases logged on a wait (watchers.py)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
-from stackshot.core import ghbudget as _gb   # the hour's GitHub calls, drawn as a card in the side panel's Audit section
-from stackshot.web.ui import search as _search   # the search box every page's header draws, and its style (search.py)
 from stackshot.web.ui import brief_assets as _brief   # the item brief's style, and the panel and script the home page opens it in (brief_assets.py)
-from stackshot.web.ui import colortool as _ct   # the shared color tool's settings and script blocks (ui/colortool.py, shared/colortool.js)
-from stackshot.web import runners as _runners   # the side panel's Runners section: the last snapshot, never a build (runners.peek)
-from stackshot.web.ui.render_parts import (_AGE_LABEL, LIST_ORDER, fleet_names, _MSKIP, _BOARD_MENTION, _AFLAG, _KIND_ORDER, _ROLE_TIP, _D2_FACE, _ACT_WORD,
-    _ITEM_MAIN_MIN_PX, _ITEM_SIDE_PX, _GRID_GAP_PX, _BODY_PAD_PX, _PANEL_PX, _PANEL_TOP_PX, _PANEL_RESERVE_PX, _ITEM_PIN_STRIP_PX, _card_order, _named_only,
-    question_ref, _ref_field, _cards_html, row_scripts, _VOLATILE, _fp, _blk_fp, _num_ok, _run_stale_s, NO_AGENT, WATCH, HISTORY_CAP, HIST_NEXT_CLIP, _SENT_KEYS, _SENT,
-    _SENT_SHARED)   # the shared tables and helpers (render_parts.py), under the names this module always had
+from stackshot.web.ui.render_parts import (fleet_names, _BOARD_MENTION, _AFLAG, _ROLE_TIP, _PANEL_PX, _PANEL_TOP_PX, _PANEL_RESERVE_PX, _ITEM_PIN_STRIP_PX, question_ref,
+    row_scripts, _VOLATILE, _fp, _blk_fp, NO_AGENT, WATCH, HISTORY_CAP, HIST_NEXT_CLIP, _SENT_KEYS, _SENT, _SENT_SHARED)   # the shared tables and helpers (render_parts.py), under the names this module always had
 from stackshot.web.ui.render_lookup import LookupMixin   # the board's names and small lookups: the movers and sessions, the mentions and the Markdown lines, a project's labels and anchors, the History's tags
 from stackshot.web.ui.render_item import ItemMixin   # the item page: its History and log, the answer, files, Sent blocks, the owner and mover rows, the page itself and its wait and more blocks
 from stackshot.web.ui.render_brief import BriefMixin   # the brief and board.md text, the page's stylesheet, the audit line and the machine notes
@@ -134,9 +67,7 @@ def render_all(data_dir: str) -> dict:
 from stackshot.web.render import mockup_hit   # the one rule for what counts as a mockup link (render.py): server.py's write gate uses it too
 
 
-from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
-from stackshot.anchors.anchors import hub_of as _hub_of   # the page a key belongs to on the board (a `hub:` line, else its top-level page)
 # The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
 # served by routes/board_pages.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says
 # use-credentials, and the hostname sits behind Cloudflare Access, which turns a cookieless request away. In an app window a
@@ -154,7 +85,7 @@ from stackshot.anchors.anchors import hub_of as _hub_of   # the page a key belon
 # file names stay: the Cloudflare Access bypass names the icons' exact paths, which a query string keeps and a new name would
 # not. routes/board_pages.py serves a request whose ?v= is the version of the bytes it sends as immutable; any other, as before.
 # The icon and font files, their versions and addresses are the shared ones (render.py): static files at their root addresses, served once for both UIs.
-from stackshot.web.render import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FAMILY, FONT_SLICES, font_href
+from stackshot.web.render import asset_version, ICON_V, icon_href, FONT_DIR, FONT_SLICES, font_href
 from stackshot.core import timing as _timing
 
 
@@ -212,7 +143,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
             for t in merged.values():
                 if t.get("status") == "deleted": continue
                 t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
+                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
                 t["L"] = L; t["gid"] = f"{L}{t['id']}"
                 t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
                 t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items

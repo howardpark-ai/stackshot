@@ -210,15 +210,15 @@ the translator with a fake model that puts two Hangul syllables before every lin
     from starlette.testclient import TestClient                          # noqa: E402
     from stackshot.core import config as cfg                             # noqa: E402
     from stackshot.web import server, i18n, uiprefs, answers as web_answers   # noqa: E402
-    from stackshot.web import publish as web_publish, page_debts          # noqa: E402
+    from stackshot.web import publish as web_publish          # noqa: E402
     from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
     from stackshot.web.auth import signin                                # noqa: E402
     from stackshot.web.ui import item_words                              # noqa: E402
-    from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
+    from stackshot.service import translate as tr, answer as answer_svc, landed as landed_svc   # noqa: E402
     from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
     _env.no_publish()
-    page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
     answer_svc._answer_deliver = lambda *a, **k: []
 
     FAILS = []

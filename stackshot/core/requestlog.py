@@ -1,19 +1,9 @@
 """requestlog.py: the server's request log, one JSON line per HTTP request, kept as rotated files, and the reader the summary command uses.
 
-The files are `<state>/requests/requests-YYYY-MM-DD.jsonl`, one per UTC day. A line is a request, or a server event:
+See docs/core-modules.md, "requestlog.py": the line's shape and retention.
 
-    {"ts":"2026-11-22T09:36:53.123Z","method":"POST","route":"tool:update","status":200,"ms":41.7,"bytes":812,"caller":"my-session"}
-    {"ts":"...","method":"GET","route":"/client/items","status":500,"ms":3.2,"bytes":21,"caller":"anon","err":"KeyError at stackshot.web.routes.x:handler:42"}
-    {"ts":"...","kind":"start","pid":123,"head":"abc1234","mode":"inline"}              the server came up
-    {"ts":"...","kind":"stop","pid":123}                                                the server went down cleanly
-
-`ts` is when the request finished (UTC, milliseconds); `ms` is its whole time, from the first byte in to the last byte out. Nothing of a request's content is kept: no query string, header, cookie, token, body or address
-(web/requestlog.py decides what reaches this file; this module writes what it is given).
-
-Retention: at the first write of a day (and at the start) every finished day's file is gzipped to `.jsonl.gz` and a file more than KEEP_DAYS days old is deleted, in a thread of its own, so a request never waits for it.
-A write that fails never fails the request: one line on stderr, at most once in ten minutes.
-
-Stdlib only; the clock and the directory are arguments, so a test runs it with a fake clock."""
+Nothing of a request's content is kept, and a write that fails never fails the request.
+"""
 from __future__ import annotations
 
 import datetime as dt

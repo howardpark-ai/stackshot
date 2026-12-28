@@ -1,5 +1,6 @@
 """items.py: reads of the board's items through the store's cached reader (core/store.py `read_items`): a file that was not written is not opened again. `open_items` gives the open ones in the form service/store.py
-`_load` gives one item; `item_rows` and `readable_rows` give each as its file holds it, the first failing where a file cannot be read and the second leaving that file out. For reads that answer a question only. What writes an item reads that one file with `_load`, under the item lock."""
+`_load` gives one item and `loaded_rows` every one, open or closed, in that form; `item_rows` and `readable_rows` give each as its file holds it, the first failing where a file cannot be read and the second leaving
+that file out. A kept file is used only while its `stat` is as it was, so a scan that picks which items to write takes them from here too; the write itself reads its one file with `_load`, under the item lock."""
 from __future__ import annotations
 
 import json
@@ -8,7 +9,7 @@ from typing import Any
 
 from stackshot.core import store as _store
 from stackshot.model import item_project as _ip
-from stackshot.service.store import _legacy_hold, _legacy_needs
+from stackshot.service.store import _legacy_needs
 from stackshot.model.item import is_open
 
 
@@ -30,13 +31,15 @@ def readable_rows(open_only: bool = False) -> list[tuple[str, Path, dict[str, An
     return [(gid, _store.STORE / gid[0] / f"{gid[1:]}.json", held[gid]) for gid in sorted(held, key=lambda g: (g[0], int(g[1:])))]
 
 
+def loaded_rows(open_only: bool = False) -> list[tuple[str, Path, dict[str, Any]]]:
+    """`readable_rows` with each item as service/store.py `_load` gives it: an old stored form read as the current one, metadata.project as the page the item's project id points at now."""
+    out = readable_rows(open_only=open_only)
+    for _gid, _path, it in out:
+        _legacy_needs(it)
+        _ip.read_through(it)
+    return out
+
+
 def open_items() -> list[tuple[str, Path, dict[str, Any]]]:
     """(gid, path, item) of every open item (a held one is open), test items left out, in the store's order (`_item_files`). Each call gives new objects, the caller's own."""
-    out = []
-    for gid, path, it in readable_rows(open_only=True):
-        _legacy_hold(it)                         # a file the start-time migration has not rewritten yet reads as it will be
-        _legacy_needs(it)
-        _ip.read_through(it)                     # metadata.project is the page the item's project id points at now
-        if is_open(it):
-            out.append((gid, path, it))
-    return out
+    return [(gid, path, it) for gid, path, it in loaded_rows(open_only=True) if is_open(it)]

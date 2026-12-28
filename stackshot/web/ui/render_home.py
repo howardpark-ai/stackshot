@@ -3,7 +3,7 @@ import datetime
 import json
 import re
 import textwrap
-from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, is_verifying, item_href,
+from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, item_href,
     mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
@@ -26,6 +26,7 @@ from stackshot.web.i18n import t as _t
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
+from stackshot.model.answer_code import AnswerKind
 
 
 class HomeMixin:
@@ -174,7 +175,7 @@ class HomeMixin:
             tail = f" \u2192 {ch}"
             try: same = abs(float(a.get("ts") or 0) - at) < 1
             except (TypeError, ValueError): same = False
-            if a.get("kind") == "decision" and ch and at and same and text.endswith(tail):
+            if a.get("kind") == AnswerKind.DECISION and ch and at and same and text.endswith(tail):
                 bare = text[:-len(tail)].rstrip()
                 stem = str(_words.tr(bare))
                 if stem == bare: return x      # the step has no Korean of its own (the whole line may, as one string): drawn as it was
@@ -187,7 +188,7 @@ class HomeMixin:
         answer's time) is already a done step and is not drawn twice. The rows are made for drawing only: status "decided", no position, nothing stored."""
         out = []
         for a in answers_of(r):
-            if a.get("kind") != "decision": continue
+            if a.get("kind") != AnswerKind.DECISION: continue
             try: ts = float(a.get("ts") or 0)
             except (TypeError, ValueError): ts = 0.0
             if a.get("step") and any(s["status"] == _steps.DONE and ts and abs(float(s.get("at") or 0) - ts) < 1 for s in steps): continue
@@ -415,14 +416,14 @@ class HomeMixin:
         pass the step field's words, since the step field is the step there."""
         # \uBA54\uC77C is the Korean word for "mail" (also inside the one for "email"); it is written as escapes so the public scan finds no Hangul in the repo
         return _t("home.draft.email") if re.search(r"(?<![\w#@/.-])e-?mails?(?![A-Za-z0-9_-])|\uBA54\uC77C", " ".join(str(t or "") for t in texts), re.I) else _t("home.draft.message")
-    def draft_html(self, r, label, home=False):
+    def draft_html(self, r, label, home=False, full=False):
         """The item's draft, the verbatim text the owner pastes elsewhere (draft.py), under `label` (draft_label) with Copy just beside it, then the text in the page's own body font with its lines and
         spaces as stored (the block wraps long lines but keeps every break), escaped, not monospace. It sits inside the step that uses it. On the home row it is a collapsed <details> whose summary is the label
-        with Copy beside it (a tap on Copy copies without opening it; the page's copy script reads the text from the .draft block). "" when the item is closed or carries none."""
+        with Copy beside it (a tap on Copy copies without opening it; the page's copy script reads the text from the .draft block). `full` draws the text also where the Gmail draft holds it (the answer frame, which shows what a press would send). "" when the item is closed or carries none."""
         d = _draft.of(r)
         if not d: return ""
         head = draft_head_html(r)
-        if _dhead.box_hidden(r.get("metadata"), _reflinks.of(r.get("metadata"))): return f'<div class="draft dnobox">{head}</div>'      # the Gmail draft holds the text and its link is on the card: a box would only repeat it
+        if not full and _dhead.box_hidden(r.get("metadata"), _reflinks.of(r.get("metadata"))): return f'<div class="draft dnobox">{head}</div>'      # the Gmail draft holds the text and its link is on the card: a box would only repeat it
         aria = esc(_t("home.copy_the", label=f"{label[0].lower()}{label[1:]}"))
         if home:
             return (f'<div class="draft hdraft">{head}<details><summary><span class="dlab">{esc(label)}</span><button type="button" class="b copy" aria-label="{aria}">{esc(_t("js.copy"))}</button></summary>'
@@ -449,29 +450,29 @@ class HomeMixin:
                         f'<div class="abtns">{_send_btn("note", " data-needs-text disabled")}</div>') +
                 f'<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"], True) + '</form>')
         return self.your_step_html(r, home=True, member=member), form
-    def home_ask(self, r, token="", viewer=None):
-        """(the question as the row shows it, its answer form) for an open decision of the owner's, None when the item carries none; `token` fills the form's token for a page drawn per signed-in viewer (the answer frame, ui/answer_frame.py), and is empty on the pages the script fills. The question is the ask's Decide part (a watcher's
+    def home_ask(self, r, token="", viewer=None, press=False):
+        """(the question as the row shows it, its answer form) for an open decision of the owner's, None when the item carries none; `token` fills the form's token for a page drawn per signed-in viewer (the answer frame, ui/answer_frame.py), and is empty on the pages the script fills; `press` (the frame only) draws the options as one-press buttons. The question is the ask's Decide part (a watcher's
         relay or stop-waiting ask, which has no Recommend, Stakes or By, its whole question); the form is the item page's: a card per stored option (_cards_html; Approve and Decline
         appear only as listed options; with none listed, Yes and No), the recommended one first, an optional note, one "Confirm" (greyed until a card is picked or the note has text). It is drawn hidden: the page script (_HOME_JS) asks GET /answer-tokens for the signed-in viewer's tokens and shows the form
         only when it gets one, so the static page carries no token; until then (and for a viewer who is not signed in) the row links the item page."""
         q = self.ask_question(r, viewer)
         if q is None: return None
-        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q) + canvas_line(r), self.cards_form(r, token, viewer)       # the mockup a design decision is about, beside the question
+        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q) + canvas_line(r), self.cards_form(r, token, viewer, press)       # the mockup a design decision is about, beside the question
     def cards_form(self, ref, *a, **k):
         """The method it wraps, `_cards_form`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
             return self._cards_form(ref, *a, **k)
-    def _cards_form(self, r, token="", viewer=None):
+    def _cards_form(self, r, token="", viewer=None, press=False):
         """The answer form of a row for an open decision (home_ask), and for a member's own question that stores options and no ask (home_row)."""
         stored = open_options(r, viewer)
         opts = _card_order(_words.options(_ww.options(open_ask(r, viewer), stored or yesno_options(r))), _named_only(r))      # with no stored options, Yes and No
-        cards = _cards_html(opts, _named_only(r)) if opts else ""
+        cards = _cards_html(opts, _named_only(r), press) if opts else ""
         hint = esc(_t("home.note_optional" if cards else "home.write_answer"))
         send = _send_btn("answer", " disabled")
         form = (f'<form class="hanswer" {"data-cards " if cards else ""}method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value="{esc(token)}"><input type="hidden" name="back" value="">{_ref_field(r)}{cards}<div class="alead">'
                 + _abox(f'<textarea id="atext-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{hint}"></textarea>',
                          f'<div class="abtns{"-send" if cards else ""}">{send}</div>') +
-                _decision_send_chip() + '</div><p class="isent warn aerr" role="alert" hidden></p></form>')
+                ('' if press and cards else _decision_send_chip()) + '</div><p class="isent warn aerr" role="alert" hidden></p></form>')
         return form
     def ask_question(self, r, viewer=None):
         """The question of an open decision as a row words it (home_ask), None when the item carries none. `viewer` is the member the consent step's question is drawn for (open_ask), none for any other row."""
@@ -483,16 +484,15 @@ class HomeMixin:
         with _ww.in_language(self.words_language(gid)):
             return "<br>".join(self.md_line(x, gid) for x in (_ww.question(q) or (q,)) if x)
     def home_wait(self, r, mod):
-        """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis, or
-        the proof of a verifying item), "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner
+        """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis),
+        "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner
         relays; then the chases when there are any. Who takes it after and who watches it are the who line's (wait_who); the next step follows it on its own line, labeled "after the wait:" (home_row)."""
         w, m, e = mod.wait, r["metadata"], esc
         if w is None: return f'<span class="dim">{esc(_ui.word(_ui.WAITING))}</span>'
         if w.kind == "list" and mod.waits: return self.wait_list_html(r, mod, page=False)      # a wait on a list: the lines, ticked when they have arrived, and the backstop day (never chased)
         if w.kind == "time":
             quote = (_wt.words_of(m) or {}).get("quote") or ""
-            proof = _model.clean(m.get("proof")) if is_verifying(r) else ""      # a verifying item waits on its end date with the proof named
-            why = w.basis or w.reason or (f"“{quote}”" if quote else "") or (_t("home.wait.proof", proof=proof) if proof else "")
+            why = w.basis or w.reason or (f"“{quote}”" if quote else "")
             text = (_t("home.wait.until", day=e(self.day_words(w.until))) if w.until else esc(_t("home.wait.no_date"))) + (f": {e(why)}" if why else "")
         elif w.kind == "item":
             text = _t("home.wait.queued" if w.queued else "home.wait.after", ids=", ".join(f'<a href="{e(id_href(g))}" target="_blank" rel="noopener">{e(shown(g))}</a>' for g in w.after)) if w.after else esc(_t("home.wait.item_none"))
@@ -734,14 +734,14 @@ class HomeMixin:
     @staticmethod
     def _closed_at() -> str:
         """The Closed card's address on a board page: the `/` shell's `/closed?board=<this board>` where the shell is offered (routes/my_boards.py), else this board's own `/closed`."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb.own_closed() if _mb.enabled() else under("/closed")
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        return _mbl.own_closed() if _mbl.enabled() else under("/closed")
 
     @staticmethod
     def _home_at() -> str:
         """Where the four list cards of a page that is not home go: `/?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py), else this board's own `under("/")`; `#your-move` and so on follow."""
-        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb.own_home() if _mb.enabled() else under("/")
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        return _mbl.own_home() if _mbl.enabled() else under("/")
 
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href="", home_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):

@@ -36,6 +36,7 @@ write(T / "state/routing/projects__a.jsonl", [
     {"id": "bbbbbbbbbbbb", "ts": OLD, "kind": "board"},
     {"id": "bbbbbbbbbbbb", "ts": NOW, "ruling": "held", "next_turn": "person", "reason": "x"},
     {"id": "cccccccccccc", "ts": NOW, "kind": "message"},
+    {"id": "cccccccccccc", "ts": NOW, "ruling": "passed", "reason": "x"},
     "not json",
     "[1]",
     {"id": "dddddddddddd", "kind": "anchor"},
@@ -53,21 +54,21 @@ res = json.loads(p.stdout) if p.returncode == 0 else {"logs": [], "total": {}}
 rows = {r["log"]: r for r in res["logs"]}
 a = rows.get("routing/projects__a.jsonl", {}); lv = rows.get("router/live.jsonl", {}); c = rows.get("router/calls.jsonl", {})
 pick = lambda r: [r.get(k) for k in ("lines", "older_than_keep", "earlier_months", "rewrite", "split_rulings", "unreadable", "no_time")]
-check("2 routing log: lines, old lines, the two old forms, the one ruling in a later month, the unreadable and the untimed", pick(a) == [9, 4, 4, 2, 1, 2, 1]
+check("2 routing log: lines, old lines, the two old forms, the one ruling in a later month, the unreadable and the untimed", pick(a) == [10, 4, 4, 2, 1, 2, 1]
       and a["forms"] == {"ruling reads as another word": 1, "reminder line": 1} and len(a["months"]) == 1, (p.returncode, a, p.stderr[-600:]))
 check("2 live.jsonl: a held line with no held_for and a line of the earlier rollback are to be rewritten; a filed hold is not", pick(lv) == [3, 1, 1, 2, 0, 0, 0]
       and lv["forms"] == {"ruling reads as another word": 1, "status of the earlier rollback": 1}, lv)
 check("2 calls.jsonl is counted and has no old form", pick(c) == [2, 1, 1, 0, 0, 0, 0], c)
 size = sum(f.stat().st_size for f in (T / "state").rglob("*.jsonl"))
-check("2 the total is the sum of the rows, bytes included", res["total"].get("lines") == 14 and res["total"].get("rewrite") == 4 and res["total"].get("bytes") == size, (res["total"], size))
+check("2 the total is the sum of the rows, bytes included", res["total"].get("lines") == 15 and res["total"].get("rewrite") == 4 and res["total"].get("bytes") == size, (res["total"], size))
 t = run("--config", CFG)
-check("3 the text form: one line per log and the total, no line's text", t.returncode == 0 and len(t.stdout.splitlines()) == 4 and t.stdout.splitlines()[-1].startswith("total: 14 lines")
+check("3 the text form: one line per log and the total, no line's text", t.returncode == 0 and len(t.stdout.splitlines()) == 4 and t.stdout.splitlines()[-1].startswith("total: 15 lines")
       and "secret gist" not in t.stdout + p.stdout and "nothing written" in t.stderr, (t.stdout, t.stderr[-400:]))
 check("3 nothing under the state folder is written, moved or added", tree() == before, sorted(set(tree()) ^ set(before)))
 
 (T / "state/routing/projects__b.jsonl").mkdir()
 u = run("--config", CFG)
-check("4 a log that cannot be read is named, the rest is counted, exit 1", u.returncode == 1 and "routing/projects__b.jsonl: cannot be read" in u.stdout and "total: 14 lines" in u.stdout, (u.returncode, u.stdout, u.stderr[-400:]))
+check("4 a log that cannot be read is named, the rest is counted, exit 1", u.returncode == 1 and "routing/projects__b.jsonl: cannot be read" in u.stdout and "total: 15 lines" in u.stdout, (u.returncode, u.stdout, u.stderr[-400:]))
 nc = run("--config", f"{tmp}/no-such.toml")
 check("5 a config that is not there is an error", nc.returncode == 2 and "not a file" in nc.stderr, (nc.returncode, nc.stderr))
 check("5 it has no --apply", run("--apply").returncode == 2, None)

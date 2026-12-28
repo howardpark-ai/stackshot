@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +39,6 @@ from stackshot.core import passmemo as _pm
 from stackshot.projects import project_registry as pr
 
 FIELD = "project_id"
-_ID_RE = pr.ID_RE
 
 _RECORD: dict = {"sig": None, "by_id": {}, "by_key": {}}
 _REG: dict = {"sig": None, "pages": {}}
@@ -95,13 +93,6 @@ def _pages_read() -> dict:
 
 def _norm(x: Any) -> str:
     return pr._norm_key(x)
-
-
-def _first_dir() -> str:
-    try:
-        return (_cfg.page_dirs() or ["projects"])[0]
-    except Exception:  # noqa: BLE001
-        return "projects"
 
 
 def _cands(k: str) -> list:

@@ -1,41 +1,7 @@
 """audit/page_agents.py — the daily audit's page agent lines check: which names on a project page's agent lines does sala no longer know, and which project page has items and no lead.
 
-A project page names sessions in three places: the `agents:` map (user-facing and `background:` entries), a sub-page's own keeper mark and the page's `display-name:` line. Sessions get renamed and retired; the page does not follow
-on its own, so a line goes on naming a session that is gone and a notice or a message to it goes nowhere. This lists those lines, each with the agent it is to go to (the page's -main agent, else the parent page's, the hub's and the
-scope's general one: the router's own fallback, `anchors.fallback_main`), so the audit sends it there and that agent fixes the line or retires the name. Read only: it changes no page and sends nothing. Stdlib plus the repo's
-modules, Python 3.11+. Beside tools/board_report.py, which it is modeled on.
-
-What counts as a leftover (a page that is retired, done or moved is skipped; so is a line that holds an id and no name):
-  agents line      a name of the `agents:` map (user-facing or background) or a sub-page's own keeper mark that is neither a live sala session nor an alias of one (an alias is the name a live session had before a rename:
-                   it folds into the live one, so the line still reaches it)
-  display-name     the `display-name:` line names the project, and its agents are named `<display-name>-<suffix>`. It is a leftover when no live session is named exactly that and no live session's own name
-                   starts with `<display-name>-`. An alias does not excuse it: `<display-name>-` as the start of an alias only says the old name of a session outlives the project's own name (the page was not
-                   renamed when its sessions were)
-  no agents        a page that is `type: project`, not a sub-page and not retired, done or moved, with no front agent on its `agents:` map (no map at all, or only `background:` entries), (`projects.agent_gap`), and with board items
-                   open or touched in the last `projects.LISTED_DAYS` days (a sub-page's items count for the page above it): and with no lead (`anchors.background_lead`: a live background agent of the project). The configured one front is the contact of every project, so a missing front agent alone is no finding. The line is `no agents map` or
-                   `no lead`, the name is the item count. A one-session project lists its one session as its one front agent: a name line is no agent. When the board items cannot be read it says so on stderr and makes none
-
-  session off the map   a live session that moves an open item of a project or holds an open step of one (its creator and its contact do not count) and that no board's roster lists (`anchors.off_map`, the rule
-                   the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session that any board lists, on any project, is not flagged; a board whose
-                   roster cannot be read is named on stderr and lists nobody. The check reads the session list, so it is made only when the session check is
-
-  configured front  `[front] agent` is set and neither an active page nor the board's own record (its roster) names it as a front agent (`anchors.sole_front` over the active pages answers ""): the projects that have no front of their own then refuse questions and contacts (a page move or a retired page can
-                   cause it). One line, page `[front] agent`, the name is the configured value. Made with the other checks, so only when sala's session list is read
-
-  agent on two boards  an agent of a project of this board that a project of another board lists too (`boards.agent_boards`, names matched without case), when at least one of the boards that lists it is shared: an agent
-                   belongs to exactly one board. A personal board's user agent (`boards.user_agents`) is left out: it acts across boards. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the
-                   audit's builder, never to a page's agent. Each board's own run reports the agents it lists, so the agent is told on every board that holds it
-
-  agent name off its board's convention  an agent on the `agents` map of a project of this board (not archived) whose name is not `<board name>-<suffix>` (the board's name: `boards.main_name`, its own `[behind_frontdoor] board_name` when set, else the address of its id `main`; a board with no name of its own
-                   is not checked). Left out: `[board] name_exempt` (`boards.name_exempt`), a personal board's user agent (`boards.user_agents`) and an agent that another board's own roles (`roles-own.json`, `boards.other_roles_by_board`) hold: a board's record file can list agents of another board too, and that board's own run checks them. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the audit's
-                   builder, never to a page's agent. Each board's own run reports the agents it lists
-
-When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing that needs it is flagged and the report says it was not checked: every name would look stale.
-The two board name findings (`agent on two boards`, `agent name off its board's convention`) need no session list and are kept. A name check that fails, or a board it cannot read, is named in `failed`.
-A list that is cut short but not empty has the same effect on most names, so it is refused the same way: when `UNKNOWN_MIN` or more of the distinct names read are unknown and they are more than `UNKNOWN_SHARE` of all the distinct
-names read, the same holds and the note says the list looks partial (a real run flags a few names of a few hundred).
-
-The daily run (audit_run.py) calls `read` and sends the findings; `audit.py page-agents` and tools/page_agent_report.py run `main`. Exit 0."""
+The module note is in docs/audit-modules.md. Warning: read only. When sala's session list cannot be read, is empty or looks partial, nothing that needs it is flagged.
+"""
 from __future__ import annotations
 
 import argparse
@@ -398,7 +364,8 @@ def sessions_from_file(path: str) -> Sessions | None:
     return names, aliases
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="audit.py page-agents", description="List the page agent lines that name a session sala no longer knows (read only: nothing is sent).")
     ap.add_argument("--line", action="store_true", help="print the one line the audit carries")
     ap.add_argument("--json", action="store_true", help="print the whole report as JSON")
@@ -422,4 +389,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

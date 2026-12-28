@@ -24,7 +24,20 @@ It runs no test suite unless told to, and it ends by listing what ran and what i
 
 A check of your own goes in the environment variable `STACKSHOT_PREPUSH_EXTRA`, empty by default: a shell command run from the checkout's root with `PREPUSH_BASE` (the fork point), `PREPUSH_BODY_FILE` and `PREPUSH_TITLE` set; a non-zero exit fails `tools/prepush`.
 
-The `pre-push` hook of `.githooks/` (turned on as above) runs `tools/prepush --hook`, the retired-terms lint alone (not the lint ratchet), when a pushed commit is the checked-out one. The lint reads the files of the checkout, untracked files that git does not ignore included, so for any other pushed commit the hook says that it did not run it. For each pushed branch but `main` the hook also runs the single-writer check (*[Files one step writes](layout.md#files-one-step-writes)*) against `origin/main`, on a temporary worktree of the pushed commit, so uncommitted files do not count. Only the check's refusal stops the push; where it cannot judge (no `origin/main`, or a generator's check that cannot run, such as the tool-text one with neither `fastmcp` nor `uv`, or with `uv` unable to download), CI is left to, and CI's job fails when the check cannot run. The refusal names the generator command, which writes the file from the branch's own sources.
+The `pre-push` hook of `.githooks/` (turned on as above) runs `tools/prepush --hook`, the retired-terms lint and the lint ratchet, when a pushed commit is the checked-out one. Both read the files of the checkout, untracked files that git does not ignore included, so for any other pushed commit the hook says that it did not run them. Only a finding stops the push: where the ratchet cannot run (no `uv`, no `origin/main`, nothing to download ruff from) the hook prints one `warn` line and CI is left to. For each pushed branch but `main` the hook also runs the single-writer check (*[Files one step writes](layout.md#files-one-step-writes)*) against `origin/main`, on a temporary worktree of the pushed commit, so uncommitted files do not count. Only the check's refusal stops the push; where it cannot judge (no `origin/main`, or a generator's check that cannot run, such as the tool-text one with neither `fastmcp` nor `uv`, or with `uv` unable to download), CI is left to, and CI's job fails when the check cannot run. The refusal names the generator command, which writes the file from the branch's own sources.
+
+## Several suites at once
+
+```
+python3 tests/suitemap.py run -j 4 <name> <name> ...
+```
+
+One command runs the named suites side by side, in place of a shell loop over `tests/run-suite`. Each suite is still one `tests/run-suite` process with its own scratch folder, and keeps the one rerun after a failure and the quarantine of a serial run. The time limit a suite (`-T`) is 1800 s by default with `-j` (600 s without): the longest suites take over 10 minutes beside others.
+
+- **Jobs:** `-j N` runs at most N suites at once, and never more than 6 or the machine's CPU count, to stay well under a 16 GiB memory limit. Without `-j` the suites run one at a time, except on a GitHub-hosted runner (`GITHUB_ACTIONS` is `true` and `RUNNER_ENVIRONMENT` is `github-hosted`), where 4 run at once: CI's steps pass no flag, so their shards run this way. A self-hosted runner stays at one, since it runs several jobs at once. The refresh of the suite map (`measure`) traces one suite at a time and is not changed.
+- **Output:** a suite's output is printed whole when the suite ends, followed by `== <name>: passed in 12.3s` (or `FAILED`), so nothing shows while it runs. The last line names the suites that failed, and the exit code is 1 when any did.
+- **Checks run alone:** every `*_check` runs one at a time after the other suites: it starts a real server, most a browser too. A scenario suite runs beside others, so it keeps what it writes and listens on to its scratch folder and ports the system picks.
+- **One suite's arguments:** `run` passes none. A suite that takes arguments goes through `tests/run-suite <name> [args...]`.
 
 ## Scratch folders: a suite leaves nothing behind
 

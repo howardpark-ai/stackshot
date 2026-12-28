@@ -502,13 +502,13 @@ that does not answer, or an answer with no time, never fails the notice: it give
     from stackshot.core import config as _cfg
     from stackshot.github import ghsync as _gh
     from stackshot.github import pr_state as _prs
-    from stackshot.service import checks as checks_svc, proofs as proofs_svc, released as released_svc, released_live as rlive_svc, event_waits as evwaits_svc, stall as stall_svc, telling
+    from stackshot.service import checks as checks_svc, proofs as proofs_svc, released as released_svc, released_live as rlive_svc, event_waits as evwaits_svc, stall as stall_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
     rlive_svc._OWN_REPO[:] = [REPO]
     rlive_svc.HERE = T / "repo"
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     FAKE = FakeGH()
     checks_svc.check_gh = lambda repo: FAKE      # the one place a pull request is read: never the network
 

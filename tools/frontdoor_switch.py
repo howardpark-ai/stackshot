@@ -1,29 +1,9 @@
 """tools/frontdoor_switch.py: what the four scripts of a live switch to the front door share. Standard library only (Python 3.11+). Not a command.
 
-The commands, all described in docs/front-door.md, "The live switch scripts":
-  tools/frontdoor_preflight.py   the list that has to hold before the first step; read-only
-  tools/frontdoor_snapshot.py    the snapshot (the way back) and the front door's secrets and members file
-  tools/frontdoor_cutover.py     the cut-over as one run: it stops at the first failed check, and from the board's restart on it brings the board back by itself
-  tools/frontdoor_undo.py        the way back to the single-user board on its old port
+Full notes: docs/frontdoor-switch-scripts.md, "tools/frontdoor_switch.py".
 
 Every script that writes is a dry run unless it is given --apply, and none asks a question: what a person has to look at is printed as MANUAL lines, and
 the exit code says so. No script commits or pushes anything. A secret value is never printed, never an argument of a program and never part of a message.
-
-Environment:
-  STACKSHOT_CONFIG              the instance's stackshot.toml (required)
-  FRONTDOOR_PUBLIC_URL          the public address of the board (https://...); required by --apply of the cut-over and the undo
-  FRONTDOOR_BACKUP_DIR          a folder of the board's daily backups (pre-flight, when --backup-dir is not given)
-  FRONTDOOR_BACKUP_LOG          the log of a backup job that keeps its copy elsewhere (pre-flight, when --backup-log is not given)
-  FRONTDOOR_SNAPSHOT_ROOT       the folder the snapshots go into (default ~/.local/share/stackshot-runs/frontdoor-switch)
-  FRONTDOOR_SECRETS_DIR         the folder of the front door's secrets (default ~/.config/stackshot/frontdoor)
-  FRONTDOOR_SWITCH_CHECKOUT     the checkout whose install.sh, release.sh, git history and Python are used (default: the one this file is in)
-  FRONTDOOR_SWITCH_PYTHON       the command that runs the front door's Python (default: uv run in that checkout with the server extra)
-  FRONTDOOR_SWITCH_WINDOW       seconds from the first restart within which the cut-over's checks and, when one fails, the way back end (default 300)
-  FRONTDOOR_SWITCH_RESERVE      the end of that window kept for the way back: the checks have the rest (default 90, never more than half of the window)
-  FRONTDOOR_SWITCH_CHECK        seconds one check of the cut-over is asked again before it counts as failed (default 30)
-  FRONTDOOR_SWITCH_UNDO_WINDOW  seconds a person's run of the undo waits for the board's answers (default 120)
-  FRONTDOOR_SWITCH_POLL         seconds between two asks (default 1)
-A number of seconds above 300 is read as 300; one that is not above 0, or no number, is refused.
 """
 from __future__ import annotations
 

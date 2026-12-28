@@ -9,7 +9,6 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from stackshot.anchors import anchors as _anc
 from stackshot.core import call_log as _calls
 from stackshot.model import merge_tie as _mt
 from stackshot.model import steps as _steps

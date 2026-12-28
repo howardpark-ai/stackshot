@@ -1,42 +1,7 @@
 """front_pickup.py: an idle front agent with an open step of its own on an item it moves gets its turn started, once an hour per item.
 
-Part of the rule that no item an agent moves goes more than an hour without an update (audit/hourly.py is the line side, audit/hand_idle.py the hand-over of an idle builder's item, audit/busy_tell.py the tell of a long busy
-stretch, audit/front_handon.py the hand-on of a front agent's own step to a free background agent). An item whose first open step is the front agent's own can sit for as long as the agent has no turn: nothing wakes a front agent for its own
-step (a hold or an until of its own is refused it, and a notice about the item only starts a turn while the owner is there). The hand-on is the first answer: it gives the item to a free background agent of the project. This pick-up is its FALLBACK: it
-starts the front agent's own turn for an item the hand-on did not move, because no background agent of the project was free or the project has none (an item the hand-on acted on at the same tick is in `skip`, never both). This module decides which front
-agent to start; the server sends (`audit_ticks._front_pickup_tick`, run from the ten-minute audit tick after the idle hand-over and the hand-on and before the busy-stretch tell). It rides `[audit] hourly_line` (no key of its own: with the hourly
-line off it stands still).
-
-  eligible(items, gid, now, front, idle, present, same, skip, marks)   the row of `due` without its two once-an-hour records (`marks` None): the test the hand-on reads an item by too
-  due(items, gid, now, front, idle, present, same, marks, skip)   {"mover", "project", "steps", "more"} when the agent's turn is to be started for the item now, else None
-  due_all(...)                                                  [(gid, row)] of every such item, in id order; reads only; an item that cannot be read is left out and its reason goes to `errors`
-  pick(rows, same)                                              the rows a tick sends: the first item of each agent, at most `MAX_TURNS_PER_TICK`
-  words(row, lead)                                              the one line the agent is sent
-  read_marks() / write_marks() / mark() / unmark() / prune()      `<paths.state>/front-pickup.json`, the once-an-hour record (`marked_recently`)
-
-An item is picked up when ALL of these hold (a read that fails is "no", never "yes": every test below is fail closed):
-
-  - it is open and on an agent as the board shows it (`silence.reading`): a session moves it, its state is not the owner's move and the board does not show it waiting; so a hold, a park, an `until` or a wake, an open `after`, an anchor wait or any
-    other stored wait is left alone, and so is an item whose needs holds a decision; the item model reads it alive with a session mover, never the owner;
-  - the mover is a front agent of the item's own project (the role map: role front, not retired, the item's project) and the item's FIRST open step names it as its opener (`steps.opener`): the leading run of its own open steps is the work in
-    hand. A first open step that is the owner's (a step naming him, or naming nobody) or another session's is a wait on that person, and nothing is started; a later step of another person does not matter, it is behind the agent's own. Bare
-    sub-steps belong to the line above them and are not read;
-  - the agent is idle: the fleet's last agent-state snapshot (audit/agent_state.py) says so, fresh, read, state `idle` and the pane word `idle` (`audit_ticks._pane_idle`: a pane that reads `shell` or `sleeping` takes a line into a queue, not a turn).
-    Busy, unknown, stale and missing all start nothing;
-  - the owner is not in that conversation: his last prompt in that pane is older than `[presence] minutes` (service/front_turn.py `present`, read for the pane by its session id in the fleet's index so that a pane on another box counts; a stamp dated
-    ahead of the clock is present), and the stamp folder and the index could be read, the index whole (a partial index, a machine whose sessions.json could not be read, starts nothing);
-  - the item has been quiet for `QUIET` (`hourly.EVERY`, 45 minutes, the same figure as the first hourly line: `silence.clock`), so the turn is started on the first ten-minute tick past it, inside the hour;
-  - it was not started for in the last `GAP` (an hour): the record `<paths.state>/front-pickup.json` {schema, marks: {item id: the epoch second the turn was started for}}. A mark dated more than an hour ahead of the clock is torn and counts for nothing.
-    The busy-stretch tell's own record (`metadata.busy_tell.at`) counts the same way: an item that tell named to the agent in the last hour is not nudged again by this. A delivery that fails (a dead pane, a push that returns nothing) turns the mark
-    into a half-hour backoff (`FAIL_BACKOFF`), so a push that keeps failing is tried every half hour, not every ten minutes. A record that cannot be read for now (an OSError) is not a torn one: it stays, nothing is started that tick.
-
-One action per item per tick, and which wins. The hand-on (`front_handon`) wins over this: an item it acted on this tick is in `skip`. The idle hand-over (`hand_idle.due`) wins over this too: an item it hands on this tick is not picked up (it leaves its mover; it cannot be due for a front agent with a step of its own open
-anyway, `hand_idle._front_step_open`, so the two never meet unless the mover's step list changed between two reads). The busy-stretch tell (`busy_tell.due`) wins too: it is the older rule, it tells the same front agent about the same item in
-the same words of asking, and one message per item per tick is all there is; the pick-up looks again on the next tick, when the tell is on the item (`metadata.busy_tell`) and the agent has likely taken a turn. A background agent's own open
-step stays with the hand-over and the ladders: this module reads front agents only. One turn per agent per tick (a second item of the same agent waits for the next tick: by then the agent is in a turn and not idle, so it is not started again while
-it works), and at most `MAX_TURNS_PER_TICK` turns in one tick, so a backlog after a long stop (or the first tick after the snapshot starts to arrive) does not flood the panes; the rest follow, ten minutes apart.
-
-Pure but for the one marks file: stdlib plus the repo's modules."""
+The module note is in docs/audit-modules.md. Warning: every test fails closed: a read that fails is "no", never "yes".
+"""
 from __future__ import annotations
 
 import json

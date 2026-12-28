@@ -231,8 +231,8 @@ def part_made_by_hand():
     # a member with a personal board made by hand (listed for them alone) gets none, even under another name
     fresh({ANN: person(ANN, "sub-ann", boards=("mine", "mine-brain", "main")), BOB: person(BOB, "sub-bob", boards=("main", "duo")), CY: person(CY, "sub-cy", boards=("duo", "main"))})
     for name, kind in (("mine", "personal"), ("duo", "shared")):
-        (BOARDS / name).mkdir(parents=True)
-        (BOARDS / name / "stackshot.toml").write_text(f'[board]\nkind = "{kind}"\n[server]\nport = {9300 if name == "mine" else 9301}\n')
+        (BOARDS / name / "store").mkdir(parents=True)
+        (BOARDS / name / "stackshot.toml").write_text(f'[board]\nkind = "{kind}"\n[server]\nport = {9300 if name == "mine" else 9301}\n[paths]\nstore = "{BOARDS / name}/store"\nstate = "{BOARDS / name}/state"\n')
     fake = Fake()
     code, out = run("--yes", server=fake)
     check("cli: a member who holds a personal board gets none; a shared board of two does not count; the other two get one each", code == 0 and sorted(p.name for p in BOARDS.iterdir()) == ["bob", "cy", "duo", "mine"]

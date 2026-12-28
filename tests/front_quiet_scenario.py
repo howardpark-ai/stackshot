@@ -78,14 +78,13 @@ from stackshot.core import config as _config
 from stackshot.service import store as _service_store
 from stackshot.anchors import anchors as _anc
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import checks as checks_svc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken

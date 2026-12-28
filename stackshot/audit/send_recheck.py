@@ -4,7 +4,6 @@ audit_run.py calls `recheck_fresh`; `env` is its `Env`, of which only `item_of` 
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import sys
 from pathlib import Path
@@ -12,6 +11,7 @@ from typing import Any
 
 from stackshot.audit.audit_checks import _clip
 from stackshot.core import config as _cfg
+from stackshot.core import statefile as _statefile
 from stackshot.github import ghsync as _gh
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
@@ -59,11 +59,7 @@ def read_item(gid: str, store: Path | None = None) -> dict[str, Any] | None:
     m = re.fullmatch(r"([a-z])(\d+)", str(gid or ""))
     if not m:
         return None
-    try:
-        d = json.loads(((store or _cfg.path("paths", "store")) / m[1] / f"{m[2]}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return d if isinstance(d, dict) else None
+    return _statefile.read_object((store or _cfg.path("paths", "store")) / m[1] / f"{m[2]}.json")
 
 
 def already_satisfied(f: dict[str, Any], live: dict[str, Any], seen: dict[str, Any] | None, year: int | None = None) -> str:

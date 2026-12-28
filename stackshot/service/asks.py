@@ -78,7 +78,7 @@ def _ask_fault(ask: str) -> tuple[str, str]:
     wants them when all four are there in order, within the length and not empty, else a valid ask to copy the shape from."""
     mx = int(_hooks().ask_max())
     t = str(ask or "")
-    flat = " ".join(t.split())
+    flat = one_line(t)
     hits = {lb: m.start() for lb in _ASK_LABELS if (m := re.search(rf"(?<![\w])({lb}):", flat))}
     in_order = len(hits) == 4 and list(hits.values()) == sorted(hits.values())
     parts: list[str] = []

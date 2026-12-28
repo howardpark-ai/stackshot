@@ -7,35 +7,11 @@ DIR is the folder tools/frontdoor_snapshot.py made. Dry run by default: only rea
 The one config save of the cut-over is made and pushed first; run this within five minutes of it (the journal check below looks back five minutes).
 One run of the scripts that write goes at a time (a lock).
 
-BEFORE THE RESTART, stopping at the first failed check and restarting nothing:
-  nothing answers on 8021 yet (a run after a switch that was made changes nothing)
-  the release hold is on with 15 minutes or more left, the release queue is empty, no release runs
-  the snapshot holds a single-user config that this code can load, its notes and its archive, passed its own checks and is from the last 24 hours; no
-  override of an earlier way back is in place
-  the saved config is put aside for the way back
-  the config is pulled; it holds the cut-over's settings; it has no config note the snapshot's list does not have
-  the front door holds the board's machine token; `./install.sh units`
-  the journal of the board's current run says server.port waits for the next restart; the board still answers on its old port
-  the test splitter is disabled and stopped
-  the failed state of the board and the minute runner is cleared (a unit that hit its start limit would refuse the restart)
-  right before the restart: the release hold is still on, and no release runs
-
-FROM THE BOARD'S RESTART, where the window of 300 s starts. The checks below have its first 210 s; the last 90 s are kept for the way back. The first
-check that fails, or a checks' time that runs out, or any error or signal in this part, brings the board back by itself (tools/frontdoor_undo.py, on the
-saved config; no person needed, no data touched), each of its calls held to what is left of the window:
-  the board and the minute runner are restarted
-  health on 8021, 8030 and 8031; a call to the board without the front door is refused (403)
-  the splitter is enabled and started; the portal sync is restarted; `stackshot.frontdoor.check --installed` passes
-  health on 8020 and the public address; a call without a sign-in is refused (401) on both
-
-Checks only a person can make are printed as MANUAL lines with the time they are due and the command that undoes the switch.
+Full notes: docs/frontdoor-switch-scripts.md, "tools/frontdoor_cutover.py".
 
 Exit 0: the dry run's checks pass. 3: every automated check passes, MANUAL checks are pending. 1: stopped before the restart. 2: the script cannot run.
 4: a check failed after the restart and the board is back on its old port. 5: it failed and the way back did not complete: a person is needed now.
 A run that is killed with SIGKILL, or whose machine goes down, brings nothing back: run the undo script then. Give the run 15 minutes before any outside timeout.
-
-What the 300 s bound: this script's own waiting, each program it runs being ended at its limit. systemd goes on with a job whose `systemctl` call was ended,
-and the checks a person makes, and a run of the undo by a person, are not bounded by it.
 """
 from __future__ import annotations
 

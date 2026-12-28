@@ -117,6 +117,8 @@ from stackshot.anchors import anchors as _anc
 from stackshot.router import router as _router
 from stackshot.waits import held as _held       # a notice that asks nothing of a background agent is held for its next turn
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
+from stackshot.core.datewords import ordinal as _ordinal
 from stackshot.core.lines import append_record, records
 from stackshot.core.text import one_line as _one_line
 from stackshot.core import proc as _proc
@@ -1432,11 +1434,7 @@ def digest_path() -> Path:
 def _read_digest() -> dict[str, Any]:
     """{"days": {"<root>|main", "<root>|quiet" or "<root>|pagepass": the date it was done}, "tries": {group: "<date>:<pushes>"}, "sent": {notice id: when it was
     digested}, "last": {root: when its last digest went out}}."""
-    try:
-        d = json.loads(digest_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        d = {}
-    d = d if isinstance(d, dict) else {}
+    d = _statefile.read_object(digest_path()) or {}
     return {k: (d.get(k) if isinstance(d.get(k), dict) else {}) for k in ("days", "tries", "sent", "last")}
 
 
@@ -1477,8 +1475,7 @@ def _digest_items(root: str, now: float, last: dict[str, dict[str, Any]], st: di
 
 def _when(ts: float) -> str:
     d = dt.datetime.fromtimestamp(float(ts), _cfg.tz())
-    sfx = "th" if 11 <= d.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(d.day % 10, "th")
-    return f"{d:%a %b} {d.day}{sfx} {d:%H:%M}"
+    return f"{d:%a %b} {d.day}{_ordinal(d.day)} {d:%H:%M}"
 
 
 def digest_text(root: str, rows: list[tuple[dict[str, Any], dict[str, Any]]], group: str, mark: bool, target: str = "") -> str:

@@ -2,10 +2,10 @@
 
 `metadata.last_activity` (model/last_activity.py) takes what each save did that is visible activity and, here, the events the hub saw on a pull request tied to the item: a CI result, a comment by a person, a
 review, a merge, a commit (anchors/event_log.py). `_event_activity_tick` reads the hub's event log from the saved offset, ties each line to the open items it concerns and records it in the item's record.
-The ties are merge_tied's, through the merge pass's `_merge_tied`, which is still the surface's (service/wake_hooks.py, hook `merge_tied`). The record only: the save is the server's own bookkeeping.
+The ties are the merge pass's `_merge_tied` (service/merge_progress.py, imported where it is called). The record only: the save is the server's own bookkeeping.
 
 A service module: it reads the store and the event log and writes an item only through `writes.save`, under `ITEM_LOCK`. It reads the clock through its own `time` (a suite that fakes the clock sets `time` here),
-and the wake pass reaches the tick through service/wake_hooks.py (`event_activity_tick`, looked up on this module when it runs).
+and the wake pass calls the tick on this module when it runs.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
@@ -22,7 +22,6 @@ from stackshot.model import last_activity as _lastact
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
-from stackshot.service.wake_hooks import hooks as _hooks
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_open, meta_of
@@ -72,7 +71,8 @@ def _event_activity_tick(now: float | None = None) -> list[str]:
         saved: list[str] = []
         if rows:
             try:
-                ties = _hooks().merge_tied(rows, now)
+                from stackshot.service import merge_progress as _merge_progress  # noqa: PLC0415
+                ties = _merge_progress._merge_tied(rows, now)
             except Exception as e:  # noqa: BLE001
                 print(f"last activity: items not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
                 return []

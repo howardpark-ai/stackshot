@@ -416,7 +416,7 @@ runs on every box.
                                 "<item> opened", "<item> refreshed", "<item> closed", "<item> left open: open steps of others remain" (a close that found another writer's step open) or "no open item for <marker>; nothing was refreshed|closed" (a no-op, no error). <marker> = <kind>:<what> (for example
                                 plugin_sync:stackshot), the item's mark and its only key: refresh and close carry no project, and reach only an item this route opened (a machine token can touch no other item through it). open files an item
                                 whose mover is --mover: the person's name, or the project's lead for something the lead must read before the person is asked (an approval request, say: the item is on the lead's move with
-                                --step as the lead's step, the lead is told, nothing asks the person, --then is checked and not stored, a repeat rewrites the description and sets no step, and close drops the lead's step when it is still as the route wrote it). With the person as mover, `then` is --then (an agent the project's page lists, or the lead that keeps the item: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
+                                --step as the lead's step, the lead is told, nothing asks the person, --then is checked and not stored, a repeat rewrites the description and sets no step, and close drops the lead's step when it is still as the route wrote it). With the person as mover, `then` is --then (an agent the project's page lists, the lead that keeps the item, or the board's back agent: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
                                 doubled), under the project's -main agent as its creator (a project with no front agent listed: its lead; refused with a 409 when it has neither), the state your-step, as the terminal prompt's row; --subject is the action and its object with no tag in front (the server adds none); each --line is one fact, a "- " bullet of the description (repeat it; as for item-open: at most [description] max_lines less one, each at most [description] line_max characters, refused and never cut, and not judged by the Goal-first rule a session's description is; the last bullet
                                 is "- Opened by <label> (a script on a client machine)"). While an item with the marker is open a repeat open is a refresh
                                 (the description changes, never the subject) that may also set the sent step. Once he has finished or answered on the item (his Done, his note that names no later time, any step of his he marked done)
@@ -1376,7 +1376,7 @@ def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
         act = x.get("action")
         what = (f"{x.get('item')} shows it live already" if act == "already"
                 else f"{d.get('proof') or 'live check passed at ' + opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
-        out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
+        out.append(f"stackshot: {f'[{board}] ' if board else ''}{'PR #' + str(x['pr']) if x.get('pr') else ref}: {what} — {x.get('subject') or ''}"[:400])
     return out
 
 
@@ -2916,6 +2916,8 @@ def main(argv: list[str]) -> int:
                 member = argv[5].strip() if len(argv) == 6 else ""
                 if member and not _names_a_member(member):      # its passes would all be refused
                     print(f"no board here has a member {member!r}: give a member's name, alias or sign-in address. Nothing was changed"); return 1
+                if not member and len(_members.members()) > 1 and _keys.unheld(argv[3]):
+                    print("this board has several members: say whose machine holds the key, with --member <member>. Nothing was changed"); return 1
                 fp, e = _keys.approve(argv[3], member=member)
                 if not fp:
                     print("no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 1

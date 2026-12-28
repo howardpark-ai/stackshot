@@ -53,8 +53,9 @@ engine_py() { (cd "$CODE" && python3 "$@"); }   # `python3 -c` imports stackshot
 # RELEASE_TRACE=<file>: the decision trace. One line is appended per branch taken (a function entered, a line the release says) and per outside call (gh, git, the client, deploy, tell, notice, recycle, warm,
 # ssh, systemd-run, salamander). A line holds words only: no time, no number, no commit id, so the same scenario gives the same lines on every run (tests/_release_harness.py reads the file back as s["trace"]).
 # Unset (the default) it costs one test of the variable and nothing else; it never changes a status, an output or a decision: nothing in this script reads it back. A `--warm` unit writes <file>.warm, a file of its own
-# (it runs beside the release, and two writers would interleave).
+# (it runs beside the release, and two writers would interleave), switched to before the script's first traced call.
 trace() { [ -z "${RELEASE_TRACE:-}" ] || printf '%s\n' "$*" 2>/dev/null >> "$RELEASE_TRACE"; return 0; }
+[ "${1:-}" != --warm ] || RELEASE_TRACE="${RELEASE_TRACE:+$RELEASE_TRACE.warm}"
 git_words() {   # the words that name a git call: `git -C dir fetch origin main` -> fetch
     while [ $# -gt 0 ]; do case "$1" in -C|-c) shift; [ $# -eq 0 ] || shift ;; -*) shift ;; *) printf '%s' "$1"; return 0 ;; esac; done
 }
@@ -169,6 +170,9 @@ SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$ENGINE/tools/snapshot_regen.py}"   # 
 SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$ENGINE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
+SWEEP_EVERY=180; SWEEP_STAMP="$LOGDIR/sweep-queue.stamp"   # one queue sweep per box and repository in this many s, however many releases wait (sweep_due)
+sweep_at=0   # sweep_due: this release's own last turn, used only while the shared stamp or its lock cannot be written
+RUNNER_POLL=300   # seconds between two reads of the queued check runs while the line has not been said (runner_wait_look)
 RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
 POLL_QUEUE="${RELEASE_POLL_QUEUE:-60}"      # seconds between two reads of the PR's merge-queue state while wait_merged waits (every read is a GitHub call from one shared hourly budget)
 QUEUE_GRACE="${RELEASE_QUEUE_GRACE:-180}"   # seconds after the enqueue call that GitHub may take to show the entry (eventually consistent); read every 10 s meanwhile, past it a PR that never showed is a failure
@@ -865,7 +869,7 @@ for page in range(1, 11):
         sha = r.get("head_sha")
         if sha in rng and r.get("conclusion") in ("failure", "timed_out", "startup_failure"): fails.append(str(r["id"]) + " " + sha)
         if sha in rng and r.get("conclusion") == "cancelled":   # the deploy gate stays careful: cancelled while queued (no step ran) was replaced by a newer run; after its job started it says nothing, so unknown
-            v = sh("gh", "run", "view", str(r["id"]), "--repo", R, "--json", "status,conclusion,jobs")
+            v = sh("gh", "api", f"repos/{R}/actions/runs/{r['id']}/jobs?per_page=100")   # only the job steps are read: 1 request, `gh run view` is 3
             try: started = any(j.get("steps") for j in (json.loads(v).get("jobs") or []))
             except Exception: print("unreadable"); raise SystemExit
             if started: print("cancelled", r["id"], sha); print("unreadable"); raise SystemExit
@@ -878,7 +882,7 @@ else:
 }
 # deploy_run <sha> [rollback]: the deploy step (and the rollback), with the lock held by the caller; its output is deploy.sh's, its status deploy.sh's. [release] deploy_ssh unset: ./deploy.sh here, as ever.
 # Set: the same deploy.sh, with the same variables, runs on that host in ~/stackshot over `ssh -o BatchMode=yes -o ConnectTimeout=15`; a rollback there takes the host's own deploy lock around it (deploy.sh refuses a rollback unless the lock is held
-# where it runs, and the lock this release holds is a file on this box). A deploy that succeeded is followed by follow_local, whose status (FOLLOW_SKIPPED_RC) is deploy_run's: the server is live, this checkout is not at the commit.
+# where it runs, and the lock this release holds is a file on this box). A forward deploy.sh is also named a file (DEPLOY_RESULT_FILE, fetched over ssh) for the facts release.sh acts on (deploy_facts). A deploy that succeeded is followed by follow_local, whose status (FOLLOW_SKIPPED_RC) is deploy_run's: the server is live, this checkout is not at the commit.
 FOLLOW_SKIPPED_RC=75
 NEVER_ROLLBACK="648e390298321c8edc2b5a1bf762be32ed80288c ${RELEASE_NEVER_ROLLBACK:-}"   # commits known to hang a board at start: never a rollback target (THE BOARD CHECK)
 BOARD_WAIT_RELEASE="${RELEASE_BOARD_WAIT:-90}"   # seconds the check after a deploy waits for the boards
@@ -915,7 +919,19 @@ boards_before() {   # before the deploy: which boards there are, and which of th
         *) BOARDS_UNKNOWN="$(tail -1 <<<"$out")"; BOARDS_UNKNOWN="${BOARDS_UNKNOWN:-exit status $rc}"; say "WARNING: the boards were not checked before the deploy: $BOARDS_UNKNOWN" ;;
     esac
 }
-boards_after() {   # $1 = deploy_run's output. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = why this release cannot vouch for every board (one down before, or boards not checked, before or after): paused, reported, never green, never last-good
+deploy_result_path() { echo "$LOGDIR/deploy-result.$$"; }   # where this release has deploy.sh's result file on this box
+deploy_result_fetch() {   # $1 = the file's name in the server box's releases folder: bring it here and remove it there. A box or a deploy.sh without one leaves an empty file, and a failure says nothing (deploy_facts reads the text then)
+    timeout -k 5 60 ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" 'cd ~/stackshot && f="$(python3 stackshot/core/config.py state releases)/'"$1"'" && { cat "$f"; rm -f "$f" "$f.tmp"; }' </dev/null >"$(deploy_result_path)" 2>/dev/null || true
+}
+DEPLOY_FACTS=""   # what the last forward deploy did, one fact per line: `restarted <unit>`, `failed board_health`
+deploy_facts() {   # $1 = deploy_run's output. Sets DEPLOY_FACTS from deploy.sh's result file (complete only with its last line), else from the output's text: an older deploy.sh, [release] deploy_request, a file half written
+    local f; f="$(deploy_result_path)"; DEPLOY_FACTS=""
+    [ ! -f "$f" ] || { DEPLOY_FACTS="$(cat "$f")"; rm -f "$f"; }
+    [ "${DEPLOY_FACTS##*$'\n'}" != complete ] || return 0
+    DEPLOY_FACTS="$(sed -n 's/^  restarted /restarted /p' <<<"$1")"
+    ! grep -q "a board's health check failed after the deploy" <<<"$1" || DEPLOY_FACTS+=$'\n'"failed board_health"
+}
+boards_after() {   # $1 = deploy_run's output, deploy_facts already run on it. 1 when a board that answered before (or was not seen) does not answer now; BOARDS_OUT = the words. BOARDS_BAD = why this release cannot vouch for every board (one down before, or boards not checked, before or after): paused, reported, never green, never last-good
     trace "fn boards_after"
     local out rc=0 u fresh="" still="" restarted fails
     if [ -n "$DEPLOY_REQUEST" ]; then   # the unit's own check, in the deploy's output
@@ -923,7 +939,7 @@ boards_after() {   # $1 = deploy_run's output. 1 when a board that answered befo
         [ -z "$out" ] || { BOARDS_BAD="the deploy unit could not vouch for every board: $out"; say "WARNING: $BOARDS_BAD"; }
         return 0
     fi
-    BOARDS_OUT=""; restarted="$(sed -n 's/^  restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$1" | paste -sd' ' -)"
+    BOARDS_OUT=""; restarted="$(sed -n 's/^restarted \(stackshot-board-[^ ]*\.service\)$/\1/p' <<<"$DEPLOY_FACTS" | paste -sd' ' -)"
     out="$(board_health "$BOARD_WAIT_RELEASE" $BOARDS_SEEN $restarted)" || rc=$?
     fails="$(board_units_in FAIL <<<"$out")"
     [ $rc -ne 1 ] || [ -n "$fails" ] || rc=2   # as in boards_before
@@ -962,7 +978,9 @@ deploy_run() {
     if [ -n "$rb" ] && never_rollback "$sha"; then echo "rollback refused: ${sha:0:7} is known to hang a board, never a rollback target"; return 1; fi
     [ -z "$BOARDS_UNKNOWN" ] || was=unknown   # deploy.sh's own board check must not fail the deploy, and so roll it back, for a board that may have been down already
     [ -z "$was" ] || down="DEPLOY_BOARDS_DOWN_BEFORE='$was' "
+    [ -n "$rb" ] || rm -f "$(deploy_result_path)"   # a forward deploy's facts are its own; a rollback's are not read
     if [ -z "$DEPLOY_SSH" ]; then
+        [ -n "$rb" ] || local -x DEPLOY_RESULT_FILE="$(deploy_result_path)"
         [ -z "$down" ] || local -x DEPLOY_BOARDS_DOWN_BEFORE="$was"
         trace "call deploy local${rb:+ rollback}"
         local -a how=(./deploy.sh)
@@ -975,12 +993,18 @@ deploy_run() {
     [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] || { echo "deploy refused: $sha is not a full commit id"; return 1; }
     if [ -n "$rb" ]; then cmd='cd ~/stackshot && L="$(python3 stackshot/core/config.py state releases)/deploy.lock" && mkdir -p "$(dirname "$L")" && exec 9>"$L" && { flock -w '"$LOCK_WAIT"' 9 || { echo "rollback not run: another deploy held the deploy lock $L on this box for more than '"$LOCK_WAIT"' s" >&2; exit 1; }; } && env DEPLOY_LOCK_FILE="$L" DEPLOY_ROLLBACK=1 DEPLOY_TO='"$sha"' '"$down"'./deploy.sh'
     else cmd='cd ~/stackshot && DEPLOY_TO='"$sha"' '"$down"'./deploy.sh'; fi
+    local result=""
+    if [ -z "$rb" ] && [ -z "$DEPLOY_REQUEST" ]; then   # the file deploy.sh writes there, in that box's releases folder
+        result="deploy-result.$$-$RANDOM$RANDOM"
+        cmd="${cmd/DEPLOY_TO=/DEPLOY_RESULT_FILE=\"\$(python3 stackshot/core/config.py state releases 2>/dev/null)/$result\" DEPLOY_TO=}"
+    fi
     if [ -n "$DEPLOY_REQUEST" ]; then
         deploy_request "$sha" "$rb" || rc=$?
     else
         echo "deploying on $DEPLOY_SSH over ssh ([release] deploy_ssh)"
         trace "call deploy ssh${rb:+ rollback}"
         ssh -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_SSH" "$cmd" </dev/null || rc=$?
+        [ -z "$result" ] || deploy_result_fetch "$result"
     fi
     if [ $rc -ne 0 ]; then [ $rc -ne $FOLLOW_SKIPPED_RC ] || rc=1; return $rc; fi   # a deploy.sh that exits with the follow's own status is a plain failure
     follow_local "$sha" "$rb"
@@ -1829,7 +1853,7 @@ runner_wait_look() {   # in wait_merged, on a cycle that read the PR in the queu
     trace "fn runner_wait_look"
                        # only the jobs waiting for a runner). When the oldest has waited RUNNER_WAIT s (its started_at) the log says so in one line, how many wait and since when, and that it is a wait for a runner and not a test failure;
                        # the line is also what the release's unit writes to the journal. $runner_told (wait_merged's) is then 1 and the entry is not read again. Best effort, never fails the release: a call that errors, an answer that is
-                       # not as expected or a job without a start time says nothing, and the next cycle asks again. Nothing is sent to anyone: the log line is the whole of it
+                       # not as expected or a job without a start time says nothing, and it is asked again RUNNER_POLL s later. Nothing is sent to anyone: the log line is the whole of it
     local out
     [[ "$gq_head" =~ ^[0-9a-f]{7,64}$ ]] || return 0
     out="$(gh api "repos/$REPO/commits/$gq_head/check-runs?status=queued&per_page=100" 2>/dev/null | PR="$pr" NOW="$(date +%s)" CAP="$RUNNER_WAIT" python3 -c '
@@ -1848,6 +1872,18 @@ except Exception: pass' 2>/dev/null)" || return 0
     runner_told=1; say "$out"
     return 0
 }
+sweep_due() {   # 0 when no release on this box has swept this repository's queue in the last SWEEP_EVERY s, and this one takes the turn: the stamp is read and written under a lock, so two releases never both take it. Where the lock or the stamp cannot be written, this release keeps the SWEEP_EVERY timer itself (sweep_at)
+    local rc=0 now
+    (   flock -n 5 || exit 3
+        last="$(cat "$SWEEP_STAMP" 2>/dev/null)"; now="$(date +%s)"
+        [[ "$last" =~ ^[0-9]+$ ]] && [ "$now" -ge "$last" ] && [ $((now - last)) -lt "$SWEEP_EVERY" ] && exit 3
+        echo "$now" > "$SWEEP_STAMP"
+    ) 5>>"$SWEEP_STAMP.lock" || rc=$?
+    case $rc in 0) return 0 ;; 3) return 1 ;; esac   # anything else: the shared lock or stamp could not be written
+    now="$(date +%s)"
+    [ $((now - sweep_at)) -ge "$SWEEP_EVERY" ] || return 1
+    sweep_at="$now"
+}
 sweep_queue() {   # while the release waits on GitHub's merge queue: cancels the unfinished merge_group runs of entries the queue has replaced (tools/sweep_queue_runs.py), so they stop holding the runner cap. Fails soft: any failure is one log line, never a failed or paused release
     trace "fn sweep_queue"
     local out rc=0
@@ -1862,12 +1898,12 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
                   # waiting after QUEUE_WAIT, fails the release. The reads are every POLL_QUEUE s once the entry shows (every 10 s before, for QUEUE_GRACE: GitHub shows a new entry a moment late); one that cannot be read is waited out like
                   # a pending one. Leaving the queue is believed on the second read, 10 s after the first (the entry can vanish a moment before the PR shows merged), and only after the PR was read for MERGED up to three more times,
                   # 10 s apart, and the timeline for the removal (a merged PR is never reported as removed). $via_queue is the enqueue call's (1: the queue took the PR). Runs inside run()
-    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0 sweep_at=-1
+    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0 runner_at=-1
     t0="$(date +%s)"; mergeoid=""; removed_why=""; gq_state=""; gq_oid=""; gq_entry=""
     while :; do
         now="$(date +%s)"; waited=$((now - t0)); inq=0
-        # the queue sweep: on the first pass (the enqueue) and then at most every 3 min; soft, see sweep_queue
-        if [ $sweep_at -lt 0 ] || [ $((waited - sweep_at)) -ge 180 ]; then sweep_at=$waited; sweep_queue; fi
+        # the queue sweep: asked on every pass, run when the box's turn is due (sweep_due); soft, see sweep_queue
+        if [ -n "$SWEEP_QUEUE" ] && sweep_due; then sweep_queue; fi
         if ghq_read "$pr"; then
             unread=0
             case "$gq_state" in
@@ -1920,8 +1956,8 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
                 fail "merge queue" "$on_txt of PR #$pr's merge group $on_has been queued for more than $((ORPHAN_QUEUED/60)) min with no jobs: GitHub never starts such a run and it cannot be cancelled or rerun, so the PR may not merge from this group (GitHub can still build a new one). This release does not take the PR out of the merge queue (GitHub cannot tell it whether a removal was its own or someone else's): the PR is still in the merge queue ($gq_entry), and if it merges from there this release does not deploy it. To replace the run, remove PR #$pr from the merge queue on GitHub, then run release.sh $pr again (it enqueues the PR again); if the PR merges from the queue meanwhile, run release.sh $pr again (it deploys a merged PR)"
             fi
         fi
-        # jobs of the group waiting for a runner for RUNNER_WAIT s: said once (see runner_wait_look), on a cycle that read the PR in the queue, once the entry is that old
-        if [ $inq = 1 ] && [ $runner_told = 0 ] && [ $((now - ${gq_since:-$t0})) -ge "$RUNNER_WAIT" ]; then runner_wait_look || :; fi
+        # jobs of the group waiting for a runner for RUNNER_WAIT s: said once (see runner_wait_look), on a cycle that read the PR in the queue, once the entry is that old, and then every RUNNER_POLL s until told
+        if [ $inq = 1 ] && [ $runner_told = 0 ] && [ $((now - ${gq_since:-$t0})) -ge "$RUNNER_WAIT" ] && { [ $runner_at -lt 0 ] || [ $((waited - runner_at)) -ge "$RUNNER_POLL" ]; }; then runner_at=$waited; runner_wait_look || :; fi
         [ $waited -lt "$QUEUE_WAIT" ] || fail "merge queue" "still $([ -n "$gq_entry" ] && echo "in the merge queue ($gq_entry)" || echo "not merged") $((waited/60)) min after the enqueue, which is as long as this release waits; the PR may still merge later: rerun release.sh $pr to carry on from the merge (the next release's deploy carries it too)"
         sleep "$poll"
     done
@@ -2898,16 +2934,17 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         local before; before="$(git rev-parse HEAD)"
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
+        deploy_facts "$out"
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         rb_note=""
-        if [ $rc -ne 0 ] && grep -q "^a board does not answer after the deploy\|a board's health check failed after the deploy" <<<"$out"; then deploy_fail_rollback "$before" "${good:-}" "$rc" "" "$out"; fi
+        if [ $rc -ne 0 ] && { grep -q "^a board does not answer after the deploy" <<<"$out" || grep -qx 'failed board_health' <<<"$DEPLOY_FACTS"; }; then deploy_fail_rollback "$before" "${good:-}" "$rc" "" "$out"; fi
         [ $rc -eq 0 ] || q_pause_now "deploy"   # a failed deploy (or one this checkout could not follow, deploy_ssh) pauses the queue before the lock is let go (a group's pause; a single release calls dp_write "deploy" and pauses deploys only)
         [ $rc -ne 0 ] || { record_deployed; boards_pause "$live_pr" "$verified"; }
         exec 9>&-
         [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; fail "deploy" "$(follow_why "$verified" "$out")"; }
         [ $rc -eq 0 ] || { pending_clear; fail "deploy" "$(echo "$out" | tail -1) (main is merged at $sha; the checkout is at $(git rev-parse --short HEAD)): merged, not live$rb_note"; }
-        restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
+        restarted="$(sed -n 's/^restarted //p' <<<"$DEPLOY_FACTS" | tr '\n' ' ')"; restarted="${restarted:-nothing}"
     fi
     boards_report "$live_pr" "$verified" "$glog"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
@@ -3270,6 +3307,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         local hlog=""; [ -z "$PAUSE_HOLDS" ] || hlog="$(head_log)"   # as it stands before the deploy (deploy_fail_rollback)
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
+        deploy_facts "$out"
         [ $rc -ne 0 ] || boards_after "$out" || { rc=1; out="$out"$'\n'"$BOARDS_OUT"; }
         sha="$(git rev-parse --short HEAD)"
         if [ $rc -ne 0 ]; then   # a failed deploy (or one this checkout could not follow, deploy_ssh): deploys pause and the checkout goes back, both before the lock is let go
@@ -3282,7 +3320,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     fi
     [ -z "$DEPLOY_SSH" ] || [ $rc -ne $FOLLOW_SKIPPED_RC ] || { pending_clear; q_fail=deploy; fail "deploy" "$(follow_why "$verified" "$out" deploy)"; }
     [ $rc -eq 0 ] || { pending_clear; q_fail=deploy; fail "deploy" "$(echo "$out" | tail -1) (main is merged at ${mergeoid:0:7}; the checkout is at $(git rev-parse --short HEAD))$rb_note"; }   # reported red here: nothing left to verify
-    restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
+    restarted="$(sed -n 's/^restarted //p' <<<"$DEPLOY_FACTS" | tr '\n' ' ')"; restarted="${restarted:-nothing}"
     boards_report "PR #$pr" "$verified" "$log"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     stage_event "done" deployed "$sha"
@@ -3384,7 +3422,7 @@ elif [ "${1:-}" = --run ] && [ "${2:-}" = --merged ]; then MERGED_ONLY=1; set --
 case "${1:-}" in
     --after) after_run; exit 0 ;;   # the unit after_deploy_start starts
     --run)[ -n "${2:-}" ] && [[ "${3:-}" =~ ^(|--recycle|--no-recycle)$ ]] || { echo "usage: release.sh --run <pr> [--recycle | --no-recycle]" >&2; exit 2; }; run "$2" "${3:-}"; exit $? ;;
-    --warm) [[ "${2:-}" =~ ^[0-9a-f]{7,64}$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --warm <commit>" >&2; exit 2; }; RELEASE_TRACE="${RELEASE_TRACE:+$RELEASE_TRACE.warm}"; warm_run "$2"; exit 0 ;;   # the unit suitemap_warm_start starts
+    --warm) [[ "${2:-}" =~ ^[0-9a-f]{7,64}$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --warm <commit>" >&2; exit 2; }; warm_run "$2"; exit 0 ;;   # the unit suitemap_warm_start starts
     --pick|--pick-files)   # dry run: the session pick and each file's need, nothing else (no unit, no merge, no message)
         if [ "$1" = --pick ]; then
             [[ "${2:-}" =~ ^[0-9]+$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --pick <pr> | --pick-files <file>..." >&2; exit 2; }

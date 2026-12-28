@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse

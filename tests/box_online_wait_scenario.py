@@ -70,7 +70,6 @@ from stackshot.fleet import liveness as _lv
 from stackshot.core import config as _cfg
 from stackshot.service import store as _service_store
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import watching as watching_svc, event_waits as evwaits_svc
 from stackshot.web.tools import text as _wt_text
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -78,7 +77,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 SENT: list[tuple[str, str, str, str]] = []
 _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
 NOTES: list[tuple[str, str]] = []
@@ -218,6 +217,53 @@ write_state()
 item(24, wait_kind="event", wait_event="box_online box-a", ask_by=day(5), mover=BACK, needs=[], subject="[home] box-a is online")
 reset()
 check("pass: an open wait whose machine is online turns on the next pass (the refusal is at the write only)", evwaits_svc.evwait_poll(time.time()) == ["a24"] and mt(24).get("mover") == BACK, mt(24))
+
+# ================================================================ a session of a member who is no admin of the instance is told of no machine
+from stackshot.anchors import machine_anchor as MA
+from stackshot.service import wait_fixes as wait_fixes_svc
+from stackshot.waits import wait_end as WE
+from stackshot.service import agent_key_store as _agent_key_store, member_scope as _scope
+_cfg.CFG["members"] = [{"name": "Pat Example", "emails": ["owner@example.test"], "admin": True},
+                       {"name": "Sam Example", "emails": ["second@example.test"], "agents": ["home-other"]}]
+THEIRS, UT = "home-other", U["home-other"]
+write_state()
+item(40, owner=UT, wait_kind="event", wait_event="box_online box-a", ask_by=day(5), mover=THEIRS, needs=[], subject="[home] a member's session waits for a machine")
+reset()
+evwaits_svc.evwait_poll(time.time() + 400)
+told = " ".join(x[2] for x in sent() if x[1] == UT)
+check("member: the wait still ends and the member's session is told", "a40" in {g for x in sent() for g in x[0].split(",")} and "online again" in told, sent())
+check("member: ...without the machine's name", told and "box-a" not in told, told)
+
+item(41, owner=UT, mover=THEIRS, next="home-other: run the test", subject="[home] a member's item under a machine anchor")
+item(42, owner=UB, mover=BACK, next="team-back: run the test", subject="[home] an admin's item under a machine anchor")
+MA.save({"projects/alpha": [{"machine": "box-a", "items": ["a41", "a42"], "added": now0, "by": "team-back"}]})
+MA.seen_save({"box-a": 0.0})
+reset()
+evwaits_svc.machine_anchor_poll(time.time(), set())
+to = lambda sid: " ".join(x[2] for x in sent() if x[1] == sid)
+check("member: a machine anchor still tells the member's session about its item", "a41" in {g for x in sent() for g in x[0].split(",")} and to(UT), sent())
+check("member: ...without the machine's name", to(UT) and "box-a" not in to(UT), to(UT))
+check("admin: the same anchor names the machine to the admin's session", "box-a checked in" in to(UB), to(UB))
+
+facts = wait_fixes_svc._wait_end_facts()
+def gaps(gid, who, text):
+    return WE.item_gaps(gid, {"next": f"{who}: {text}", "project": "projects/alpha"}, who, "alive", facts, lambda ref: "", lambda a, b: a == b, now0)
+for text, secret in (("wait for box-a to come online", ("online now",)), ("wait for box-b to come online", ("box_online box-b",)), ("wait for box-zz9 to come online", ("box-a", "box-c", "known"))):
+    mine = gaps("a41", THEIRS, text)
+    said = " ".join(f"{g.evidence} {g.plan} {g.entity}" for g in mine)
+    check(f"member: the wait-end rule on {text!r} says a wait is missing and nothing about the fleet", len(mine) == 1 and not mine[0].plan and not any(w in said for w in secret), mine)
+check("admin: the wait-end rule names the machine and its state", "online now" in gaps("a42", BACK, "wait for box-a to come online")[0].evidence
+      and gaps("a42", BACK, "wait for box-b to come online")[0].entity == "box-b")
+KEYED = "home-keyed"      # Sam's by the record of its agent key alone: no [[members]] line, no project record, no machine
+_agent_key_store.issue(KEYED, member="Sam Example", mark=_agent_key_store.ORDINARY)
+check("member: an agent known only by its key is a member's session", _scope.members_session(KEYED))
+mine = gaps("a41", KEYED, "wait for box-a to come online")
+check("member: ...so the wait-end rule says nothing of the fleet to it", len(mine) == 1 and not mine[0].plan and "box-a" not in f"{mine[0].evidence} {mine[0].entity}", mine)
+asked: list[str] = []
+facts = facts._replace(machines_closed=lambda mover: not asked.append(mover))
+gaps("a41", KEYED, "run the test")
+check("wait-end: an item with no machine line does not ask whose the mover is", not asked, asked)
+_cfg.CFG.pop("members")
 
 # ================================================================ the tool text
 tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}

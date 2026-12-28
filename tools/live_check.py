@@ -1,31 +1,14 @@
 #!/usr/bin/env python3
-"""tools/live_check.py: the no-sign-in check of the public site, for after a release. Requests with no cookie, no redirect followed; one attempt takes under 30 s.
+"""tools/live_check.py: the no-sign-in check of the public site, for after a release.
 
-    python3 tools/live_check.py --url https://board.example.org [--expect-sha SHA [--repo DIR]] [--auth-base https://auth.example.org] [--ui-open] [--retry-seconds 90] [--json]
+    python3 tools/live_check.py --url https://board.example.org [--expect-sha SHA [--repo DIR]] [--auth-base URL] [--ui-open] [--retry-seconds 90] [--json]
 
-    --url            the public base address (required)
-    --expect-sha     /healthz?format=json must report this commit as running_commit (a short sha and the full one match when one starts with the other)
-    --repo           a checkout of the project (with --expect-sha): a running_commit that is not --expect-sha is then judged by the rule of stackshot/tools/unit_freshness.py, not by equality. Behind --expect-sha it
-                     fails only if a file that differs between the two is one deploy.sh restarts stackshot.service for (a release of docs or tests restarts nothing, so the server still runs the older commit);
-                     ahead of it (a later release deployed past it) it passes. When git or deploy.sh cannot answer, or the two commits are not in one line of history, it fails and the line says why. Without --repo: equality only.
-                     A running_commit (or --expect-sha) that is not hex of 4 to 64 characters is never given to git: the line says it is not a commit. --repo without --expect-sha is ignored: one
-                     `note:` line says so (on stdout; on stderr with --json, so stdout stays one object) and the exit status is the checks' as usual
-    --auth-base      the address of the sign-in's host ([auth] base_url): the Location of /ui/login must start with <it>/authorize; without it only the path (ends /authorize) and S256 are read
-    --ui-open        the site's config says [auth] ui_open: nothing asks for a sign-in, so checks 2, 3, 4 and 6 expect no sign-in wall
-    --retry-seconds  a slow first answer (a server still starting) must not fail the check: the whole run is repeated every 5 s until it passes or this many seconds
-                     have passed (default 90, 0 = one attempt); only the last attempt is judged and printed
-    --json           one JSON object instead of one line per check
+With --expect-sha and --repo, a running commit older than SHA still passes when no file that differs between the two restarts stackshot.service,
+and a newer one passes too. --repo without --expect-sha is ignored.
 
-One line per check: `ok` or `FAIL`, `HARD` or `SOFT`, the check's number, what it saw; then `live_check: PASS|SOFT|HARD`. The seven checks:
-    1 health (HARD)   /healthz is 200 and ok; /healthz?format=json reports --expect-sha as running_commit (with --repo: or an older commit that no restart-worthy file separates from it, or a newer one)
-    2 home (SOFT)     / opened as a page, signed out: 302 to /ui/login?next= (200 with --ui-open)
-    3 sign-in (SOFT)  /ui/login: 302 to the authorize address with S256 and a stackshot_ui_flow cookie (302 to / with --ui-open)
-    4 script (SOFT)   /ui/login asked as a script (Sec-Fetch-Mode: cors): 401 (302 to / with --ui-open)
-    5 static (SOFT)   the icons, manifest, font and robots.txt: 200, not empty, right content type
-    6 boards (SOFT)   /boards asked as a script shows nothing: 401, 404 or 302 to / (what web/routes/my_boards.py answers; with --ui-open anything but 401 and a 5xx)
-    7 no 5xx (HARD)   no answer of the attempt was a 5xx
-Exit 0: PASS. Exit 1: HARD, a HARD check failed (the site is down, sick or not the release). Exit 2: SOFT, the site is up and no HARD check failed, but a SOFT one did.
-A usage error exits 64. Standard library only.
+Full notes: docs/tool-notes.md, "tools/live_check.py".
+
+Exit 0: PASS. 1: HARD (the site is down, sick or not the release). 2: SOFT (the site is up, a SOFT check failed). 64: a usage error.
 """
 from __future__ import annotations
 

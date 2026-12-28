@@ -10,14 +10,10 @@ nothing repeats afterwards. Takes about 15 s (the receiver's loop waits 1 s per 
 import sys, os, json, io, time, re, pathlib, tempfile, urllib.request, urllib.error, urllib.parse
 from datetime import datetime, timezone
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="hubtest-")
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-toml, n1 = re.subn(r'(?m)^state = "[^"]*"', f'state = "{tmp}/state"', toml); toml, n2 = re.subn(r'(?m)^secrets = "[^"]*"', f'secrets = "{tmp}/secrets"', toml)
-assert n1 == 1 and n2 == 1
-toml, n3 = re.subn(r'(?m)^timezone = "[^"]*"', 'timezone = "Asia/Dubai"', toml); assert n3 == 1   # a fixed zone, so nothing depends on the host's (the expected events carry offsets from T0, not clock times)
-pathlib.Path(tmp, "stackshot.toml").write_text(toml, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
+_env.write(tmp, toml)
 os.makedirs(f"{tmp}/state/anchor-hub"); os.makedirs(f"{tmp}/secrets/anchor-hub")
 pathlib.Path(tmp, "secrets/anchor-hub/env").write_text("NOTION_TOKEN=tok\nNOTION_HOOK_TOKEN=hooktok\n")
 sys.path.insert(0, STACK)

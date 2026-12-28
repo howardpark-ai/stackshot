@@ -75,7 +75,7 @@ def issue(machine: str, member: str, front: str, back: str, url: str, bundle: Pa
             raise Refused(f"{member!r} runs this instance: the token would reach every board")
         _client._write_private(str(bundle / "client.url"), url.rstrip("/") + "\n")
         for side, a in zip(_store.SIDES, agents, strict=True):
-            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member, side=side, vm_token=records[machine]["sha256"]) + "\n")
+            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member, side=side, mark=_store.VM_HELD, vm_token=records[machine]["sha256"]) + "\n")
     except BaseException:
         shutil.rmtree(bundle, ignore_errors=True)
         if minted:

@@ -48,6 +48,7 @@ from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load, _load_open, _path
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- the done check
@@ -660,7 +661,7 @@ def check_tick(now: float | None = None) -> list[str]:
     st["github"] = {k: v for k, v in st["github"].items() if k in seen_refs}
     try:
         p = checks_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(st, indent=1) + "\n", tmp=p.with_suffix(".tmp"))
     except Exception as e:
         print(f"check: state not saved: {e}", file=sys.stderr, flush=True)
     if closed or failed:

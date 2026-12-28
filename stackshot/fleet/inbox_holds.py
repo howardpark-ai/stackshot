@@ -21,10 +21,6 @@ holds-resume.json beside it (written by the sweep, and by the resume when it re-
 Stdlib only, as inbox.py."""
 from __future__ import annotations
 
-try:
-    import fcntl
-except ModuleNotFoundError:      # Windows has no flock: the file lock below is then not taken (a module the puller's box may import must load there)
-    fcntl = None  # type: ignore[assignment]
 import json
 import logging
 import os
@@ -32,8 +28,10 @@ import time
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 from stackshot.fleet import inbox as _inbox
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.core import atomic as _atomic
 
 log = logging.getLogger("stackshot.inbox")
 LEDGER_NAME = "holds-api.json"       # {"<kind>": {"<key>": {"since": epoch, "expires": epoch | 0}}} in the state's anchor-hub folder: the times of the keys in the API's own files
@@ -58,20 +56,9 @@ def _flags():
     return _inbox.FLAGS               # read at each call: a suite points it elsewhere
 
 
-class _locked:
+def _locked():
     """One writer at a time for the API's hold files and their times (a read-modify-write of small files only this module writes)."""
-    def __enter__(self):
-        _flags().mkdir(parents=True, exist_ok=True)
-        self.f = open(_flags() / ".holds-api.lock", "w")
-        if fcntl is not None:
-            fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *a):
-        if fcntl is not None:
-            fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
-        return False
+    return _flock.held(_flags() / ".holds-api.lock")
 
 
 def default_minutes() -> float:
@@ -101,7 +88,7 @@ def resume_max_hours() -> float:
     return h
 
 
-def locked() -> "_locked":
+def locked():
     """The lock the sweep and the resume's own write of `held-resume-<source>.txt` share (the resume's tool takes it around its read-modify-write, so the sweep's lift and a resume's hold cannot overwrite each other)."""
     return _locked()
 
@@ -166,16 +153,7 @@ def _save_ledger(d: dict[str, dict[str, dict[str, float]]]) -> None:
             pass
         return
     tmp = _flags() / f".{LEDGER_NAME}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    _atomic.write_text(p, json.dumps(d), tmp=tmp, unlink_on_error=True, quiet_unlink=True)
 
 
 def _read(path) -> list[str]:
@@ -186,15 +164,7 @@ def _read(path) -> list[str]:
 def _write(path, lines: list[str]) -> None:
     data = "".join(f"{ln}\n" for ln in lines).encode("utf-8")        # a key that cannot be encoded raises here, before a temp file exists
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    _atomic.write_text(path, data, tmp=tmp, unlink_on_error=True, quiet_unlink=True)
 
 
 def _api_path(kind: str):
@@ -378,16 +348,7 @@ def _save_resume_seen(d: dict[str, dict[str, float]]) -> None:
             pass
         return
     tmp = _flags() / f".{RESUME_LEDGER_NAME}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    _atomic.write_text(p, json.dumps(d), tmp=tmp, unlink_on_error=True, quiet_unlink=True)
 
 
 def _norm(d: dict[str, dict[str, float]]) -> str:

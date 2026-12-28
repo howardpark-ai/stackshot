@@ -20,6 +20,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _needs_kinds
+from stackshot.model.answer_code import AnswerKind
 
 
 def listed() -> str:
@@ -73,7 +74,7 @@ def step_waits(meta: dict[str, Any], member: str) -> bool:
 def partial(rec: Any) -> bool:
     """Is the record `rec` of a board of several members a decision that settles nothing for the one asked: a Done or a note on a shared step by another member (the record names whose the step was,
     `asked`), or a decision on a question whose Decide part opens with another member's name? False for a comment, and always with one member."""
-    if not many() or not isinstance(rec, dict) or rec.get("kind") == "comment":
+    if not many() or not isinstance(rec, dict) or rec.get("kind") == AnswerKind.COMMENT:
         return False
     if rec.get("asked"):
         return True
@@ -106,10 +107,11 @@ def gate_members(meta: dict[str, Any]) -> None:
     if not many():
         return
     from fastmcp.exceptions import ToolError      # here, not at the top: the page renderer reads said_by from this module, and publish.py renders under the hooks' own Python, with no package installed
+    from stackshot.model import model_guards as _mg      # here for the same reason: the table of rules holds the sentences
     names = listed()
     yl = you_lines(meta)
     if yl:
-        raise ToolError(f"Refused: the line `{yl[0][:60]}` opens with `you:`, which names no member, and this board has several ({names}). Open it with the member's name, `{_model.item_name(meta)}: …`")
+        raise ToolError(_mg.gate_refusal("member", {"line": yl[0][:60], "names": names, "name": _model.item_name(meta)}, "you_line"))
     asks = "decision" in _needs_kinds(meta)
     step = meta.get("state") == "your-step" or bool(str(meta.get("step") or "").strip())
     if not (asks or step):
@@ -117,9 +119,7 @@ def gate_members(meta: dict[str, Any]) -> None:
     named = _model.named_people(meta, meta.get("step"))
     what = "a decision" if asks and not step else "a step of a member's" if step and not asks else "a decision and a step"
     if not named:
-        raise ToolError(f"Refused: this item waits on a member ({what}) and names none, and this board has several ({names}). Name the member: mover=<one of {names}>, or open the step's line "
-                        f"or a line of next with the member's name (`<member>: …`)")
+        raise ToolError(_mg.gate_refusal("member", {"what": what, "names": names}, "unnamed"))
     pair = _model.named_people({"mover": meta.get("mover")}, meta.get("step"))      # the ask is the mover's, the step is its own line's: a `<member>:` line of next about something else is no third claim
     if asks and step and len(pair) > 1:
-        raise ToolError(f"Refused: the ask and the step of this item are for different members ({', '.join(p.name for p in pair)}). An ask beside a step names the same member: "
-                        f"set mover=<one member> and open the step's line with that name")
+        raise ToolError(_mg.gate_refusal("member", {"members": ', '.join(p.name for p in pair)}, "two"))

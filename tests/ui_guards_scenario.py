@@ -674,13 +674,13 @@ def part_orange():
     check("no token of the stylesheet resolves into the orange band in either theme but --orange, --acc, --call, --t-you, the tints --t-you-bg and --selbg, and the small labels' dark fill, text and outline --lab-bg, --lab-fg and --lab-bd (the text references --orange, the fill and outline are #3a2619)", not stray, stray[:8])
     check("the amber of the status colours stays amber (hue 40 to 52) and outside the orange band in both themes: --warn, --amber, --yellow",
           all(40 <= C.hsl(TK[th][t])[0] <= 52 and not in_band(C.hsl(TK[th][t])) for th in TK for t in AMBER_TOKENS), {th: {t: TK[th].get(t) for t in AMBER_TOKENS} for th in TK})
-    ro = pathlib.Path(STACK, "stackshot/core/readonly_standby.py").read_text(encoding="utf-8")
+    from stackshot.core import readonly_standby
+    ro = readonly_standby.banner(pathlib.Path(STACK, "no-such-store"))      # the line every page of a standby copy carries
     check("the read-only page's amber (#c98a00, #3a2d00, #fff6df) is amber, outside the band", all(o in ro and not in_band(C.hsl(o)) and C.hsl(o)[0] >= 40 for o in ("#c98a00", "#3a2d00", "#fff6df")))
 
     # ---- the favicon: the icon orange stays
-    srv = pathlib.Path(STACK, "stackshot/web/app.py").read_text(encoding="utf-8")
-    ico = re.search(r'^_ICON = "(data:image/svg\+xml;base64,[A-Za-z0-9+/=]+)"', srv, re.M)
-    svg = decoded_icons(ico.group(1))[0] if ico else ""
+    from stackshot.web import app as _app
+    svg = decoded_icons(_app._ICON)[0]
     check("the favicon (web/app.py _ICON) draws its mark in the icon orange #f0a06a, which is also the board's dark orange", ICON_ORANGE in svg and ICON_ORANGE == ORANGE["dark"], svg[:200])
 
     # ---- 2. the values
