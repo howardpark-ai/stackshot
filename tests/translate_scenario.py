@@ -1201,6 +1201,28 @@ for word in ("Today", "She", "Everyone"):
     check(f"guard: {word}'s board decision is not told to the model as a person's answer", "own answer on the item" not in said, said[-200:])
 configure()
 
+# ---------------------------------------------------------------- the product name sala in Korean script: the model is told the spelling, and the wrong one is not stored
+SALA, NOT_SALA = "\uC0B4\uB77C", "\uC0AC\uB97C\uB77C"
+APP = "\uC571 \uD655\uC778"                                   # "checking the app", a label
+SRC = "Check of Sign out in the sala app"
+
+
+def sala_stored(source, said):
+    reset()
+    fake = Fake(lambda user: "1| " + said)
+    with contextlib.redirect_stderr(io.StringIO()):
+        translator(fake)._source("a1", source, [])
+    return cache_of("a1").get("strings", {}).get(tr.key(source)), fake
+
+
+got, fake = sala_stored(SRC, f"{NOT_SALA} {APP}")
+check("sala: the model is told its Korean spelling", SALA in fake.calls[0][0], fake.calls[0][0])
+check("sala: a wrong spelling is not stored, and counts as a try", got is None and cache_of("a1").get("tries") == {tr.key(SRC): 1}, (got, cache_of("a1")))
+for name, source, said in (("the right spelling", SRC, f"{SALA} {APP}"), ("the Latin name", SRC, f"sala {APP}"),
+                           ("the wrong spelling the source quotes", f"Never write {NOT_SALA} for the sala app", f"sala \uC571\uC5D0 {NOT_SALA}\uB294 \uC4F0\uC9C0 \uB9C8\uC138\uC694")):
+    got, _ = sala_stored(source, said)
+    check(f"sala: {name} is stored", got == said, got)
+
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
 check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)
