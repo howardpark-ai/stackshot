@@ -17,7 +17,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
@@ -32,8 +31,9 @@ from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.core.text import one_line
-from stackshot.model.item import is_open, meta_of
+from stackshot.model.item import meta_of
 
 
 # ----------------------------------------------------------------------------- an item a script opens for a background agent (client.py post item-open)
@@ -49,18 +49,12 @@ _ITEMOPEN_OPEN_MAX = 10                                                         
 
 
 def _itemopen_open_items(project: str) -> list[tuple[str, str]]:
-    """(id, marker) of every open item this route filed under `project` (the page key), read from the store (the mark is looked for as text first, so a store of thousands is cheap to scan).
+    """(id, marker) of every open item this route filed under `project` (the page key).
     A marker belongs to its project: the same marker on another project is another item."""
     out = []
-    for gid, p in _item_files():
-        try:
-            if '"item_open"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
+    for gid, _p, it in _open_items():
         meta = meta_of(it)
-        if is_open(it) and str(meta.get("item_open") or "") and str(meta.get("project") or "") == project:
+        if str(meta.get("item_open") or "") and str(meta.get("project") or "") == project:
             out.append((gid, str(meta["item_open"])))
     return out
 

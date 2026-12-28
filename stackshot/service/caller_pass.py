@@ -52,7 +52,6 @@ from stackshot.core import readonly as _ro
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import members as _members
-from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
@@ -69,6 +68,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _all_open
 from stackshot.model.item import is_open, meta_of
 from stackshot.model.answer_code import AnswerKind
 
@@ -218,17 +218,11 @@ def _front_and_rec(project: str) -> tuple[dict[str, Any], list[str]] | None:
 
 
 def _marked_items() -> dict[str, list[tuple[str, dict[str, Any]]]]:
-    """The open items marked as a key's, by fingerprint, with their records: one scan of the store (the mark is read as text first, so a store of thousands is cheap to scan)."""
+    """The open items marked as a key's, by fingerprint, with their records: one read of the open items (service/items.py)."""
     out: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-    for gid, p in _item_files():
-        try:
-            if '"caller_key"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
+    for gid, _p, it in _all_open():
         fp = str((meta_of(it)).get("caller_key") or "")
-        if is_open(it) and fp:
+        if fp:
             out.setdefault(fp, []).append((gid, it))
     return out
 

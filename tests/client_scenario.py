@@ -1735,9 +1735,9 @@ def part_caller_keys():
 
             # ---- 11. what a request may make the server read
             wipe(); reset_limits(); _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
-            scans = [0]; real_files = CP._item_files
-            def counting(): scans[0] += 1; return real_files()
-            CP._item_files = counting
+            scans = [0]; real_scan = CP._all_open
+            def counting(): scans[0] += 1; return real_scan()
+            CP._all_open = counting
             try:
                 w = Caller(); enroll(w); fp_w = w.fp; n0 = scans[0]
                 for _ in range(20): enroll(w)                                   # the same pending key again and again, inside the minute
@@ -1758,7 +1758,7 @@ def part_caller_keys():
                 for _ in range(5): CP.enroll({"public_key": "bad", "label": "x", "sender": "x"}, "192.0.2.99")
                 check("a junk enroll of a bad body scans the store 0 times", scans[0] == n4, scans[0] - n4)
             finally:
-                CP._item_files = real_files
+                CP._all_open = real_scan
 
             # ---- 12. the lows
             # a pass reaches only the form's branch of project-agent
