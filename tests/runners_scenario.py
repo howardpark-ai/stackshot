@@ -1202,6 +1202,45 @@ check("a runner whose machine label is new: its machine gets a row after the con
       list(rows_of2(html)) == ["box-a", "box-b", "box-c", "home-new", "other"] and by(snap)["home-new-1"]["box"] == "home-new" and by(snap)["weirdo"]["box"] == "other", list(rows_of2(html)))
 check("…the panel gets the card too", list(card_lines((R.reset(), R._CACHE.__setitem__("snap", snap))[0] or runners_section(board_html()))) == ["box-a", "box-b", "box-c", "home-new", "other"])
 
+# 10f2. a renamed machine: its runners keep the old label and name, and the names table's id column says which machine that is
+NAMES = T / "session-names.tsv"
+NAMES_BEFORE = NAMES.read_text() if NAMES.exists() else None
+BOXES_BEFORE = R._cfg.CFG["runners"]["boxes"]
+RIG = [orn(50, "old-rig-1", "old-rig", labels=("self-hosted", "Linux", "X64", "old-rig")), orn(51, "old-rig-light-1", "old-rig", labels=("self-hosted", "Linux", "X64", "old-rig"))]
+def rig_rows(table, boxes):
+    NAMES.write_text("".join("\t".join(row) + "\n" for row in table))
+    R._cfg.CFG["runners"]["boxes"] = boxes
+    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET + RIG})
+    R.reset(); snap = R.snapshot()
+    return {by(snap)[n]["box"] for n in ("old-rig-1", "old-rig-light-1")}, list(rows_of2(R2.table_html(snap, T0))), snap
+RENAMED = [("RIG-WS01", "new-rig", "r", "active", "", "rig1", "old-rig")]
+got, rows, _ = rig_rows([("old-rig", "old-rig", "r", "active", "")], ["box-a", "old-rig"])
+check("a names table with no id column renames nothing", got == {"old-rig"} and "new-rig" not in rows, (got, rows))
+got, rows, _ = rig_rows([("RIG-WS01", "new-rig", "r", "active", "", "-", "old-rig")], ["box-a", "old-rig"])
+check("…nor does a row whose id is '-'", got == {"old-rig"}, got)
+for label, boxes in (("the old name", ["box-a", "old-rig"]), ("the new name", ["box-a", "new-rig"]), ("both names", ["old-rig", "box-a", "new-rig"]), ("neither", ["box-a"])):
+    got, rows, snap = rig_rows(RENAMED, boxes)
+    check(f"renamed machine, [runners] boxes holds {label}: its runners sit in one row under the new name, none under the old", got == {"new-rig"} and rows.count("new-rig") == 1 and "old-rig" not in rows, (got, rows))
+cl = card_lines((R._CACHE.__setitem__("snap", snap), runners_section(board_html()))[1])
+check("…the side panel's card is the new name too", "new-rig" in cl and "old-rig" not in cl, list(cl))
+check("…a runner with no machine label is placed by a former name in its own name, case ignored", box("rig-ws01-3", *GH) == "new-rig" and box("old-rig-2", *GH) == "new-rig" and box("Old-Rig-light-1", *GH) == "new-rig", (box("rig-ws01-3", *GH), box("old-rig-2", *GH)))
+check("…an old and a new label of the one machine are one candidate", box("zz-1", *GH, "old-rig", "new-rig") == "new-rig")
+R._cfg.CFG["runners"].update(boxes=["box-a", "old-rig"], ssh_hosts={"old-rig": "rig-host"})
+check("…[runners.ssh_hosts] keyed by the old name still reaches the machine, and the button names it by the new one", R._ssh_host("new-rig") == "rig-host" and "new-rig" in R.switch_boxes() and "old-rig" not in R.switch_boxes(), (R._ssh_host("new-rig"), R.switch_boxes()))
+R._cfg.CFG["runners"].pop("ssh_hosts")
+ORDER_BEFORE = R._fleet.machines_order
+R._fleet.machines_order = lambda *a: ["old-rig", "box-a"]
+try:
+    check("…the Machines panel's order applies when it still holds the old name", R._machines([{"box": "new-rig"}, {"box": "box-a"}]) == ["new-rig", "box-a"], R._machines([{"box": "new-rig"}, {"box": "box-a"}]))
+finally:
+    R._fleet.machines_order = ORDER_BEFORE
+if NAMES_BEFORE is None:
+    NAMES.unlink()
+else:
+    NAMES.write_text(NAMES_BEFORE)
+R._cfg.CFG["runners"]["boxes"] = BOXES_BEFORE
+R.reset()
+
 # 10g. the owner is cached, and an owner change is picked up
 OWNER_TTL = R._cfg.CFG["runners"].get("owner_cache_s"); R._cfg.CFG["runners"]["owner_cache_s"] = 600
 world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET})
