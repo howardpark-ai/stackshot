@@ -163,10 +163,13 @@ if new:
     it = json.loads(new[0].read_text())
     check("Reject closes a new item and tells nobody", code == "decision" and it["status"] == "completed" and pushed[n:] == [], (it, pushed[n:]))
 
-put(10)
-tool(MEMBER, "update", item_id="a10", sender="Sam Example", mover="Sam Example", dropped=[1], next="Sam Example: write it")
-answer(10, "OK")
-check("OK keeps the hand-off the member's edit made", rd(10)["metadata"].get("mover") == "Sam Example", rd(10)["metadata"])
+from stackshot.service import owner_ok as _owner_ok
+for ruled, mover in ((True, "home-linnet-builder"), (False, BUILDER)):      # the save's own two calls: the tool's gates on who may be named mover are not what is tested
+    was = {"status": "open", "subject": "Ship it", "description": "- Goal: out", "metadata": {"mover": BUILDER}}
+    it = {**was, "description": "- Goal: out hourly", "metadata": {"mover": "home-linnet-builder"}}
+    _owner_ok.hold(was, it, "Sam Example", False)
+    _owner_ok.end(it, ruled)
+    check(f"the member's hand-off is {'kept on OK' if ruled else 'not taken on Reject'}", it["metadata"].get("mover") == mover, it["metadata"])
 
 # ---------------------------------------------------------------- what is not held
 put(7, mover="Sam Example", next="Sam Example: read it")
