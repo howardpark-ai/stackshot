@@ -58,7 +58,6 @@ from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.audit import pr_ended as _pe  # noqa: E402
-from stackshot.service import translate as _tr  # noqa: E402
 from stackshot.core.text import one_line
 from stackshot.core.nums import float_or_zero as _f
 
@@ -852,6 +851,7 @@ KOREAN_GRACE_S = 300      # the translator takes a new or changed decision withi
 
 def check_owner_english(gid: str, item: dict[str, Any], last: float, now: float) -> str:
     """Why an open decision on the owner's move would reach him in English, "" when it would not: translation is on, and strings the decision is read from still have no Korean some minutes after its last write."""
+    from stackshot.service import translate as _tr  # noqa: PLC0415 (it needs fastmcp; this module imports with the standard library alone)
     if _tr.settings() is None or not _tr.on_owners_move(item) or now - last < KOREAN_GRACE_S:
         return ""
     n = len(_tr.missing_shown(gid, item))
