@@ -169,6 +169,8 @@ def walk_frame(page, here, touch, press, opened, shot):
     opened()
     head = [page.locator(s).is_visible() for s in ("#mm-fold", "#mm .mm-mark img", "#mm .mm-mark .mm-l", "#mm-acc")]
     check(f"{here}: the fold button, the icon, the account name and the account row are in the menu", all(head) and page.locator("#mm .mm-mark .mm-l").inner_text() == "zed", head)
+    if not all(head):      # no frame to walk: the rows below are still tapped
+        return
     press(page.locator("#mm-acc"))
     words = page.locator("#mm-pop").inner_text() if page.locator("#mm-pop").is_visible() else ""
     check(f"{here}: the account row opens the address, theme, language and sign out", all(w in words for w in ("zed@example.invalid", "Theme", "Language", "Sign out")), words)
@@ -250,7 +252,7 @@ def walk_menu(boards, browser):
                 with page.expect_navigation() as moved:
                     press(row)
                 status, path = moved.value.status, urlsplit(page.url).path
-                check(f"{here}, {rid}: a tap opens its page", status == 200 and path.endswith(to), (status, page.url))
+                check(f"{here}, {rid}: a tap opens its page", status == 200 and (path == to if rid == "chat" else path.endswith(to)), (status, page.url))      # Chat stays at /chat itself
                 got = page.evaluate(MENU_LOOK)
                 check(f"{here}, {rid}: the page has the menu, that row marked", len(got["rows"]) == len(MENU) and got["current"] == rid, (got["current"], len(got["rows"])))
                 check(f"{here}, {rid}: the menu's button lies over nothing", not got["under"], got["under"])
@@ -266,7 +268,7 @@ def walk_menu(boards, browser):
                             page.touchscreen.tap(*spot) if touch else page.mouse.click(*spot)
                         frame = page.frame_locator("iframe").locator("body").inner_text()
                         check(f"{here}, {rid}: a tap on the row opens that canvas", opened_one.value.status == 200 and urlsplit(page.url).path.endswith("/canvas/1") and "shop canvas page" in frame, (page.url, frame[:200]))
-                if "/not-set-up/" in to:
+                if "/not-set-up/" in to or rid == "chat":
                     said = page.locator("#layout > main").inner_text()
                     check(f"{here}, {rid}: the page says it is not set up yet", f"{name} is not set up yet. It comes with your own machine." in said, said[:300])
                     if rid in ("chat", "shell"):
