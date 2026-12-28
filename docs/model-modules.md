@@ -72,7 +72,7 @@ exactly one of:
 ```
 
 The stall pass makes the same call as the second step of its ladder, with `STALL_RUBRIC`: only hand_to and close are offered, and "when unsure" is `{"action": "none"}`. A stall
-cold call never asks <owner>: at the ladder's last step, after the project's builder has had the item, the fleet's builder is sent one message (a recovery request). An ask_owner or none answer to it
+cold call never asks `<owner>`: at the ladder's last step, after the project's builder has had the item, the fleet's builder is sent one message (a recovery request). An ask_owner or none answer to it
 is `none` in `validate(..., stall=True)`, which the server does not write; the ladder goes on to the builder.
 
 The answer is data: the server validates it (a session named must be on the list, a close must carry its outcome, reason and outcome_text) and writes it through the normal
@@ -427,10 +427,10 @@ item alone (audit/hourly.py, audit/hand_idle.py, the stall pass) leave it alone 
 
 said.py — the owner's own words on an item, checked against his message (the trailers):
 the `said` parameter of create, update and complete, a list of {tag, quote, msg, session}, stored on the
-item as metadata.said and posted to the item's GitHub issue as kernel-style trailer lines ("Acked-by: the owner <link>"), never
+item as metadata.said and posted to the item's GitHub issue as kernel-style trailer lines ("Acked-by: the owner `<link>`"), never
 with the quote. The tags are the Linux kernel's: Acked-by (his decision), Suggested-by (his idea or request), Reported-by (a
 problem he reported). The check: the message named by `msg` is found in the session's transcript on the server box
-(~/.claude/projects/*/<session uuid>.jsonl, and the same under every other configured root), it is his own (type user, origin.kind human, not a meta entry, not a tool
+(`~/.claude/projects/*/<session uuid>.jsonl`, and the same under every other configured root), it is his own (type user, origin.kind human, not a meta entry, not a tool
 result), not text a tool typed into the pane for him (it starts with the configured marker, [said] injected_marker, which
 the fleet tool puts at the start of what it types: sala's `<!-- sala -->`; or, for messages from before the marker, it starts with one of the configured prefixes or contains one of the
 configured phrases: stopgaps nothing newer relies on), and the quote is in it, whitespace aside. A readable
@@ -490,8 +490,8 @@ The step (metadata.step, states.py) is one line, or, when it has a numbered line
 parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it that reads as one (_is_span_command: a flag, a NAME=value, a path separator, a cmdlet or a known command name first; a label such as `Open Settings` or `read only`, and a lone word, stay inline) or a fenced ``` block; a value he is told to paste (a URL, an address, a path, a pasted token, or a name or message with spaces that he is told to paste, type or send, span_kind) is drawn the same way, with no place to run it, and a name to click (`sala gate` after "click the client named") stays inline; each box is drawn in a code block with a Copy button.
 
 The step is a ONE-LINE SUMMARY of what he does, and what he runs
-goes inside the "<owner>:" line of next of the step that runs it, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
-a `! ` line, a fenced block) is refused, and the refusal says to put the command inside the "<owner>:" line of next of the step that runs it. The check on those next lines (where a command runs, the ssh form) is another build's
+goes inside the "`<owner>`:" line of next of the step that runs it, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
+a `! ` line, a fenced block) is refused, and the refusal says to put the command inside the "`<owner>`:" line of next of the step that runs it. The check on those next lines (where a command runs, the ssh form) is another build's
 (the builder's, model_guards): command_problem below, the check the step used to get, is the one it reuses (`where="next line"`). It also still judges a step stored with a command before this rule,
 on a write that leaves the step alone (`problem`); a write that sets the step is judged by step_carries_command instead.
 
@@ -510,9 +510,9 @@ and no `! ` line outside a fenced block (judged on what the write adds); an agen
 
 Where he runs a command is [steps] owner_shell (shell_mode): "powershell" (the rules above), "sala-shell" (a command is bash as typed in sala's Shell, which runs on [steps] bash_host, or `ssh <host> '<command>'` for another
 machine: no place is asked for, and a PowerShell or Windows-only command outside ssh is refused: windows_only), or "" (no place asked). In sala's Shell a command that is no ssh hop runs on the bash_host, so its box says
-"Runs on <bash_host>" and an ssh hop's says "<bash_host> → <target>" (runs_on); and a step whose text names another machine of the fleet (a whole word) while no command of it is an ssh hop to a machine
+"Runs on `<bash_host>`" and an ssh hop's says "`<bash_host>` → `<target>`" (runs_on); and a step whose text names another machine of the fleet (a whole word) while no command of it is an ssh hop to a machine
 it names is refused, with the hop form to use (other_machine_problem): `claude auth login` under "on host-x" would sign in on the bash_host. The machines are those of the fleet's machine list (core/machine_names.py), never the bash host.
-The other way to say it: `Type at <host>:` before the command (a command typed at that machine's own console) is accepted, and its box says "Type at <host>" with no shell link (runs_on `context`).
+The other way to say it: `Type at <host>:` before the command (a command typed at that machine's own console) is accepted, and its box says "Type at `<host>`" with no shell link (runs_on `context`).
 Pure functions of a text and an item: no server import, so the server, the renderer and the guard share one copy.
 
 ## model/step_proof.py
