@@ -1784,7 +1784,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         res = post("/items/a90/answer", pick(EMAIL2), headers=JSON)
         check("…nor with the token of the person asked", res.status_code == 403 and rd("a", 90) == before90, (res.status_code, res.text))
         from stackshot.service import agent_key_store as _keys, agent_keys as _agent_keys
-        key = _keys.issue("home-here", member="Pat <b>")
+        key = _keys.issue("home-here", member="Pat <b>", mark=_keys.ORDINARY)
         check("fixture: the board knows the agent key", _keys.agent_for_key(key) == "home-here")
         machine = {"a session token": {"Authorization": "Bearer some-session-token"}, "an agent key as the bearer": {"Authorization": f"Bearer {key}"},
                    "an agent key in its header": {_agent_keys.HEADER: key}, "a front door's word for who it is": {"Cf-Access-Authenticated-User-Email": EMAIL2, "X-Forwarded-User": EMAIL2}}
