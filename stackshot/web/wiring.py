@@ -65,14 +65,12 @@ from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
-from stackshot.service.owner_words import OUTCOMES
 from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import messaging as _messaging
 from stackshot.service import asks as _asks
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import audit_ticks as _audit_ticks
-from stackshot.service import answer_handover as _handover
 from stackshot.service import answer as _answer_svc
 from stackshot.web import answers as _answers_mod
 from stackshot.web import page_debts as _pdebts
@@ -82,7 +80,6 @@ from stackshot.web.ui import state_shared as _state_shared
 from stackshot.router import router_live as _router_live
 from stackshot.projects import pages as _pages
 from stackshot.anchors import event_log as _elog
-from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
