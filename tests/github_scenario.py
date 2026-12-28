@@ -2620,6 +2620,22 @@ try:
     def pass_of(h):
         try: caught[0]()
         except _Stop: pass
+    # an anchor added late: what already happened on the pull request goes to the event log at its own time, and no session is told
+    set_reads(100000); AN5 = "github:example-owner/stackshot#31"; t_ci, t_v = iso(time.time() - 1800), iso(time.time() - 900)
+    GHD[f"{RP}/issues/31"] = {**GHD[f"{RP}/issues/26"], "html_url": "https://github.com/example-owner/stackshot/pull/31", "comments": 2, "updated_at": t_v, "pull_request": {"merged_at": None}}
+    GHD[f"{RP}/pulls/31"] = {"head": {"sha": "a1" * 20, "ref": "x/y", "repo": {"full_name": "example-owner/stackshot"}}, "user": {"login": "example-owner"}, "base": {"repo": {"id": 7, "full_name": "example-owner/stackshot"}}}
+    GHD[f"{RP}/commits/{'a1' * 20}/check-runs?per_page=100"] = {"check_runs": [{"name": "suites", "status": "completed", "conclusion": "failure", "completed_at": t_ci}]}
+    line1 = f"verify: PASS patch-id={'b' * 40} head={'a1' * 20}"
+    GHD[f"{RP}/issues/31/comments?per_page=100&page=1"] = [{"body": line1, "created_at": t_v, "user": {"login": "example-owner"}, "author_association": "OWNER", "html_url": "https://github.com/example-owner/stackshot/pull/31#issuecomment-1"},
+                                                           {"body": line1, "created_at": t_v, "user": {"login": "stranger"}, "author_association": "NONE", "html_url": "https://github.com/example-owner/stackshot/pull/31#issuecomment-2"}]
+    def rows31(): return sorted((r["kind"], round(r["ts"])) for r in ahc._events.read(0)[0] if r["n"] == 31 and r["kind"] != "opened")
+    ahc._events.path().unlink(missing_ok=True); h31 = fresh_hub([31]); h31.emit = type(h31).emit.__get__(h31); told31 = []; h31.emit_direct = lambda *a: told31.append(a); pass_of(h31)
+    want31 = [("ci_failed", round(ahc._ts(t_ci))), ("verdict", round(ahc._ts(t_v)))]
+    check("anchor-hub: the first read of a pull request records its finished CI result and its verdict at their own times (a stranger's verdict line is none)", rows31() == want31, (rows31(), want31))
+    check("anchor-hub: …and tells no session", not h31.pending and not told31, (h31.pending, told31))
+    h31b = fresh_hub([31]); pass_of(h31b)
+    check("anchor-hub: a hub that starts with nothing saved writes neither line a second time", rows31() == want31, rows31())
+
     ahc._merges.path().unlink(missing_ok=True); ahc._events.path().unlink(missing_ok=True)
     add_pr(60, 2 * LH); add_pr(61, 30 * LH); add_pr(62, None, state="closed"); add_pr(63, -3 * LH); add_pr(64, None, state="open"); add_pr(65, 30)
     h13 = fresh_hub([60, 61, 62, 63, 64, 65]); pass_of(h13)
