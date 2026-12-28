@@ -42,6 +42,7 @@
   | `owner` | str | current | the session that keeps the item |
   | `owner_name` | str | current | that session's readable name |
   | `owner_step` | str | current | the person's own step, in the words the server made |
+  | `owner_step_own` | str | current | the words of owner_step when its line stands for a line the session that asked for it dropped in the same call |
   | `mover` | str | current | who moves an alive item now; on a waiting item, who picks it up |
   | `then` | str | current | who takes it after the person's answer or step |
   | `observers` | list[str] | current | sessions told about the item that do not move it |

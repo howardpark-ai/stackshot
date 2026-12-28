@@ -15,6 +15,7 @@ from stackshot.core import config as _cfg, members as _members, passmemo as _pas
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
 from stackshot.model import line_forms as _forms
+from stackshot.model import nextlines as _nl
 from stackshot.model import (actor_names as _actors, brief_text as _bt, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
@@ -27,6 +28,7 @@ from stackshot.web.i18n import t as _t
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
+from stackshot.core.instance import NAME as _NAME
 from stackshot.model.answer_code import AnswerKind
 
 _PART_LABEL = {      # the label of each part of an item's brief, in the page's language (a literal key each, so the catalog check finds it asked for)
@@ -216,9 +218,9 @@ class HomeMixin:
     def his_open_steps(self, r, member=""):
         """His open steps of the checklist (the lines of next that open with his name, or with none) as (first line without its opener, the lines under it), each said once, in order. On a board of several
         members, drawn for `member`: the open steps that are that member's or no one's (steps.member_rows), never another member's, and the line skipped below is looked for among those, name and all. The line the
-        server made on the checklist for a your-step item (the step's summary, recorded as metadata.owner_step, with his name in front of it or not) is a step like the others, since the main action may stand
-        nowhere else. It is left out only when it says again what is drawn: it is his only line, the server split the summary off the step it was given (step_lines, "(+N more)"), or the step field is numbered or
-        fenced. Never is a separate step of his with the same words skipped, and a line that repeats an earlier one of his (any case, with or without his name) reads as one.
+        server made on the checklist for a your-step item (the step's summary, recorded as metadata.owner_step, with his name in front of it or not) is left out when it says again what is drawn: the block then
+        holds his other lines. It is a step like the others when he has two or more such lines and a session wrote that one, or a session dropped its own line with the same words in the call that asked for
+        this one (metadata.owner_step_own). Never is a separate step of his with the same words skipped, and a line that repeats an earlier one of his (any case, with or without his name) reads as one.
         A line whose first line is empty after his name takes the first line under it as its own. [] when he has none."""
         meta = r["metadata"] or {}
         lk = lambda t: _steps.loose_key(t).casefold()
@@ -230,9 +232,12 @@ class HomeMixin:
             if ls: cand.append((x, ls))
         line = (lambda t: _steps.owner_key(t).casefold()) if member else lk      # several members: the name is part of the line, so another member's server step never hides the same words under yours
         mir = line(meta.get(_os.KEY))
-        raw = str(meta.get("step") or "")
-        again = len(cand) == 1 or meta.get("step_lines") or re.search(r"\(\+\d+ more\)\s*$", raw) or _forms.structured(raw.strip())
-        skip = max((i for i, (x, _) in enumerate(cand) if again and mir and line(x["text"]) == mir), default=-1)      # the server's own line: the last one that says the summary
+        skip = max((i for i, (x, _) in enumerate(cand) if mir and line(x["text"]) == mir), default=-1)      # the server's own line: the last one that says the summary
+        if skip >= 0 and len(cand) > 1:      # not when a session wrote that line, or asked for the server's line in place of one it dropped (OWN_KEY): it is a step of his then
+            at = cand[skip][0].get(_steps.LINE)
+            writer = _nl.resolve(meta, "")[at][1] if at is not None else ""      # "" for a line stored before writers were recorded: read as the server's
+            if (writer and writer != _NAME) or _os.same_line(meta.get(_os.OWN_KEY), meta.get(_os.KEY)):
+                skip = -1
         out, seen = [], set()
         for i, (x, ls) in enumerate(cand):
             if i == skip: continue

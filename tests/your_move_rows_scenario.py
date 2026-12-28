@@ -298,14 +298,13 @@ def part_your_step():
 
 The block on the item page and on the home row's Your move entry holds only his open steps (the lines of next that open with his name, or with none), as one numbered list, each step
 in full and said once, each command in its own box with a Copy button and no label. The step's one-line summary (the `step` field) is not drawn beside them: it stays where space is
-short (the tab title, a Slack notice). The line the server makes on the checklist from the summary is a step like the others, since the main action may stand nowhere else; it is left out,
-with or without his name in front of it, only when it says again what is drawn (his only line, a split summary, "(+N more)", a numbered or fenced step field). A line that repeats an
+short (the tab title, a Slack notice). The line the server makes on the checklist from the summary is not drawn either, with or without his name in front of it, and a line that repeats an
 earlier one of his is drawn once. A draft (the text to paste) sits inside the step that uses it, under the label "Message to paste" ("Email text to paste" for an email), never "Draft", and is
 left out when it is one of the commands the steps already show. Next keeps every step, his included.
 
   1  the item page: a step with prose, a step with a command, a third open step of an agent, the server's line for the summary (his name in front, as the summary has it) and a draft equal to the command:
-     Your step holds his two steps and then the server's line, numbered, each text once, the command once in one box, no "Draft", the agent's step not in it; Next holds all four
-  2  a split summary's server line written without his name, in a bold or role form, and first in the list: not drawn, and the numbers start at 1; a repeated line of his is drawn once
+     Your step holds exactly his two steps, numbered, each text once, the command once in one box, no summary line, no "Draft", the agent's step not in it; Next holds all four
+  2  the same with the server's line written without his name, in a bold or role form, and first in the list: still not drawn, and the numbers start at 1; a repeated line of his is drawn once
   3  a message to paste: inside the step that names it, under "Message to paste", with Copy, escaped; an email: "Email text to paste"; a command and a message in one block: the command in its plain box, no label
   4  the home row: the same numbered block as the item page, then the note box and Send; a message is inside its step, collapsed under the same label
   5  an item with no step of his on the checklist draws its step field as before, the draft inside it with the new label
@@ -347,11 +346,11 @@ left out when it is one of the commands the steps already show. Next keeps every
                                                          "metadata": {"owner": OWNER, "project": "projects/alpha", "needs": ["home-agent"], "state": "your-step", **meta}}))
 
 
-    # 1: the main action stands only in the server's line: his two steps, an agent's step, the server's line for the summary last (his name in front, as the summary has it), a draft equal to the command
+    # 1: the shape of the case that drew the summary twice: his two steps, an agent's step, the server's line for the summary last (his name in front, as the summary has it), a draft equal to the command
     item(1, step=f"Oliver: {S1}", owner_step=f"Oliver: {S1}", draft=CMD, next=f"Oliver: {L1}\nOliver: {L2}\n{L3}\nOliver: {S1}")
-    # 2: a split summary (step_lines): the server's line without his name, in a bold form and a role form, and first; a line of his that repeats an earlier one; the numbers start at 1
-    item(2, step=S1, owner_step=f"Oliver: {S1}", step_lines=[f"Oliver: {L1}", f"Oliver: {L2}"], next=f"Oliver: {S1}\nOliver: {L1}\n**Oliver:** {L1}\nOliver: {L2}\n{L3}")
-    item(3, step=f"**Oliver:** {S1}", owner_step=f"Oliver: {S1}", step_lines=[f"Oliver: {L1}", f"Oliver: {L2}"], next=f"Oliver (owner): {S1}\nOliver: {L1}\nOliver: {L2}")
+    # 2: the server's line without his name, in a bold form and a role form, and first; a line of his that repeats an earlier one; the numbers start at 1
+    item(2, step=S1, owner_step=f"Oliver: {S1}", next=f"Oliver: {S1}\nOliver: {L1}\n**Oliver:** {L1}\nOliver: {L2}\n{L3}")
+    item(3, step=f"**Oliver:** {S1}", owner_step=f"Oliver: {S1}", next=f"Oliver (owner): {S1}\nOliver: {L1}\nOliver: {L2}")
     # 3: a message to paste, an email, and a command with a message
     item(4, step="Send Sam the update on Slack", draft=MSG, next="Oliver: In Slack, open your DM with Sam and paste the message\nOliver: say done here\nhome-agent: check it")
     item(5, step="Email Sam the notes", draft=MSG, next="Oliver: Open your email, write to Sam and paste the text\nhome-agent: check it")
@@ -383,7 +382,7 @@ left out when it is one of the commands the steps already show. Next keeps every
          next=f"Oliver: Do these in order:\n  - open the vendor console\n  - run `{SUB_CMD}` in the shell\n  - press Enter\nOliver: Then say done\nhome-agent: check\nOliver: Do these in order: (+1 more)")
     item(27, step="Do these in order: (+1 more)", draft=MSG, owner_step="Oliver: Do these in order: (+1 more)",
          next="Oliver: Do these in order:\n  - run `uv run tool.py --check` first\n  - in Slack, post the message in the channel\nOliver: Then say done\nhome-agent: check\nOliver: Do these in order: (+1 more)")
-    item(28, step="Do these in order:", owner_step="Oliver: Do these in order:", step_lines=["Oliver: Do these in order:\n  - open the console\n  - press Enter"], next="Oliver: Do these in order:\n  - open the console\n  - press Enter\nhome-agent: check\nOliver: Do these in order:")    # a lead-in with items and no closing line
+    item(28, step="Do these in order:", owner_step="Oliver: Do these in order:", next="Oliver: Do these in order:\n  - open the console\n  - press Enter\nhome-agent: check\nOliver: Do these in order:")    # a lead-in with items and no closing line
     # 8: a split step whose lines are settled (the lines of next dropped, or done) shows its whole click path; with an open line behind the marker the drawing stays as it was
     SP = ["Oliver: Open the vendor console", "Oliver: Go to Settings, then Admin keys", "Oliver: Press Create and copy the key"]
     SP_SUM = "Open the vendor console (+2 more)"
@@ -419,11 +418,11 @@ left out when it is one of the commands the steps already show. Next keeps every
 
     # ---- 1. the item page
     p1 = page(1); b1 = block(p1); n1 = nextlist(p1)
-    check("1 page: the Your step block exists and holds one numbered list of exactly his three steps", b1.startswith('<div class="istepnext"><ol class="stepol">') and b1.count("<ol") == 1 and b1.count("<li>") == 3, b1[:800])
+    check("1 page: the Your step block exists and holds one numbered list of exactly his two steps", b1.startswith('<div class="istepnext"><ol class="stepol">') and b1.count("<ol") == 1 and b1.count("<li>") == 2, b1[:800])
     check("1 page: ...the list starts at 1 (no start attribute), and the steps are his own text without his name, in order",
           " start=" not in b1 and "<li>go to Settings" not in b1 and lis(b1)[0].startswith("in the vendor console, go to Settings, Admin keys, Create admin key, and copy the new key") and "run the command below, paste the key with Shift+Insert, then press Enter" in lis(b1)[1], lis(b1))
     check("1 page: each step's text is said once: the first once, the second once", b1.count("copy the new key") == 1 and b1.count("paste the key with Shift+Insert") == 1, b1)
-    check("1 page: the server's line is the third step, in full, once, and no \"Oliver:\" is left", len(lis(b1)) == 3 and lis(b1)[2] == S1 and b1.count("create an admin key in the vendor console") == 1 and "Oliver:" not in b1, b1)
+    check("1 page: no summary line: the summary's words (the server's line for it) are not in the block, and no \"Oliver:\" either", "create an admin key" not in b1 and "run the command in the draft" not in b1 and "Oliver:" not in b1, b1)
     check("1 page: the command is in one box with a Copy button and no label, once", b1.count('<div class="cmd">') == 1 and b1.count(ec(CMD)) == 1 and b1.count('class="b copy"') == 1 and 'class="dlab"' not in b1, b1)
     check("1 page: no separate draft: the draft is the command the step already shows, so it is not drawn again, and \"Draft\" is nowhere in the block", 'class="draft"' not in p1 and "Draft" not in b1 and "Draft" not in p1.split("<title>")[1].split("</title>")[0], b1)
     check("1 page: the agent's step is not in the block", "check the spend card" not in b1, b1)
@@ -464,8 +463,8 @@ left out when it is one of the commands the steps already show. Next keeps every
     sn = re.search(r'<div class="istepnext">(.*?)</div>(?=<div class="hask">|</span></div><div class="ir-act">)', h1, re.S)
     check("4 home: the row of the same item is a Your move row", bool(h1) and 'id="your-move"' in page_home, page_home[:300])
     check("4 home: ...it draws the same numbered block as the item page: the same list, byte for byte (fails when the row's block is not found)", bool(sn) and bool(b1) and sn.group(0) == b1, (h1[:1500], b1[:600]))
-    check("4 home: ...the server's line in the step list, no \"Draft\", the command once in one box, the agent's step absent",
-          bool(sn) and sn.group(0).count("create an admin key in the vendor console") == 1 and "Draft" not in h1 and h1.count('<div class="cmd">') == 1 and h1.count(ec(CMD)) == 1 and "check the spend card" not in h1, h1)
+    check("4 home: ...no summary line, no \"Draft\", the command once in one box, the agent's step absent",
+          "create an admin key" not in h1 and "Draft" not in h1 and h1.count('<div class="cmd">') == 1 and h1.count(ec(CMD)) == 1 and "check the spend card" not in h1, h1)
     check("4 home: ...then the note box with its Done and Send note, as the item page has it", h1.index('<div class="istepnext">') < h1.index('<form class="hanswer hstep"') and 'name="act" value="done"' in h1 and 'name="act" value="note"' in h1 and 'value="send"' not in h1, h1[-700:])
     h4 = row(4)
     check("4 home: a message is inside its step, collapsed under the same label with Copy in the summary",
@@ -488,7 +487,7 @@ left out when it is one of the commands the steps already show. Next keeps every
     b10 = block(page(10)); l10 = lis(b10)
     check("7 the server's line (the last line that says the summary, the upper-case one) is skipped and the first, a real step with the same words, is kept", l10 == [SUM, "Paste the key into the shell"] and b10.count("<li>") == 2, l10)
     l18 = lis(block(page(18)))
-    check("7 three of his lines that differ only in case are drawn once, after the server's line", l18 == ["Check the key", "Paste the key into the shell"], l18)
+    check("7 three of his lines that differ only in case are drawn once, the other not repeated", l18 == ["Paste the key into the shell"], l18)
     check("7 a Korean particle glued to email, Email or e-mail still reads as email", all('<b class="dlab">Email text to paste</b>' in block(page(i)) for i in (21, 22, 23)), [block(page(i))[:300] for i in (21, 22, 23)])
     b11 = block(page(11)); l11 = lis(b11)
     check("7 a step stored before the numbered-step rule keeps its commands: both, then his line, numbered once each",
@@ -498,7 +497,7 @@ left out when it is one of the commands the steps already show. Next keeps every
     check("7 a command that a line of his already shows is not drawn twice, the other is drawn at its place", len(l12) == 3 and b12.count("ssh -t box-a &#x27;uptime&#x27;") == 1 and b12.count("ssh -t box-a &#x27;tmux ls&#x27;") == 1
           and "read the output" in l12[0] and "read the list" in l12[1] and l12[2] == "say done on the item", (l12, b12))
     b13 = block(page(13)); l13 = lis(b13)
-    check("7 a line with nothing after his name keeps its step and the command under it", len(l13) == 3 and l13[0] == "Run the command" and l13[1].startswith("Run the command below") and b13.count("<li>") == 3 and b13.count(ec("uv run x y")) == 1 and l13[2] == "then say done", (l13, b13))
+    check("7 a line with nothing after his name keeps its step and the command under it", len(l13) == 2 and l13[0].startswith("Run") and b13.count("<li>") == 2 and b13.count(ec("uv run x y")) == 1 and l13[1] == "then say done", (l13, b13))
     check("7 the next list still holds all of them", nextlist(page(13)).count("<li") >= 3 and "uv run x y" in nextlist(page(13)), nextlist(page(13)))
     b14 = block(page(14))
     check("7 a Slack post under a summary that says e-mail, in a channel named email-alerts, is a message", '<b class="dlab">Message to paste</b>' in b14 and "Email text" not in b14, b14)

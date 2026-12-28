@@ -9,12 +9,13 @@ with "the value below", the command alone takes the page's words. A fourth item'
 writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist. A fifth item's steps hand him values with a space in them (a name, a chat message) beside
 one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. A sixth item's step does not say how to do it, its brief does (a line with no label
 and a How to check part): the home row, the panel and the item page each draw both under the step, with nothing to open. A seventh item's main action is only the step (the server's own line),
-beside two other steps of his: all three are drawn.
+beside two other steps of his: all three are drawn. An eighth item's summary is the server's line after two
+lines of his, with a message to paste: two steps are drawn, the message inside the one that pastes it.
 
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     STEP_COMMAND_SHOTS=<folder> saves a screenshot of each rendering there"""
-import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
+import hashlib, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
 import _scratch, _instance, _env
@@ -78,7 +79,12 @@ BRIEF = f"{HOW[0]}\nQuestion: Turn the spare box on\nRecommendation: do it on yo
     "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Turn the spare box on", "next": "Oliver: Turn the spare box on", "brief": BRIEF}}))
 THREE = ["Send the report to the reviewer", "Check who can open the draft", "Settle the five open points in the draft"]
 (T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[home] three steps", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
-    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": THREE[0], "owner_step": f"Oliver: {THREE[0]}", "next": "\n".join(f"Oliver: {t}" for t in THREE)}}))
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": THREE[0], "owner_step": f"Oliver: {THREE[0]}", "next": "\n".join(f"Oliver: {t}" for t in THREE),
+    "next_by": [[OWNER, hashlib.sha1(f"Oliver: {t}".encode()).hexdigest()[:10]] for t in THREE]}}))      # written by a session, the first one adopted as the server's step
+PASTE = ("In Slack, open your DM with Sam and paste the message", "Say done here")
+(T / "store/a/8.json").write_text(json.dumps({"id": "8", "subject": "[home] a message to paste", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Send Sam the update on Slack", "owner_step": "Oliver: Send Sam the update on Slack",
+    "draft": "Hi Sam, the update", "next": "\n".join(f"Oliver: {t}" for t in (*PASTE, "Send Sam the update on Slack"))}}))      # the server's own line last
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
@@ -164,6 +170,11 @@ try:
                 got = pg.evaluate(NUMBERED, sel)
                 if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a7-{width}.png"), full_page=True)
                 check(f"{name} at {width} px: the main action is drawn beside his other steps, each once", bool(got) and got["count"] == 3 and all(got["text"].count(t) == 1 for t in THREE), got)
+            for name, path, sel in (("home", "/", "li#task-a-8 .hnext"), ("item", "/items/a8", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                got = pg.evaluate("(sel) => [...document.querySelector(sel).querySelectorAll('ol.stepol > li')].map(li => [li.textContent, !!li.querySelector('.draft')])", sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a8-{width}.png"), full_page=True)
+                check(f"{name} at {width} px: the message to paste sits in the paste step, and the summary is no third step", [d for _, d in got] == [True, False] and all(t in li for t, (li, _) in zip(PASTE, got)), got)
             for name, path, sel in (("home", "/", "li#task-a-6 .hnext"), ("panel", "/", "#brief article.bitem[data-key='a6']"), ("item", "/items/a6", ".istepbody")):
                 pg.goto(BASE + path)
                 if name == "panel": pg.click("li#task-a-6 a[href='/items/a6']")

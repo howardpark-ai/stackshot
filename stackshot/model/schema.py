@@ -46,6 +46,7 @@ class Metadata(TypedDict, total=False):
     owner: Annotated[str, _C, "the session that keeps the item"]
     owner_name: Annotated[str, _C, "that session's readable name"]
     owner_step: Annotated[str, _C, "the person's own step, in the words the server made"]
+    owner_step_own: Annotated[str, _C, "the words of owner_step when its line stands for a line the session that asked for it dropped in the same call"]
     mover: Annotated[str, _C, "who moves an alive item now; on a waiting item, who picks it up"]
     then: Annotated[str, _C, "who takes it after the person's answer or step"]
     observers: Annotated[list[str], _C, "sessions told about the item that do not move it"]
