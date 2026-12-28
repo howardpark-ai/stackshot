@@ -1034,7 +1034,7 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     import datetime as _dtn
     from stackshot.service import watching as watching_svc
     from stackshot.web.tools import get as _wt_get
-    NOTE, LINE, NEW = "the box answers, port 22 is open", f"Oliver: {STEP}", "send the log of the box"
+    NOTE, LINE, NEW = "the box answers, port 22 is open", f"Oliver: {STEP}", "turn the box off and on again"
     TICKED = lambda text: ("done", f'{LINE} → "{text}"')
     def note(i, text=NOTE):      # a step of his stands, then his note on it
         if i > 99: item(i)
@@ -1367,6 +1367,8 @@ function holds and why the order does not change what it does. A function whose 
         # a step taken by the number the plan or the call holds
         "stackshot/model/owner_steps.py:refuse_done": (5, "indexes the list by the numbers `done` gave, in the order the call gave them, and prints the number the call used"),
         "stackshot/service/wait_fixes.py:_wait_end_fix": (1, "the step at the number the plan holds (its slot), checked against the hash of its text"),
+        "stackshot/waits/parked_step.py:beside_note": (1, "the one step with a member's note, at the position `unjudged` found by its words in the order of the lines"),
+        "stackshot/waits/parked_step.py:judge": (4, "reads and rewrites that one step in place, at the position `unjudged` found"),
         # not a checklist
         "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),
