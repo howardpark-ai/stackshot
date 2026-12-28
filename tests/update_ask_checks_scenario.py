@@ -4,21 +4,14 @@ Each case makes one update and keeps the whole reply or refusal text, with the r
 A changed answer fails. After a change that is meant, record again and read the diff:  tests/run-suite update_ask_checks --write
 
     tests/run-suite update_ask_checks        → exit 0 / 1"""
-import json, logging, os, pathlib, re, sys, time
+import json, logging, os, pathlib, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="askchecks-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, transcripts=("transcripts",))
 for d in ("store/a", "store/g", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-srv-demo"): (T / d).mkdir(parents=True)
 
 NAMES = ("home-front", "team-back")
@@ -102,6 +95,10 @@ case("one/mockup off the ask", {"ask": ASK}, desc="- Goal: see https://claude.ai
 case("one/mockup in the text, description written", {"description": "- Goal: see canvas 12\n- Done when done"}, needs=["decision"], ask=ASK)
 case("one/own action asked as a decision", {"ask": ask(f"did {OWNER} already sign the form at the bank")}, needs=["decision"])
 case("one/own action in next only", {"next": f"{OWNER}: decide whether to sign the form"}, needs=["decision"], ask=ASK)
+OWN = ask(f"did {OWNER} already sign the form at the bank")
+case("one/own action stored, next alone written", {"next": f"{FRONT}: do the next thing"}, needs=["decision"], ask=OWN)
+case("one/own action stored, needs written", {"needs": "decision"}, ask=OWN)
+case("one/own action stored, options written", {"options": [{"label": "Yes", "line": "It is signed.", "recommended": True}, {"label": "No", "line": "It is not signed.", "recommended": False}]}, needs=["decision"], ask=OWN)
 case("one/a write that reads none of it", {"priority": "p1"}, needs=["decision"], ask=ask("which vendor do we use"))
 case("one/needs put on a stored open question", {"needs": "decision"}, ask=ask("which vendor do we use"))
 # ---- the notes of an ask that stands

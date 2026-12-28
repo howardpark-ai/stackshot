@@ -467,7 +467,8 @@ def undo(a: argparse.Namespace, app: Any = None) -> int:
     return 1 if counts.get("refused") or counts.get("batch refused") else 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description="Stamp the stored phase and the kind of its wait on the open items: the server works the two values out and writes them.")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="the whole pass on a copy of the store (--store); nothing live and not even the copy is written")
@@ -491,4 +492,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

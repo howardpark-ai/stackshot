@@ -23,7 +23,6 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
 from stackshot.core import front_pick as _fp
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
@@ -38,12 +37,13 @@ from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
 from stackshot.service import item_open as _item_open
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import open_items
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
-from stackshot.model.item import is_open, meta_of
+from stackshot.model.item import meta_of
 
 
 # ----------------------------------------------------------------------------- an item a script keeps in step with a condition (client.py post item-sync)
@@ -55,18 +55,12 @@ _ITEMSYNC_OPEN_MAX = 10      # open items this route may hold per project: a mar
 
 
 def _itemsync_open_items() -> list[tuple[str, str, str]]:
-    """(id, marker, project) of every open item this route filed, read from the store (the mark is looked for as text first, so a store of thousands is cheap to scan). The marker is the item's whole key:
+    """(id, marker, project) of every open item this route filed, read from the store. The marker is the item's whole key:
     a call for a marker never sees an item another route filed, whatever its text."""
     out = []
-    for gid, p in _item_files():
-        try:
-            if '"item_sync"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
+    for gid, _path, it in open_items():
         meta = meta_of(it)
-        if is_open(it) and str(meta.get("item_sync") or ""):
+        if str(meta.get("item_sync") or ""):
             out.append((gid, str(meta["item_sync"]), str(meta.get("project") or "")))
     return out
 

@@ -1,22 +1,8 @@
 """cold_call.py — the cold call of the item model's section 5 (the design: docs/design, section 5, and
 its build plan).
 
-When the named mover cannot take an item and the project's background agent cannot either (none on the page, or its pane gone too), a stackshot-wide cold `claude -p` call
-judges the item from the board and its page alone: no standing session, no tools, the way the router's and the page-debt calls run (router.run_call, which unsets
-ANTHROPIC_API_KEY and the other provider variables, so the call runs on the signed-in lane and never on a key). It is given the item and its page's Current state and answers
-exactly one of:
-
-  hand to <session>      {"action": "hand_to", "to": "<a session from the list>", "reason": "<one line>"}
-  close with <outcome>   {"action": "close", "outcome": "done" | "dropped", "reason": "<one line>", "outcome_text": "<how the item ended>"}
-  ask the owner             {"action": "ask_owner", "ask": "Decide: … · Recommend: … · Stakes: … · By: …", "options": [{"label", "line", "recommended"}, …]}
-
-The stall pass makes the same call as the second step of its ladder, with `STALL_RUBRIC`: only hand_to and close are offered, and "when unsure" is `{"action": "none"}`. A stall
-cold call never asks <owner>: at the ladder's last step, after the project's builder has had the item, the fleet's builder is sent one message (a recovery request). An ask_owner or none answer to it
-is `none` in `validate(..., stall=True)`, which the server does not write; the ladder goes on to the builder.
-
-The answer is data: the server validates it (a session named must be on the list, a close must carry its outcome, reason and outcome_text) and writes it through the normal
-update path as the author `cold-call`, so every gate of a write still applies; an answer the write refuses is written once more, and refused twice the fleet's builder is asked to recover the session, with the refusal on the request. This module is
-pure (the message, the parse and the validation) with one call to the runner, which a test replaces. No daily audit here: that comes later (the design's section 5)."""
+The module note is in docs/model-modules.md. Warnings: the answer is data: the server validates it and writes it through the normal update path, so every gate of a write still applies. A stall cold call never asks the owner.
+"""
 from __future__ import annotations
 
 import datetime as dt

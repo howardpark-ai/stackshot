@@ -838,8 +838,8 @@ def commit(root: str, rel: str, cat: dict, message: str) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------------- CLI
-def main(argv: list[str]) -> int:
-    a = argv[1:]
+def main(argv: list[str] | None = None) -> int:
+    a = sys.argv[1:] if argv is None else argv
     if a[:1] == ["build"]:
         build(quiet="--quiet" in a)
         return 0
@@ -872,4 +872,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main())

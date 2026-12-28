@@ -16,7 +16,7 @@ session other than the mover, and closed ones are left alone.
 A call that carries `checked` (release.sh, after a live check that passed at that commit, or, for a repository in [released.repos], after its deploy left its checkout at that commit) settles nothing and tells
 nobody: it writes the live line on each open item the pull request is tied to (`merge_progress.live_pass`), once.
 
-The settle of one item is `proofs.proof_item` (service/proofs.py), the readers of git are service/released_live.py. What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py.
+The settle of one item is `proofs.proof_item` (service/proofs.py), the readers of git are service/released_live.py. What it still reaches in web/ (the page publish) comes through `Hooks` in service/checks_hooks.py.
 
 This module also holds what release.sh's report is read with: the open items anchored to its pull requests (`_pr_items`; the key of a URL and this checkout's own repository are released_live.py's), and the
 green report that goes log-only (`_release_green`, `_release_green_ok`, `AUTO_RULER`, `_RELEASE_SENDER`).

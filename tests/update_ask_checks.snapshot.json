@@ -42,18 +42,18 @@
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
  ],
  "notes/ask alone on a decision": [
-  "updated a223.",
+  "updated a226.",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
  ],
  "notes/options": [
-  "updated a222.",
+  "updated a225.",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "(note: the ask's Recommend part does not name the recommended option, “Now”; name it there so the two agree.)",
   "stored: {\"ask\": \"Decide: which export do we ship · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: which export do we ship\", \"options\": [{\"label\": \"Now\", \"line\": \"Ship it today.\", \"recommended\": true}, {\"label\": \"Later\", \"line\": \"Ship it next week.\", \"recommended\": false}]}"
  ],
  "one/a write that reads none of it": [
-  "updated a220.",
+  "updated a223.",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: which vendor do we use · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
  ],
@@ -93,6 +93,19 @@
   "updated a219.",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: decide whether to sign the form\\nOliver: ship the export now\"}"
+ ],
+ "one/own action stored, needs written": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“did Oliver already sign”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, use step=\"<his action>\" instead, and take decision out of needs; the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.",
+  "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"next\": \"home-front: do the thing\"}"
+ ],
+ "one/own action stored, next alone written": [
+  "updated a220.",
+  "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
+  "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nhome-front: do the next thing\\nOliver: did Oliver already sign the form at the bank\"}"
+ ],
+ "one/own action stored, options written": [
+  "ToolError: Refused: this needs=decision item whose ask only asks whether Oliver has done his own step (“did Oliver already sign”). That is his step, not a decision: his Yes would be read as consent, not as the step done. For something Oliver does, use step=\"<his action>\" instead, and take decision out of needs; the board ticks the step when he says it is done. A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.",
+  "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
  ],
  "one/recommend is no stance": [
   "ToolError: Refused: this ask lists no options and its Recommend part (“the second vendor”) is not a yes or a no. With no options the item page draws only Yes / No under the ask, which cannot answer a question whose answer is a person, a topic, a date or anything else than a yes or no. Put the choices as options, options=[{\"label\": \"<a short name>\", \"line\": \"<one sentence, at most 160 characters>\", \"recommended\": true}, {\"label\": …, \"line\": …, \"recommended\": false}, …] (2–6 entries, exactly one recommended), each an answer Oliver could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. Or rephrase the Decide part as a yes/no question (“Decide: whether to …”) with a Recommend part of yes or no. If this tool shows no options parameter, this session's cached tool list predates it: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__update if you have it (or mcp__stackshot__create), else write through the Portal connector: portal_codemode_execute with codemode.stackshot_update({item_id, options, ask}) (or codemode.stackshot_create).",
