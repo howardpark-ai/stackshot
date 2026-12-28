@@ -81,13 +81,12 @@ from stackshot.waits import held
 from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
 from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
-from stackshot.web import page_debts as _page_debts
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import checks as _checks, request_item as _request_item
 from fastmcp.exceptions import ToolError
 
 _env.no_publish()
-_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 _cfg.CFG.setdefault("board_create", {})["boards_dir"] = str(T / "boards")
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}

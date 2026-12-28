@@ -45,7 +45,7 @@ _alternatives = _ar.alternatives
 
 def _refusal(key: str, found: Refused | None) -> str:
     """The refusal of the gate `key` for what its finder found, "" when it found nothing: the sentence is its row of the table (model_guards.rules)."""
-    return _mg.asked_refusal(key, *found) if found else ""
+    return _mg.gate_refusal(key, *found) if found else ""
 
 
 def _refuse(key: str, found: Refused | None) -> None:

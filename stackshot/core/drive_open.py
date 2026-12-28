@@ -39,6 +39,6 @@ def drive_url(fid: str, user: str) -> str:
 
 def scheme() -> str:
     """[ui] drive_scheme, lower-case: the URL scheme a program on the reader's PC has registered; "" when unset, or when the value is no scheme name or a refused one. Read at each call."""
-    value = _cfg.get("ui", "drive_scheme", default="")
+    value = _cfg.UI_DRIVE_SCHEME.value()
     name = value.strip().lower() if isinstance(value, str) else ""
     return name if _SCHEME.fullmatch(name) and name not in _REFUSED else ""

@@ -57,6 +57,7 @@ from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 from stackshot.model.item import is_open as item_is_open, meta_of
 
 
@@ -276,11 +277,8 @@ def _jobalert_pending_path(mark: str) -> Path:
 
 def _jobalert_pending_read(p: Path) -> dict[str, Any]:
     """A pending record ({unit, host, project, machine, first, last, count, runs}) or {} when the file is gone or is no record."""
-    try:
-        rec = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    ok = isinstance(rec, dict) and all(isinstance(rec.get(k), str) and rec[k] for k in ("unit", "host", "project", "machine", "first", "last")) and isinstance(rec.get("runs"), list)
+    rec = _statefile.read_object(p)
+    ok = rec is not None and all(isinstance(rec.get(k), str) and rec[k] for k in ("unit", "host", "project", "machine", "first", "last")) and isinstance(rec.get("runs"), list)
     return rec if ok and _jobalert_instant(rec["first"]) and _jobalert_instant(rec["last"]) else {}
 
 

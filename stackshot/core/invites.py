@@ -1,35 +1,9 @@
 """invites.py: registrations: a Google address an admin lets in to a board behind a front door, kept as an entry of the front door's members file.
 
-Where the board is shared and `[behind_frontdoor] brains` lists `<board>-brain`, the entry gets that name too (`_brain_of`), and removal takes it back.
+See docs/core-modules.md, "invites.py": the entry, its rules and the `[invites]` table.
 
-An entry the board writes carries `invited`:
-
-    "new@example.com": {"boards": ["main"], "emails": ["new@example.com"],
-                        "invited": {"by": "alice", "at": "2027-01-02T10:00:00+09:00", "google_sub": ""}}
-
-The front door, the sign-in service and the board read it as any other member, so removing it refuses the next request. What only an invited entry asks for is
-checked by the board, which is the sign-in server: the Google sign-in has to report the address as verified, the first one records the Google account's id
-(`sub`), and every later one has to be that account (`admit`; the words for a refusal are `frontdoor_identity.REFUSALS`). Taking an address off its last board writes `cut_off` into `invited`: every web session and
-connector sign-in made until then is refused for good (`signed_out`, `session_standing`), and the entry is kept, on no board, so a later registration or removal does not lose it. An address taken off one of
-several boards stays signed in for the others; giving it that board again writes the cut-off (`_given_back`), so nothing made before reaches it. A members entry without `invited` is not touched by anything here, and a board with no
-`[behind_frontdoor] members_file` is not affected at all.
-
-An invitation nobody has joined ends `DAYS` days after an admin last sent it (`invited.at`, which registering the address again, or adding a board to it, sets anew):
-from then on `admit` refuses it as `expired`. One with no recorded time counts from the day this board first ran the rule (`live_since`). Once an account has joined,
-the time says nothing.
-
-The check holds for any invited entry of the members file, whether or not this board registers people. Registering is on only with `[invites]`:
-
-    admins    the members (their names in the members file) who may register and remove an address. Missing or empty: off, and the board has no `invite` tool
-    mcp_url   the address an app adds as its MCP server (default: [auth] base_url followed by /mcp)
-
-and only on a board that can enforce the above: `[auth] mode = "google"` with an https base_url, and `[behind_frontdoor]` members_file, board_name and
-verify_secret_file (the board the sign-in service asks). `notes` says what is missing. Calling `invite` through the front door also needs [behind_frontdoor]
-identity_secret_file, which is not checked here: without it the board takes the call as the account of the door's own credential. See docs/front-door.md, *Inviting a person*.
-
-Every change of the members file is made under a lock, as one rename, and never one that loses part of the file (a name written twice) or makes it too large to read.
-With a `[registry_database]` table the entries are the registry database's, read from it or from its last good copy and never from the file (`_document`); a change is made in the database first
-and the file is rewritten from it afterwards (`_change_database`)."""
+Every change of the members file is made under a lock, as one rename, and never loses part of the file.
+"""
 from __future__ import annotations
 
 import contextlib

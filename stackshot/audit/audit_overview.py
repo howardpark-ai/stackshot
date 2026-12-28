@@ -1,24 +1,7 @@
 """audit_overview.py — what the board's Audits page (GET /audits) and the side panel's Audit card say about the audits.
 
-The audits run at three paces (every minute, every ten minutes, and the scheduled runs at each time of `[audit] at` plus the board's Audit now). This module lists them in groups and counts what
-each group found in the last 24 hours, from the data the audits already write; it runs no audit and changes none.
-
-    GROUPS                  the catalog: each group's name, a short description, whether its audits keep a findings log, and its audits as (name, pace, mode key)
-    catalog()               the catalog with each audit's mode read from the configuration ("on", or "shadow", "off", ...)
-    group_of(source, kind)  the group a findings-log row belongs to, None for a kind that no group lists
-    day_rows(now)           the findings log's rows of the last 24 hours, read once
-    card(now, rows)         the side panel card's rows: [{"name", "audits", "found"}] and a note on the dashes (found is None for a group that keeps no log: the card draws a dash, never a zero)
-    overview(now, runner, rows)   everything the page draws: paces, groups, the latest findings, the recent runs
-  card, counts and overview take the day_rows a request has read already (`rows`), so one request reads the log once and its numbers agree.
-
-Where the numbers come from:
-  * the findings log, `<paths.state>/audit/findings-log.jsonl` (audit_run.log_findings): one row per appearance of a finding, with its time, the pass that made it (`source`), its kind and its item.
-    It is kept for 14 days, whatever `[audit] pattern_review` says (a file append, no model call): the review reads it, but its mode does not decide whether it is written.
-  * the run records, `<paths.state>/audit/run-*.json` (audit.runs): when a run started and took, how many items it read, its findings and its model calls.
-  * the runner's record (service/runner.py status, passed in): when each tick last ran. Absent when the page is drawn without a server (a test), and the page then leaves "last" out.
-
-A group whose audits keep no findings log (Fleet and services, Text and rules: they report to a machine or to CI, not to an item) has found None everywhere, whatever the log holds.
-Standard library plus the repo's config and audit modules."""
+The module note is in docs/audit-modules.md. Warning: it runs no audit and changes none.
+"""
 from __future__ import annotations
 
 import json

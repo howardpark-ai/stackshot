@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 from stackshot.core import proc as _proc
+from stackshot.core import statefile as _statefile
 from stackshot.model.item import is_completed, meta_of
 
 DAY = 86400.0
@@ -75,12 +76,8 @@ def versions(store_dir: str | os.PathLike[str], path: str | os.PathLike[str]) ->
                         out.append(v)
     except (OSError, subprocess.SubprocessError):
         out = []
-    try:
-        with open(path, encoding="utf-8") as f:
-            cur = json.load(f)
-    except (OSError, ValueError):
-        cur = None
-    if isinstance(cur, dict) and (not out or out[-1] != cur):
+    cur = _statefile.read_object(Path(path))
+    if cur is not None and (not out or out[-1] != cur):
         out.append(cur)
     return out
 
@@ -143,12 +140,8 @@ def scan(store_dir: str | os.PathLike[str], files: list[tuple[str, Path]], now: 
         skipped[why] = skipped.get(why, 0) + 1
 
     for gid, p in files:
-        try:
-            with open(p, encoding="utf-8") as f:
-                cur = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(cur, dict):
+        cur = _statefile.read_object(p)
+        if cur is None:
             continue
         if not is_completed(cur):
             skip("open")

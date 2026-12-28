@@ -1,18 +1,6 @@
 """frontdoor_config.py: the `[frontdoor]` table, read and judged in one place.
 
-The front door (`stackshot/frontdoor/`) is a separate program: one MCP endpoint over several boards and a brain, behind a reverse proxy that
-tells it who is calling. Its settings live in the instance's config file, in the table `[frontdoor]` and one `[[frontdoor.backends]]` table per
-board or brain. Nothing else reads them, and an instance that does not run the front door has no such table and is told nothing.
-
-    settings, problems = parse(cfg)
-
-`settings` is what the front door runs with (always a value: a key that is missing or wrong reads as its default, or as empty when it has none),
-`problems` is one line for each thing a person should fix. The same lines are the front door's config notes (`notes`, which the start and
-`doctor` print with every other note) and what it says when it refuses to start (`blocking`): a front door without an identity header, a members
-file or a usable backend serves nobody, so it does not start; a backend entry that is wrong is left out and the others are served.
-
-The values are text and numbers only: this module opens no file and no network connection (the files are read by `stackshot/frontdoor/config.py`),
-and imports nothing but the config module, so the server and the clients that load the config do not import the front door.
+See docs/core-modules.md, "frontdoor_config.py": what `parse` returns and which problems block a start.
 """
 from __future__ import annotations
 

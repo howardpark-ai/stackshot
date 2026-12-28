@@ -1,38 +1,16 @@
 #!/usr/bin/env python3
-"""tools/live_guard.py: after the release of a fast-lane change, read the live board for the changed copy or color; when it does not
-show, open a pull request that reverts the merge. It never merges. (CONTRIBUTING.md, "The fast lane".)
+"""tools/live_guard.py: after the release of a fast-lane change, check the live board for it and open a revert pull request when it does not show.
 
     live_guard.py --pr N --merge SHA --repo OWNER/NAME --url BOARD_URL [--repo-dir DIR] [--cookie FILE] [--remote origin]
                   [--retry-seconds 30] [--dry-run]
 
-WHICH MERGES: the ones whose own diff (first parent to merge) passes the fast lane's rules (tools/fastlane.py). Any other merge is left alone.
+It never merges. A check that cannot run is not a failed change: nothing is opened and the log says why.
 
-WHAT IS LOOKED FOR, from that diff:
-  color  each custom property of stackshot/core/theme.css whose values the merge changed: every value the running commit gives it must be
-         declared in a <style> of the pages read, and a value that starts with `#` must be a hex color (a browser drops one that is not).
-         Only a page that declares more than half of the theme's properties counts: without such a page the check could not run.
-  copy   each key of stackshot/web/i18n_catalog.json whose text the merge changed, looked up BY KEY in the English table the server writes
-         into every page head for the page scripts (window.SSD; i18n.JS_PREFIXES says which keys are in it). The new text there is a pass,
-         the old one a failure. Every other key is logged as not checked: its words in the rest of a page cannot be told from words a
-         person wrote on the board (an item that asks for a rewording quotes the old text), and those never cause a revert.
-  A docs page is not on the board: nothing to check. A key or color that a later merge changed again is left alone.
+Full notes: docs/tool-notes.md, "tools/live_guard.py".
 
-THE LIVE BOARD: everything is read at the site root of BOARD_URL; a path after the host (a board's name) is not part of the address.
-/healthz?format=json must name a running commit that holds the merge (both files are read when the server starts), then the pages `/` and
-`/closed` (PAGES) are read with the render cookie (docs/render-cookie.md): ~/.config/stackshot/render-cookie, or render-cookie.<name> when
-BOARD_URL's first path segment names such a file. The value is sent and never printed. No redirect is followed. A page that does not
-answer 200, or answers without the copy table or the theme, is named in the log.
-
-A check that cannot run (no answer, a sign-in redirect, a refused cookie, another status, no page that carries the copy table or the theme,
-an older commit running) is not a failed change: nothing is opened and the log says why.
-
-THE REVERT: branch fix/revert-pr-N, `git revert` of the merge commit, title `revert: PR #N failed the live check`, a body ending
-`Release: auto`. One per merge: a pull request from that branch in any state, or the branch itself on the remote, means no second one. A merge
-that is itself such a revert is never reverted.
-
-Every line printed starts `live guard:`. Exit: 0 passed, not checked (the line names what), left alone, a revert exists already, or
---dry-run; 10 a revert pull request was opened; 11 the change failed and no revert was opened (the line says why); 12 the check could not
-run; 64 wrong usage."""
+Exit 0: passed, not checked, left alone, a revert exists already, or --dry-run. 10: a revert pull request was opened.
+11: the change failed and no revert was opened. 12: the check could not run. 64: wrong usage.
+"""
 import argparse, contextlib, fcntl, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 import urllib.error, urllib.parse, urllib.request
 

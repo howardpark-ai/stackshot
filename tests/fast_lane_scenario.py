@@ -13,7 +13,7 @@ Covers:
   * the diff per event (`revs`): a pull request is its head against the base branch, a merge-queue entry and a push to queue/** are against the tip of main, a push to main, a manual run and anything else have none;
   * the judge of the `suites` check, over every combination of fast (true, false, empty, garbage) with the results of fast-check and of the plan and the shards: it passes only for a kept lane or for the full path with fast-check skipped;
   * the css brace check (balanced, a missing close, an extra close, a brace in a comment or a string, an unclosed comment or string, the real stylesheet);
-  * the wiring in tests.yml: `changes` has no condition and the outputs the others read; `fast-check` needs it and runs only when `fast` is exactly `true`; `shards` is skipped when fast (and so the `measure` jobs, which need the
+  * the wiring in tests.yml: `changes` runs whatever `route` did and has the outputs the others read; `fast-check` needs it and runs only when `fast` is exactly `true`; `shards` is skipped when fast (and so the `measure` jobs, which need the
     plan); `suites` needs `changes` and `fast-check`, judges the lane in a step of its own with the four results, and every step that runs suites or reads the shards' reports is off when fast; the verdict step passes a fast change;
     the suites fast-check names exist.
 
@@ -305,21 +305,21 @@ WF = os.path.join(STACK, ".github", "workflows", "tests.yml")
 text = open(WF, encoding="utf-8").read(); y = yaml.safe_load(text); J = y["jobs"]
 def norm(s): return " ".join(str(s).replace("${{", " ").replace("}}", " ").split())
 cj, fj, sj, mj, uj = J["changes"], J["fast-check"], J["shards"], J["measure"], J["suites"]
-check("tests.yml: `changes` has no condition and no need, and hands on fast, catalog, css and suites from the step `fast`",
-      "if" not in cj and "needs" not in cj and cj["outputs"] == {k: "${{ steps.fast.outputs.%s }}" % k for k in ("fast", "catalog", "css", "suites")} and any(st.get("id") == "fast" for st in cj["steps"]), cj.get("outputs"))
+check("tests.yml: `changes` runs whatever `route` did, needs it alone, and hands on fast, catalog, css and suites from the step `fast`",
+      norm(cj["if"]) == "!cancelled()" and cj["needs"] == "route" and cj["outputs"] == {k: "${{ steps.fast.outputs.%s }}" % k for k in ("fast", "catalog", "css", "suites")} and any(st.get("id") == "fast" for st in cj["steps"]), cj.get("outputs"))
 fstep = next(st for st in cj["steps"] if st.get("id") == "fast")
 check("tests.yml: the step `fast` runs `tools/fastlane.py decide` with the event, the ref, the base branch, the head and the map, and falls back to fast=false",
       "tools/fastlane.py decide" in fstep["run"] and "fast=false" in fstep["run"] and fstep["env"] == {"EVENT": "${{ github.event_name }}", "REF": "${{ github.ref }}", "BASE_REF": "${{ github.base_ref }}", "PR_HEAD": "${{ github.event.pull_request.head.sha }}"}, fstep)
 check("tests.yml: `changes` checks out the whole history (the merge base is the start of the diff)", next(st for st in cj["steps"] if "checkout" in st.get("uses", ""))["with"]["fetch-depth"] == 0)
-check("tests.yml: `fast-check` needs `changes` and runs only when fast is exactly `true`", fj["needs"] == "changes" and norm(fj["if"]) == "needs.changes.outputs.fast == 'true'", (fj.get("needs"), fj.get("if")))
+check("tests.yml: `fast-check` needs `changes` and runs only when fast is exactly `true`", fj["needs"] == ["route", "changes"] and norm(fj["if"]) == "!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.fast == 'true'", (fj.get("needs"), fj.get("if")))
 fsuites = next(st for st in fj["steps"] if st.get("name") == "the suites that read these files")
 check("tests.yml: `fast-check` runs the suites `changes` names (as data), with `suitemap.py run`, and the css and catalog checks only for their file",
       fsuites["env"]["SUITES"] == "${{ needs.changes.outputs.suites }}" and "suitemap.py run" in fsuites["run"] and "$SUITES" in fsuites["run"]
       and any("fastlane.py css stackshot/core/theme.css" in st.get("run", "") and "outputs.css == 'true'" in st.get("if", "") for st in fj["steps"])
       and any("i18n_catalog_check.py" in st.get("run", "") and "outputs.catalog == 'true'" in st.get("if", "") for st in fj["steps"]), fsuites)
 check("tests.yml: `shards` needs `changes` and is off when fast; `measure` needs the plan (so it is off with it)",
-      sj["needs"] == ["proof", "changes"] and "needs.changes.outputs.fast != 'true'" in norm(sj["if"]) and "!cancelled()" in sj["if"] and "shards" in mj["needs"] and "needs.shards.result == 'success'" in mj["if"], (sj.get("needs"), sj.get("if")))
-check("tests.yml: `suites` needs `changes`, `fast-check` and the plan and the shards, and is never skipped", sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "shards", "start-set"] and norm(uj["if"]) == "!cancelled()", uj.get("needs"))
+      sj["needs"] == ["route", "proof", "changes"] and "needs.changes.outputs.fast != 'true'" in norm(sj["if"]) and "!cancelled()" in sj["if"] and "shards" in mj["needs"] and "needs.shards.result == 'success'" in mj["if"], (sj.get("needs"), sj.get("if")))
+check("tests.yml: `suites` needs `changes`, `fast-check` and the plan and the shards, and is never skipped", sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "route", "shards", "start-set"] and norm(uj["if"]) == "!cancelled()", uj.get("needs"))
 steps = {st.get("name"): st for st in uj["steps"]}
 judge_step = steps["the fast lane was kept"]
 check("tests.yml: the `suites` job judges the lane in one step, from the four results, before any suite runs",

@@ -437,7 +437,6 @@ Covers:
     e = refused(d.brain_for, user, "x-none", "t")
     check("a brain tool's refusal lists the names", e == prov.not_your_board("x-none", [OWN, "dev-room"]), e)
     check("the board parameter's text says it is the name", "name" in prov.BOARD_PARAM["description"] and "name" in prov.BRAIN_PARAM["description"])
-
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
 

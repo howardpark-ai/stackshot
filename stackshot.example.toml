@@ -42,7 +42,7 @@ autonomy = "~/stackshot-data/autonomy.toml"           # the autonomy profile: pe
 rules_parts = []                                    # skill files (SKILL.md) the `rules` tool appends after the rulebook, in this order, each under "## Part: <name>" (cloud and Cowork sessions get no hooks to load them). Example: ["~/skills/writing/SKILL.md"]. [] = none
 brain = "~/brain"                                   # the pages checkout (for example gbrain's managed mirror): the page registry and page freshness (the server box only). While it leaves a page debt open, the server fetches its branch's upstream into refs/stackshot/page-upstream and reads that too; nothing else there moves
 docs_merge_script = ""                            # the script that merges a change no test can exercise (docs, comments, runner settings) without release.sh; "" = none (release.sh does not read it)
-fleet_names = "~/stackshot-data/session-names.tsv"    # os hostname → fleet name → letter [→ status → tags], tab-separated (a letter with no fleet state yet); a row with letter - or status retired is skipped
+fleet_names = "~/stackshot-data/session-names.tsv"    # os hostname → fleet name → letter [→ status → tags → id → other names, comma-separated], tab-separated (a letter with no fleet state yet); a row with letter - or status retired is skipped
 state = "~/.local/state/stackshot"                  # everything the instance writes for itself: site/, ledger.json, requests.json, messages.jsonl, cloud-sessions.json, publish.lock, anchor-hub/, inbox/, clients/
 secrets = "~/.config/stackshot"                     # oauth.env (Google client + portal token), portal/ (client files), anchor-hub/env, anchor-hub/google/, client.token, client.url
 claude_credentials = "~/.claude/.credentials.json"  # the CLI's own login, read by stackshot/core/cloud.py for cloud session titles
@@ -498,6 +498,7 @@ gate_file = "/var/lib/build-pool/halted"            # the runner units the local
 ssh_enabled = true                                  # false: the other boxes' switch is never read; their rows say "switch not read"
 ssh_cache_s = 120                                   # an ssh read of a box's switch is kept this long (a failed one at most 60 s)
 ssh_timeout_s = 12                                  # the whole ssh call per box (BatchMode, ConnectTimeout 5 inside it). Every machine's switch is read this way, in parallel
+test_slots_dir = ""                                 # the folder where the test runner that hands out test slots on your test hosts writes its record, on the machine that starts the runs (one JSON per run and a *total* file per host; fleet/testslots.py says the shape). That machine's puller, with this key in its config, sends the reading with its poll, and the CI runners page shows the slots in use, the runs and the waiting ones. Set it in the server's config too: "" there = not shown
 switch_script = ""                                  # the Disable / Enable button: the pool-mode.sh to run, as `bash <switch_script> off|on <box>` on this server (~ allowed). It turns a machine's CI switch off
                                                     # (a running job finishes, then the machine takes no new job) or on, and ssh's to the other machines itself. "" = no buttons, and POST /runners/switch refuses
 switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so
@@ -1215,6 +1216,11 @@ shared_path = ""                                    # a path, `~` expanded: anot
 # path_prepend = "~/.local/bin"                     # added in front of PATH for a command run over ssh (a non-login shell has no ~/.local/bin); "~" is the box's home
 # prompts_dir = "~/.local/state/stackshot/prompts"  # where the prompt hook on the agents' box writes its stamps (read by the presence check)
 # mirror_dir = ""                                   # where the copies are kept; "" = <paths.state>/agentbox
+# [agents_box.boards.example-board]                 # in the instance config only: one board's OWN agents' machine, keyed by its [behind_frontdoor] board_name. The entry is the whole [agents_box] on
+# ssh = "example-board-box"                         # that board (no key above is inherited), and the board uses nothing of the owner's machine or sign-in (docs/agents-box.md, "A board's own machine")
+# ssh_options = ["-i", "~/.ssh/example-board"]
+# client = "example-board-box"                      # the name of that machine's token on the board's server (`client.py mint <name>`): only its `post agent-state` is stored on this board, a member's token included.
+                                                    # Another token's push is not stored, so the owner's push to every board does not replace it. Unset (the default): a member's token is refused, any other replaces the board's snapshot
 
 [server]
 host = "127.0.0.1"
@@ -1244,6 +1250,7 @@ enabled = false                                     # true = the server sends th
 # model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
 # daily_cap_usd = 0.10                              # the most spent in one day (KST). Unset, or not a number above zero, means no call
 # settle_minutes = 30                               # how long after the event the lines are read, so a keeper can fix them first
+# queue_days = 7                                    # how long a line there was no room for waits to be judged on a later day before it is let go
 
 [keywords]                                          # extra words for the matchers that read free text. They ship with English words only; a language the instance writes in adds its own here.
 # Each list ADDS to the English words (it never replaces them), and a missing section or key is an empty list: the English behavior, exactly. A "words" list holds literal words or

@@ -20,7 +20,7 @@ import contextlib, fcntl, io, json, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="scrubstep-"); T = pathlib.Path(tmp)
 BOARDS = T / "boards"
@@ -33,20 +33,14 @@ def check(name, cond, got=None):
 SECRET = "FAKE-SECRET-0000-not-real"
 SECRET2 = "FAKE-TOKEN-1111-not-real"
 
-def board_toml(name):
+def write_board(name):
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    b = f"{BOARDS}/{name}"
-    for key, val in (("repo", b), ("store", f"{b}/store"), ("markdown", f"{b}/board.md"), ("brain", f"{b}/brain"), ("state", f"{b}/state"), ("secrets", f"{b}/secrets"),
-                     ("project_touch", f"{b}/touch"), ("rules", f"{b}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{b}/no-such-root"]', toml); assert n == 1
     toml += f'\n[behind_frontdoor]\nboard_name = "{name}"\n' if "[behind_frontdoor]" not in toml else ""
-    return toml
+    _env.write(f"{BOARDS}/{name}", toml, transcripts=("no-such-root",), rulebook=False)
 
 A = BOARDS / "alpha"
 for d in ("store/s", "state", "brain/projects", "secrets"): (A / d).mkdir(parents=True)
-(A / "stackshot.toml").write_text(board_toml("alpha"), encoding="utf-8")
+write_board("alpha")
 (A / "store/anchors.json").write_text("{}"); (A / "store/next-id").write_text("1")
 (A / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "status": "active", "board": [], "board_open": 0}}}))
 os.environ.update(STACKSHOT_CONFIG=str(A / "stackshot.toml"), STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)

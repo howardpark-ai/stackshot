@@ -542,7 +542,7 @@ def old_items(key):
         try: clock_case("the end of the day", M)
         finally:
             for i, t_ in was.items(): item_path(i).write_text(t_, encoding="utf-8"); age(item_path(i))
-        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); cr._hooks().queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
+        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); _aud._queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
         at_clock(X + 20); settle(); get_all(DK); before_q = old_all(DK)                       # the view is built from that map
         at_clock(X + 35)                                                                       # the map's cache is 35 s old and read again, the view 15 s old: the mover's first item has been quiet for an hour
         got_q = get_all(DK); orc_q = old_all(DK)

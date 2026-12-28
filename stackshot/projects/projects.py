@@ -61,7 +61,7 @@ from stackshot.projects import keeper as _kp      # the keeper as a mark on one 
 from stackshot.model import item_project as _iproj      # an item's project by its permanent id: the page key read through the id
 from stackshot.core import boards as _boards      # the other boards' projects-own.json
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
-from stackshot.core import store as _cstore      # is_test: a test item is no recent item of a project
+from stackshot.core import store as _cstore      # read_items: the recent items of a project
 
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
@@ -745,7 +745,7 @@ def with_made(reg: dict, marks_: dict | None = None) -> dict:
 
 def recent_items(reg: dict, now: float | None = None, days: int = LISTED_DAYS) -> dict:
     """key → how many board items (open or completed) were touched within `days` days (`updated` or `state_updated`), for the project the item
-    names and for every page above it in the registry (so a sub-page's items count for its project). Read from the item files of the store."""
+    names and for every page above it in the registry (so a sub-page's items count for its project). Read through the store's cached reader."""
     import time
     now = time.time() if now is None else now
     ck = (str(_store()), int(now // 30), days, len(reg))
@@ -754,28 +754,21 @@ def recent_items(reg: dict, now: float | None = None, days: int = LISTED_DAYS) -
         return dict(hit)
     first = (_cfg.page_dirs() or ["projects"])[0]
     out: dict = {}
-    try: dirs = sorted(d for d in _store().iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
-    except OSError: dirs = []
-    for d in dirs:
-        for p in d.glob("*.json"):
-            if p.name.startswith(".") or not p.stem.isdigit(): continue
-            try: it = json.loads(p.read_text(encoding="utf-8"))
-            except Exception: continue
-            if not isinstance(it, dict) or _cstore.is_test(it): continue      # a test item is no recent item of a project
-            try:
-                ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
-                if now - ts > days * 86400: continue
-                v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # metadata may be anything in a file written by hand; read through the item's project id
-            except (TypeError, ValueError, AttributeError): continue
-            if v.endswith(".md"): v = v[:-3]
-            if not v or _pr.is_id(v): continue         # a project with no page is stored by its id: no page above it to count for
-            if "/" not in v: v = first + "/" + v
-            parts = v.split("/")
-            ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
-            for k in list(ks):          # a page with a hub: line counts for its hub too (it is not a project of its own)
-                h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
-                if h and h in reg and h not in ks: ks.append(h)
-            for k in ks: out[k] = out.get(k, 0) + 1
+    for it in _cstore.read_items(_store()).values():      # no test item: it is no recent item of a project
+        try:
+            ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
+            if now - ts > days * 86400: continue
+            v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # metadata may be anything in a file written by hand; read through the item's project id
+        except (TypeError, ValueError, AttributeError): continue
+        if v.endswith(".md"): v = v[:-3]
+        if not v or _pr.is_id(v): continue         # a project with no page is stored by its id: no page above it to count for
+        if "/" not in v: v = first + "/" + v
+        parts = v.split("/")
+        ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
+        for k in list(ks):          # a page with a hub: line counts for its hub too (it is not a project of its own)
+            h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
+            if h and h in reg and h not in ks: ks.append(h)
+        for k in ks: out[k] = out.get(k, 0) + 1
     _RECENT.clear(); _RECENT[ck] = dict(out)
     return out
 
@@ -909,12 +902,12 @@ def new_page(key: str, title: str, scope: str, now: float | None = None) -> str:
     local = datetime.datetime.fromtimestamp(now, _cfg.tz())
     iso, pretty = local.strftime("%Y-%m-%d"), _pretty_date(local)
     mirror = str(_cfg.get("gbrain", "mirror_url") or "https://github.com/example/brain/blob/main/{key}.md")
-    tpage = str(_cfg.get("pages", "template_page") or "").strip().strip("/")              # [pages] template_page: the page holding the project template ("" = none named)
+    tpage = str(_cfg.PAGES_TEMPLATE_PAGE.raw() or "").strip().strip("/")              # [pages] template_page: the page holding the project template ("" = none named)
     from stackshot.projects import brains as _brains                                                               # the template page may sit in a second brain ([[brains]]): its own mirror
     tb = _brains.for_key(tpage) if tpage else None
     tlink = mirror.format(key=tpage) if tb is not None and tb.default else (_brains.mirror(tpage) if tb is not None else "")   # a second brain with no mirror: no link, never the default brain's
     stack = ("[[" + tpage + "]]" + (" ([GitHub](" + tlink + "))" if tlink else "")) if tpage else ""
-    rules = str(_cfg.get("pages", "rules_line") or "").strip()                           # [pages] rules_line: the bullet that links the rules ("" = none)
+    rules = str(_cfg.PAGES_RULES_LINE.raw() or "").strip()                           # [pages] rules_line: the bullet that links the rules ("" = none)
     where = "\n".join(x for x in [rules, ("- Page template: Part 2 of " + stack + ".") if stack else ""] if x) or "- Not written yet."
     made_from = f"from the project template of {stack}" if stack else "from the project template"
     y = lambda v: json.dumps(v, ensure_ascii=False)       # a JSON string is a valid double-quoted YAML scalar

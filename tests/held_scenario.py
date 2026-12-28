@@ -104,7 +104,7 @@ def present(on):
     stamp_ = T / "state/prompts" / A
     if on: stamp_.parent.mkdir(parents=True, exist_ok=True); stamp_.write_text(f"{time.time() - 60:.0f}\n")
     else: stamp_.unlink(missing_ok=True)
-_real_note = _web_page_debts._owing_note; _web_page_debts._owing_note = lambda debtor: ""
+_real_note = _web_page_debts._owing_note; _env.no_owing_note()
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"
 MACH = "home-test"

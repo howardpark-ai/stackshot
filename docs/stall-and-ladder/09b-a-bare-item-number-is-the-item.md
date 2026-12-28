@@ -1,0 +1,2 @@
+**A bare item number is the item, not a pull request** (`merge_tie.names`, `ghsync.item_numbers`). Items and pull requests are both written `#n`. When n is an item number of this board, a bare `#n` in an item's own words is that item and ties no pull request; only words that call it one do (`PR n`, `PR #n`, `PRs #m and #n`, `#n PR`). A number that is no item of the board ties as described above, whatever words stand around it. A pull request's URL and an anchor always count.
+

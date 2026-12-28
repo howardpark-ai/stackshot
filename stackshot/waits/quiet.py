@@ -8,6 +8,7 @@ the History; a stuck mark is the item's own record (metadata.wait_failed), which
 from __future__ import annotations
 
 from typing import Any
+from stackshot.core.text import one_line
 
 KEEP = 8            # the lines an item keeps (the History keeps every one it has shown: it reads the item's revisions)
 CLIP = 360          # one line's text: a summary line for one item (its lead, the audit's sentence) fits whole
@@ -21,7 +22,7 @@ def log_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
 
 def line(label: str, told: bool, why: str, news: str) -> str:
     """The History line: who was (or was not) told, why, and the news itself (the notice's own words, clipped)."""
-    news = " ".join(str(news or "").replace("[stackshot]", " ").split())
+    news = one_line(str(news or "").replace("[stackshot]", " "))
     head = f"{label} hears of it on his next turn" if told else f"{label} was not told" + (f" ({why})" if why else "")
     return head + ": " + news
 
@@ -29,7 +30,7 @@ def line(label: str, told: bool, why: str, news: str) -> str:
 def note(meta: dict[str, Any], now: float, text: str, keep: int = KEEP) -> bool:
     """Write a line onto the item's metadata. → False when the newest line already says it (a notice sent twice is one line)."""
     log = log_of(meta)
-    text = " ".join(str(text).split())[:CLIP]
+    text = one_line(str(text))[:CLIP]
     if log and log[-1].get("text") == text:
         return False
     log.append({"at": now, "text": text})

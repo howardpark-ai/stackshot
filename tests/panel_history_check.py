@@ -79,10 +79,10 @@ from starlette.testclient import TestClient
 from stackshot.web import server, item_history as ihist
 from stackshot.web.auth import signin as _signin
 from stackshot.web.ui import render as ui_render
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 cookie = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 fails = []
 PANEL = {"Sec-Fetch-Dest": "empty"}

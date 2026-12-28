@@ -37,7 +37,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.web.routes import client_api
 from stackshot.projects import pages, project_registry as pr, project_verbs as pv, keeper as kp
@@ -52,7 +52,7 @@ import _door
 from stackshot.core import members as _own_members
 OWNER = _own_members.first_name()
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []                                              # every notice the server would send: recorded, never sent
 send = telling.tell_woken                              # the real sender, for the check of a push that fails
 telling.tell_woken = lambda *a, **k: told.append((a, k))

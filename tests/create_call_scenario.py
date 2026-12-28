@@ -102,6 +102,61 @@ try: why = refusal(lambda: _wt_create.stackshot_create(**BASE, sender=MAIN))
 finally: _create_svc.create_item = REAL
 check("2 a refusal of the write is the tool's, word for word, and no flag outlasts it", why == "Refused: a pretend refusal" and not writes.session_next(), why)
 
+# ---------------------------------------------------------------- 2b. what the tool settles before the write: the order of its refusals, what it rewrites and the order of the reply's notes
+why = refusal(lambda: _wt_create.stackshot_create(**BASE, request_id=chr(1)))
+check("2b a request id with a control character is refused before the sender is asked for", why == "request_id = a random string of yours, without control characters", why)
+got = handed(lambda: _wt_create.stackshot_create(**BASE, sender=MAIN, wait_reason="waiting for chrome to be connected", until="2027-02-01"))
+check("2b a wait on a browser is refused before the write is reached", got.get("calls") == 0 and "browser" in got.get("refused", "").lower(), got)
+APPLY, UNTIL = _wt_create._glossary.apply, _cfg.CFG["model"].get("owner_param_until")
+_wt_create._glossary.apply = lambda s, d: (s + " (said right)", d + "\n- Said right", "\nGLOSS-NOTE")
+_cfg.CFG["model"]["owner_param_until"] = "2099-01-01"
+_create_svc.create_item = record
+try:
+    SEEN.clear()
+    out = _wt_create.stackshot_create(**BASE, sender=MAIN, owner="home-other")
+finally:
+    _create_svc.create_item, _wt_create._glossary.apply = REAL, APPLY
+    _cfg.CFG["model"].pop("owner_param_until")
+    if UNTIL is not None: _cfg.CFG["model"]["owner_param_until"] = UNTIL
+check("2b the write gets the rewritten subject and description", bool(SEEN) and (SEEN[0]["args"]["subject"], SEEN[0]["args"]["description"]) == (BASE["subject"] + " (said right)", DESC + "\n- Said right"), SEEN)
+check("2b the reply is the write's, then the glossary's note, then the old owner parameter's", out.startswith("created.\nGLOSS-NOTE\n(note: owner is going away"), out[:300])
+
+# ---------------------------------------------------------------- 2c. the tool's own sender check, and which refusal wins when two apply
+OWNER = _members.first_name()
+for who_ in (OWNER, f"{OWNER} board"):
+    got = handed(lambda who_=who_: _wt_create.stackshot_create(**BASE, sender=who_))
+    check(f"2c a sender that names {who_!r} is refused before the write is reached", got.get("calls") == 0 and got.get("refused", "").startswith(f"Refused: sender names {OWNER}."), got)
+BROWSER = {"wait_reason": "waiting for chrome to be connected", "until": "2027-02-01"}
+CTRL = {"request_id": chr(1)}
+OWNER_PAST = "Refused: owner is not a parameter of create"
+
+def refuse_as(text):
+    def raiser(*a, **k): raise ToolError(text)
+    return raiser
+
+def first(starts, label, who=None, self_wait=None, **kw):
+    """One call that two gates refuse: the reply is the earlier gate's, and the write is not reached."""
+    until_was = _cfg.CFG["model"].get("owner_param_until")
+    real_who, real_wait = _wt_create._oauth._who, _wt_create._gates.gate_self_wait
+    _cfg.CFG["model"]["owner_param_until"] = "2000-01-01"
+    if who: _wt_create._oauth._who = refuse_as(who)
+    if self_wait: _wt_create._gates.gate_self_wait = refuse_as(self_wait)
+    try:
+        got = handed(lambda: _wt_create.stackshot_create(**BASE, **kw))
+    finally:
+        _wt_create._oauth._who, _wt_create._gates.gate_self_wait = real_who, real_wait
+        _cfg.CFG["model"].pop("owner_param_until")
+        if until_was is not None: _cfg.CFG["model"]["owner_param_until"] = until_was
+    check(f"2c {label}", got.get("calls") == 0 and got.get("refused", "").startswith(starts), got)
+
+first("WHO", "the identity check is before the request id's", who="WHO", sender=MAIN, **CTRL)
+first("request_id = ", "the request id is before the old owner parameter", sender=MAIN, owner="home-other", **CTRL)
+first(OWNER_PAST, "the old owner parameter is before the sender check", sender=OWNER, owner="home-other")
+first("Refused: sender names", "the sender check is before the browser wait", sender=OWNER, **BROWSER)
+first("Refused: pass sender=", "the missing sender is before the browser wait", **BROWSER)
+first(_wt_create._browser_wait.REFUSAL, "the browser wait is before the self-wait gate", self_wait="SELF-WAIT", sender=MAIN, **BROWSER)
+first("SELF-WAIT", "the self-wait gate is before the write", self_wait="SELF-WAIT", sender=MAIN)
+
 # ---------------------------------------------------------------- 3. the real write: the faults of a form, their order and texts, and nothing stored
 BAD = dict(BASE, owner=MAIN, next="no actor here", needs=["nobody-such"], anchors=["https://example.org/a"], until="not a date")
 why = refusal(lambda: _wt_create._create(**BAD))
