@@ -25,16 +25,14 @@ from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import subagent_tie as _tie
-from stackshot.core import config as _cfg
-from stackshot.core import release_running as _told
 from stackshot.core import release_stage as _rs
 from stackshot.model import steps as _steps
 
 DESC_MAX = 80      # characters of a subagent's description the refusal quotes
 RELEASE_WORDS = "a release of PR #"      # what the words of a running release begin with: service/gates.py `BUSY_RELEASE_PREFIX` is the same string (the gate picks the release refusal by it; gates.py imports no audit/ module, so each side holds it and the suite compares them)
 RELEASE_FRESH_S = 15 * 60.0      # a release unit counts while its log was written within this long: a release in mode off writes at least every 5 minutes (the longest gap seen was 13), so an older log is a stuck release
-LOG_TAIL_BYTES = 8192      # of a release's log at most this much of its end is read for the stage
 STAGE_LINES = 4      # the stage is read from the newest of this many timestamped lines of the log that names one
+LOG_TAIL_BYTES, release_log, release_events = _rs.LOG_TAIL_BYTES, _rs.release_log, _rs.release_events      # the two reads of a release, under the names the hold check is wired with (web/wiring.py)
 
 
 def _quoted(sub: dict[str, Any]) -> str:
@@ -94,30 +92,6 @@ def stage_of(text: str) -> str:
         if m:
             return say(m)
     return ""
-
-
-def release_log(n: int) -> "tuple[float, str] | None":
-    """The log release.sh keeps of the release of PR `n` → (when it was last written, the end of it), None when there is none or it cannot be read. What a release box told this one (core/release_running.py) comes first: a running release says it
-    of itself, while a file of that name here may be an old copy. Else this box's <state>/releases/pr-<n>.log."""
-    try:
-        told = _told.running().get(int(n))
-        if told:
-            return told
-        return _told.tail_of(_cfg.state("releases", f"pr-{int(n)}.log"), LOG_TAIL_BYTES)
-    except Exception:  # noqa: BLE001  — a log that cannot be read is unknown
-        return None
-
-
-def release_events(n: int) -> str:
-    """The end of the events release.sh keeps of the release of PR `n` (pr-<n>.events.jsonl), "" when there are none. As release_log: what a release box told this one comes first, and a told release is never given a file here."""
-    try:
-        told = _told.events(int(n))
-        if told is not None:
-            return told
-        got = _told.tail_of(_cfg.state("releases", f"pr-{int(n)}.events.jsonl"), LOG_TAIL_BYTES)
-        return got[1] if got else ""
-    except Exception:  # noqa: BLE001  — events that cannot be read: the log is read instead
-        return ""
 
 
 def _stage(tail: str) -> str:

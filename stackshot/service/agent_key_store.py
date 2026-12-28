@@ -8,7 +8,7 @@ File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary fi
 
 `member` marks the key as that member's own agent (vm/keys.py, or `tools/agent_keys.py issue AGENT --member`): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions, and at the front door
 it also reaches the personal brain of its board whose one member that is, while the agent is still theirs (agent_keys `sign_in`). An issue that names no member keeps it; only `revoke` drops it.
-`side` marks a member's VM key as the key of that member's cos front or cos back (vm/keys.py alone writes it): service/member_scope.py `vm_pair` lets the two write to each other. An issue that names none drops it.
+`side` marks a member's VM key as the key of that member's cos front or cos back (vm/keys.py alone writes it): service/member_scope.py `vm_pair` lets the two write to each other and `own_back` lets the member write to the back one. An issue that names none drops it.
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.

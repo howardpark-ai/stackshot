@@ -28,6 +28,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
 from stackshot.model.item import meta_of
+from stackshot.model.answer_code import AnswerKind
 
 
 def _rekeyed(old: str, new: str, item: dict[str, Any]) -> None:
@@ -63,7 +64,7 @@ def _github_comment(gid: str, c: dict[str, Any]) -> bool:
         answers = [a for a in meta["answers"] if isinstance(a, dict)] if isinstance(meta.get("answers"), list) else []
         if any(a.get("comment_id") == c.get("id") for a in answers):
             return True
-        rec = {"ts": float(c.get("ts") or time.time()), "kind": "comment", "text": str(c.get("text") or ""), "via": "github",
+        rec = {"ts": float(c.get("ts") or time.time()), "kind": AnswerKind.COMMENT, "text": str(c.get("text") or ""), "via": "github",
                "url": str(c.get("url") or ""), "comment_id": c.get("id")}
         _members.stamp(rec, who.name)      # `by` is the member whose login wrote it; none for the first member, whose records carry no `by` (a record with none reads as theirs)
         rec.update(_answer._question_fields(item, rec["text"]))      # a comment that is nothing but a question is marked, as one typed on the board is

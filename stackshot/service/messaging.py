@@ -1660,9 +1660,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record), marked or not, whether or not the person is there, at most `[front] result_turn_cap_per_hour` times an hour per sender; `fyi` never is. The row of such a message carries `"result_turn": true`."""
     # g7 → for what is delivered and logged only: the gates, the length cap and the handover's naming
     # read the text as the sender wrote it (`raw`), so a message is refused, passed and names items exactly as it did before
-    pair = False
-    if _scope.held_member(auth) and not (pair := _scope.vm_pair(auth, sender.strip(), to.strip())):      # a member who is no admin of the instance, by any door (member_scope.py): no session takes their words, whatever `to`, `sender` or `reply_to` say
-        raise Refused("member-no-message", "Refused: a member's message reaches no session. Put it on a board item instead: the one it concerns, or a new one.")
+    direct = False      # `to` is the exact name of an agent a held member may write to
+    if _scope.held_member(auth) and not (direct := _scope.vm_pair(auth, sender.strip(), to.strip()) or _scope.own_back(auth, to.strip())):      # a member who is no admin of the instance, by any door (member_scope.py): no other session takes their words, whatever `to`, `sender` or `reply_to` say
+        raise Refused("member-no-message", "Refused: a member's message reaches no session but their own cos back. Put it on a board item instead: the one it concerns, or a new one.")
     to, raw, sender = to.strip(), text.strip(), sender.strip()
     to = _prj.to_key(to)                            # phase A: a project's id addresses it as its key does (an unknown id stays as written and is refused below)
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
@@ -1692,7 +1692,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                           + _alone_or(f"{_members.first_name()}'s", "a member's") + " own messages carry no such mark")
         if fyi:
             raise Refused("question-with-fyi", "Refused: question=true and fyi=true together: a question asks something and an fyi asks nothing; send it with one of them")
-    fixed_to = to if pair else _resolve_page_key(to)      # a paired agent's name is never read as a page. Else a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
+    fixed_to = to if direct else _resolve_page_key(to)      # such an agent's name is never read as a page. Else a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
     if fixed_to != to:
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")

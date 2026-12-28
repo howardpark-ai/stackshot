@@ -359,5 +359,10 @@ item(71); page(f"- waiting for {shown(71)}"); close(71); sent(); later()
 log = new_rows()
 check("an unreadable answer: logged, nothing sent", not sent() and [(r["verdict"], r["action"]) for r in log] == [("unreadable", "no_message")], log)
 
+from stackshot.model import recheck_lines                    # noqa: E402
+check("a line's bare number that is an item of the board does not name the merged pull request; PR #n does",
+      not recheck_lines.names_pr("waits on #68", "o/r#68", True, str.lower, {68}) and recheck_lines.names_pr("PR #68 in review", "o/r#68", True, str.lower, {68})
+      and recheck_lines.names_pr("waits on #69", "o/r#69", True, str.lower, {68}))
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

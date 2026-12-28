@@ -13,6 +13,8 @@ The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings 
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
 The tables of BOARD_FILE_ONLY hand out access, so they count in the board's own file alone: one in an included base is dropped, and notes() says so.
 The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
+One exception: the instance config may give a board a machine of its own, `[agents_box.boards.<board_name>]`; on that board the entry is the whole [agents_box] (nothing of the
+instance's table is inherited) and `own_box` names the board (core/agentbox.py).
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
 
@@ -93,7 +95,7 @@ def _stat(p: Path) -> tuple | None:
 
 INSTANCE_CONFIG = "~/.config/stackshot/stackshot.toml"      # the instance config: the main board's own file
 INSTANCE_TABLES = (                                        # read from the instance config on every board of the instance, never from another board's file
-    "sessions_proxy", "sala_app",
+    "sessions_proxy", "sala_app", "user_vms",
     "agents_box",            # the box this server's agents run on
     "hosts",                 # how a `host:<role>` word is looked up, which the values here may be written as
     "registry_database",     # the one database that holds the members and the board addresses
@@ -113,7 +115,9 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
     its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read.
-    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read."""
+    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read.
+    `own_box` is the board's name when the instance config has an [agents_box.boards.<name>] entry for it, else ""."""
+    own_box: str = ""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
     base_ignored: tuple[str, ...] = ()
@@ -208,6 +212,15 @@ def read(p: Path = PATH) -> Loaded:
         out.pop(t, None)
         if t in main:
             out[t] = main[t]
+    box = main.get("agents_box")
+    if isinstance(box, dict) and "boards" in box:      # a board's own machine stands for the whole table; no other board's entry is kept in this board's config
+        entries, name = box["boards"], str((out.get("behind_frontdoor") or {}).get("board_name") or "").strip()
+        if not isinstance(entries, dict) or name in entries:      # `boards` written as something else: who has a machine cannot be told, so this board is closed
+            entry = entries.get(name) if isinstance(entries, dict) else None
+            out["agents_box"] = dict(entry) if isinstance(entry, dict) else {}
+            out.own_box = name or "?"
+        else:
+            out["agents_box"] = {k: v for k, v in box.items() if k != "boards"}
     for t, k in INSTANCE_KEYS:
         mine, theirs = out.get(t, {}), main.get(t, {})
         if not isinstance(mine, dict) or not isinstance(theirs, dict):
@@ -1061,6 +1074,14 @@ def _int_from_zero(v: Any, default: int) -> int:     # unlike _count: a text is 
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
 
 
+def _plain_text(v: Any, _: str) -> str:     # as written: spaces stay
+    return str(v or "")
+
+
+def _reason_max(v: Any, default: int) -> int:     # 0 and "" are no limit; a text that is no number raises
+    return int((default if v is None else v) or 0)
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1141,6 +1162,16 @@ IDLE_PARK_DAYS = Setting("idle", "park_days", 3, _park_days)
 REGISTRY_SNAPSHOT_MAX_AGE = Setting("registry_snapshot", "max_age_seconds", 3 * 86400.0, _age_seconds)
 MACHINES_PANEL_LATEST_LOOKUPS = Setting("machines_panel", "latest_lookups", True, _as_is)
 MACHINES_PANEL_PACKAGES: Setting[Any] = Setting("machines_panel", "packages", [], lambda v, default: v or default)
+PORTAL_ACCOUNT_ID = Setting("portal", "account_id", "", _plain_text)
+PORTAL_SERVER_ID = Setting("portal", "server_id", "", _plain_text)
+PORTAL_TOKEN_FILE: Setting[Any] = Setting("portal", "token_file", None, _as_is)
+PORTAL_CATALOG_FILE: Setting[Any] = Setting("portal", "catalog_file", "", _as_is)
+PORTAL_CATALOG_COMMIT = Setting("portal", "catalog_commit", False, lambda v, _: bool(v))
+CLOSE_REASON_MAX = Setting("close", "reason_max", 120, _reason_max)      # a close's reason is one short line
+INVITES_ADMINS: Setting[Any] = Setting("invites", "admins", None, _as_is)      # judged by core/invites.py, as mcp_url is
+INVITES_MCP_URL: Setting[Any] = Setting("invites", "mcp_url", None, _as_is)
+ANDROID_PACKAGE_NAME: Setting[Any] = Setting("android_app_links", "package_name", None, _as_is)      # both judged by web/routes/app_links.py
+ANDROID_FINGERPRINTS: Setting[Any] = Setting("android_app_links", "sha256_cert_fingerprints", None, _as_is)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
@@ -1152,7 +1183,9 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
                                       FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
                                       STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
-                                      CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES)
+                                      CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
+                                      PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
+                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
@@ -1932,6 +1965,12 @@ def sessions_proxy_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """The lines for the `[sessions_proxy]` table (core/sessions_proxy_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
     from stackshot.core import sessions_proxy_config
     return sessions_proxy_config.notes(cfg)
+
+
+def user_vm_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """The lines for the `[user_vms]` table (core/user_vm_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
+    from stackshot.core import user_vm_config
+    return user_vm_config.notes(cfg)
 
 
 def sala_app_notes(cfg: dict[str, Any] | None = None) -> list[str]:

@@ -214,11 +214,11 @@ the translator with a fake model that puts two Hangul syllables before every lin
     from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
     from stackshot.web.auth import signin                                # noqa: E402
     from stackshot.web.ui import item_words                              # noqa: E402
-    from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
+    from stackshot.service import translate as tr, answer as answer_svc, landed as landed_svc   # noqa: E402
     from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
     _env.no_publish()
     page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     answer_svc._answer_deliver = lambda *a, **k: []
 
     FAILS = []
