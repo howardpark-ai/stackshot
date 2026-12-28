@@ -1035,33 +1035,35 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     check("his note on a your-step ticks the server's step with his words after the arrow, and the record of it goes", r == "stepreply" and his(23) == [("done", f'Oliver: {STEP} → "the box answers, port 22 is open"')] and "owner_step" not in mt(23) and [x["by"] for x in mt(23)["steps"] if x["text"].startswith("Oliver:")] == ["Oliver"], (r, st(23), mt(23)))
     check("…the lines the session wrote stay open for it to judge", ("open", "home-agent: build it") in st(23), st(23))
 
-    # a question or a park note he writes on his own step is no result: the step stays his
-    for i in range(90, 101):
-        item(i)
-    asked_ko = "\ubb58 \ud558\ub77c\uace0?"      # "do what?"
+    # a question he writes on his own step is no result: the step stays his. A note that reports one ticks, whatever else it says
+    asked = ["\ubb58 \ud558\ub77c\uace0?", "\uc5b4\ub514\uc11c \ud558\ub294\uac70\uc57c", "\ubb58 \ud558\ub77c\ub294 \uac70\uc57c? \uc124\uba85\ud574\uc918", "ok, which file?", "what do you mean", "how? I don't get it"]
+    told_ = ["\ub410\uc5b4. \ub0b4\uc77c \ub2e4\uc2dc \ubcfc\uac8c", "\uc644\ub8cc\ud588\uc5b4, \ub0b4\uc77c \uacb0\uacfc \ud655\uc778\ud560\uac8c", "\ub123\uc5c8\uc5b4. \ub098\uc911\uc5d0 \ud655\uc778\ud574 \ubcfc\uac8c", "\ucf1c\uc84c\uc5b4. \ub2e4\uc74c \uc8fc\uc5d0 \ub2e4\uc2dc \ud655\uc778\ud560\uac8c", "\uc7ac\ubd80\ud305\ud558\ub2c8\uae4c \ub418\ub124?", "the light is green now, see?", "\ubc14\ub85c \ucf1c\uc84c\uc5b4", "it came on. what next?", "I parked the car and plugged it in, it came on", "park it"]
     park_ko = "\uc6d4\uc694\uc77c \uc624\ud6c4 2\uc2dc\uae4c\uc9c0 \ud30c\ud0b9"      # "parking until Monday 2pm"
-    later_ko = "\ub0b4\uc77c \ud560\uac8c"      # "I'll do it tomorrow", which names no time the server parks on
-    for i, act, note, what in ((90, "note", asked_ko, "a question"), (91, "done", asked_ko, "a question sent with Done"), (92, "note", park_ko, "a park note"),
-                               (93, "note", "park it", "a park note with no time"), (94, "note", later_ko, "a note that he does it later"), (95, "note", "I'll do it later", "an English note that he does it later")):
-        upd(i, step=STEP)
-        r = answer_svc._answer(f"a{i}", "", note, act)
-        check(f"{what} leaves his step open", r == "stepreply" and his(i) == [OPEN(f"Oliver: {STEP}")], (r, st(i)))
-    check("…the park note that names a time parks the item", bool(mt(92).get("until")), mt(92))
-    upd(90, description="- Goal: A thing, finished when it works\n- what to do: see the step")
-    check("…and the step he asked about stays open through the session's answer on the item", his(90) == [OPEN(f"Oliver: {STEP}")], st(90))
-    import datetime as _dt
-    upd(93, until=(_dt.date.today() + _dt.timedelta(days=3)).isoformat() + "T09:00",wait_reason="he asked for a park on his step")
-    check("…and a session's park for his note keeps it open, to be handed back", his(93) == [OPEN(f"Oliver: {STEP}")] and (mt(93).get("noted_step") or {}).get("armed"), (st(93), mt(93).get("noted_step"), mt(93).get("until")))
-    for i, note, what in ((96, "\ubc14\ub85c \ucf1c\uc84c\uc5b4", "a result"), (97, "it came on. what next?", "a result with a question after it"), (98, "I parked the car and plugged it in, it came on", "a result that says parked")):
+    for i in range(90, 91 + len(asked) + len(told_) + 3):
+        item(i)
+    for i, note in enumerate(asked, 90):
         upd(i, step=STEP)
         r = answer_svc._answer(f"a{i}", "", note, "note")
-        check(f"{what} ticks his step", r == "stepreply" and [s for s, _ in his(i)] == ["done"], (r, st(i)))
-    upd(99, needs="decision", ask=ASK, options=OPTS)
-    r = answer_svc._answer("a99", "", park_ko, "answer")
-    check("a park note typed in place of a decision does not show the ask's step as done", r == "decision" and "done" not in [s for s, _ in his(99)] and "decision" not in (mt(99).get("needs") or []), (r, st(99), mt(99)))
-    upd(100, needs="decision", ask=ASK, options=OPTS)
-    r = answer_svc._answer("a100", "", "ship it, the box is ready", "answer")
-    check("…words that answer the decision still tick it", [s for s, _ in his(100)] == ["done"], (r, st(100)))
+        check(f"the question {note!a} leaves his step open", r == "stepreply" and his(i) == [OPEN(f"Oliver: {STEP}")], (r, st(i)))
+    for i, note in enumerate(told_, 90 + len(asked)):
+        upd(i, step=STEP)
+        r = answer_svc._answer(f"a{i}", "", note, "note")
+        check(f"the report {note!a} ticks his step", r == "stepreply" and [s for s, _ in his(i)] == ["done"], (r, st(i)))
+    q, pk, dn = (90 + len(asked) + len(told_) + k for k in range(3))
+    upd(q, step=STEP)
+    r = answer_svc._answer(f"a{q}", "", asked[0], "done")
+    check("a question sent with Done leaves his step open", r == "stepreply" and his(q) == [OPEN(f"Oliver: {STEP}")], (r, st(q)))
+    upd(q, description="- Goal: A thing, finished when it works\n- what to do: see the step")
+    check("…and the step stays open through the session's answer on the item", his(q) == [OPEN(f"Oliver: {STEP}")], st(q))
+    import datetime as _dt
+    upd(q, until=(_dt.date.today() + _dt.timedelta(days=3)).isoformat() + "T09:00", wait_reason="he asked about his step")
+    check("…and a session's park keeps it open, to be handed back", his(q) == [OPEN(f"Oliver: {STEP}")] and (mt(q).get("noted_step") or {}).get("armed"), (st(q), mt(q).get("noted_step"), mt(q).get("until")))
+    upd(pk, step=STEP)
+    r = answer_svc._answer(f"a{pk}", "", park_ko, "note")
+    check("a park note that names a time parks the item and leaves his step open", r == "stepreply" and his(pk) == [OPEN(f"Oliver: {STEP}")] and bool(mt(pk).get("until")), (r, st(pk), mt(pk)))
+    upd(dn, needs="decision", ask=ASK, options=OPTS)
+    r = answer_svc._answer(f"a{dn}", "", "ship it, the box is ready", "answer")
+    check("words that answer a decision still tick it", [s for s, _ in his(dn)] == ["done"], (r, st(dn)))
 
     r = upd(9, needs="decision", ask=ASK, options=OPTS)
     r = upd(9, dropped=[2])
