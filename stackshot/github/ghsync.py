@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import board_names as _bn  # noqa: E402  — the name grammar and the id words (id_names, id_word), which core/ reads too
@@ -299,6 +299,14 @@ def item_of_issue(n: int, store: Path | None = None) -> str:
         except (TypeError, ValueError):
             continue
     return ""
+
+
+def item_numbers(gids: Iterable[str], store: Path | None = None) -> frozenset[int]:
+    """The numbers N that `#N` names an item of this board by: every issue-numbered id of `gids`, and every issue the map mirrors (an older item's)."""
+    mine = letter()
+    out = {int(g[1:]) for g in map(str, gids) if g[:1] == mine and g[1:].isdigit()}
+    out.update(int(n) for n in load_map(store)["issues"].values() if str(n).isdigit())
+    return frozenset(out)
 
 
 def record_issue(gid: str, n: int, store: Path | None = None, was: str = "") -> None:

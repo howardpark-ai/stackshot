@@ -12,7 +12,7 @@ The page is the fleet tool's search page in the board's own rows: one list, newe
   * The number beside a box is what ticking it adds to the answer, the other filters as they stand: so a box says what it hides before it is ticked.
   * 25 rows show first and "Show 25 more" adds 25 (a link: the page needs no script to do it), up to CAP (200); beyond that the summary says the list was cut.
 Everything is in the address (q, when, from, to, kind, state, n), so a reload, Back and a shared link open the same search; the form is a plain GET and the chips are its submit buttons. A small script
-submits the form when a box or a date changes."""
+submits the form when a box or a date changes. The style is ui/static/search.css."""
 from __future__ import annotations
 
 import datetime
@@ -32,7 +32,7 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import search as _s
 from stackshot.web.search import (KINDS, LIMIT, MAX_Q, MIN_CHARS, REQUEST_ITEMS, TITLES, _corrupt, building, query, rebuild, standby_index, sync, terms)   # noqa: F401  — query and terms stay importable from here
 from stackshot.web.render import icon_href
-from stackshot.web.ui import under
+from stackshot.web.ui import asset, under
 from stackshot.web.ui import brief_assets as _brief
 from stackshot.web.ui import kit as _ui
 from stackshot.web.ui import item_words as _words
@@ -57,37 +57,7 @@ def esc(x: Any) -> str:
     return H.escape(str(x), quote=True)
 
 
-CSS = """
-.sbox{display:flex;align-items:stretch;gap:6px;margin:8px 0 4px;max-width:560px}.sbox input{flex:1;min-width:0;min-height:32px;box-sizing:border-box;padding:0 10px;border:1px solid var(--ibd,var(--mut));border-radius:8px;background:var(--ifill,var(--card));color:var(--fg);font:inherit;font-size:14px}
-.sbox input::placeholder{color:var(--iph,var(--mut));opacity:1}.sbox input:focus-visible,.sbox button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.sbox button{flex:none}
-header.top .sbox{margin:6px 0 0}@media(max-width:600px){.sbox input{font-size:16px}header.top .sbox{max-width:none}}
-.sres-note{color:var(--mut);margin:8px 0}
-form.se-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.se-q{position:relative}.se-q svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none}
-.se-q input{display:block;width:100%;height:34px;padding:0 10px 0 32px;border:1px solid var(--ibd);border-radius:8px;background:var(--ifill);color:var(--fg);font:inherit;font-size:15px}
-.se-q input::placeholder{color:var(--iph,var(--mut));opacity:1}.se-q input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.se-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:13px}
-.se-row>b{flex:none;min-width:62px;color:var(--mut);font-weight:600}
-.se-row label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
-.se-row label small{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
-.se-row input[type=checkbox]{margin:0;width:16px;height:16px;accent-color:var(--acc)}
-.se-row input[type=datetime-local]{height:32px;padding:0 8px;border:1px solid var(--ibd);border-radius:8px;background:var(--ifill);color:var(--fg);font:inherit;font-size:13px}
-.se-row input[type=datetime-local]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.se-zone{color:var(--mut);font-size:12px}
-.se-chip{font:inherit;font-size:13px;padding:3px 11px;border:1px solid var(--ibd);border-radius:999px;background:transparent;color:var(--mut);cursor:pointer;margin-right:-8px}
-.se-chip:hover{background:color-mix(in srgb,var(--fg) 8%,transparent)}.se-chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.se-chip[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
-.se-summary{padding:9px 2px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--ibd)}.se-summary b{color:var(--fg);font-weight:600}
-ul.ir-rows.se-hits{margin-top:12px}
-span.ktag{display:inline-block;flex:none;font-size:12px;line-height:20px;font-weight:500;padding:0 6px;border-radius:4px;white-space:nowrap;vertical-align:1px;margin-right:2px;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg)}
-li.irow.srow .ir-det{color:var(--mut);font-size:13px;line-height:18px}
-li.irow.srow .ir-det mark,.ir-link mark{background:rgba(217,178,0,.35);color:inherit;border-radius:2px;padding:0 1px}
-a.se-more{display:block;width:100%;margin:8px 0 0;padding:10px;border:1px solid var(--ibd);border-radius:8px;background:transparent;color:var(--acc);font:inherit;font-size:15px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
-a.se-more:hover{background:color-mix(in srgb,var(--fg) 6%,transparent);text-decoration:none}a.se-more:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.ir-link{overflow-wrap:anywhere}
-@media(max-width:600px){.se-row>b{min-width:100%}.se-chip{padding:7px 12px;margin-right:0}.se-q input{height:44px;font-size:16px}}
-"""
+CSS = "\n" + asset("search.css")
 
 _ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
          '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>')

@@ -12,6 +12,11 @@ import re
 import time
 from typing import NamedTuple
 
+from stackshot.core import config as _cfg
+from stackshot.core import release_running as _told
+
+LOG_TAIL_BYTES = 8192      # of a release's log at most this much of its end is read for the stage
+
 # in the order a release passes through them; of several releases one item waits for, the earliest here is shown
 STAGES = ("pr_tests", "queue", "merged", "main_tests", "deploy_wait", "deploying", "deployed", "live_check")
 
@@ -106,3 +111,27 @@ def stage_of(events: str, tail: str, now: float) -> "Stage | None":
         if not (ahead > STALE_S or (ahead > 0 and logged[-1][1] == "")):      # a line that clears the stage is never outvoted: its event, written after it, would not be older
             return _fold(said, now)
     return _fold(logged, now)
+
+
+def release_log(n: int) -> "tuple[float, str] | None":
+    """The log release.sh keeps of the release of PR `n` → (when it was last written, the end of it), None when there is none or it cannot be read. What a release box told this one (release_running.py) comes first: a running release says it
+    of itself, while a file of that name here may be an old copy. Else this box's <state>/releases/pr-<n>.log."""
+    try:
+        told = _told.running().get(int(n))
+        if told:
+            return told
+        return _told.tail_of(_cfg.state("releases", f"pr-{int(n)}.log"), LOG_TAIL_BYTES)
+    except Exception:  # noqa: BLE001  — a log that cannot be read is unknown
+        return None
+
+
+def release_events(n: int) -> str:
+    """The end of the events release.sh keeps of the release of PR `n` (pr-<n>.events.jsonl), "" when there are none. As release_log: what a release box told this one comes first, and a told release is never given a file here."""
+    try:
+        told = _told.events(int(n))
+        if told is not None:
+            return told
+        got = _told.tail_of(_cfg.state("releases", f"pr-{int(n)}.events.jsonl"), LOG_TAIL_BYTES)
+        return got[1] if got else ""
+    except Exception:  # noqa: BLE001  — events that cannot be read: the log is read instead
+        return ""

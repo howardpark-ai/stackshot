@@ -3,16 +3,12 @@ recorded. Covers the 60-s collapse (Slack), the Drive quiet window (one follow-u
 the maximum hold for a burst that never goes quiet, and a fresh burst after the follow-up (a shared plan edited by one person fires many notices in an hour).
 
     tests/run-suite debounce     → exit 0 / 1"""
-import sys, os, re, pathlib, tempfile, types, logging
+import sys, os, re, types, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="hubtest-")
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-toml, n1 = re.subn(r'(?m)^state = "[^"]*"', f'state = "{tmp}/state"', toml); toml, n2 = re.subn(r'(?m)^secrets = "[^"]*"', f'secrets = "{tmp}/secrets"', toml)
-assert n1 == 1 and n2 == 1
-toml, n3 = re.subn(r'(?m)^timezone = "[^"]*"', 'timezone = "Asia/Dubai"', toml); assert n3 == 1   # the expected strings are in the instance timezone (UTC+4, abbreviated +04)
-pathlib.Path(tmp, "stackshot.toml").write_text(toml, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
+_env.write(tmp, toml)
 os.makedirs(f"{tmp}/state/anchor-hub"); sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.anchors.anchorhub import core
 ZONE_OFFSET = 4 * 3600                 # Asia/Dubai: UTC+4, no DST

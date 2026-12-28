@@ -99,7 +99,7 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
     _signin._ui_client_id = lambda: "test-client"
     _env.sign_in("google")
     clock = [T0]
-    _signin._ui_now = lambda: clock[0]
+    _env.clock(lambda: clock[0], "signin")
     if phase == "issue":
         code = _rc.main(["issue"])
         return 0 if code == 0 and cookie_path(pathlib.Path(os.environ["HOME"]), board).exists() else 1

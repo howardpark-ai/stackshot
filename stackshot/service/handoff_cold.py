@@ -48,8 +48,8 @@ COLD_RUNNER: Any = None           # a test puts a callable here: runner(message)
 
 # ---- the cold call
 def handoff_agents(project: str) -> list[dict[str, str]]:
-    """The sessions the cold call may hand to: the project's background agents (its hub's page), each with its mandate and whether it has a pane. a front agent is not
-    offered; the call's answer is an automatic move, and none goes to a front agent (the ladder then tries the builder, else the fleet's builder is asked to recover the session)."""
+    """The sessions the cold call may hand to: the project's background agents (its hub's page), and on a project that lists no agent the board's back agent that no project lists, each with its mandate and whether it has a pane.
+    A front agent is not offered; the call's answer is an automatic move, and none goes to a front agent (the ladder then tries the builder, else the fleet's builder is asked to recover the session)."""
     out: list[dict[str, str]] = []
     try:
         reg = _anc.registry()
@@ -57,8 +57,11 @@ def handoff_agents(project: str) -> list[dict[str, str]]:
         hub = _anc.hub_of(project, reg)
         idx = _sessions_index()
         one = _anc.scoped_agents(reg)
+        stood_in = _anc.stood_in(project)      # then the board's back agent, listed on no project, is this project's background agent
         for n, r in roles.items():
-            if n in one or r.get("role") != "back" or _anc.hub_of(r.get("project", ""), reg) != hub or r.get("retired"):
+            if n in one or r.get("role") != "back" or r.get("retired"):
+                continue
+            if not (stood_in if r.get("board_agent") else _anc.hub_of(r.get("project", ""), reg) == hub):
                 continue
             mand = str(((reg.get(r.get("project", "")) or {}).get("agents") or {}).get(n) or "")
             out.append({"name": n, "role": "background" if r.get("role") == "back" else "front", "mandate": mand, "live": "" if _handoff.handoff_pane(n, idx) else "yes"})

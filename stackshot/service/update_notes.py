@@ -15,6 +15,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
@@ -27,6 +28,9 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_of, goal_words, stated_goal
 from stackshot.model.needs import _needs_of, _needs_sessions
+from stackshot.service import agents as _agents
+from stackshot.service import contacts as _contacts
+from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -59,12 +63,11 @@ def _retired_note(*vals: Any) -> str:
 
 def _next_names_session(next_text: str, who: str) -> bool:
     """Does a line of next start with `<session>:` for this session (a hand-off line)?"""
-    h = _hooks()
     if not who or not str(next_text or "").strip():
         return False
     nm = _anc.names()
     cw = _anc.canonical(who, nm)
-    return any(s == who or _anc.canonical(s, nm) == cw for s in h.handoffs_in(next_text, h.session_roster()))
+    return any(s == who or _anc.canonical(s, nm) == cw for s in _agents._handoffs_in(next_text, _agents._session_roster()))
 
 
 def _server_step_reworded(item_was: dict[str, Any], reword: Any, step: str) -> tuple[Any, str]:
@@ -186,7 +189,7 @@ def _mark_next_stale(item_was: dict[str, Any], item: dict[str, Any], meta: dict[
     chg = []
     if sorted(x for x in _needs_of(meta) if x not in naming_added) != sorted(_needs_of(m0)):
         chg.append("needs")
-    if m0.get("state") != meta.get("state") and h.eff_state(item_was) != h.eff_state(item):      # a stored state that moved the state read (a hold or an after link changes the derived one by itself: that is hold, after)
+    if m0.get("state") != meta.get("state") and _mover_steps._eff_state(item_was) != _mover_steps._eff_state(item):      # a stored state that moved the state read (a hold or an after link changes the derived one by itself: that is hold, after)
         chg.append("state")
     for k in ("hold", "wake", "after"):
         if (bool(m0.get(k)) if k == "hold" else m0.get(k) or None) != (bool(meta.get(k)) if k == "hold" else meta.get(k) or None):
@@ -206,19 +209,18 @@ def _handoff_to(was: dict[str, Any], meta: dict[str, Any], next_: str, writer: s
     (_handoffs_in); never the mover or the writer, and never one the stored next or needs already named (that hand-off was made
     earlier, by a write this rule saw or did not see; a session in needs is asked about the item at each of its turn ends anyway,
     so a write that only names one there is not gated). → their names, [] when the write creates no hand-off."""
-    h = _hooks()
     if not str(next_ or "").strip():
         return []
     nm = _anc.names()
-    roster = h.session_roster()
+    roster = _agents._session_roster()
     skip: set[str] = set()
     for who in (_telling.holder({"status": "open", "metadata": meta}), _telling.holder({"status": "open", "metadata": was}), str(writer or "")):
         if who:
             sid = _anc.canonical(who, nm)
             skip |= {who, sid, str(nm.get(sid) or ""), _session_label(who)}
     skip.discard("")
-    now_named = set(h.handoffs_in(next_, roster))
-    before = set(_needs_sessions(was)) | set(_needs_sessions(meta)) | set(h.handoffs_in(str(was.get("next") or ""), roster))
+    now_named = set(_agents._handoffs_in(next_, roster))
+    before = set(_needs_sessions(was)) | set(_needs_sessions(meta)) | set(_agents._handoffs_in(str(was.get("next") or ""), roster))
     before |= {_anc.canonical(s, nm) for s in before}
     return [s for s in sorted(now_named) if s not in skip and _anc.canonical(s, nm) not in skip and s not in before and _anc.canonical(s, nm) not in before]
 
@@ -226,12 +228,11 @@ def _handoff_to(was: dict[str, Any], meta: dict[str, Any], next_: str, writer: s
 def _contact_after_move(meta: dict[str, Any], new_project: str) -> str:
     """The contact an item has once it is filed under `new_project`: the stored one when it is a front agent of that project (a page rename moves the keys of a project that
     keeps its agents) or the item's creator while that is a front agent of any project, else the new project's -main agent. "" when neither can be named."""
-    h = _hooks()
     c = str(meta.get("contact") or "").strip()
-    if c and (any(h.contact_same(f, c) for f in h.contact_fronts(new_project)) or (h.contact_same(c, str(meta.get("owner") or "")) and h.contact_alive(c))):
+    if c and (any(_contacts._contact_same(f, c) for f in _contacts._contact_fronts(new_project)) or (_contacts._contact_same(c, str(meta.get("owner") or "")) and _contacts._contact_alive(c))):
         return c                                  # a front agent there too, or the creator that is a front agent (of any project): the front agent that made the item stays its contact
-    main = h.contact_main(new_project)
-    return h.store_ref(main) if main else ""
+    main = _agents._contact_main(new_project)
+    return _sr._store_ref(main) if main else ""
 
 
 def _answered_since_note(gid: str, item: dict[str, Any], sender: str) -> str:

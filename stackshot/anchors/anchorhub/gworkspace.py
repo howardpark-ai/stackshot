@@ -586,7 +586,7 @@ class GoogleReceiver:
 def run(hub: Hub):
     GoogleReceiver(hub).start()
 
-_GOOGLE_CERTS = {"at": 0.0, "keys": None}
+
 def verify_google_oidc(token: str, audience: str) -> bool:
     """Pub/Sub push auth: a Google-signed OIDC JWT with our URL as audience."""
     if not token: return False

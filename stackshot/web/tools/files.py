@@ -21,7 +21,7 @@ from pydantic import Field
 
 from stackshot.core import imagetiles as _it
 from stackshot.core import instance as _inst
-from stackshot.core.imagetiles import EDGE_MAX, OVERLAP, PIXELS_MAX, QUALITY, TILES_MAX, TOKENS_MAX
+from stackshot.core.imagetiles import EDGE_MAX, OVERLAP, QUALITY, TILES_MAX, TOKENS_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
 from stackshot.service import memo_files as _memo

@@ -11,11 +11,18 @@ os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
 sys.path.insert(0, STACK)
 from stackshot.router import router
 
-got = [(r.name, ",".join(r.kinds) or "any") for r in router.RULES]
-for name, kinds in got:
-    print(f"  {name} ({kinds})")
-ok = got == [("close-mention", "board"), ("anchor-builder", "anchor"), ("anchor-ci", "anchor"), ("anchor-work", "any"), ("gate", "any"), ("anchor-item", "anchor"),
-             ("repeat", "anchor"), ("repeat", "message"), ("for-agent", "message"), ("audit-owners", "message"), ("message-item", "message"), ("quiet", "any"),
-             ("merge-queue-release", "any")]
-print(("ok   " if ok else "FAIL ") + "1 the rules after the ones on a notice's own shape run in this order")
-sys.exit(0 if ok else 1)
+def table(rules):
+    got = [(r.name, ",".join(r.kinds) or "any") for r in rules]
+    for name, kinds in got:
+        print(f"  {name} ({kinds})")
+    return got
+
+
+shape = table(router.SHAPE_RULES) == [("auto", "any"), ("page-pass", "message"), ("watch", "anchor"), ("close-words", "board"), ("hand-back", "board"),
+                                      ("image", "anchor,message"), ("gate-trivial", "anchor"), ("release-self", "message")]
+print(("ok   " if shape else "FAIL ") + "1 the rules on a notice's own shape run first, in this order (the wake rule follows them, in _code_rule)")
+rest = table(router.RULES) == [("close-mention", "board"), ("anchor-builder", "anchor"), ("anchor-ci", "anchor"), ("anchor-work", "any"), ("gate", "any"), ("anchor-item", "anchor"),
+                               ("repeat", "anchor"), ("repeat", "message"), ("for-agent", "message"), ("audit-owners", "message"), ("message-item", "message"), ("quiet", "any"),
+                               ("merge-queue-release", "any")]
+print(("ok   " if rest else "FAIL ") + "2 the rules after the wake rule run in this order")
+sys.exit(0 if shape and rest else 1)

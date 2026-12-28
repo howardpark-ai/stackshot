@@ -655,7 +655,6 @@ def record_taken(tgt: Board, gid: str) -> None:
 # ----------------------------------------------------------------------------- names
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 NEEDS_KINDS = ("decision", "external")                  # words of `needs` that are no session name
-NAME_FIELDS = ("mover", "needs", "contact", "observers")
 
 
 def _agent_keys(v: Any, out: set[str]) -> None:
