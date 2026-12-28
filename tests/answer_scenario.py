@@ -750,10 +750,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     _park(152)
     check("a note the server cannot read, parked by the then-mover as its notice asks: his step is his again when the wait ends", *_back(152))
     post("/items/a153/answer", {"token": tok("a153"), "act": "send", "text": "see the thread, it is settled", "back": "/#task-a-153"})
-    _wt_update.stackshot_update("a153", next="home-agent: carry on from the thread", sender="home-agent")
+    _n = [n_ for n_, x in enumerate(_hs._steps.view(rd("a", 153)["metadata"]), 1) if _hs.is_named(x["text"])]
+    _wt_update.stackshot_update("a153", done=_n, next="home-agent: carry on from the thread", sender="home-agent")
     _park(153)
     _f, _m, _ = _wait_over(153)
-    check("a then-mover that carried on after the note, and parks later for its own reason, does not hand the step back", _f and _m.get("state") != "your-step" and _m.get("mover") == "home-agent", _m)
+    check("a then-mover that marked the step done on the note, and parks later for its own reason, does not hand the step back", _f and _m.get("state") != "your-step" and _m.get("mover") == "home-agent" and _his(153) == ["done"], (_m, _his(153)))
     post("/items/a154/answer", {"token": tok("a154"), "act": "send", "text": "I will do this tomorrow evening", "back": "/#task-a-154"})
     _n = [n_ for n_, x in enumerate(_hs._steps.view(rd("a", 154)["metadata"]), 1) if _hs.is_named(x["text"])]
     _wt_update.stackshot_update("a154", dropped=_n, sender="home-agent")
@@ -1094,7 +1095,7 @@ check("D2, the prerequisite closes: the hand-over declines (home-agent is alread
 check("D2, the wake pass drops a then that already is the mover (mover home-agent, then home-agent, hold due)",
       "then" not in rd("a", 84)["metadata"] and rd("a", 84)["metadata"].get("mover") == "home-agent" and not b(84).conflicts, (rd("a", 84)["metadata"], b(84)))
 
-# ---- a your-step set by an update that also names the mover (mover=Oliver) still gets the server's step, so his note ticks it
+# ---- a your-step set by an update that also names the mover (mover=Oliver) still gets the server's step, and his note on it is the session's to judge
 STEP90 = "Run the 8 run deletions yourself: my gh DELETE call is refused by the permission layer"
 _ol = lambda g: [(x["status"], x["text"]) for x in _hs._steps.view(rd("a", g)["metadata"], keeper=OWNER) if x["text"].startswith("Oliver:")]
 _wt_update.stackshot_update("a90", sender="home-agent", step=STEP90, mover="Oliver", next="home-agent: confirm the runs are gone\nOliver: Delete the old runs, `for id in 1 2; do gh api -X DELETE runs/$id; done`")
@@ -1103,15 +1104,18 @@ check("named mover, setup: step= and mover=Oliver in one update: his step is on 
       _m90.get("state") == "your-step" and _m90.get("mover") == "Oliver" and _m90.get("owner_step") == f"Oliver: {STEP90}"
       and [(s_, t_.startswith("Oliver: Delete the old runs, `for id")) for s_, t_ in _ol(90)] == [("open", True), ("open", False)] and _ol(90)[1][1] == f"Oliver: {STEP90}", (_m90.get("owner_step"), _ol(90)))
 told.clear(); r_s90 = answer_svc._answer("a90", "", "tried it, it says forbidden", "send"); _m90 = rd("a", 90)["metadata"]
-check("named mover: his note on that step ticks the server's step (done, his words after the arrow), leaves the session's own Oliver line open, and the then-mover is still told to judge the note",
-      r_s90 == "stepreply" and "owner_step" not in _m90
-      and [s_ for s_, t_ in _ol(90) if t_.startswith(f"Oliver: {STEP90}")] == ["done"] and [s_ for s_, t_ in _ol(90) if t_.startswith("Oliver: Delete the old runs, `for id")] == ["open"]
-      and any("Judge the note" in t[2] for t in told), (r_s90, _ol(90), _m90.get("owner_step"), [t[2][:80] for t in told]))
-# a session that wrote its own Oliver line saying the same as the step: the equality rule adopts it (no second step), and his note ticks it
+_n90 = 1 + [x["text"] for x in _hs._steps.view(_m90, keeper=OWNER)].index(f"Oliver: {STEP90}")
+check("named mover: his note on that step ticks nothing: the server's step and the session's own Oliver line stay open, and the then-mover is told to judge the note and which step to mark when it finishes it",
+      r_s90 == "stepreply" and _m90.get("owner_step") == f"Oliver: {STEP90}" and [s_ for s_, _ in _ol(90)] == ["open", "open"]
+      and any(f"Judge the note: if it finishes the step, mark it done (done=[{_n90}]) and carry on as after a Done" in t[2] for t in told), (r_s90, _ol(90), _m90.get("owner_step"), told))
+_wt_update.stackshot_update("a90", sender="home-agent", done=[_n90])
+check("named mover: the then-mover marks the noted step done: it is done with his words after the arrow, and the session's own Oliver line stays open",
+      _ol(90)[1] == ("done", f'Oliver: {STEP90} → "tried it, it says forbidden"') and _ol(90)[0][0] == "open" and "owner_step" not in rd("a", 90)["metadata"], (_ol(90), rd("a", 90)["metadata"]))
+# a session that wrote its own Oliver line saying the same as the step: the equality rule adopts it (no second step), and a note leaves that one line open
 _wt_update.stackshot_update("a91", sender="home-agent", step=STEP90, mover="Oliver", next=f"home-agent: confirm the runs are gone\nOliver: {STEP90}")
 check("named mover: the session's own `Oliver: <step>` line equal to the step is his one step (adopted, none added beside it)", len(_ol(91)) == 1 and rd("a", 91)["metadata"].get("owner_step") == f"Oliver: {STEP90}", (_ol(91), rd("a", 91)["metadata"].get("owner_step")))
-answer_svc._answer("a91", "", "tried it, it fails", "send")
-check("named mover: his note ticks that one line by equality", [s_ for s_, _ in _ol(91)] == ["done"], _ol(91))
+answer_svc._answer("a91", "", "why does this fail?", "send")
+check("named mover: his question leaves that one line open", _ol(91) == [("open", f"Oliver: {STEP90}")], _ol(91))
 
 # ---- 12. the question a form shows is the question its answer is for (model/ask_ref.py)
 import asyncio, types

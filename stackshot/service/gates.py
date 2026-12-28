@@ -93,6 +93,7 @@ from stackshot.waits import event_waits as _ew
 from stackshot.waits import handoff as _ho
 from stackshot.waits import handover as _hv
 from stackshot.waits import park_step as _park_step
+from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import self_wait as _selfwait
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import until_write as _uw
@@ -1269,7 +1270,7 @@ def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, s
     if not is_open(item):
         return
     gate_step_ahead(item, gid)
-    m = meta_of(item)
+    m = _parked_step.beside_note(meta_of(item))      # a step that carries his note is with the session that judges it: it is not hidden under that session's state
     who = _states.next_names_owner(m.get("next"), _model.item_name(m))
     if not who:
         return

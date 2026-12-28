@@ -1,23 +1,29 @@
-"""parked_step.py — a member's own step that they postponed comes back to them when the wait ends.
+"""parked_step.py — a member's own step that carries their note: open until a session judges the note, and theirs again when a wait they asked for ends.
 
-A note on a step (or a "Park until" pick on an ask beside it) ends the `your-step` state, and the item waits as the then-mover's. `metadata.noted_step` keeps what is needed to hand the step back, so no
-session has to remember it:
+A note on a step (or a "Park until" pick on an ask beside it) ends the `your-step` state, and the item is the then-mover's. `metadata.noted_step` keeps the step:
 
-  {"step": the step text, "step_lines": the record of its split lines or null, "who": whose step it is, "armed": bool, "line": bool}
+  {"step": the step text, "step_lines": the record of its split lines or null, "who": whose step it is, "armed": bool, "line": bool, "note": the note as the step shows it, "at": when they wrote it}
 
 `armed`: the item was parked on their words. The server arms it when it reads the later time itself (or applies the pick); after a note it could not read, the then-mover's own time park arms it, as the
-notice asks of it ("leave their step open and hand no new step back"). `line`: their step's line stayed open on the checklist (the server's own park), so a session that drops it withdraws the step; a
-note the server could not read ticked the line, and restoring the state adds it anew.
+notice asks of it ("leave their step open and hand no new step back"). `line`: their step's line stands open on the checklist. A session that drops it withdraws the step; with no such line, restoring
+the state adds it anew.
 
-`open`: the note ticked nothing (a question), so the line stays open: the server's own saves do not drop it, and a session's park makes it `line`.
+A record with a line and not armed is a note NOT JUDGED YET (`unjudged`). The server never reads from the words of a note whether the step is finished: the session that took the item says so by what it
+does, and until then the line stays open, whatever else is written:
 
-The record goes, and the step is not handed back, once the item asks them something new or a session takes the work on (a new state, step or ask; after an unread note, also a write of the checklist that
-parks nothing)."""
+  done=[n], or a close as done   the note finished the step: the step shows it, as their own answer (`judge`)
+  the item is theirs again       the note did not (a question, a request): the step they are handed is asked, the same line when it has the same words
+  a park until a time            they will do it later: armed, theirs again at the time
+  dropped=[n], step="none"       the step is not wanted any more
+
+The record goes, and the step is not handed back, once the item asks them something new or a session takes the parked work on (a new state, step or ask)."""
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.core.instance import NAME
 from stackshot.model import model as _model
 from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
@@ -30,16 +36,48 @@ def forget(meta: dict[str, Any]) -> None:
     meta.pop(KEY, None)
 
 
-def keep(meta: dict[str, Any], step: str, step_lines: Any, who: str, armed: bool, unticked: bool = False) -> None:
-    """Record the step `who` answered without finishing it. `armed`: the server parks the item on those words now."""
-    meta[KEY] = {"step": step, "step_lines": step_lines, "who": who, "armed": armed, "line": armed and bool(_hs.recorded(meta))}
-    if unticked:
-        meta[KEY]["open"] = True
+def keep(meta: dict[str, Any], step: str, step_lines: Any, who: str, armed: bool, at: float, note: str = "") -> None:
+    """Record the step `who` answered at `at` with no word that it is finished. `armed`: the server parks the item on those words now. `note`: their note as the step shows it once a session marks it done."""
+    meta[KEY] = {"step": step, "step_lines": step_lines, "who": who, "armed": armed, "line": _line_at(meta, str(meta.get("owner") or "")) >= 0, "note": note, "at": at}
 
 
 def armed(meta: dict[str, Any]) -> bool:
     rec = meta.get(KEY)
     return isinstance(rec, dict) and bool(rec.get("armed")) and bool(_steps.clean(rec.get("step")))
+
+
+def _line_at(meta: dict[str, Any], keeper: str) -> int:
+    """The position (0-based, on the checklist) of the open line of the step the server recorded, -1 when it is not open."""
+    line, cl = _hs.recorded(meta), _steps.view(meta, keeper=keeper)
+    return next((i for i in _steps.open_order(cl) if _hs.same_line(cl[i]["text"], line)), -1) if line else -1
+
+
+def unjudged(meta: dict[str, Any]) -> int:
+    """The position (0-based, on the checklist) of a member's open step that carries a note no session has judged yet, -1 when there is none."""
+    rec = meta.get(KEY)
+    return _line_at(meta, str(meta.get("owner") or "")) if isinstance(rec, dict) and rec.get("line") and not rec.get("armed") else -1
+
+
+def beside_note(meta: dict[str, Any]) -> dict[str, Any]:
+    """The item's metadata as the checks of `next` read it: without the line of a step whose note is not judged yet, since the item is with the session that judges it and not with the member. A copy; `meta`
+    itself when there is no such step."""
+    i = unjudged(meta)
+    if i < 0:
+        return meta
+    out, keeper = dict(meta), str(meta.get("owner") or "")
+    _steps.unline(out, [_steps.view(meta, keeper=keeper)[i]], keeper)
+    return out
+
+
+def judge(before: dict[str, Any], meta: dict[str, Any], steps: list[dict[str, Any]], marked: Collection[int]) -> None:
+    """A session's write marks the steps `marked` (positions) done or dropped (`before` → `meta`; `steps`: the checklist it leaves, changed in place). The step that carries a note, when it is one of them, is
+    judged: its record goes. Done says that the note is the member's answer, so the step shows it, done by them at the time they wrote it, as the server's own tick of an answer does."""
+    i, rec = unjudged(before), before.get(KEY)
+    if i not in marked:
+        return
+    forget(meta)
+    if steps[i]["status"] == _steps.DONE:
+        steps[i] = {**steps[i], "text": _hs.with_answer(steps[i]["text"], str(rec.get("note") or "")), "by": rec.get("who") or _members.first().name, "at": rec.get("at") or steps[i].get("at")}
 
 
 def restore(meta: dict[str, Any], then: str, now: float, what: str = "") -> None:
@@ -63,27 +101,36 @@ def restore(meta: dict[str, Any], then: str, now: float, what: str = "") -> None
 
 def settle(meta: dict[str, Any], before: dict[str, Any], keeper: str, waits: bool, stands: bool, by_session: bool, now: float) -> bool:
     """On every save that is not their own answer: keep the record in step with the write `before` → `meta`. `waits`: the item waits now; `stands`: it is already their move.
-    → True while their parked step holds, so the save must not drop its line."""
+    → True while their step holds (parked, or its note not judged yet), so the save must not drop its line."""
     rec = meta.get(KEY)
     if not isinstance(rec, dict):
         return False
-    took_on = by_session and any(meta.get(k) not in (None, "", before.get(k)) for k in ("state", "step", "ask"))
-    if stands or took_on:
+    new = lambda *keys: by_session and any(meta.get(k) not in (None, "", before.get(k)) for k in keys)
+    if not rec.get("armed") and rec.get("line"):      # a note not judged yet: only one of the four acts above ends it (a mark is read by `judge`), never a write about something else
+        if stands or new("step", "ask"):
+            forget(meta)
+            return False
+        if _line_at(meta, keeper) < 0:
+            if not by_session or _line_at(before, keeper) < 0:      # the member marked it on the page, or it was gone before this write
+                forget(meta)
+                return False
+            _hs.ensure(meta, _hs.recorded(before), keeper, NAME, now, NAME)      # wiped with the rest of next (clear_next), which says nothing about this step: made again, as the save makes the step of an item that waits on them
+        if waits and by_session and _watch.stored_kind(meta) == "time":
+            meta[KEY] = {**rec, "armed": True}
+        return True
+    if stands or new("state", "step", "ask"):
         forget(meta)
         return False
     if not rec.get("armed"):
         if waits and by_session and _watch.stored_kind(meta) == "time":
-            rec = meta[KEY] = {**rec, "armed": True, "line": bool(rec.get("open") and _hs.recorded(meta))}
+            meta[KEY] = {**rec, "armed": True}
             return True
         if by_session and (waits or any(meta.get(k) != before.get(k) for k in ("next", "steps"))):
             forget(meta)
-            return False
-        return bool(rec.get("open"))
-    if rec.get("line"):
-        line = _hs.recorded(meta)
-        if not line or not any(_hs.same_line(s["text"], line) for s in _steps.view(meta, keeper=keeper) if s["status"] == _steps.OPEN):
-            forget(meta)
-            return False
+        return False
+    if rec.get("line") and _line_at(meta, keeper) < 0:
+        forget(meta)
+        return False
     if waits:
         return True
     restore(meta, "", now)

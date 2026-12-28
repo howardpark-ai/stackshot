@@ -12,9 +12,6 @@ read them:
          A Korean note counts too (`_until_ko`): a park word (parking, putting off, on hold) with exactly one day cue (today/tomorrow/the day after, a weekday, next week's weekday, M month D day) and an optional
          time ("Monday 10 am, park until then"; am/pm or a 24-hour hour; a weekday that is today with its time past means next week); a question (with or without a mark), a negation or cancel, a past tense, a condition or no day cue is no `until`, and a note it does not claim is read by the English rules as before.
 
-One more kind of note does not say the step was done, so the server ticks nothing on it and the session that takes the item judges it: a note that only asks (`asks_only`: clear question words,
-with or without a mark, and nothing reported beside them). A question mark alone is not enough: a note that reports a result and ends in one ticks.
-
 `read(text, now, parse_date)` answers {"done": bool, "until": ""}; `until` is YYYY-MM-DDTHH:MM (a day alone gets 09:00, a part of the day its hour). `parse_date(text, today)` is
 watchers.parse_date, passed in so this module needs no config. In doubt nothing is found: a note the server does not read is a note the session judges, which is today's behaviour.
 
@@ -75,20 +72,6 @@ _KO_REL_DAYS = {"\uc624\ub298": 0, "\ub0b4\uc77c": 1, "\ubaa8\ub808": 2, "\uae00
 _KO_WEEKDAY_RX = re.compile(r"(\ub2e4\uc74c\s*\uc8fc|\uc774\ubc88\s*\uc8fc)?\s*([\uc6d4\ud654\uc218\ubaa9\uae08\ud1a0\uc77c])\s*\uc694\uc77c")      # (next week | this week) weekday
 _KO_WEEKDAYS = "\uc6d4\ud654\uc218\ubaa9\uae08\ud1a0\uc77c"      # Monday first, as date.weekday()
 
-_KO_WH_RX = re.compile(r"\ubb58|\ubb50|\ubb34\uc5c7|\ubb34\uc2a8|\uc5b4\ub514|\uc5b4\ub5bb\uac8c|\uc5b4\ub5a1|\uc65c|\uc5b4\ub290|\uc5b4\ub5a4|\ub204\uad6c|\ub204\uac00|\uc5b8\uc81c|\uba87")      # what, where, how, why, which, who, when, how many
-_KO_ASK_END_RX = re.compile(r"(?:\uac70\uc57c|\uac70\uc608\uc694|\uac70\uc5d0\uc694|\uac70\uc8e0|\uac70\uc9c0|\uac74\uac00|\uac74\uac00\uc694|\uae4c|\uae4c\uc694|\ub0d0|\ub098\uc694|\uac00\uc694|(?:\ubb50|\uc5b4\ub514|\uc65c|\ub204\uad6c|\uc5b8\uc81c)(?:\uc57c|\uc9c0|\uc608\uc694|\uc5d0\uc694|\uc8e0))$")      # an ending that asks with no mark
-_KO_YESNO_END_RX = re.compile(r"(?:\ub098\uc694|\uae4c|\uae4c\uc694|\uac74\uac00|\uac74\uac00\uc694|\uac00\uc694)$")      # an ending that asks once it has a mark
-_KO_NOTICE_END_RX = re.compile(r"\ub124\uc694?\W*$")      # the ending of someone noticing a result, mark or no mark
-_KO_COMPANION_RX = re.compile(      # said beside a question and reporting nothing: explain, tell me, I don't know, I don't follow
-    r"^(?:\S+\s+){0,2}?(?:\uc124\uba85\ud574\s*(?:\uc918|\uc8fc\uc138\uc694|\uc904\ub798)(?:\uc694)?|\uc54c\ub824\s*(?:\uc918|\uc8fc\uc138\uc694|\uc904\ub798)(?:\uc694)?|\ubaa8\ub974\uaca0(?:\uc5b4|\uc5b4\uc694|\ub294\ub370|\ub124|\ub124\uc694)?|\uc774\ud574\uac00?\s*(?:\uc548\s*(?:\ub3fc|\ub3fc\uc694|\uac00|\uac00\uc694|\ub428)))\W*$")
-_EN_WH = r"(?:what|which|where|how|why|who|when)"
-_EN_OPENER_RX = re.compile(r"^\W*(?:(?:ok(?:ay)?|so|and|but|wait|sorry|um+|hm+|hey|also)\b\W*)*", re.I)
-_EN_ASK_RX = re.compile(      # asks with or without a mark: "what do you mean", "which file should I open", "where is it"
-    rf"^{_EN_WH}(?:(?:\s+\w+){{0,2}}?\s+(?:do|does|should|shall|can|could|would|am|must)\s+(?:i|you|we)\b|(?:['\u2019]s|\s+(?:is|are))\s+(?:it|this|that|the)\b)", re.I)
-_EN_MARKED_RX = re.compile(      # asks once it has a mark
-    rf"^{_EN_WH}\b|^(?:do|does|did|is|are|am|can|could|should|shall|will|would|may)\s+(?:i|you|we|it|this|that|they|there|the)\b(?!\s*[,;:])|\bwhat\W*$", re.I)
-_EN_COMPANION_RX = re.compile(
-    r"^(?:i\s+(?:don['\u2019]?t|do\s+not|can['\u2019]?t)\s+(?:get|understand|follow|know|see)(?:\s+(?:it|this|that|why|how))?|(?:please\s+)?explain(?:\s+(?:it|this|that))?|i['\u2019]?m\s+(?:lost|confused))\W*$", re.I)
 
 def _ko_hour(m: re.Match) -> tuple[int, int] | None:
     mark, h, mins = m[1] or "", int(m[2]), 30 if m[3] else int(m[4] or 0)
@@ -205,41 +188,6 @@ def until(text: str, now: dt.datetime, parse_date: Callable[[str, dt.date], str]
     if not day:
         return ""
     return f"{day}T{_part(low) or '09:00'}"
-
-
-def _ko_reports(sentence: str) -> bool:
-    """The sentence says something happened: a past-tense syllable (a final double s, other than in the words for "there is" and "will"), or the ending of someone noticing a result."""
-    past = any(0xAC00 <= ord(c) <= 0xD7A3 and (ord(c) - 0xAC00) % 28 == 20 and c not in "\uc788\uaca0" for c in sentence)
-    return past or any(_KO_NOTICE_END_RX.search(clause) for clause in sentence.split(","))
-
-
-def _asks(sentence: str) -> bool:
-    """One sentence with clear question words. A mark alone does not make one."""
-    marked = sentence.rstrip(_CLOSERS).endswith(ASK_MARKS)
-    bare = sentence.rstrip(_CLOSERS + "".join(ASK_MARKS) + ".!~ ")
-    if _KO_HANGUL_RX.search(sentence):
-        if _ko_reports(bare):
-            return False
-        if _KO_WH_RX.search(bare):
-            return marked or bool(_KO_ASK_END_RX.search(bare))
-        return marked and bool(_KO_YESNO_END_RX.search(bare))
-    low = _EN_OPENER_RX.sub("", sentence)
-    return bool(_EN_ASK_RX.match(low) or (marked and "," not in low and _EN_MARKED_RX.search(low)))      # a comma may join a report to the question
-
-
-def asks_only(text: str) -> bool:
-    """The note asks and reports nothing: at least one sentence has clear question words, and every other one is a request to explain or says he does not follow. In doubt it is no question."""
-    t = str(text or "").strip()
-    if _JOINED_RX.search(t):
-        return False
-    parts = [p.strip() for p in _SENTENCE_RX.split(t) if p and p.strip()]
-    asked = False
-    for p in parts:
-        if _asks(p):
-            asked = True
-        elif not (_EN_COMPANION_RX.match(p) or (_KO_COMPANION_RX.match(p) and not _ko_reports(p))):
-            return False
-    return asked
 
 
 def read(text: str, now: dt.datetime, parse_date: Callable[[str, dt.date], str]) -> dict[str, Any]:

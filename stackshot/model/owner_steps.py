@@ -5,10 +5,11 @@ The rules of the Next design this module serves (N2, N4 and N5, for the owner's 
   N2  every action is a step, his included: when an item asks him for a decision (needs decision with its ask) or for a step (state your-step), the SERVER adds the open step
       `<owner>: <what to decide>` to the item's checklist: the Decide part of the ask, or the step's one line. Nobody writes it, so it cannot be left out or disagree with the ask.
   N4  a step of his is ticked only by his answer, which the step shows: `<owner>: <what to decide> → <the option he picked>`. A session cannot tick it (an update whose `done` names it is
-      refused); it may withdraw its ask or step, which drops the step.
+      refused); it may withdraw its ask or step, which drops the step. A note on his step is not read as an answer to it: the session that takes the item judges the note, and its `done` on that step says
+      that the note is the answer, which the step then shows (waits/parked_step.py).
   N5  the checklist and the item's state agree: an open the owner step exists exactly when the item waits on him. The stored fields (needs, ask, options, state, step) stay what decides
       that, and the server keeps the step in line with them on EVERY save (mover_steps._owner_steps_on_save, beside the mover settle), so the two cannot drift.
-      One exception: a step he postponed stays open while the item is parked, and is his again when the wait ends (waits/parked_step.py).
+      Two exceptions (waits/parked_step.py): a step he postponed stays open while the item is parked, and is his again when the wait ends; a step with a note of his stays open until a session judges the note.
 
 THE STORAGE. A step the server made is an ordinary line of `next` (written by the server, `stackshot`, so no session's update replaces it) and an ordinary step of `metadata.steps`. Beside them
 `metadata.owner_step` holds that line's text, the one thing that tells the server's own step from a `<owner>:` line a session wrote: a changed ask rewords the server's step (the old one is dropped,
@@ -261,7 +262,7 @@ def route_wait_dropped(meta: dict[str, Any], line: str, dropped: list[str]) -> N
 def tick(meta: dict[str, Any], keeper: str, by: str, at: float, answer: str, make: str = "", writer: str = "", add: bool = True, apart: bool = False) -> list[str]:
     """His answer ticks his step: the one the server made (metadata.owner_step) while it is open, else an open line that says what `make` does (an item that asked before the server made his steps), and no other
     `<owner>:` line. The step is done by `by` at `at`, shows `→ answer` after its first line, and leaves next. `make`: the step's text, added first (written by `writer`) when none stands, so his answer is on the
-    list all the same (`add` false: none is added, a note on his step ticks the step that stands and makes none). `apart`: his answer is to an ask that stands BESIDE a your-step, so the recorded step (the your-step's, which only his Done or a note on it ticks) is left alone: only an open line that
+    list all the same (`add` false: none is added, a note that is only "done" ticks the step that stands and makes none). `apart`: his answer is to an ask that stands BESIDE a your-step, so the recorded step (the your-step's, which only an answer to the step itself ticks) is left alone: only an open line that
     says what `make` does is ticked, else `make` is added and ticked, and metadata.owner_step stays. → the first lines ticked, [] when there was none (and `make` empty)."""
     keeper = keeper or ""
     cl = _steps.view(meta, keeper=keeper)
