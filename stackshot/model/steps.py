@@ -35,6 +35,7 @@ from stackshot.model import model as _model
 from stackshot.model.line_forms import opener
 from stackshot.model import nextlines as _nl
 from stackshot.core.text import one_line as clean
+from stackshot.model.schema import NEEDS_KINDS as KINDS      # openers that name no session: a kind of need, kept as words
 
 OPEN, DONE, DROPPED = "open", "done", "dropped"
 STATUSES = (OPEN, DONE, DROPPED)
@@ -228,7 +229,7 @@ def mark_open(steps: list[dict[str, Any]], outcome: Any, by: str, at: float) -> 
     return [_with_of(_with_tag(_step(s["text"], st, by, at), _done_tag(tag_of(s), st)), s) if s["status"] == OPEN else dict(s) for s in steps]
 
 
-def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked: set[int] | list[int] = (), names: Callable[[str], bool] | None = None) -> list[int]:
+def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked: set[int] | list[int] | tuple[()] = (), names: Callable[[str], bool] | None = None) -> list[int]:
     """The positions of the open steps a close by one session would settle that another session still owes: open, not marked by the same call (`marked`: the positions done=[n] and dropped=[n] give), opening with a session's name
     (`names(opener)` says the name is the sender's: that step is the sender's to take, whoever wrote the line), not the owner's own step (the server makes it and his answer ticks it, and a close settles it) and not written by the sender (`own(writer)`; a line
     with no writer is the creator's, which `own` takes as the sender's). A line that names nobody owes nothing to anyone, so it never holds a close up."""
@@ -401,6 +402,23 @@ def retry_call(positions: list[int]) -> str:
     return f"done=[{pos}], dropped=[{pos}] or reword={{{words}}}"
 
 
+def relisted(steps: list[dict[str, Any]], written: str, marked: set[int]) -> tuple[list[str], list[str]]:
+    """(the lines of `written`, a next a call sends, that may stay; the text of those that list a step the call marks done or dropped). `steps` is the checklist, `marked` the positions the call marks. A copy of the same
+    text that stays open (a duplicate step) may stay in next; the marked step's own line may not."""
+    keys = {key(steps[i]["text"]) for i in marked}
+    left = {k: sum(1 for i, s in enumerate(steps) if i not in marked and s["status"] == OPEN and key(s["text"]) == k) for k in keys}
+    seen: dict[str, int] = {}
+    kept, clash = [], []
+    for c in split(written):
+        k = key(c)
+        seen[k] = seen.get(k, 0) + 1
+        if k in keys and seen[k] > left[k]:
+            clash.append(quoted(c))
+        else:
+            kept.append(c)
+    return kept, clash
+
+
 def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], dropped: list[int], by: str, at: float, *, written: str = "",
           own: Callable[[str], bool] | None = None, wipe: bool = False, strict: bool = True, reworded: dict[int, str] | None = None, lined: dict[int, int] | None = None) -> list[dict[str, Any]]:
     """The checklist after a write: `old` is view() of the item before it, `new_next` the item's next text as the write leaves it (None when the call leaves next alone), `done` and `dropped` the indexes
@@ -422,16 +440,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     for idx, st in ((done, DONE), (dropped, DROPPED)):
         for i in idx:
             steps[i] = _with_of(_with_tag(_step(steps[i]["text"], st, by, at), _done_tag(tag_of(steps[i]), st)), steps[i])
-    marked = {key(old[i]["text"]) for i in (*done, *dropped)}
-    left = {k: sum(1 for s in steps if s["status"] == OPEN and key(s["text"]) == k) for k in marked}      # the open steps still reading k once this call's marks are in
-    listed: dict[str, int] = {}
-    clash = []
-    for c in split(written):
-        k = key(c)
-        if k in marked:
-            listed[k] = listed.get(k, 0) + 1
-            if listed[k] > left[k]:           # a copy of the same text that stays open (a duplicate step) may stay in next; the marked step's own line may not
-                clash.append(quoted(c))
+    clash = relisted(steps, written, {*done, *dropped})[1]
     if clash:
         raise StepError(f"next still lists {clash[0][:90]!r}, which this call marks done or dropped; next holds the open steps only: take the line out of next")
     if new_next is None:
@@ -512,7 +521,6 @@ def changes(before: dict[str, Any] | None, after: dict[str, Any] | None, closed:
 _OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})" + _cfg.actor_name() + r"(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
 
 
-KINDS = ("decision", "external")      # openers that name no session: a kind of need, kept as words
 
 
 def retarget_openers(text: Any, ref: Callable[[str], str]) -> tuple[str, list[tuple[str, str]], list[str]]:
@@ -738,7 +746,7 @@ def settle_members(meta: dict[str, Any], before: dict[str, Any] | None, written:
 def open_members(meta: dict[str, Any] | None) -> list[str]:
     """The members who have an open step on the checklist (member_rows), each once, in the order of their steps' lines in next."""
     cl, _at, whose = member_rows(meta)
-    return list(dict.fromkeys(whose[i] for i in open_order(cl) if whose[i]))
+    return list(dict.fromkeys(w for i in open_order(cl) if (w := whose[i])))
 
 
 def member_for(text: Any, meta: dict[str, Any] | None = None) -> str:

@@ -13,7 +13,7 @@ WorkingDirectory=@CHECKOUT@
 Environment=STACKSHOT_CONFIG=@CONFIG@
 Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=CAIO_IMPL=linux
-ExecStart=@UV@ run --project @CHECKOUT@ --locked --extra server python -m stackshot.frontdoor
+ExecStart=@UV@ run --project @CHECKOUT@ --locked --extra server stackshot frontdoor
 Restart=on-failure
 RestartSec=5
 # exit 2 is "the settings do not allow a start": it fails once and says why, never a restart loop

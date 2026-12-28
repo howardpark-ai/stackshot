@@ -409,7 +409,7 @@ def part_option_label_letter():
 
 # ================================================================ part decision_stance
 def part_decision_stance():
-    import json, os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, pathlib, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(prefix="stance-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -431,11 +431,10 @@ def part_decision_stance():
     from stackshot.model import decision_gates as _dg
     from stackshot.service import watching as watching_svc
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.service import writes
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",
                                         "next": "Oliver: answer the ask", "needs": ["decision"], "ask": YN, **kw})
@@ -552,7 +551,8 @@ def part_decision_stance():
               and ar.recommend_not_stance({"ask": ASK(GUEST, "yes")}) == "" and ar.recommend_not_stance({"ask": "which guest? Elena"}) == "" and ar.recommend_not_stance({}) == "", "")
 
         # ================================================================ 7. the tool text
-        snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+        from stackshot.web import snapshot_dir
+        snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
         for tool in ("create", "update"):
             d = snap[tool]["description"]
             check(f"7 text: {tool} says a decision with no options whose Recommend is no yes or no is refused, and the two ways out",
@@ -565,7 +565,7 @@ def part_decision_stance():
 
 # ================================================================ part open_question_ask
 def part_open_question_ask():
-    import json, os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, pathlib, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(hub=True, prefix="openq-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -588,12 +588,11 @@ def part_open_question_ask():
     from stackshot.model import decision_gates as _dg
     from stackshot.service import watching as watching_svc
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.service import writes
     from stackshot.web.ui import render as r2
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",
                                         "next": "Oliver: answer the ask", "needs": ["decision"], "ask": YN, **kw})
@@ -723,7 +722,8 @@ def part_open_question_ask():
     refused_nc("4 question route: …while the same ask through the create tool is refused", lambda: mk(ask=OPEN("which layout to ship", "none, your call")), *OQ)
 
     # ================================================================ 5. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
         check(f"5 text: {tool} says a Decide part opening with what, which, how, who, when, where or why is refused with no options, and what to do", "whose Decide part opens with what, which, how, who, when, where or why is refused" in d
@@ -938,11 +938,10 @@ def part_decision_mockup():
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     from stackshot.web.ui import render as r2
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",
                                         "next": "Oliver: answer the ask", "needs": ["decision"], "ask": ASK, **kw})
@@ -1155,7 +1154,8 @@ def part_decision_mockup():
         else: cfgc.pop("mockup_hosts", None)
 
     # ================================================================ 3. the tool text
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     for tool in ("create", "update"):
         d = snap[tool]["description"]
         check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page or a /mockup/<n> page of the fleet tool's web UI, host set in the instance config) puts [mockup]" in d and "A canvas of the board itself is never a link in the ask, an option or a step" in d, d[:200])

@@ -210,7 +210,7 @@ title = "Extra room"
               (bi("item=a1"), bi("item=2467"), bi("item="), bi("item=/a1"), bi("item=main/a1"), bi("item=a1&sent=1"), bi("x=1")))
         check("the panel's script opens nothing for a bare `?item=<id>` where the page has a board name, and writes the board into the address it makes", "if(ownb()&&i<0)return ''" in _ba.JS and "ownb()+'/'+k" in _ba.JS)
         import pathlib as _pl
-        _rj = (_pl.Path(_ba.__file__).parent / "render_js.py").read_text(encoding="utf-8")
+        _rj = (_pl.Path(_ba.__file__).parent / "static" / "home.js").read_text(encoding="utf-8")
         check("the brief's error-state link to an item's page names the board where the page has one (a bare `/items/<id>` is a 404 there)", "page(k.indexOf('/')<0&&ownb()?ownb()+'/'+k:k)" in _ba.JS)
         check("a sent notice's link to the item names the board (the item's, the page's own or the address's), and the notice reads an `item=<board>/<id>` address", "var lk=bd||ob;" in _rj and "ob=bp&&bp.getAttribute('data-own')" in _rj and "id.indexOf('/')" in _rj)
         check("the panel's script reads the key from a link of this board's own address only: a foreign board's `/<name>/items/<key>` stays a link", "h===page(m[1])" in _ba.JS)
@@ -693,10 +693,6 @@ Covers:
         f.chmod(0o600)
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "ada")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = true')):
@@ -717,9 +713,7 @@ name = "main"
 url = "http://127.0.0.1:8010/mcp"
 token_file = "{tmp}/secrets/main-token"
 '''
-    (T / "stackshot.toml").write_text(toml + SHELL_TOML, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml + SHELL_TOML)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / d).mkdir(parents=True)
     BUILD_S = "00000000-0000-4000-8000-000000000001"
     now = time.time(); H = 3600; D = 86400
@@ -1237,10 +1231,6 @@ Covers:
         f.chmod(0o600)
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "ada")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = true')):
@@ -1261,9 +1251,7 @@ name = "main"
 url = "http://127.0.0.1:8010/mcp"
 token_file = "{tmp}/secrets/main-token"
 '''
-    (T / "stackshot.toml").write_text(toml + SHELL_TOML, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml + SHELL_TOML)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / d).mkdir(parents=True)
     BUILD_S = "00000000-0000-4000-8000-000000000001"
     now = time.time(); H = 3600; D = 86400

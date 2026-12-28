@@ -23,7 +23,7 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import AsyncIterator
 from urllib.parse import urlsplit
 
 from starlette.requests import Request

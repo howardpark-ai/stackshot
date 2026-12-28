@@ -43,6 +43,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import proofs as _proofs
+from stackshot.service import member_scope as _scope
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
 from stackshot.service import wait_gates as _wait_gates
@@ -58,6 +59,7 @@ from stackshot.waits import wait_end as _we
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 
 def _wake_alone_on_agent(meta: dict[str, Any]) -> bool:
@@ -87,7 +89,7 @@ def _wake_window_note(meta: dict[str, Any]) -> str:
 def _wake_step_found(item: dict[str, Any], senders: tuple[str, ...], dated_only: bool = False, legacy_wake: bool = False) -> list[str]:
     """What makes the open next lines of an item wait (dated_wait.timed_wait_lines) when its wake stands alone on agent (_wake_alone_on_agent), the writer is its mover and every open line is the mover's
     (or names nobody) and reads as a wait for a time or an event; [] otherwise. `dated_only` keeps the wake's own hour or day and drops the outside event."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if legacy_wake and _wt.stored_until(meta) and not str(meta.get("wait_kind") or "").strip():      # a wake an older write stored, folded into until by this write: it is read as the wake it was (a date this write sets is the wait)
         meta = dict(meta); _uw.unfold(meta); item = {**item, "metadata": meta}
     if not _wake_alone_on_agent(meta) or not any(str(x or "").strip() for x in senders):
@@ -145,7 +147,7 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
         meta = item.get("metadata")
-        if not isinstance(meta, dict) or item.get("status") != "open" or not _wt.wake_value(meta) or meta.get("hold"):
+        if not isinstance(meta, dict) or not is_open(item) or not _wt.wake_value(meta) or meta.get("hold"):
             return {"parked": False, "why": "not an open item with a wake and no park"}
         mod = _item_read._model_of(item)
         if not mod.mover or _members.is_member(mod.mover) or _waits_decision(meta):
@@ -240,7 +242,7 @@ def _pr_in_flight(gid: str, item: dict[str, Any]) -> bool:
     """Is an anchor scoped to the item, or a pull request anchored to it for a release: a build or a review may be in flight, so no outside park. A store that cannot be read says true."""
     try:
         store = _anc.load()
-        return bool(_item_read._scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, store)) or bool(_rlive.released_anchors().get(gid))
+        return bool(_item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, store)) or bool(_rlive.released_anchors().get(gid))
     except Exception:  # noqa: BLE001
         return True
 
@@ -266,7 +268,7 @@ def _outside_park(gid: str, now: float, items: "dict[str, dict[str, Any]]") -> "
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
         meta = item.get("metadata")
-        if not isinstance(meta, dict) or item.get("status") != "open":
+        if not isinstance(meta, dict) or not is_open(item):
             return {"parked": False, "why": "not an open item"}
         _op = _hooks().audit_mod("outside_park")
         got = _op.plan({**items, gid: item}, gid, now, _hooks().audit_mod("audit_checks").session_names(), _pr_in_flight, _is_session)
@@ -294,7 +296,7 @@ def _wait_end_facts() -> "_we.Facts":
 
     def scoped(gid: str) -> list[str]:
         try:
-            project = str((_svcstore._load(gid).get("metadata") or {}).get("project") or "")
+            project = str((meta_of(_svcstore._load(gid))).get("project") or "")
         except Exception:  # noqa: BLE001
             return []
         return [str(e["url"]) for e in _item_read._scoped_anchors(project, gid, store)]
@@ -309,7 +311,7 @@ def _wait_end_facts() -> "_we.Facts":
 
     return _we.Facts(machines={k: f for k, (f, _r) in boxes.items()}, online=frozenset(f.lower() for f, r in boxes.values() if r and _lv.puller_online(r)),
                      own_repo=_cfg.canon_repo(_rlive._own_repo()), released=frozenset(a.lower() for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)),
-                     item_prs=prs, item_anchors=scoped, anchor_url=_anc.takes_link, old_off=_item_read._old_wait_off(), paused=_watch.paused())
+                     item_prs=prs, item_anchors=scoped, machines_closed=_scope.members_session, anchor_url=_anc.takes_link, old_off=_item_read._old_wait_off(), paused=_watch.paused())
 
 
 def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, memo: "list[Any] | None" = None) -> str:
@@ -348,7 +350,7 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
         meta = item.get("metadata")
-        if not isinstance(meta, dict) or item.get("status") != "open" or meta.get("hold") or _waits_decision(meta):
+        if not isinstance(meta, dict) or not is_open(item) or meta.get("hold") or _waits_decision(meta):
             return no("not an open item the mover moves")
         mod = _item_read._model_of(item)
         alive = mod.state == _model.ALIVE
@@ -458,7 +460,7 @@ def _wake_step_note(item: dict[str, Any], senders: tuple[str, ...], legacy_wake:
     (model_guards.reads_as_timed_step: timed at the wake's own hour or day, or started by an outside event). Not when a line is an action to take now, when another party's step is in flight
     (a line that opens with another name, the owner included), when the wake is not alone (the cases _wake_alone_on_agent skips), or when the writer is not the mover. A wait for the wake's own
     hour or day more than an hour away is parked by the write itself (_date_only_wait), so it reaches this note only inside the hour."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     found = _wake_step_found(item, senders, legacy_wake=legacy_wake)
     if not found:
         return ""
@@ -558,7 +560,7 @@ def _fallback_wait_date(meta: dict[str, Any], next_text: Any, description: Any, 
     other: list[str] = []
     for g in _wt.after_of(meta):
         try:
-            other.append(_wt.until_of((_svcstore._load(g).get("metadata") or {})))
+            other.append(_wt.until_of((meta_of(_svcstore._load(g)))))
         except Exception:  # noqa: BLE001  — an item that cannot be read gives no date
             continue
     d, how, said = _uw.fallback_date(texts, today, _watch.parse_date, _wt.cap_days(), str(due or meta.get("due") or ""), other)

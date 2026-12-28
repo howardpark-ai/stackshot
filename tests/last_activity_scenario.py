@@ -179,7 +179,12 @@ check("1 record: the newest candidate wins whatever the order they come in; none
 held_ = {"metadata": {"last_activity": {"at": 250, "kind": "state_change", "what": "state: waiting"}}}
 check("1 record: a candidate replaces the stored record only when strictly later: an older one and one at the same time leave it, a later one replaces it",
       LA.record(held_, [{"at": 200, "kind": "comment", "what": "x"}])["what"] == "state: waiting" and LA.record(held_, [{"at": 250, "kind": "comment", "what": "x"}])["what"] == "state: waiting" and LA.record(held_, [{"at": 251, "kind": "comment", "what": "x"}]) == {"at": 251.0, "kind": "comment", "what": "x"}, None)
-check("1 record: of candidates at the same time the last given wins", LA.record({"metadata": {}}, [{"at": 5, "kind": "comment", "what": "first"}, {"at": 5, "kind": "review", "what": "second"}])["what"] == "second", None)
+bare = [None, {}, {"metadata": None}, {"metadata": "torn"}, {"metadata": ["steps"]}, {"metadata": 7}]
+check("1 stored item with no metadata, or one that is no dict: no record, no marks, no merges, an empty state, and no error",
+      all(LA.read(it) is None and LA.at(it) == 0 and LA.pr_event(it) is None and LA.progress(it) is None and LA.record(it) is None and PG.marks(it) == frozenset() and PG.merges(it) == frozenset() and PG.state_of(it) == ("", "", "", "", "", "") for it in bare), None)
+torn_item = {"status": "open", "metadata": "torn"}
+check("1 a save of an open item whose metadata is no dict stores nothing and leaves it as it was", LA.stamp(torn_item, None, 100.0) is False and torn_item == {"status": "open", "metadata": "torn"} and PG.moved({"metadata": "torn"}, {"metadata": 7}) == [], torn_item)
+check("1 record: of candidates at the same time the last given wins",LA.record({"metadata": {}}, [{"at": 5, "kind": "comment", "what": "first"}, {"at": 5, "kind": "review", "what": "second"}])["what"] == "second", None)
 torn = [None, "x", 5, {}, {"at": None, "kind": "comment", "what": "x"}, {"at": "soon", "kind": "comment", "what": "x"}, {"at": float("nan"), "kind": "comment", "what": "x"}, {"at": float("inf"), "kind": "comment", "what": "x"}, {"at": -3, "kind": "comment", "what": "x"}, {"at": 0, "kind": "comment", "what": "x"}, {"at": 9, "kind": "comment", "what": ""}, {"at": 9, "kind": "comment", "what": "   "}, {"at": 9, "kind": "comment"}, {"at": 9, "what": "no kind"}, {"at": 9, "kind": "push", "what": "an unknown kind"}]
 check("1 record: a torn candidate (not a dict, no time, a time that is no number or not finite or not positive, no words) is skipped, and does not stop the good one after it",
       LA.record({"metadata": {}}, torn) is None and LA.record({"metadata": {}}, [*torn, {"at": 7, "kind": "review", "what": "review on PR 1"}]) == {"at": 7.0, "kind": "review", "what": "review on PR 1"} and LA.read({"metadata": {"last_activity": "garbage"}}) is None and LA.at({"metadata": {"last_activity": {"at": "x", "kind": "comment", "what": "y"}}}) == 0 and LA.read({"metadata": {"last_activity": {"at": 5, "what": "no kind"}}}) is None, None)
@@ -409,10 +414,10 @@ check("5 …and the next pass applies them", sorted(saved) == ["a420", "a421"] a
 # a read-only standby copy and a held board run nothing, and keep the offset
 emit(60, "comment", "alice", 70 * MIN)
 off_ = EL.load_offset()
-real_ro, real_hold = _ro.is_read_only, _watch.holding
-_ro.is_read_only = lambda: True
+real_hold = _watch.holding
+_ro._reload_for_test(True)
 try: out_ro = ev_pass(now0 + 71 * MIN)
-finally: _ro.is_read_only = real_ro
+finally: _ro._reload_for_test(False)
 _watch.holding = lambda *a: True
 try: out_hold = ev_pass(now0 + 71 * MIN)
 finally: _watch.holding = real_hold

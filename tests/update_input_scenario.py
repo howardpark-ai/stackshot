@@ -1,7 +1,9 @@
 """Scenario test that pins what an update replies and stores, by how its arguments are written — a scratch store, the real server and tool, no port, no network.
 
-Each case is one update call on a fresh item: the words that clear a field, the flags that do not go with a new value, a refused ask or options, ids written short. tests/update_input.snapshot.json holds the
-reply or refusal and the stored item of each. The snapshot was written with --write from the code before the argument reading became a stage of its own (service/update_input.py).
+Each case is one update call on a fresh item: the words that clear a field, the flags that do not go with a new value, a refused ask or options, ids written short, and the
+fields that ride beside the item (brief, draft, draft_head, links, canvas, happened). tests/update_input.snapshot.json holds the
+reply or refusal and the stored item of each. The snapshot was written with --write from the code before the argument reading became a stage of its own (service/update_input.py), and the
+cases of the attached fields from the code before they moved (service/update_attached.py).
 
     tests/run-suite update_input            -> exit 0 / 1
     tests/run-suite update_input --write    -> write the snapshot again (after a deliberate change of a reply or of what is stored)"""
@@ -64,6 +66,30 @@ CASES: dict[str, dict] = {
     "filing only": {"priority": "p3"},
 }
 
+# the fields that ride beside the item: brief, draft, draft_head, links, canvas, and the write's timeline sentence
+BRIEF = "Question: which color?\nNext: ship it"
+LINK = [{"label": "The page", "url": "https://example.com/page"}]
+HEAD = {"subject": "The colors"}
+ATTACHED = {"brief": BRIEF, "draft": "Hello there.", "draft_head": HEAD, "links": LINK, "canvas": 3}
+EVERY_FAULT = {"brief": "a brief", "clear_brief": True, "happened": "x" * 1000, "draft": "a text", "clear_draft": True, "draft_head": {"nope": 1}, "canvas": 9, "links": "not a list"}
+CASES.update({
+    "brief set": {"brief": BRIEF},
+    "happened set": {"happened": "The colors arrived."},
+    "draft set": {"draft": "\r\nHello there.\r\n"},
+    "draft with a link line": {"draft": "Hello\nGmail draft: https://mail.google.com/x"},
+    "draft_head with its draft": {"draft": "Hello there.", "draft_head": HEAD},
+    "draft_head with no draft": {"draft_head": HEAD},
+    "draft_head in gmail with no link": {"draft": "Hello", "draft_head": {"subject": "s", "in_gmail_draft": True}},
+    "links set": {"links": LINK},
+    "canvas the board has not": {"canvas": 9},
+    **{f"{name} over stored fields": {**args, "_stored": ATTACHED} for name, args in {
+        "brief none": {"brief": "none"}, "clear_brief": {"clear_brief": True}, "draft none": {"draft": "none"}, "clear_draft": {"clear_draft": True},
+        "draft_head empty": {"draft_head": {}}, "links empty": {"links": []}, "clear_canvas": {"clear_canvas": True}, "a filing edit": {"priority": "p1"}, "clear_ask": {"clear_ask": True},
+    }.items()},
+    "every attached argument refused at once": EVERY_FAULT,
+    "a close that writes attached fields": {"status": "completed", "outcome_text": "Shipped.", "draft": "a text\nGmail draft: https://mail.google.com/x", "draft_head": {"subject": "s", "in_gmail_draft": True}, "links": LINK},
+})
+
 
 def stored():
     it = json.loads((T / "store/a/1.json").read_text(encoding="utf-8"))
@@ -88,8 +114,10 @@ def steady(value):
 
 
 def run(args):
+    args = dict(args)
+    before = args.pop("_stored", {})
     it = {"id": "1", "subject": "[home] an item", "description": "- Goal: Done when it is done\n- A second bullet", "status": "open", "created": 1.0e9, "updated": 1.0e9, "state_updated": 1.0e9, "confirmed": 1.0e9,
-          "metadata": {"owner": MAIN, "project": "projects/example", "mover": MAIN, "goal": "Done when it is done", **STORED}, "history": []}
+          "metadata": {"owner": MAIN, "project": "projects/example", "mover": MAIN, "goal": "Done when it is done", **STORED, **before}, "history": []}
     (T / "store/a/1.json").write_text(json.dumps(it), encoding="utf-8")
     try:
         reply = _wt_update.stackshot_update(item_id="a1", sender=MAIN, **args)

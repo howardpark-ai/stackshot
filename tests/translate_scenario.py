@@ -26,6 +26,7 @@
   24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
   27  the model is told what a string is (a title, a button, an option's line, a step): a title is never stored as a statement, a label is kept whatever its ending
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
+  31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -316,7 +317,7 @@ check("register: ... and so is a plain quote the source does not hold", rejected
 
 # a model that answers plain and then polite: the first answer is a failed try, the second is stored
 reset()
-one = put(1, STEP)
+one = put(1, "", next=STEP)      # not the title: a title takes no request form
 answers = [PLAIN_ANSWERS["write it back (-\uC918)"], POLITE_ANSWERS["-\uC138\uC694"]]
 fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
 t = translator(fake)
@@ -940,7 +941,7 @@ check("leak: the check reads the source, not a word list: `Wait` the source has 
 check("leak: the prompt asks for the translation only", "Answer with the translation only" in tr.SYSTEM)
 # a leak, then a clean answer: not stored, one try; then stored
 reset()
-one = put(1, LSRC)
+one = put(1, "", next=LSRC)      # not the title: a title takes no request form
 answers = [LEAKS["a note on the register after the title"], LKO]
 fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
 t = translator(fake)
@@ -1336,7 +1337,11 @@ check("marks: the model is told the code a mark stands for", len(got) == 1 and "
 got = legend("Robin picked the second plan.", ["Robin"])
 check("marks: ... and the name", len(got) == 1 and "Robin" in got[0], got)
 got = legend("Read https://example.com/a and tracker#12 before the change")
-check("marks: a link or an id is not told", got == [], got)
+check("marks: ... and an id as a thing that does not act, a link not at all", len(got) == 1 and "tracker#12" in got[0] and "never the one who acts" in got[0], got)
+got = legend("Read https://example.com/a before the change")
+check("marks: a link is not told", got == [], got)
+got = legend(f"There is no VM before the {SID} pick")
+check("marks: an agent is told as one that can act", len(got) == 1 and "AI agent" in got[0], got)
 
 HE_DA = "\uD568\uAED8 \uD655\uC778\uD558\uACE0 \uB2EB\uB294\uB2E4"                  # a Korean sentence in the plain register
 PLAIN_KO = f"{HE_DA.split()[0]} daemon {HE_DA}"                                    # its writer's own, with an English word: it is sent
@@ -1364,6 +1369,186 @@ step = put(1, "Lock the machine down", next=SHORT)
 fake = Thinks()
 run(translator(fake), "a1", step)
 check("budget: a short step is not cut off by the model's thinking", cache_of("a1")["strings"].get(tr.key(SHORT)) == f"{KO} {SHORT}" and not cache_of("a1")["tries"], cache_of("a1"))
+
+# ---------------------------------------------------------------- 28  a remake keeps the stored Korean until an accepted one replaces it
+OLD_ONE, NEW_ONE = "Alex opened the first request today.", None
+def korean(x): return "".join(chr(int(c, 16)) for c in x.split())
+for label, fake_, cap_ in (("a cap stop", Fake(), "0.000001"), ("a rejected answer", Fake(answer=lambda u: "no lines"), "5")):
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    one = put(1, OLD_ONE)
+    run(translator(Fake()), "a1", one)
+    before = dict(cache_of("a1")["strings"])
+    if label == "a cap stop":
+        run(translator(Fake(tokens=(1000000, 1000000)), cap=Decimal("100"), kind=spend.BATCH), "a2", put(2, "Alex closed the second request today."))
+        cap_ = "0.01"
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        tr.main(["--item", "a1", "--cap-usd", cap_], make_model=lambda s, m=fake_: m)
+    check(f"remake: {label} is what happened", bool(fake_.calls) == (label == "a rejected answer"), len(fake_.calls))
+    check(f"remake: {label} leaves the stored Korean", bool(before) and cache_of("a1")["strings"] == before, (before, cache_of("a1")))
+    later = Fake(answer=lambda u: good(u).replace(KO, KO + KO))
+    run(translator(later), "a1", one)
+    check(f"remake: after {label} the string is still due and the accepted answer replaces it", len(later.calls) == 1 and cache_of("a1")["strings"] != before and "redo" not in cache_of("a1"), (len(later.calls), cache_of("a1")))
+    again = Fake(); run(translator(again), "a1", one)
+    check(f"remake: after {label}, once replaced it is not sent again", not again.calls, len(again.calls))
+configure()
+
+
+def refusal(src, out, role=""):
+    p = tr.prepare(src); p.role, p.polite = role, True
+    try:
+        p.restore("1| " + out)
+    except tr.Rejected as e:
+        return str(e)
+    return ""
+
+
+# ---------------------------------------------------------------- 29  a title stays a title, a product name stays, a particle fits a word ending in "rd"
+for ending in ("BCF4 C138 C694", "D558 C2ED C2DC C624", "D574 BD10 C694"):
+    check(f"title: a request ending {ending} is rejected", refusal("Try the notes tool as a second reader", KO + " " + korean(ending), "title"), ending)
+check("title: a noun form is taken", not refusal("Try the notes tool as a second reader", KO + " " + korean("BCF4 AE30"), "title"), "")
+check("title: a request in a step is taken", not refusal("Try the notes tool as a second reader", KO + " " + korean("BCF4 C138 C694"), "step"), "")
+for name in ("gbrain", "stackshot", "salamander"):
+    check(f"product: an answer that loses {name} is rejected", refusal(f"Try {name} as a second reader", KO + " " + korean("BCF4 AE30")), name)
+    check(f"product: an answer that keeps {name} is taken", not refusal(f"Try {name} as a second reader", KO + f" {name} " + korean("BCF4 AE30")), name)
+for wrong, right in (("C774", "AC00"), ("C740", "B294"), ("C744", "B97C"), ("ACFC", "C640"), ("C73C B85C", "B85C")):
+    p = tr.prepare("The card is on the board for the whole team.")
+    got = p.restore("1| " + KO + " card" + korean(wrong) + " " + KO)
+    check(f"rd: the particle {wrong} after card becomes {right}", got == KO + " card" + korean(right) + " " + KO, got)
+p = tr.prepare("It is a card for the whole team to read.")
+COPULA = KO + " card" + korean("C774 C5D0 C694")
+check("rd: a copula is left as it is", p.restore("1| " + COPULA) == COPULA, p.restore("1| " + COPULA))
+
+# ---------------------------------------------------------------- 31  a finished answer is not thrown away, and what a string is in its item reaches the model
+def first_mark(p):
+    return MARK.search(p.request()).group()
+
+
+p = tr.prepare("The idea about omit_facts stays open for now")
+got = restored(p, f"1| omit_facts {KO}")
+check("written out: a mark the model wrote as its own words is put back", got == f"omit_facts {KO}", got)
+p = tr.prepare("Robin moves his branch to the new base", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: a name said again where the English has a pronoun is taken", got == f"Robin {KO} Robin {KO}", got)
+p = tr.prepare("Robin moves the branch to the new base", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: ... and without a pronoun is still refused", got.startswith("rejected"), got)
+UPSTREAM = "Upstream's census closed the report, and upstream made no decision"
+check("possessed: a capitalized common word is not taken for a person", not refusal(UPSTREAM, KO), refusal(UPSTREAM, KO))
+p = tr.prepare("The dashboard stays in use for the whole team")
+got = restored(p, "1| dashboard\uC774(\uAC00) " + KO)
+check("rd: a particle written both ways after such a word is not doubled", got == "dashboard\uAC00 " + KO, got)
+ASK = KO + " \uBCF4\uC138\uC694"
+for role in ("closed-title", "goal", "status"):
+    check(f"unasked: a request is refused for a {role}", refusal("Try the notes tool as a second reader", ASK, role), role)
+
+reset()
+AIM_EN = "Robin has tried the notes tool and knows what is missing"
+WAIT_EN = "Full checks running before the release"
+TAG_EN = "Review running before the merge"
+NAMED_EN = "Try the notes tool as a second reader"
+LABEL_EN, LINE_EN = "Robin holds the robot", "The robot stays in the box until spring"
+told = put(1, NAMED_EN, status="completed", goal=AIM_EN, wait_reason=WAIT_EN, steps=[{"text": "Write the notes down", "status": "done", "tag": {"text": TAG_EN}}])
+asked = put(2, "Decide what happens to the robot", options=[{"label": LABEL_EN, "line": LINE_EN}])
+fake = Fake()
+t = translator(fake)
+run(t, "a1", told)
+run(t, "a2", asked)
+for source, words in ((NAMED_EN, "names a piece of work"), (AIM_EN, "the state aimed at"), (WAIT_EN, "status line"), (TAG_EN, "status line")):
+    check(f"role: {source!r} is told as: {words}", words in system_of(fake, source), system_of(fake, source)[-900:])
+check("pair: a label is told what picking it does", f"what picking this choice does: {LINE_EN}" in system_of(fake, LABEL_EN), system_of(fake, LABEL_EN)[-900:])
+check("pair: ... and a line the choice it explains", f"the choice this line explains: {LABEL_EN}" in system_of(fake, LINE_EN), system_of(fake, LINE_EN)[-900:])
+check("form: the numbered form is asked for after everything else", "`1| ...`" in system_of(fake, AIM_EN).splitlines()[-1], system_of(fake, AIM_EN)[-300:])
+
+# ---------------------------------------------------------------- 32  a prohibition and a question keep their -seyo, protected text comes back exactly, a name is repeated only for a person's pronoun
+DONT, DO = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9C8\uC138\uC694", KO + " \uBCD1\uD569\uD558\uC138\uC694"      # "do not merge" / "merge"
+BACK = KO + " \uC5B8\uC81C \uB3CC\uC544\uC624\uC138\uC694"                                                 # "when do you come back", no mark at its end
+for role in ("title", "closed-title", "goal", "status"):
+    for source in ("Do not merge before the pick", "Never merge before the pick", "WARNING: don't merge before the pick"):
+        check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
+    check(f"prohibition: ... a statement turned into one is refused for a {role}", refusal("The merge waits for the pick", DONT, role), role)
+    check(f"prohibition: ... and one turned into a command is refused for a {role}", refusal("Do not merge before the pick", DO, role), role)
+    check(f"question: a polite question is taken for a {role}", not refusal("When do you come back?", BACK + "?", role), refusal("When do you come back?", BACK + "?", role))
+    check(f"question: ... a command for a question is refused for a {role}", refusal("When do you come back?", BACK + ".", role), role)
+    check(f"question: ... and a question for a statement is refused for a {role}", refusal("The team comes back next week", BACK + "?", role), role)
+told = tr.prepare("Do not merge before the pick"); told.role = "status"
+check("prohibition: the instructions ask for the form the check takes", "-\uC9C0 \uB9C8\uC138\uC694" in told.system(), told.system()[-700:])
+told = tr.prepare("Checks running before the release"); told.role = "status"
+check("prohibition: ... and only for a line that forbids", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
+
+for what, span in (("a doubled particle", "`\uC740(\uC740)`"), ("a particle after a word in rd", "`card\uC774`")):
+    p = tr.prepare(f"The label {span} stays as written for the whole team")
+    got = restored(p, f"1| {first_mark(p)} {KO}")
+    check(f"protected: {what} inside a code span comes back exactly", got == f"{span} {KO}", got)
+p = tr.prepare("The label `card` stays as written for the whole team")
+got = restored(p, f"1| {first_mark(p)}\uC774(\uAC00) {KO}")
+check("protected: ... and the particle after the span is still put right", got == f"`card`\uC774(\uAC00) {KO}", got)
+p = tr.prepare("The label `x` stays as written for the whole team")
+got = restored(p, f"1| {first_mark(p)}\uC740(\uC740) {KO}")
+check("protected: ... as is a doubled one", got == f"`x`\uC740 {KO}", got)
+
+for source, times, ok in (("Robin moves his branch to the new base", 2, True), ("Robin moves his branch to the new base", 3, False), ("Robin says he moves his branch", 3, True), ("Robin moves the branch and checks it", 2, False)):
+    p = tr.prepare(source, ["Robin"])
+    got = restored(p, "1| " + f"{first_mark(p)} {KO} " * times)
+    check(f"repeat: {source!r} with the name {times} times is {'taken' if ok else 'refused'}", got.startswith("rejected") != ok, got)
+p = tr.prepare("Robin asks Dana to move his branch", ["Robin", "Dana"])
+a, b = MARK.findall(p.request())
+got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
+check("repeat: one pronoun is not spent on two names", got.startswith("rejected"), got)
+
+for source in ("Never deployed to production", "Never tested on Windows", "Don't know yet which branch ships", "Never-used flags are removed from the config", "Never fails on the new host", "Never fully tested on Windows",
+               "Never seen on the new host", "Never run on Windows", "Never read by the release job", "Never set in production", "Never put on the board", "Never begun before the pick", "Don't run yet on the new host",
+               "Never thrown by the parser", "Never heard of on the new host", "Never spent on tooling", "Never won a release", "Never proven on Windows", "Never once shipped", "Never quite finished", "Never ever run",
+               "Never run this week", "Never run all week.", "Never again", "Never again on Fridays"):
+    check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
+    told = tr.prepare(source); told.role = "status"
+    check(f"prohibition: ... and {source!r} is not told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
+for source in ("Never embed the key in the page", "Never pass the token on the command line", "Note: never merge early", "Rebase the branch first. Do not force-push"):
+    check(f"prohibition: {source!r} is taken", not refusal(source, DONT, "status"), refusal(source, DONT, "status"))
+for source in ("Do not run the migration on production", "Do not read the secrets file", "Do not set the flag by hand", "Don't run the job twice", "Please do not run it", "WARNING: do not run this",
+               "Do not focus the window", "Do not merge yet", "Do not yet merge", "Never run the migration on production", "Never read the secrets file", "Never set this by hand", "Never put it on the board",
+               "Never again push to main", "Never again, on any host, push to main", "Never again run this week", "Never run this week's migration", "Never run all weekly jobs",
+               "Do not merge yet on Friday", "Do not deploy yet on the production host", "Don't delete yet in production", "Do not ship yet under the old name", "Do not push yet at this time",
+               "Don't merge yet for the release", "Do not restart yet with users online", "Don't send yet in Slack"):
+    for role in ("goal", "status", "closed-title"):
+        check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
+    told = tr.prepare(source); told.role = "status"
+    check(f"prohibition: ... and {source!r} is told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" in told.system(), told.system()[-700:])
+for source in ("Don't need a new host", "Do not know which branch ships", "Don't yet understand the failure", "Don't run yet on the new host", "Never again shipped"):
+    check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
+for source in ("Do not force-push. Rebase the branch first", "Never merge early: the release is waiting for the pick"):
+    check(f"prohibition: {source!r} forbids before its last sentence: an answer ending in a prohibition is refused", refusal(source, DONT, "status"), source)
+unspaced = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624"
+check("prohibition: the unspaced formal ending is taken", not refusal("Do not merge before the pick", unspaced, "status"), refusal("Do not merge before the pick", unspaced, "status"))
+
+for link in ("[[ops/card]]", "[[ops/board]]"):
+    p = tr.prepare(f"The page {link} is the source of the whole list")
+    got = restored(p, f"1| {first_mark(p)}\uC774 {KO}")
+    check(f"rd: the particle after the page link {link} is put right", got == f"{link}\uAC00 {KO}", got)
+
+p = tr.prepare("Robin moves the branch by themself", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: themself can stand for a person", not got.startswith("rejected"), got)
+for source, ok in (("Robin and Dana move their branch", True), ("Robin and Dana move his branch", False), ("Robin asks Dana to move their branch", False)):
+    p = tr.prepare(source, ["Robin", "Dana"])
+    a, b = MARK.findall(p.request())
+    got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
+    check(f"repeat: {source!r} with both names again is {'taken' if ok else 'refused'}", got.startswith("rejected") != ok, got)
+
+for context in ("Mail robin@example.com today", "See /srv/robin/notes", "Open https://example.com/robin/page"):
+    p = tr.prepare("Robin's report is ready for the team"); p.context = context
+    got = restored(p, f"1| \uB85C\uBE48 {KO}")      # the name in Hangul
+    check(f"possessed: {context!r} does not make the name a common word", got.startswith("rejected"), got)
+
+reset()
+put(1, "Keep the numbers in view")
+got = legend("Compare s3, q3 and p95 with a1 before #12 and PR 7")
+thing = [x for x in got if "the id of a work item" in x]
+check("marks: only an id of the board is told as a work item", sorted(w for w in ("s3", "q3", "p95", "a1", "#12", "PR 7") if any(f"for {w}," in x for x in thing)) == ["#12", "PR 7", "a1"], got)
+
+for role in ("status", "goal"):
+    for ending in ("\uC790\uB9AC\uC5D0 \uC548 \uACC4\uC138\uC694", "\uB2F4\uB2F9\uC790\uAC00 \uC544\uB2C8\uC138\uC694"):
+        out = KO + " " + ending
+        check(f"unasked: an honorific statement is taken for a {role}", not refusal("The owner is away from the desk", out, role), refusal("The owner is away from the desk", out, role))
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

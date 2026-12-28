@@ -10,7 +10,9 @@ the decision cards, the note box with its Confirm button and Send arrow, the Don
      boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
      rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
   3. a board that did not answer and has no earlier read is a grey section after the states, with its name and a short reason, no count and no rows.
-A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows. While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
+A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows (only its counts after a restart), and each of its sub-sections says when they are from (`_last_known`). While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
+
+The page's two stylesheets and its script are the files ui/static/all-boards-header.css, all-boards.css and all-boards.js.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -25,33 +27,17 @@ from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import all_boards as _ab
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
+from stackshot.web.ui import asset
 from stackshot.web.ui import explain as _xp
 from stackshot.web.ui import kit as _kit
 
 
-HEADER_CSS = """
-nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
-nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
-header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
-header.top .hbar:has(.acct-n){padding-right:calc(16px + var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
-header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}nav.bchips .btail{display:flex;align-items:center;gap:8px;max-width:100%}
-"""
-
-_BODY_CSS = """
-section.bsec{margin:0 0 8px}
-section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
-section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
-section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
-section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
-#boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
-"""
+HEADER_CSS = "\n" + asset("all-boards-header.css")
+_BODY_CSS = "\n" + asset("all-boards.css")
 CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render_panel.py page_header)
 
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
-JS = ("<script>(function(){function go(id,e){var s=document.getElementById(id),d=s&&s.querySelector(':scope>details.fold');if(!d)return false;d.open=true;"
-      "if(e)e.preventDefault();s.scrollIntoView({block:'start'});if(history.replaceState)history.replaceState(null,'','#'+id);return true}"
-      "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('nav.hcards a[href^=\"#\"]');if(a)go(a.getAttribute('href').slice(1),e)});"
-      "if(location.hash)go(location.hash.slice(1),null)})();</script>")
+JS = "<script>" + asset("all-boards.js").removesuffix("\n") + "</script>"
 
 _ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
 _KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
@@ -197,20 +183,25 @@ def totals(reads: list[_ab.Read]) -> dict[str, int | str]:
 
 
 def notice(reads: list[_ab.Read], when: Callable[[float], str]) -> str:
-    """The boards not read just now, in the page's connection-notice style: those that cannot be reached (shown from an earlier read, then those with no data), then those only slow to answer, each shown one with the time it sent its rows (`when` words it)."""
+    """The boards not read just now, in the page's connection-notice style: those that cannot be reached (shown from an earlier read, then those with no data), then those only slow to answer, each shown one with the time it sent what is shown (`when` words it)."""
     def line(text: str) -> str:
         return f'<div class="conn down bdown" role="status"><span class="c-down">{_e(text)}</span></div>'
 
-    out = ""
-    for key, kept in (("boards.down_kept", True), ("boards.down_unknown", False)):
-        names = [r.name for r in reads if r.state in _ab.UNREACHABLE and r.state != _ab.SLOW and (r.data is not None) == kept]
-        if names:
-            out += line(_t(key, boards=", ".join(names)))
+    down = [r for r in reads if r.state in _ab.UNREACHABLE and r.state != _ab.SLOW]
+    out = "".join(line(_t("boards.down_last", board=r.name, at=when(r.at))) for r in down if r.data is not None)
+    names = [r.name for r in down if r.data is None]
+    if names:
+        out += line(_t("boards.down_unknown", boards=", ".join(names)))
     out += "".join(line(_t("boards.slow_kept", board=r.name, at=when(r.at))) for r in reads if r.state == _ab.SLOW and r.data is not None)
     names = [r.name for r in reads if r.state == _ab.SLOW and r.data is None]
     if names:
         out += line(_t("boards.slow_unknown", boards=", ".join(names)))
     return out
+
+
+def _last_known(rd: _ab.Read, when: Callable[[float], str]) -> str:
+    """The line over what a sub-section draws from an earlier read ('' for a board read just now)."""
+    return "" if rd.at is None or rd.state not in _ab.UNREACHABLE else f'<p class="lnote lastk">{_e(_t("boards.last_known", at=when(rd.at)))}</p>'
 
 
 def off_section(rd: _ab.Read, extra: str = "") -> str:
@@ -220,7 +211,7 @@ def off_section(rd: _ab.Read, extra: str = "") -> str:
             f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p>{extra}</section>')
 
 
-def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool]) -> str:
+def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool], when: Callable[[float], str]) -> str:
     """One state: the home page's heading (state_fold) with the count over every board of `reads` that answered, then one sub-section per board that holds rows in this state (fold_block, the scope group's markup,
     open, key `home.<section id>.<board>`), the board's rows as its own list drew them. A state no board holds anything in is its heading with the count 0 (UNKNOWN while a board has no data) and nothing under it. With one board on the page there
     is no sub-section: its rows sit under the heading."""
@@ -230,7 +221,7 @@ def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str],
     blocks = []
     for rd in shown:
         rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
-        inner = _kit.rows(rows)
+        inner = _last_known(rd, when) + (_kit.rows(rows) if rows else "")
         blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
     return _chrome.state_fold(sid, _kit.title(_KIND[which]), _count(sum(rd.data["counts"][which] for rd in shown), reads), "".join(blocks), which)
 
@@ -282,12 +273,12 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
             sent = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"].get(_rows.LANDED, [])]
             sent = [m for m in sent if m]
             inner = (_clear_all(rd, sent, own[rd.name]) if sent else "") + _kit.rows(sent) + (link(rd, "boards.closed.open") if len(sent) < new else "")
-            new_blocks.append(_grp.fold_block(f"closed.new.{rd.name}", rd.name, new, inner))
+            new_blocks.append(_grp.fold_block(f"closed.new.{rd.name}", rd.name, new, _last_known(rd, when) + inner))
         if shut:
             rows = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"][_rows.CLOSED]]
             rows = [m for m in rows if m]
             pg = pager(rd, shut) if len(reads) == 1 else ""      # one board: its Last 14 days list in pages (the pager); a combination keeps the link to the board's own page
-            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _kit.rows(rows) + (pg or (link(rd, "boards.closed.older") if len(rows) < shut else ""))))
+            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _last_known(rd, when) + _kit.rows(rows) + (pg or (link(rd, "boards.closed.older") if len(rows) < shut else ""))))
     new_sec = f'<section id="new" class="lnew">{_chrome.new_head(_count(n_new, reads))}' + ("".join(new_blocks) or none("lnote", "closed.new_none")) + "</section>"
     done_sec = f'<section id="completed" class="lcompleted">{_chrome.completed_head(_count(n_done, reads))}' + ("".join(done_blocks) or none("empty", "page.none")) + "</section>"
     off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if rd.data is None)
@@ -297,5 +288,5 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
 def body(reads: list[_ab.Read], own_of: Callable[[str], bool], when: Callable[[float], str], heading: str = "") -> str:
     """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: the four state sections, then the boards that did not
     answer. `own_of(name)` whether this server serves the board, `heading` the page's one h1 (the list's title unless the page is scoped)."""
-    states = "".join(state_section(w, reads, lambda n: not own_of(n)) for w in _rows.LISTS)
+    states = "".join(state_section(w, reads, lambda n: not own_of(n), when) for w in _rows.LISTS)
     return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">' + notice(reads, when) + states + "".join(off_section(r) for r in reads if r.data is None) + "</div>" + JS)

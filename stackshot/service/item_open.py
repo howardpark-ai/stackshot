@@ -33,6 +33,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import writes as _writes
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- an item a script opens for a background agent (client.py post item-open)
@@ -58,8 +59,8 @@ def _itemopen_open_items(project: str) -> list[tuple[str, str]]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        meta = it.get("metadata") or {}
-        if it.get("status") == "open" and str(meta.get("item_open") or "") and str(meta.get("project") or "") == project:
+        meta = meta_of(it)
+        if is_open(it) and str(meta.get("item_open") or "") and str(meta.get("project") or "") == project:
             out.append((gid, str(meta["item_open"])))
     return out
 
@@ -142,7 +143,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     rec = recs[0]
     key = rec["key"]
     back = sorted(str(x) for x in ((_anc.registry().get(key) or {}).get("back_agents") or {}))
-    loose = not back and _anc.front_only(key)      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
+    loose = not back and (_anc.front_only(key) or _anc.stood_in(key))      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
     front, lead = _itemopen_keepers(key, "item_open")
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
     if not mover:      # the caller keeps no session name of its own that could go stale: the page's background agents, the builder first
@@ -198,7 +199,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
             open_here = _itemopen_open_items(key)
             found = [g for g, m_ in open_here if m_ == marker]
             if found:
-                meta = _svcstore._load(found[0]).get("metadata") or {}
+                meta = meta_of(_svcstore._load(found[0]))
                 return 200, {"item": _gh.shown(found[0]), "marker": marker, "project": str(meta.get("project") or key), "mover": _sr._session_label(str(meta.get("mover") or "")),
                              "owner": _sr._session_label(str(meta.get("owner") or "")), "repeat": True, "fallback": bool(meta.get("item_open_fallback"))}
             if len(open_here) >= _ITEMOPEN_OPEN_MAX:
@@ -209,6 +210,6 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
                                                       extra={"item_open": marker, **({"item_open_fallback": True} if fallback else {})})      # as job_gap: a front mover is not named in needs (no item notice wakes one); the session that stands in for it is, so it is told
     except ToolError as e:
         return 400, {"error": str(e)}
-    meta = _svcstore._load(gid).get("metadata") or {}
+    meta = meta_of(_svcstore._load(gid))
     return 200, {"item": _gh.shown(gid), "marker": marker, "project": str(meta.get("project") or key), "mover": _sr._session_label(mover), "owner": _sr._session_label(owner), "repeat": False,
                  "fallback": fallback}

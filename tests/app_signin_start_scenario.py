@@ -285,18 +285,17 @@ st, hs, bd = asgi("GET", "/app-signin/pickup", headers=OWNER + BROWSER)
 check("GET pickup is a 405", st == 405, st)
 
 # ---------------------------------------------------------------- off, and a standby copy
-_ro_was = _ro.is_read_only
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
 st, hs, bd = asgi("GET", START, headers=OWNER + BROWSER); st2, hs2, bd2 = asgi("GET", START, headers=BROWSER)
 check("with no [sala_app] table the start address is a 404 for everyone, and nothing is sent", st == 404 and st2 == 404 and len(seen) == n, (st, st2))
 _cfg.CFG["sala_app"] = saved
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     st, hs, bd, got = call("GET", START + QUERY, headers=OWNER + BROWSER)
     check("a standby copy still passes the sign-in's GET (it writes nothing)", st == 303 and len(got) == 1, (st, len(got)))
 finally:
-    _ro.is_read_only = _ro_was
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- no secret in the log
 log = logbuf.getvalue()

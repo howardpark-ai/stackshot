@@ -280,6 +280,11 @@ jobs:
           # a pull request plans its selection alone (an empty one plans nothing: `--only` with no name); a merge-queue entry plans its picks and slice (the select step never hands on an empty one: that is every suite); main's push plans every suite
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = merge_group ] && [ -n "$SELECTED" ]; }; then only="--only $SELECTED"; fi
           uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --runs 10 --map .suitemap/map.json $only | tee -a "$GITHUB_OUTPUT"
+      # A pull request with a large selection only: the lint ratchet of the `suites` job, run here as well, so that a new finding stops the run before the shards start (`measure` needs this job) instead of after they ran.
+      # The `suites` job still runs it and is still what gates: it fails at its own step on the same commit. The base is the pull request's, HEAD^1, as there.
+      - name: no new lint finding, before the shards start
+        if: github.event_name == 'pull_request' && steps.plan.outputs.large == 'true'
+        run: uv run --locked --only-group tests python tools/lint_ratchet.py check --base HEAD^1
   measure:
     needs: [proof, shards]
     if: ${{ !cancelled() && needs.shards.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.shards.outputs.large == 'true')) }}   # as `shards`, and only when the plan was made; a pull request only for a large selection
@@ -404,6 +409,9 @@ jobs:
           GATE_SHARDS: ${{ needs.shards.result }}
           GATE_MEASURE: ${{ needs.measure.result }}
         run: python3 tools/fastlane.py judge
+      # `review` is one commit status, posted from outside this repository: no job here takes the name and no step posts it (tools/review_name.py).
+      - name: no workflow takes the name review
+        run: uv run --locked --only-group tests python tools/review_name.py
       - name: uv.lock is current
         run: uv lock --check
       - name: every script's lock is present and current
@@ -437,7 +445,11 @@ jobs:
             git fetch --no-tags $deep --refmap= origin "${want:?no base commit for this run}" "$(git rev-parse HEAD)"
             base=$(git rev-parse FETCH_HEAD)
           fi
+          echo "RATCHET_BASE=$base" >> "${GITHUB_ENV:-/dev/null}"   # the type ratchet's step compares with the same commit
           uv run --locked --only-group tests python tools/lint_ratchet.py check --base "$base"
+      # THE TYPE RATCHET (tools/type_ratchet.py): fails on a pyright error in stackshot/model that the base commit does not have.
+      - name: no new type error
+        run: uv run --locked --only-group tests python tools/type_ratchet.py check --base "$RATCHET_BASE"
       # The newest map, which the refresh saved to main's cache (a pull request and an entry read main's cache: a cache saved on a merge-queue ref is not readable from anywhere else): the one the selection steps below pick by.
       - name: the suite map
         uses: actions/cache/restore@v4
@@ -542,7 +554,7 @@ jobs:
           [ "$START_SET" = success ] || { echo "::error::the start set did not pass ($START_SET): see the job \"start set, real registry\""; exit 1; }
           [ "$PROBE" = success ] || { echo "::error::the client probe did not pass ($PROBE): see the client probe jobs"; exit 1; }
   # The tool's text changes in the same release as the tool: a pull request that changes the body of an MCP tool
-  # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot.json is unchanged fails here, unless its body has the line
+  # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot/ is unchanged fails here, unless its body has the line
   # `tool-text: unchanged: <reason>`. The other two gates run in the suites job as suites: tool_text (the live registry equals the snapshot) and retired_terms.
   # No model reads the text in CI: whether the words still say what the code does is read before the merge by the maintainer's reviewer subagent (CONTRIBUTING.md, "The tool-text gates", item 4).
   # It needs no token beyond the job's own: the body is read with `gh pr view` (so a re-run after the author added the line sees it; the event's copy, with a
@@ -581,7 +593,7 @@ jobs:
             printf '%s' "$PR_BODY" > "$body"
           fi
           uv run --no-project python tools/tool_text.py touched --base "$BASE_SHA" --head "$HEAD_SHA" --body-file "$body"
-  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot.json), and a pull request that edits one passes only when
+  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot/), and a pull request that edits one passes only when
   # the file is what its generator writes (tools/single_writer.py, tests/single_writer_scenario.py), and fails when it deletes or renames one. The checkout is the merge of the PR into its base, the tree
   # that lands; a listed file the PR does not touch is not looked at. A listed file with no generator is a configuration error, so only generated files go on the list.
   single-writer:

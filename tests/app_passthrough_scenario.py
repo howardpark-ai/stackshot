@@ -172,7 +172,7 @@ def asgi(method, raw_path, headers=(), body=b"", client="203.0.113.9", host=BOAR
         async def receive():
             nonlocal sent
             if sent:
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(30)      # the client stays until the answer ends (which cancels this): one that left after 50 ms cut the update file short when the machine was busy
                 return {"type": "http.disconnect"}
             sent = True
             return {"type": "http.request", "body": body, "more_body": False}
@@ -359,6 +359,17 @@ check("the signed-in caller's session never goes to the listener", "cookie" not 
 st, hs, bd, got = call("GET", "/app-update/latest", headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))
 check("a signed-in caller's update check carries no board session cookie either way", st == 200 and not [c for c in cookies(hs) if c.startswith(_signin._UI_COOKIE + "=")], cookies(hs))
 
+reset_limits()
+own = (("cookie", f"{_signin._UI_COOKIE}={SESSION}"),)
+for method in ("GET", "HEAD"):
+    for label, more in (("another site's link", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "document"))), ("a sister origin's link", (("sec-fetch-site", "same-site"), ("sec-fetch-dest", "document"))),
+                        ("another site's image", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "image"))), ("a frame of this origin", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "iframe")))):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label}: 403, no cookie touched, nothing sent", st == 403 and not cookies(hs) and not got, (st, cookies(hs), len(got)))
+    for label, more in (("the app's menu link", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "document"))), ("a typed address", (("sec-fetch-site", "none"), ("sec-fetch-dest", "document"))), ("a client that says nothing", ())):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label} signs out", st == 200 and len(got) == 1 and any(c.startswith(_signin._UI_COOKIE + "=") for c in cookies(hs)), (st, cookies(hs), len(got)))
+
 # ---------------------------------------------------------------- off, standby
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
@@ -366,13 +377,13 @@ bad = [(m, p, asgi(m, p, headers=(ORIGIN,), body=b"{}" if m == "POST" else b"")[
 check("with no [sala_app] table all six are a 404 and nothing is sent", all(b[2] == 404 for b in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = saved
 reset_limits()
-_orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     n = len(seen)
     st, hs, bd = asgi("POST", "/app-signin/nonce", body=b"{}")
     check("a POST on a standby copy is refused (503) and not sent", st == 503 and len(seen) == n, st)
 finally:
-    _ro.is_read_only = _orig_ro
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- the board's own address never takes the families
 ba = _webapp.BoardAddress(None, "/main")

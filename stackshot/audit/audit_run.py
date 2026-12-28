@@ -86,6 +86,7 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -600,7 +601,7 @@ def judge(items: dict[str, dict[str, Any]], picked: list[dict[str, Any]], now: f
         meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
 
         def after_open(x: dict[str, Any]) -> list[str]:
-            return [g for g in _wt.after_of(x.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+            return _wt.open_after(x, items)
         mover = _br.mover_of(it, after_open)
         n_calls += 1
         status, ans, note, _raw = _cc.run_with(prompt(it, sus, mover, now), rubric, lambda t: _cc.parse_object(t, "finding", ("yes", "no")), runner)
@@ -654,7 +655,7 @@ def carried(prev_judged: dict[str, Any], items: dict[str, dict[str, Any]], picke
             meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
 
             def after_open(x: dict[str, Any]) -> list[str]:
-                return [g for g in _wt.after_of(x.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+                return _wt.open_after(x, items)
             mover = _br.mover_of(it, after_open)
             again.append({"id": sid, "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": e["check"], "detail": str(e.get("reason") or ""), "fix": str(e.get("fix") or ""), "source": "model"})
     return keep, again
@@ -1485,11 +1486,42 @@ def run(*, dry: bool = False, now: float | None = None, started: float | None = 
             signal.signal(signal.SIGTERM, old_term)
 
 
-def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] | None, anchors: dict[str, Any] | None, store: Path | None, env: Env, rubric: str | None, out: Callable[[str], None] | None) -> dict[str, Any]:
+@dataclass
+class _Board:
+    """What a run reads before it checks anything: the board, the rubric, and what the records before this run hold."""
+    items: dict[str, dict[str, Any]]
+    anchors: dict[str, Any]
+    rubric: str
+    date: str
+    prev: dict[str, Any] | None                 # the run the unmoved flag is read against
+    hist: list[dict[str, Any]]                  # the finished runs before this one, newest first
+    label: str
+    latest: dict[str, Any] | None
+    prev_judged: dict[str, Any]
+    by_shown: dict[str, str]                    # {shown id: stored id}
+    goal_prev: dict[str, Any]
+    page_prev: dict[str, Any]
+    page_deferred: dict[str, Any]
+
+
+@dataclass
+class _Checked:
+    """What the checks that cost no model call found, and the items the model is to judge."""
+    findings: list[dict[str, Any]]              # the code checks' findings; the later stages replace the list, so read it before them
+    passes: list[dict[str, Any]]
+    n_open: int
+    sus: list[dict[str, Any]]
+    skipped: int
+    cap: int
+    picked: list[dict[str, Any]]                # the suspects within the cap
+    pa: dict[str, Any]                          # the page agent lines
+    rg: dict[str, Any]                          # the project registry
+    cd: dict[str, Any]                          # the config drift
+
+
+def _read_board(t0: float, items: dict[str, dict[str, Any]] | None, anchors: dict[str, Any] | None, store: Path | None, rubric: str | None) -> _Board:
     from stackshot.tools import board_report as _br  # noqa: PLC0415
     from stackshot.tools import next_report as _nr  # noqa: PLC0415
-    say = out or (lambda s: print(s, flush=True))
-    orph = orphan_stage(env, apply=not dry)         # first: the open items whose mover is gone go to the closest live agent, so the checks below read the movers it left (a dry run only reads)
     items = items if items is not None else _nr.load_all(store)
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     rubric = rubric if rubric is not None else RUBRIC.read_text(encoding="utf-8").replace("{owner}", _cfg.owner())   # the rubric names the owner as {owner}: his name comes from [instance] owner
@@ -1500,50 +1532,66 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     prev_judged = _now_keys((latest or {}).get("judged"))
     by_shown = _gh.index_by_forms(items, _nr.shown)
     goal_prev = _now_keys(next((h["goal_judged"] for h in hist if isinstance(h.get("goal_judged"), dict)), {}))    # {shown id: stamp of the (subject, Goal) pair judged}, from the newest record that has it
-
-    findings, passes, n_open = field_findings(items, anchors, now, env)
     page_prev = _now_keys(next((h["page_judged"] for h in hist if isinstance(h.get("page_judged"), dict)), {}))    # {shown id: stamp of the page lines judged}, from the newest record that has it
     page_deferred = _now_keys(next((h["page_deferred"] for h in hist if isinstance(h.get("page_deferred"), dict)), {}))    # {shown id: write time of the fresh page it was skipped for}; a record without the field holds nothing
-    sus, skipped = suspects(items, now, env, prev_judged, goal_prev, page_prev, page_deferred)
+    return _Board(items=items, anchors=anchors, rubric=rubric, date=date, prev=prev, hist=hist, label=label, latest=latest, prev_judged=prev_judged, by_shown=by_shown,
+                  goal_prev=goal_prev, page_prev=page_prev, page_deferred=page_deferred)
+
+
+def _check_in_code(board: _Board, now: float, env: Env) -> _Checked:
+    items = board.items
+    findings, passes, n_open = field_findings(items, board.anchors, now, env)
+    sus, skipped = suspects(items, now, env, board.prev_judged, board.goal_prev, board.page_prev, board.page_deferred)
     cap = _cfg.audit_max_calls()
     reserve = 1 if cap >= 2 and _cfg.audit_pattern_review() != "off" else 0     # the pattern review's one call keeps one of the calls of the cap
     picked = sus[:cap - reserve]
     pa = env.page_agents(items, now)                        # read only; its messages go after the item findings'
     rg = env.registry_problems(items, now)                  # read only; its messages go after the page agent lines'
     cd = env.config_drift()                                 # read only, a report: its lines are on the record and in the output, never sent and never a gate
-    if dry:
-        say(f"audit dry run: {n_open} open items · {len(findings)} field findings ({len(passes)} idle-pass) · {len(sus)} suspects ({skipped} unchanged since a verdict) · would make {len(picked)} call(s), cap {cap}")
-        for f in findings:
-            say(f"  [code] {line_of(f)}  (mover {f['mover'] or '-'})")
-        for s in sus:
-            say(f"  [suspect{' · over the cap' if s not in picked else ''}] {s['id']} · {', '.join(s['checks'])} · " + " | ".join(f"{c}: {_clip(s['evidence'][c], 100)}" for c in s["checks"]))
-        for ln in cd["lines"]:
-            say(f"  [config-drift] {ln}")
-        say("  [page-agents] " + (f"{len(pa['findings'])} line(s) on {len({f['page'] for f in pa['findings']})} page(s)" if pa["checked"] else f"not checked ({pa['note']})"))
-        for f in pa["findings"]:
-            say(f"  [page-agents] {par_line(f)}  (to {par_target(f, env, False)[0]})")
-        if not rg.get("silent"):
-            say("  [registry · " + ("sending on" if _cfg.registry_audit_send() else "sending off: [registry_audit] send = false") + "] " + (f"{len(rg['findings'])} problem(s) on {len({f['page'] for f in rg['findings']})} page(s)" + (f" · {rg['note']}" if rg["note"] else "") if rg["checked"] else f"not checked ({rg['note']})"))
-        for f in rg["findings"]:
-            say(f"  [registry] {par_line(f)}  (to {par_target(f, env, False)[0]})")
-        pw_found, pw = proof_stage(items, anchors, now, env)
-        say(f"  [proof-waits] {pw['read']} held for a real event read · {pw['found']} finding(s) · {pw['left_n']} left alone with their basis" + (f" · {pw['note']}" if pw["note"] else ""))
-        for f in pw_found:
-            say(f"  [proof-wait] {line_of(f)}  (mover {f['mover'] or '-'})")
-        for x in pw["left"]:
-            say(f"  [proof-wait · left alone] {x['id']} · {x['basis']}")
-        if orph["mode"] != "off":
-            say(f"  [orphans · {orph['mode']}] " + (f"{orph['read']} open items read · {orph['found']} with a mover that is gone · {orph['moved_n']} would move to the closest live agent · {orph['left_n']} with no live successor" if orph["checked"] else f"not checked ({orph['note']})")
-                + (f" · {orph['over_cap']} over the cap, left for the next run" if orph["over_cap"] else "") + (f" · NOTHING MOVES: {orph['note']}" if orph["ceiling"] else ""))
-            for ln in orphan_lines(orph):
-                say(ln.replace("  orphan ", "  [orphan] ", 1))
-        pr = pattern_stage(env, t0, hist, [], 0, dry=True)
-        if pr["mode"] != "off":
-            say(f"  [pattern-review · {pr['mode']}] {pr['read']} finding(s) in the log since {_stamp(pr['since'])} · {pr['patterns']} pattern(s), {pr['deduped']} already drafted, {pr['capped']} over the cap" + (f" · {pr['note']}" if pr["note"] else ""))
-        return {"dry": True, "items_read": n_open, "findings": findings, "idle_pass": passes, "suspects": [{k: s[k] for k in ("id", "checks")} for s in sus], "would_call": len(picked), "cap": cap, "page_agents": pa, "registry": rg, "proof_waits": {**pw, "findings": pw_found},
-                "orphans": orph, "pattern_review": pr}
+    return _Checked(findings=findings, passes=passes, n_open=n_open, sus=sus, skipped=skipped, cap=cap, picked=picked, pa=pa, rg=rg, cd=cd)
 
-    model_found, entries, calls = judge(items, picked, now, env, rubric, t0)
+
+def _dry_report(board: _Board, checked: _Checked, orph: dict[str, Any], t0: float, now: float, env: Env, say: Callable[[str], None]) -> dict[str, Any]:
+    """Says what a run would do, with no model call, no message and no record, and returns the dry result."""
+    findings, passes, n_open, sus = checked.findings, checked.passes, checked.n_open, checked.sus
+    skipped, cap, picked, pa, rg, cd = checked.skipped, checked.cap, checked.picked, checked.pa, checked.rg, checked.cd
+    say(f"audit dry run: {n_open} open items · {len(findings)} field findings ({len(passes)} idle-pass) · {len(sus)} suspects ({skipped} unchanged since a verdict) · would make {len(picked)} call(s), cap {cap}")
+    for f in findings:
+        say(f"  [code] {line_of(f)}  (mover {f['mover'] or '-'})")
+    for s in sus:
+        say(f"  [suspect{' · over the cap' if s not in picked else ''}] {s['id']} · {', '.join(s['checks'])} · " + " | ".join(f"{c}: {_clip(s['evidence'][c], 100)}" for c in s["checks"]))
+    for ln in cd["lines"]:
+        say(f"  [config-drift] {ln}")
+    say("  [page-agents] " + (f"{len(pa['findings'])} line(s) on {len({f['page'] for f in pa['findings']})} page(s)" if pa["checked"] else f"not checked ({pa['note']})"))
+    for f in pa["findings"]:
+        say(f"  [page-agents] {par_line(f)}  (to {par_target(f, env, False)[0]})")
+    if not rg.get("silent"):
+        say("  [registry · " + ("sending on" if _cfg.registry_audit_send() else "sending off: [registry_audit] send = false") + "] " + (f"{len(rg['findings'])} problem(s) on {len({f['page'] for f in rg['findings']})} page(s)" + (f" · {rg['note']}" if rg["note"] else "") if rg["checked"] else f"not checked ({rg['note']})"))
+    for f in rg["findings"]:
+        say(f"  [registry] {par_line(f)}  (to {par_target(f, env, False)[0]})")
+    pw_found, pw = proof_stage(board.items, board.anchors, now, env)
+    say(f"  [proof-waits] {pw['read']} held for a real event read · {pw['found']} finding(s) · {pw['left_n']} left alone with their basis" + (f" · {pw['note']}" if pw["note"] else ""))
+    for f in pw_found:
+        say(f"  [proof-wait] {line_of(f)}  (mover {f['mover'] or '-'})")
+    for x in pw["left"]:
+        say(f"  [proof-wait · left alone] {x['id']} · {x['basis']}")
+    if orph["mode"] != "off":
+        say(f"  [orphans · {orph['mode']}] " + (f"{orph['read']} open items read · {orph['found']} with a mover that is gone · {orph['moved_n']} would move to the closest live agent · {orph['left_n']} with no live successor" if orph["checked"] else f"not checked ({orph['note']})")
+            + (f" · {orph['over_cap']} over the cap, left for the next run" if orph["over_cap"] else "") + (f" · NOTHING MOVES: {orph['note']}" if orph["ceiling"] else ""))
+        for ln in orphan_lines(orph):
+            say(ln.replace("  orphan ", "  [orphan] ", 1))
+    pr = pattern_stage(env, t0, board.hist, [], 0, dry=True)
+    if pr["mode"] != "off":
+        say(f"  [pattern-review · {pr['mode']}] {pr['read']} finding(s) in the log since {_stamp(pr['since'])} · {pr['patterns']} pattern(s), {pr['deduped']} already drafted, {pr['capped']} over the cap" + (f" · {pr['note']}" if pr["note"] else ""))
+    return {"dry": True, "items_read": n_open, "findings": findings, "idle_pass": passes, "suspects": [{k: s[k] for k in ("id", "checks")} for s in sus], "would_call": len(picked), "cap": cap, "page_agents": pa, "registry": rg, "proof_waits": {**pw, "findings": pw_found},
+            "orphans": orph, "pattern_review": pr}
+
+
+def _judge_stages(board: _Board, checked: _Checked, t0: float, now: float, env: Env) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any], dict[str, dict[str, Any]]]:
+    """The model calls and the stages that follow them. Returns (every finding of the run, the calls made, proof waits, folded-open findings, pages, the stamps of what was judged, under the record's keys)."""
+    items, anchors, by_shown, picked = board.items, board.anchors, board.by_shown, checked.picked
+    prev_judged, goal_prev, page_prev, page_deferred = board.prev_judged, board.goal_prev, board.page_prev, board.page_deferred
+    model_found, entries, calls = judge(items, picked, now, env, board.rubric, t0)
     pw_found, pw = proof_stage(items, anchors, now, env)      # the proof-waits stage: code only, after the model checks and before the pages stage
     fo_found = folded_stage(items, now, getattr(env, "is_front", None))      # the folded-open findings are listed, never sent: the ten-minute tick tells the mover once
     pg = pages_stage(env, t0)                       # the page-debt call, once per run, under the same time limit as the judgment calls
@@ -1555,8 +1603,14 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     page_judged.update({sid: e["psig"] for sid, e in entries.items() if e.get("psig")})
     page_deferred = {sid: t for sid, t in page_deferred.items() if by_shown.get(sid) and items[by_shown[sid]].get("status") == "open" and not entries.get(sid, {}).get("psig")}     # a verdict on the page ends the hold
     model_ids = {(f["id"], f["category"]) for f in model_found}
-    findings += model_found + [f for f in again if (f["id"], f["category"]) not in model_ids] + pw_found
+    findings = checked.findings + model_found + [f for f in again if (f["id"], f["category"]) not in model_ids] + pw_found
+    return findings, calls, pw, fo_found, pg, {"judged": judged, "goal_judged": goal_judged, "page_judged": page_judged, "page_deferred": page_deferred}
 
+
+def _held_back(board: _Board, findings: list[dict[str, Any]], pw: dict[str, Any], env: Env, store: Path | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Which findings are told. Returns (the run's findings, the fresh ones to send, the repeats not sent again, the ones the send-time recheck dropped); sets pw["capped"]."""
+    from stackshot.tools import board_report as _br  # noqa: PLC0415
+    items, by_shown, latest = board.items, board.by_shown, board.latest
     # a finding already sent, with its item not written since, is not sent again (it keeps its `sent` stamps on the record, so it stays quiet until the item is written, as `written_since_run` reads a write, or the finding ends)
     before = merged_sent(latest, read_filing(), read_dates())      # what the 10-minute filing pass and dates pass sent counts as sent, too
     repeats: list[dict[str, Any]] = []
@@ -1586,12 +1640,13 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     if rechecked:
         gone = {id(f) for f in told_before} - {id(f) for f in fresh}
         findings = [f for f in findings if id(f) not in gone]
+    return findings, fresh, repeats, rechecked
 
-    # the pattern review, the last stage: the findings since the review before it, grouped, one guardrail drafted for each pattern; in shadow it only goes onto the record. Before the messages, so it holds nothing back between the
-    # sends and the record's end time, and so its text is in the summary line
-    pr = pattern_stage(env, t0, hist, fresh, calls["made"])
 
-    # the unmoved flag: a finding of the previous run whose item has had no write since goes to the project's builder, and onto `stuck`
+def _unmoved(board: _Board, t0: float) -> list[dict[str, Any]]:
+    """The unmoved flag: a finding of the previous run whose item has had no write since. It goes to the project's builder, and onto the record's `stuck`."""
+    from stackshot.tools import board_report as _br  # noqa: PLC0415
+    items, by_shown, prev, hist = board.items, board.by_shown, board.prev, board.hist
     stuck: list[dict[str, Any]] = []
     prev_start = _audit._epoch((prev or {}).get("started")) if prev else None
     prev_end = (_audit._epoch((prev or {}).get("finished")) or prev_start) if prev else None      # a write after the previous run's last send is a write; one the server makes while that run delivers is not
@@ -1614,13 +1669,10 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
         stuck.append({"id": sid, "project": str(pf.get("project") or ""), "mover": str(pf.get("mover") or pf.get("owner") or ""), "category": str(pf.get("category") or ""),
                       "first_flagged": (prev_stuck.get(sid) or {}).get("first_flagged") or (prev or {}).get("date") or _date_of(prev_start), "detail": _clip(pf.get("detail"), 160),
                       "chased": sid in chased_before})
+    return stuck
 
-    # the messages: one per recipient per run
-    sent, reached_fs, sending_from = deliver_findings(env, fresh, f"Board audit {label}", items)
-    sending_from = max(sending_from, t0)
-    # the unmoved digest lists an item once: the run that first finds it unmoved chases it to the builder, and only a delivered digest counts as a chase; the record's `stuck` and the summary keep naming it until it is written
-    send_unmoved_digest(env, unmoved_jobs(env, stuck), label, sent)
 
+def _send_page_agents(env: Env, pa: dict[str, Any], label: str, sent: list[dict[str, Any]]) -> None:
     # the page agent lines: one message per agent, listing its pages' leftovers (never marked for the owner: admin work for the board's keeper); it asks the agent to fix the line or retire the name, so it is no fyi
     for (to, _front), g in sorted(page_agent_groups(pa, env, False).items()):
         head = (f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) name a session sala no longer knows (page · line · name · what fixes it); fix the line or retire the name."
@@ -1630,6 +1682,10 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
         ok, said = _send(env, to, text)
         sent.append({"to": to, "lines": len(g["lines"]), "delivered": ok, "said": _clip(said, 120), "kind": "page-agents"})
 
+
+def _send_registry(env: Env, board: _Board, rg: dict[str, Any], sent: list[dict[str, Any]]) -> list[str]:
+    """Sends the registry problems, one message per agent a day. Returns the agents skipped because an earlier run of the date told them."""
+    label, hist, date = board.label, board.hist, board.date
     # the project registry (never marked for the owner and never to a front agent, like the page agent lines: admin work for the board's keeper): with [registry_audit] send = true, one message per agent a day, listing the record's problems with the fix of each (page · problem · name · what fixes it); no fyi, and it comes again the next
     # day until the problem is fixed. A second run on a date sends an agent nothing that a delivered message of that date already told it; nothing is sent when sala's list could not be read (nobody is known to be live)
     registry_told: list[str] = []
@@ -1643,8 +1699,12 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
             text = compose(g["lines"], head, g["front"])
             ok, said = _send(env, to, text)
             sent.append({"to": to, "lines": len(g["lines"]), "delivered": ok, "said": _clip(said, 120), "kind": "registry"})
+    return registry_told
 
-    by_cat, by_ses = counts(findings, passes)
+
+def _send_tripped(env: Env, board: _Board, findings: list[dict[str, Any]], by_cat: dict[str, int], n_open: int, sent: list[dict[str, Any]]) -> None:
+    """The threshold message to the builder: a check that reaches the threshold, or a tightening condition."""
+    hist, date, label = board.hist, board.date, board.label
     trips = tightening(n_open, findings, hist, date)
     thr = _cfg.audit_threshold()
     tripped = [c for c, n in by_cat.items() if c != "idle-pass" and n >= thr]
@@ -1658,6 +1718,40 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
         if not ok:
             ok, said = _send(env, builder, text)
         sent.append({"to": builder, "lines": len(tripped) + len(trips), "delivered": bool(ok), "said": _clip(said, 120), "kind": "threshold", "checks": sorted(tripped)})
+
+
+def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] | None, anchors: dict[str, Any] | None, store: Path | None, env: Env, rubric: str | None, out: Callable[[str], None] | None) -> dict[str, Any]:
+    say = out or (lambda s: print(s, flush=True))
+    orph = orphan_stage(env, apply=not dry)         # first: the open items whose mover is gone go to the closest live agent, so the checks below read the movers it left (a dry run only reads)
+    board = _read_board(t0, items, anchors, store, rubric)
+    checked = _check_in_code(board, now, env)
+    if dry:
+        return _dry_report(board, checked, orph, t0, now, env, say)
+
+    findings, calls, pw, fo_found, pg, stamps = _judge_stages(board, checked, t0, now, env)
+    findings, fresh, repeats, rechecked = _held_back(board, findings, pw, env, store)
+    items, hist, label = board.items, board.hist, board.label
+    passes, n_open, sus, skipped, cap = checked.passes, checked.n_open, checked.sus, checked.skipped, checked.cap
+    pa, rg, cd = checked.pa, checked.rg, checked.cd
+
+    # the pattern review, the last stage: the findings since the review before it, grouped, one guardrail drafted for each pattern; in shadow it only goes onto the record. Before the messages, so it holds nothing back between the
+    # sends and the record's end time, and so its text is in the summary line
+    pr = pattern_stage(env, t0, hist, fresh, calls["made"])
+
+    stuck = _unmoved(board, t0)
+
+    # the messages: one per recipient per run
+    sent, reached_fs, sending_from = deliver_findings(env, fresh, f"Board audit {label}", items)
+    sending_from = max(sending_from, t0)
+    # the unmoved digest lists an item once: the run that first finds it unmoved chases it to the builder, and only a delivered digest counts as a chase; the record's `stuck` and the summary keep naming it until it is written
+    send_unmoved_digest(env, unmoved_jobs(env, stuck), label, sent)
+
+    _send_page_agents(env, pa, label, sent)
+    registry_told = _send_registry(env, board, rg, sent)
+
+    by_cat, by_ses = counts(findings, passes)
+    _send_tripped(env, board, findings, by_cat, n_open, sent)
+
     from stackshot.core import boards as _boards  # noqa: PLC0415
     from stackshot.projects import project_registry as _prreg  # noqa: PLC0415
     board = _prreg.own_board_name()      # its web name: one board's summary is not to be read as another's (several boards send one)
@@ -1681,7 +1775,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
            "findings": [{k: f[k] for k in ("id", "project", "owner", "category", "mover", "detail", "source", "sent", "sending_from", "run_started", "tries", "lvl") if k in f} for f in findings],
            "sending_from": sending_from,
            "repeats": len(repeats),
-           "by_session": by_ses, "by_category": by_cat, "stuck": stuck, "idle_pass": passes, "judged": judged, "goal_judged": goal_judged, "page_judged": page_judged, "page_deferred": page_deferred,
+           "by_session": by_ses, "by_category": by_cat, "stuck": stuck, "idle_pass": passes, **stamps,
            "calls": {"made": calls["made"], "failed": calls["failed"], "cap": cap, "max_minutes": _cfg.audit_max_minutes(), "timed_out": bool(calls.get("timed_out")), "suspects": len(sus), "unchanged": skipped, "notes": calls["notes"]},
            "pages": pg, "proof_waits": pw, **({"folded_open": [{k: f[k] for k in ("id", "kind", "other_id", "other_state", "mover")} for f in fo_found]} if fo_found else {}), **({"orphans": orph} if orph["mode"] != "off" else {}), **({"pattern_review": pr} if pr["mode"] != "off" else {}), **({"front_step_count": fsc} if fsc else {}),
            **({"rechecked": rechecked} if rechecked else {}),
@@ -2155,7 +2249,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
 
 
 # ---------- the command line ----------
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="audit.py run", description="One board audit run in script mode.")
     ap.add_argument("--dry-run", action="store_true", help="list the field findings and the suspects; make no model call, send nothing, write no record")
     ap.add_argument("--started", type=float, help="the epoch of the running record the caller (the button) already wrote; the run continues it")
@@ -2190,4 +2284,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

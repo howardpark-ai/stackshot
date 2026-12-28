@@ -70,11 +70,10 @@ data, no live store, no network, no server socket.
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
     upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     GUARDS = _cfg.CFG.setdefault("model", {})
@@ -301,7 +300,8 @@ data, no live store, no network, no server socket.
 
     # ================================================================ 6. the tool text
     import inspect
-    snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
+    from stackshot.web import snapshot_dir
+    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft, update clear_draft (the snapshot)", "draft" in snap["create"]["parameters"] and "draft" in snap["update"]["parameters"] and "clear_draft" in snap["update"]["parameters"], None)
     check("6 text: …as the functions do", {"draft"} <= set(inspect.signature(_wt_create.stackshot_create).parameters) and {"draft", "clear_draft"} <= set(inspect.signature(_wt_update.stackshot_update).parameters), None)
     for tool in ("create", "update"):
@@ -379,7 +379,7 @@ get says it is retired, and the update that retired it says so in its reply.
 
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import draft as D; from stackshot.model import steps as S
     from stackshot.web import home; from stackshot.web.ui import render as ui_render; from stackshot.web.ui import answer_frame; from stackshot.model import ask_leaves as AL
-    from stackshot.service import answer as answer_svc, gates, sent_match, telling, writes
+    from stackshot.service import answer as answer_svc, gates, sent_match, writes
     from stackshot.service import asks as asks_svc
     from stackshot.service import update as _update_svc
     from stackshot.web import publish as _web_publish
@@ -390,7 +390,7 @@ get says it is retired, and the update that retired it says so in its reply.
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda *a, **k: told.append(a)
+    _env.notices(lambda *a, **k: told.append(a))
     upd = lambda i, sender="home-agent", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
     get = lambda i: _wt_get.stackshot_get(f"a{i}")
     brief = lambda i: _wt_get._fmt(rd(i) | {"gid": f"a{i}"}, brief=True)

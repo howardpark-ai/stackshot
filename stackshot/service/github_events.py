@@ -27,13 +27,15 @@ from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
+from stackshot.model.item import meta_of
+from stackshot.model.answer_code import AnswerKind
 
 
 def _rekeyed(old: str, new: str, item: dict[str, Any]) -> None:
     """ghsync's re-key hook: an item that had a temporary id has taken its issue number; its mover
     hears the new id in one plain line (the creator is no one's to tell). The old id still resolves to it (an alias), so a front
     agent mover, which no item notice wakes, is not told: its old id still names the item."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     owner = _telling.holder(item)
     if owner and _telling.front_keeper(owner, str(meta.get("project") or ""))[0]:
         print(f"owner: {old} is now {new}; its mover {_sr._session_label(owner)} is a front agent, not told (the old id still resolves)", file=sys.stderr, flush=True)
@@ -62,7 +64,7 @@ def _github_comment(gid: str, c: dict[str, Any]) -> bool:
         answers = [a for a in meta["answers"] if isinstance(a, dict)] if isinstance(meta.get("answers"), list) else []
         if any(a.get("comment_id") == c.get("id") for a in answers):
             return True
-        rec = {"ts": float(c.get("ts") or time.time()), "kind": "comment", "text": str(c.get("text") or ""), "via": "github",
+        rec = {"ts": float(c.get("ts") or time.time()), "kind": AnswerKind.COMMENT, "text": str(c.get("text") or ""), "via": "github",
                "url": str(c.get("url") or ""), "comment_id": c.get("id")}
         _members.stamp(rec, who.name)      # `by` is the member whose login wrote it; none for the first member, whose records carry no `by` (a record with none reads as theirs)
         rec.update(_answer._question_fields(item, rec["text"]))      # a comment that is nothing but a question is marked, as one typed on the board is

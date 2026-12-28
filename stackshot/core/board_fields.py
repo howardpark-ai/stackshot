@@ -39,6 +39,7 @@ ID_FIELDS = (FRONT, BACK)
 NAME_OF: Callable[[str], str | None] | None = None      # permanent id -> the session's name now; fleet/sessions_registry.py sets it (core/ may not import it)
 WHY_NOT: Callable[[str, str, str], str] | None = None   # (permanent id, stored name, name now) -> why the registry does not let the field follow, "" when it does; set beside NAME_OF
 ENTRIES = "projects"                                     # the record's top-level key of the project entries (projects/project_registry.py SECTION)
+CARRIERS: Callable[[str], set[str]] | None = None   # name -> permanent ids of the sessions that go or went by it, in any case; set beside NAME_OF
 _TOLD: set[tuple[str, str, str, str]] = set()            # the followed and refused names already logged, one line each a process
 FIELDS = (FRONT, BACK, AUDIT_AGENT, BUILDER)             # the fields that hold one agent name
 _AGENT_KEYS = ("name", "mandate_line", "keeper")
@@ -231,6 +232,15 @@ def get(name: str) -> str:
         return fields().get(name, "")
     except Exception:  # noqa: BLE001 — a config without a store path leaves every field unset
         return ""
+
+
+def pair() -> "tuple[str, str]":
+    """(front, back): the board's own two agents, members of the board and of no project; "" for one not stored."""
+    try:
+        got = fields()      # one read for both names
+    except Exception:  # noqa: BLE001 — a config without a store path leaves every field unset
+        return "", ""
+    return got.get(FRONT, ""), got.get(BACK, "")
 
 
 def laid(ents: Mapping[str, Any]) -> Mapping[str, Any]:

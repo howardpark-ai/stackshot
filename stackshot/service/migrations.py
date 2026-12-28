@@ -1,12 +1,12 @@
 """migrations.py: the start-up migrations and the passes of the migration route.
 
-Three groups. The start-up migrations (`migrate_needs`, `migrate_owner_mover`, `migrate_holds`) run once per server start, before it serves: each rewrites the open items stored in an older form, keeps their
+Three groups. The start-up migration (`migrate_owner_mover`) runs once per server start, before it serves: it rewrites the open items stored in an older form, keeps their
 clocks as they were and says one line per item on standard error. The start passes beside them (`_session_ids_pass`, `_retire_rank_pass`, `_mover_backfill_pass`, `_close_marks_pass`, which `_start_background` in
 web/server.py runs in its own order, and the one-off `_close_description_repair` of tools/restore_close_descriptions.py) have the same shape. The migration route's passes are what `POST /client/migrate` applies (the route itself stays in web/server.py, behind `migration_gate`): the
 plan is made by tools/migrate_model.py and model/migration.py, and this is where it is applied, so the server stays the one writer. Each planned write is a filing edit made under the item lock through
 `writes.save`, author `migration`; while a pass runs the server holds the board-wide pause (`watchers.hold`), and `end` lifts it and runs one wake pass.
 
-What they still reach in server.py (the item model's readers, the write path's flags, the stamp, retire and project-id passes the route dispatches to (service/stamp.py, service/retire_passes.py), the publish, the outcomes and the time zone) comes through
+What they still reach outside service/ or cannot import (the stamp, retire and project-id passes the route dispatches to (service/stamp.py, service/retire_passes.py), the publish and the time zone) comes through
 `Hooks` in service/passes_hooks.py, looked up when they run. A suite that replaces a function or the clock of the passes sets it here (and `time` here, since this module reads its own).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -34,6 +34,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import close_repair as _cr
+from stackshot.model import holders as _holders
 from stackshot.model import last_activity_pass as _lact_pass
 from stackshot.model import member_gates as _mgates
 from stackshot.model import migration as _mig
@@ -51,42 +52,24 @@ from stackshot.service import answer_handover as _answer_handover
 from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load, _path
+from stackshot.service.store import _load, _open_files, _path
 from stackshot.waits import handoff as _ho
 from stackshot.waits import members_pass as _members_pass
 from stackshot.waits import until_pass as _until_pass
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_completed, is_open, meta_of
 
 
 # ----------------------------------------------------------------------------- the start-up migrations (once per start, before the server serves)
-def migrate_needs() -> list[str]:
-    """Once, at server start: every open item stored with needs as a word, or with a linked agent (metadata.agent), is
-    rewritten: needs a list, the agent in it. Idempotent (an item already in the new form is left alone); `updated` and
-    `state_updated` stay as they were, as migrate_holds leaves them. One stderr line per item. → the gids rewritten."""
-    out = []
-    for gid, p in _item_files():
-        with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
-            try:
-                with open(p, encoding="utf-8") as f:
-                    it = json.load(f)
-            except Exception:
-                continue
-            if it.get("status") != "open" or not _legacy_needs(it):
-                continue
-            _writes.save(gid, it)
-            out.append(gid)
-            print(f"migrate: {gid} needs → {it['metadata'].get('needs') or []} (the linked agent, if any, moved into it), clocks unchanged — {it.get('subject')}",
-                  file=sys.stderr, flush=True)
-    return out
-
-
 def migrate_owner_mover() -> list[str]:
     """Once per start (idempotent, so every start runs it): the rules of _settle_mover_on_save and _handoff.handoff_his_over applied to the items stored before them. An open item that waits on
     him with a session stored as its mover gets him as mover and the session in `then`; one that stores him as mover while no longer in his state, with an answer of his newer than the change of mover to him
@@ -95,19 +78,19 @@ def migrate_owner_mover() -> list[str]:
     On a board of several members only the answers of the member concerned are that proof (member_gates.said_by): of the member handed to for a hand-off record, of the member stored as mover for the way back.
     One stderr line per item; nothing is posted to GitHub (mirror off). [model] guards = false skips the mover part, [model] handoff = false the record part. → the gids rewritten."""
     out = []
-    after = lambda i_: _hooks().after_open(i_.get("metadata") or {})
-    for gid, p in _item_files():
-        with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
+    after = lambda i_: _item_read._after_open(meta_of(i_))
+    for gid, p, _ in _open_files():
+        with _writes.ITEM_LOCK:         # read again, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
             try:
                 with open(p, encoding="utf-8") as f:
                     it = json.load(f)
             except Exception:
                 continue
-            if it.get("status") != "open" or not isinstance(it.get("metadata"), dict):
+            if not is_open(it) or not isinstance(it.get("metadata"), dict):
                 continue
             did: list[str] = []
             try:
-                if _hooks().model_guards_on():
+                if _item_read._model_guards_on():
                     rec_ = _ho.record_of(it)
                     # the proof that he held it and has let go: an answer of his NEWER than the change of mover to him (his hand-off record's time; with no record, the item's last write, a second before it).
                     # An old answer followed by a mover=the owner a writer set later is a deliberate hand-over, not a hand-back to make.
@@ -117,7 +100,7 @@ def migrate_owner_mover() -> list[str]:
                     ch = _model.settle(it, his, after)
                     if ch:
                         was_mover = _model.norm_who(it["metadata"].get("mover"))
-                        _hooks().settle_apply(it["metadata"], ch)
+                        _holders._settle_apply(it["metadata"], ch)
                         if "mover" in ch:
                             did.append(f"mover {was_mover} → {ch['mover'] or 'default'}" + (f", then {ch['then']}" if ch.get("then") else ""))
                         else:  # a then-only result: the then beside a session mover goes, the mover stays
@@ -130,7 +113,7 @@ def migrate_owner_mover() -> list[str]:
                         _ho.answered(it, time.time(), f"{to}'s answer was already on the item", at=min(answers))
                         did.append("his hand-off ended (answered)")
                     else:
-                        mod = _hooks().model_of({**it, "gid": gid})
+                        mod = _item_read._model_of({**it, "gid": gid})
                         if not (mod.state == _model.ALIVE and _members.is_member(mod.mover)):
                             _ho.answered(it, time.time(), f"it is no longer {to}'s to move")
                             did.append("his hand-off ended (not his to move)")
@@ -145,27 +128,6 @@ def migrate_owner_mover() -> list[str]:
     return out
 
 
-def migrate_holds() -> list[str]:
-    """Once, at server start: every stored item with the retired status "on_hold" becomes status open + metadata.hold (its
-    wake kept). `updated` and `state_updated` stay as they were: a migration is not a state change, and the renderer orders
-    by the item clock. One stderr line per item. → the gids rewritten."""
-    out = []
-    for gid, p in _item_files():
-        with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
-            try:
-                with open(p, encoding="utf-8") as f:
-                    it = json.load(f)
-            except Exception:
-                continue
-            if not _legacy_hold(it):
-                continue
-            _writes.save(gid, it)
-            out.append(gid)
-            print(f"migrate: {gid} status on_hold → open + metadata.hold (wake {it['metadata'].get('wake') or 'none'}), clocks unchanged — {it.get('subject')}",
-                  file=sys.stderr, flush=True)
-    return out
-
-
 # ----------------------------------------------------------------------------- the start passes beside them (once per start, before the server serves: ranks, close marks, movers, session ids; the one-off close repair)
 def _retire_rank_pass(apply: bool = True) -> list[dict[str, Any]]:
     """Ranks are retired: a builder starts every item handed to it, and no item waits in a numbered line. Once per start, before the server serves; idempotent (an item without the
@@ -176,20 +138,15 @@ def _retire_rank_pass(apply: bool = True) -> list[dict[str, Any]]:
     for a queued item, `state cleared (was queued)`. `apply=False` is the dry run: the same rows, nothing written.
     → [{gid, item, rank, queued}] in id order, the items cleaned (apply) or that would be; `rank` is the stored value or None, `queued` whether the stored state was `queued`."""
     out: list[dict[str, Any]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                head = json.load(f)
-        except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
-            continue
+    for gid, _, head in _open_files():
         hm = head.get("metadata")
-        if head.get("status") != "open" or not isinstance(hm, dict) or ("rank" not in hm and hm.get("state") != "queued"):
+        if not isinstance(hm, dict) or ("rank" not in hm and hm.get("state") != "queued"):
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
                 m = it.get("metadata")
-                if it.get("status") != "open" or not isinstance(m, dict) or ("rank" not in m and m.get("state") != "queued"):
+                if not is_open(it) or not isinstance(m, dict) or ("rank" not in m and m.get("state") != "queued"):
                     continue
                 out.append({"gid": gid, "item": _gh.shown(gid), "rank": m.get("rank"), "queued": m.get("state") == "queued"})
                 if apply:
@@ -223,15 +180,15 @@ def _close_marks_pass(apply: bool = True) -> list[dict[str, Any]]:
                 head = json.load(f)
         except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
             continue
-        if head.get("status") != "completed" or not any(isinstance(s, dict) and s.get("status") == _steps.OPEN for s in ((head.get("metadata") or {}).get("steps") or [])):
+        if not is_completed(head) or not any(isinstance(s, dict) and s.get("status") == _steps.OPEN for s in ((meta_of(head)).get("steps") or [])):
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                m = it.get("metadata") or {}
+                m = meta_of(it)
                 cl = _steps.view(m, closed=True)
                 open_ix = [i for i, x in enumerate(cl) if x["status"] == _steps.OPEN]
-                if it.get("status") != "completed" or not open_ix:
+                if not is_completed(it) or not open_ix:
                     continue
                 at = float(it.get("state_updated") or it.get("updated") or 0)
                 out.append({"gid": gid, "item": _gh.shown(gid), "outcome": str(m.get("outcome") or ""), "status": _steps.close_status(m.get("outcome")), "at": at,
@@ -280,20 +237,15 @@ def _nested_steps_pass(apply: bool = True) -> list[dict[str, Any]]:
     → [{gid, item, lead, items, left}] in id order, the lists nested (apply) or that would be."""
     out: list[dict[str, Any]] = []
     unrecorded = 0
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                head = json.load(f)
-        except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
-            continue
-        hm = head.get("metadata") if isinstance(head, dict) else None
-        if not isinstance(hm, dict) or head.get("status") != "open" or not hm.get("step_lines") or not str(hm.get("step") or "").strip():
+    for gid, _, head in _open_files():
+        hm = head.get("metadata")
+        if not isinstance(hm, dict) or not hm.get("step_lines") or not str(hm.get("step") or "").strip():
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
                 m = it.get("metadata") if isinstance(it, dict) else None
-                if not isinstance(m, dict) or it.get("status") != "open" or not m.get("step_lines"):
+                if not isinstance(m, dict) or not is_open(it) or not m.get("step_lines"):
                     continue
                 keeper = str(m.get("owner") or "")
                 rows = _nested.plan(m, keeper)
@@ -324,20 +276,15 @@ def _mover_backfill_pass(apply: bool = True) -> list[dict[str, Any]]:
     (_handoff.handoff_repair_pass), which runs right after. An item whose project names no builder and no -main agent is left and counted in the stderr line.
     `apply=False` is the dry run: the same rows, nothing written. → [{gid, item, project, mover, creator}] in id order, the items given a mover (apply) or that would be; `mover` is "" for the ones no agent can be named for."""
     out: list[dict[str, Any]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                head = json.load(f)
-        except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
-            continue
-        hm = head.get("metadata") or {}
-        if head.get("status") != "open" or _model.norm_who(hm.get("mover")) or _needs_sessions(hm):
+    for gid, _, head in _open_files():
+        hm = meta_of(head)
+        if _model.norm_who(hm.get("mover")) or _needs_sessions(hm):
             continue
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                m = it.get("metadata") or {}
-                if it.get("status") != "open" or _model.norm_who(m.get("mover")) or _needs_sessions(m):
+                m = meta_of(it)
+                if not is_open(it) or _model.norm_who(m.get("mover")) or _needs_sessions(m):
                     continue
                 mod = _item_read._model_of({**it, "gid": gid})
                 if mod.state != _model.ALIVE or _members.is_member(mod.mover) or mod.wait is not None:
@@ -451,7 +398,7 @@ def _close_description_repair(apply: bool = False, days: float = 14.0, now: floa
                 try:
                     with open(_path(gid), encoding="utf-8") as f:
                         it = json.load(f)
-                    if it.get("status") != "completed" or str(it.get("description") or "") != row["before"] or str((it.get("metadata") or {}).get("outcome_text") or "").strip():
+                    if not is_completed(it) or str(it.get("description") or "") != row["before"] or str((meta_of(it)).get("outcome_text") or "").strip():
                         skipped["moved"] = skipped.get("moved", 0) + 1
                         continue
                     meta = it.setdefault("metadata", {})
@@ -475,7 +422,7 @@ def _close_description_repair(apply: bool = False, days: float = 14.0, now: floa
 # what came due fires in one batch, one message per recipient. A write the guards refuse is reported as refused and not forced; an item that moved since it was planned is reported as moved.
 def migration_outcomes() -> tuple[str, ...]:
     """What a back-filled close may carry: the outcomes of the surface, and `unrecorded`, which this pass writes only (gates.gate_close refuses it on every new close)."""
-    return (*_hooks().outcomes(), "unrecorded")
+    return (*_owner_words.OUTCOMES, "unrecorded")
 MIGRATE_HOLD_S = 600.0       # each begin / apply renews the pass's hold for this long, and never past watchers.HOLD_CEILING_S (an hour) from its begin
 MIGRATE_SENDERS: list[str] = []     # the default of [model] migration_senders: no session runs the pass until the instance names them
 MIGRATE_MACHINES: list[str] = []                                                        # ... and of migration_machines (none until the instance names them): the machines whose token may
@@ -532,13 +479,13 @@ def migrate_backfill(gid: str, shown: str, w: dict[str, Any]) -> dict[str, Any]:
     try:
         with _writes.ITEM_LOCK:
             item = _load(gid)
-            if item.get("status") != "open":
+            if not is_open(item):
                 return _mig.refuse(shown, f"the item is {item.get('status')}: a closed item is left as it is")
             if abs(float(item.get("updated") or 0) - exp) > 1e-6:
                 return {"item": shown, "action": "moved", "why": "the item was written since it was planned: planned again, never overwritten"}
             if migrate_sig(gid, item) != sig:
                 return {"item": shown, "action": "moved", "why": "an answer or a comment arrived on the item since it was planned (neither moves `updated`): planned again, never overwritten"}
-            meta = json.loads(json.dumps(item.get("metadata") or {}, default=str))
+            meta = json.loads(json.dumps(meta_of(item), default=str))
             added = _nbf.apply(meta, _nbf.plan(meta, "open", str(meta.get("owner") or "")), str(meta.get("owner") or ""))
             if not added:
                 return {"item": shown, "action": "already", "why": ""}
@@ -590,9 +537,9 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
                 return {"item": shown, "action": "moved", "why": "the item was written since it was planned: planned again, never overwritten"}
             if migrate_sig(gid, item) != sig:
                 return {"item": shown, "action": "moved", "why": "an answer or a comment arrived on the item since it was planned (neither moves `updated`): planned again, never overwritten"}
-            was = json.dumps(item.get("metadata") or {}, sort_keys=True, default=str)
+            was = json.dumps(meta_of(item), sort_keys=True, default=str)
             meta = json.loads(was)
-            if item.get("status") == "completed":
+            if is_completed(item):
                 extra = [k for k in (*sets, *drops) if k not in _mig.OUTCOME_FIELDS]
                 if extra or meta.get("outcome") or str(sets.get("outcome") or "") not in migration_outcomes():
                     return {"item": shown, "action": "already" if meta.get("outcome") and not extra else "refused",
@@ -613,7 +560,7 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
                     meta.pop(k, None)
                 meta.update(sets)
             else:
-                if item.get("status") != "open":
+                if not is_open(item):
                     return _mig.refuse(shown, f"the item is {item.get('status')}")
                 late = [k for k in (*sets, *drops) if k in _mig.OUTCOME_FIELDS]
                 if late:
@@ -651,7 +598,7 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
                     meta["wait_basis"] = {"text": _clip_line(" ".join(str(wb["text"]).split()), 300), "wake": wake_now, "by": _mig.AUTHOR, "at": wb.get("at")}
                 if json.dumps(meta, sort_keys=True, default=str) != was:
                     item_was = {**item, "metadata": json.loads(was)}
-                    _hooks().watch_on_write(gid, item_was, meta, {}, set(), "", False)       # a wait newly stored stamps its time (an older notice is not its arrival)
+                    _wait_gates._watch_on_write(gid, item_was, meta, {}, set(), "", False)       # a wait newly stored stamps its time (an older notice is not its arrival)
                     w_new = meta.get("watch") if isinstance(meta.get("watch"), dict) else {}
                     w_old = (item_was["metadata"].get("watch") or {}) if isinstance(item_was["metadata"].get("watch"), dict) else {}
                     if _watch.stored_kind(meta) == "anchor" and w_new.get("set_at") and w_new.get("set_at") != w_old.get("set_at"):
@@ -693,7 +640,7 @@ def migrate_wake_row(gid: str, item: dict[str, Any], hint: dict[str, Any]) -> "_
     kind of row to build: nothing it says goes into a text. The kind must be one of WAKE_KINDS; the fields are those the hint names that are in WAKE_FIELD_KEYS and are still unset on the item;
     a default_end row is built from the stored ask_by (a date) and stands only when the hint's default is that same day; an anchor_seen row from the stored anchor wait and a notice count (a number);
     a wait_anchor row's note of the anchors scoped to the item from the anchors file. → None when the row no longer stands."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     kind = str(hint.get("kind") or "")
     if kind not in WAKE_KINDS:
         return None
@@ -716,7 +663,7 @@ def migrate_wake_row(gid: str, item: dict[str, Any], hint: dict[str, Any]) -> "_
     default = date_only(hint.get("default")) if "ask_by" in fields else ""
     why = ""
     if fields == ("wait_anchor",):
-        urls = [" ".join(str(e.get("url") or "").split())[:200] for e in _hooks().scoped_anchors(str(meta.get("project") or ""), gid) if e.get("url")]
+        urls = [" ".join(str(e.get("url") or "").split())[:200] for e in _item_read._scoped_anchors(str(meta.get("project") or ""), gid) if e.get("url")]
         if len(urls) > 1:
             why = f"{len(urls)} anchors are scoped to it ({', '.join(urls)}) and none could be picked from its text"
     return _mig.Residue(gid, kind, why, True, fields, default)
@@ -735,9 +682,9 @@ def migrate_wake(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             item = _load(gid)
         except ToolError:
             continue
-        if item.get("status") != "open":
+        if not is_open(item):
             continue
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         res = migrate_wake_row(gid, item, r)
         if res is None:
             continue
@@ -839,9 +786,9 @@ def migrate_send_wake(spec: dict[str, Any], by: str) -> dict[str, Any]:
             raise ToolError(f"Refused: {label} has nobody to send to")
         for gid in gids:
             item = _load(_norm_id(gid))
-            if item.get("status") != "open":
+            if not is_open(item):
                 raise ToolError(f"Refused: {_gh.shown(gid)} is not open")
-            if sid not in [x for x, _w in _wakes.reminder_to(item.get("metadata") or {})]:
+            if sid not in [x for x, _w in _wakes.reminder_to(meta_of(item))]:
                 raise ToolError(f"Refused: {_gh.shown(gid)}'s own notices do not go to that session")
         text = str(ent.get("text") or "") + (f"\n\nNote from {by.split(' via ')[0]}: {note}" if note else "")
         ent["sent"] = {"at": dt.datetime.now(_hooks().zone()).isoformat(timespec="seconds"), "by": by, "note": note or ""}
@@ -863,7 +810,7 @@ def migrate_send_wake(spec: dict[str, Any], by: str) -> dict[str, Any]:
 def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     """POST /client/migrate (the machine token's, behind migration_gate): `op` = begin | apply | end, and `sender` = the session that runs the pass.
       stamp / unstamp   the stamp pass (tools/stamp_phase.py): metadata.phase and metadata.waits_on written on the open items, and put back; no begin, no hold, nothing else written (_stamp_write_op)
-      retire / unretire the retire pass: the stored state words and carry fields taken out of the open items, each moved to its home, and put back (_retire_write_op)
+      retire / unretire the retire pass: the stored state words, supplies and retired keys taken out of the open items, and put back (_retire_write_op)
       until / ununtil   the until pass: the waits stored as wake, ask_by and hold rewritten as `until` (until_pass.py), one History line each, and put back (until_pass.write_op)
       members / unmembers the members pass (tools/members_migrate.py --apply / --undo; its first names, people / unpeople, are read as these for one release): the first person's name stored as `by` on every stored answer with none, open or closed, and on an open item (a decision's mover when it stores none, a `you:` line of its next) where reading it makes no difference, one History line each, and put back (members_pass.write_op)
       lastact / unlastact the last-activity pass: metadata.last_activity filled from the History for the open items that have none, nothing else written, and put back (last_activity_pass.write_op)
@@ -877,11 +824,11 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
       wake_text  {pass_id, rows?}: the stored texts and which were sent; with `rows` it builds them for a pass whose `end` never completed (the route's gate applies, no pass need be held)
       send_wake  {pass_id, owner, note?}: that owner's stored text plus the note (one line, 200 characters), sent once, marked on the server; no other text goes out
     Refusals raise ToolError (the route answers 400)."""
-    by = _hooks().script_sender(spec, machine)
-    _hooks().sender_not_owner(str(spec.get("sender") or ""))
+    by = _owner_words._script_sender(spec, machine)
+    _owner_words._sender_not_owner(str(spec.get("sender") or ""))
     op = str(spec.get("op") or "apply")
     op = _members_pass.RENAMED_OPS.get(op, op)     # a pass the earlier script began stays reversible: its undo sends the first names
-    state = lambda: {"guards": _hooks().model_guards_on(), "pause": bool(_cfg.get("model", "pause", default=False)), "switchover": _hooks().switchover_on(), "handoff": _handoff.handoff_on(),
+    state = lambda: {"guards": _item_read._model_guards_on(), "pause": bool(_cfg.get("model", "pause", default=False)), "switchover": _item_read._switchover_on(), "handoff": _handoff.handoff_on(),
                      "held": _watch.holding(), "by": by}
     if op not in ("begin", "apply", "end", "wake_text", "send_wake", "stamp", "unstamp", "retire", "unretire", "project_id", "unproject_id", "until", "ununtil", "members", "unmembers", "lastact", "unlastact"):
         raise ToolError("Refused: op = begin | apply | end | wake_text | send_wake | stamp | unstamp | retire | unretire | project_id | unproject_id | until | ununtil | members | unmembers | lastact | unlastact")
@@ -903,7 +850,7 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         return migrate_send_wake(spec, by)
     holder = _watch.holder()
     if op == "begin":
-        if not _hooks().model_guards_on():
+        if not _item_read._model_guards_on():
             raise ToolError("Refused: [model] guards is false; the migration is judged by the guards and does not run without them")
         if holder and holder != by:
             raise ToolError(f"Refused: a pass begun by {holder} holds the board; it ends with its `end`, or lapses within an hour of its begin")
@@ -939,7 +886,7 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
                     print(f"migrate: the texts of pass {pass_id} could not be kept: {e}", file=sys.stderr, flush=True)
         print(f"migrate: pass {pass_id} ended by {by}; the pause lifted, {len(fired)} item(s) fired in one pass, {len(detail)} owner text(s) kept for a person to read (none sent)", file=sys.stderr, flush=True)
         return {"op": op, "pass_id": pass_id, "fired": [_gh.shown(g) for g in fired], "wake": {k: v["text"] for k, v in detail.items()}, "wake_detail": detail, **state()}
-    if not _hooks().model_guards_on():
+    if not _item_read._model_guards_on():
         raise ToolError("Refused: [model] guards is false; the migration is judged by the guards and does not run without them")
     ws = spec.get("writes")
     if not isinstance(ws, list) or not ws or len(ws) > _mig.BATCH:

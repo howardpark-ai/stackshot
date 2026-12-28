@@ -4,15 +4,14 @@
 `_retire_write_op` is the ops retire and unretire of the migration route (service/migrations.py `migrate_write`). `_retire_reading` is the reading the pass compares before and after, and waits/until_pass.py reads it
 too, through the host of service/stamp.py.
 
-The stamp helpers are called on service/stamp.py's module and the publish comes through `Hooks` in service/passes_hooks.py, both looked up when they run. A suite that replaces a function or the clock of the pass
-sets it on the module that owns it (and `time` here, since this module reads its own).
+The stamp helpers are called on service/stamp.py's module and the publish comes through `Hooks` in service/passes_hooks.py, both looked up when they run. A suite that replaces a function of the pass
+sets it on the module that owns it.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
 
 import json
 import sys
-import time
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -28,9 +27,10 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import stamp as _stamp_svc
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
-from stackshot.service.store import _legacy_hold, _legacy_needs
+from stackshot.service.store import _legacy_needs
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import meta_of
 
 
 # ---------------------------------------------------------------------------------------------------------------- the retire pass: the stored state words and carry fields out of the open items (retire_fields.py)
@@ -50,9 +50,8 @@ def _description_fit_why(desc: str) -> str:
 def _retire_reading(gid: str, item: dict[str, Any]) -> dict[str, Any]:
     """What the fields give for an item now: {"pair": (phase, kind of the wait), "mover": the mover of an alive one, "watched": whether the watchers own its wait}. The pass writes an item only when this is the same before and after (retire_same)."""
     probe = {**json.loads(json.dumps(item)), "gid": gid}
-    _legacy_hold(probe)
     _legacy_needs(probe)
-    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}), check=False)
+    shown = _model.view(probe, _item_read._model_of(probe), after_open=lambda i_: _item_read._after_open(meta_of(i_)), check=False)
     return {"pair": list(_model.shown_pair(shown)), "mover": shown.mover if shown.state == _model.ALIVE else "", "watched": bool(_watch.watches(probe))}
 
 
@@ -81,7 +80,7 @@ def _retire_one(gid: str, dry: bool = False) -> dict[str, Any]:
             h0 = _stamp_svc._stamp_sha(data)
             if _retire_holds(raw):         # agent work in hand: left whole
                 return {"item": shown, "action": "same", "why": "held whole: the stored state doing stands (without it the item's wait would read differently)", "held": ["state"], "sha256_before": h0}
-            plan = _retire.plan_for(raw["metadata"], str(raw.get("description") or ""), time.time(), _description_fit_why)
+            plan = _retire.plan_for(raw["metadata"], str(raw.get("description") or ""), _description_fit_why)
             held = [f for f, _w in plan["held"]]
             if not plan["edits"] and plan["description"] is None:
                 return {"item": shown, "action": "same", "why": "nothing to retire" + (f" (held: {', '.join(held)})" if held else ""), "held": held, "sha256_before": h0}

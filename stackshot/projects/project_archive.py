@@ -43,6 +43,7 @@ from stackshot.projects import projects as _prj
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 STATUS = "archived"
 
@@ -50,30 +51,29 @@ STATUS = "archived"
 def open_items_by_key(keys, reg: dict | None = None) -> dict[str, list[str]]:
     """{key: the ids (letter + number) of its open items} for each of `keys`, from one read of the store: every item that is not completed whose
     `metadata.project` is the page, a page under it or a page that names it as its hub (the same reach as projects.recent_items, which lists a project by
-    the items it has)."""
+    the items it has). The items come from the store's cached reader; for a key with none the files are read again, since that answer archives the project."""
     reg = _prj.registry() if reg is None else reg
-    want = set(keys); out: dict[str, list[str]] = {k: [] for k in want}
+    out = _open_by_key(set(keys), reg, cached=True)
+    if none := {k for k, v in out.items() if not v}: out.update(_open_by_key(none, reg, cached=False))
+    return out
+
+
+def _open_by_key(want: set, reg: dict, cached: bool) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {k: [] for k in want}
     first = (_cfg.page_dirs() or ["projects"])[0]
-    try: dirs = sorted(d for d in _prj._store().iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
-    except OSError: dirs = []
-    for d in dirs:
-        for p in d.glob("*.json"):
-            if p.name.startswith(".") or not p.stem.isdigit(): continue
-            try: it = json.loads(p.read_text(encoding="utf-8"))
-            except Exception: continue
-            if not isinstance(it, dict) or it.get("status") == "completed" or _cstore.is_test(it): continue      # a test item blocks no archive
-            try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
-            except AttributeError: continue
-            if v.endswith(".md"): v = v[:-3]
-            if not v: continue
-            if "/" not in v and not _prj.is_id(v): v = first + "/" + v      # a bare slug is a page of the first dir; a project's id (a project with no page) is its own key
-            parts = v.split("/")
-            ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
-            for k in list(ks):          # a page with a hub: line counts for its hub too
-                h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
-                if h and h in reg and h not in ks: ks.append(h)
-            for k in ks:
-                if k in want: out[k].append(f"{d.name}{p.stem}")
+    for gid, it in _cstore.read_items(_prj._store(), open_only=True, cached=cached).items():      # no test item: it blocks no archive
+        try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
+        except AttributeError: continue
+        if v.endswith(".md"): v = v[:-3]
+        if not v: continue
+        if "/" not in v and not _prj.is_id(v): v = first + "/" + v      # a bare slug is a page of the first dir; a project's id (a project with no page) is its own key
+        parts = v.split("/")
+        ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
+        for k in list(ks):          # a page with a hub: line counts for its hub too
+            h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
+            if h and h in reg and h not in ks: ks.append(h)
+        for k in ks:
+            if k in want: out[k].append(gid)
     return {k: sorted(v, key=lambda g: (g[0], int(g[1:]))) for k, v in out.items()}
 
 
@@ -164,9 +164,8 @@ def wait_path() -> Path: return _cfg.state("archive-wait.json")
 
 def waiting() -> dict[str, dict]:
     """The wait list: {project page key: {"since": date, "by": who}} of the projects that have no agent and wait for their open items to go ({} when none)."""
-    try: d = json.loads(wait_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-    return {str(k): (v if isinstance(v, dict) else {}) for k, v in d.items()} if isinstance(d, dict) else {}
+    d = _statefile.read_object(wait_path()) or {}
+    return {str(k): (v if isinstance(v, dict) else {}) for k, v in d.items()}
 
 
 def _write_wait(d: dict) -> None:

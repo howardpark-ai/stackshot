@@ -1,29 +1,10 @@
 """watchers.py — the waits' watchers of the item model (the design: docs/design, section 4 and the pause line of section 5).
 
-A waiting item names what it waits on (model.py: wait_kind time | item | anchor | relay | event), and this module says when that wait is over and what the item turns into. The pure
-half lives here: the readings (which items the watchers own, which are due, on what cause), the text of each arrival, the relay's fixed ask and its options, the chases, the
-reading of the owner's answer to those asks, the date he gives. The server (server.py, the `_watch_*` functions) reads and writes the items, sends the messages and calls these.
+How it works: docs/wait-modules.md, "waits/watchers.py".
 
-  The watchers act ONLY on an item with a stored wait_kind. Every other item keeps today's wake pass and `after` release
-  until the step 4 migration, so no item is moved by two mechanisms (`watches` is the gate those read). That pass reads an ask_by only beside a relay or event kind, so a waiting item whose one date is an
-  ask_by with no wait_kind is woken by nothing (`nothing_wakes`): the audit reports it (wait_end.py) and the brief lists it.
-
-  time    the wake passes → alive, the post-wake mover
-  item    the last `after` item closes → alive, the post-wake mover; the backstop (ask_by, else the wake) passes first → alive, the post-wake mover, with the note that the item
-          it waited on is still open
-  anchor  the anchor module delivers a notice for the anchor → alive, the post-wake mover, the notice's gist on the item (the mover judges a false hit); the backstop passes
-          first → alive, the post-wake mover, "the anchor stayed silent"
-  event   the server is told of the fleet event the wait names (event_waits.py: a PR merged or released, a recycle, a fleet op's result, a job's run) → alive, the post-wake mover, with what
-          happened; the backstop passes first → alive, the post-wake mover, "the event did not come". The stall pass does not run for it (a waiting item has no mover to nag)
-  relay   the ask-by day comes → alive with the owner as mover, a ready question: Q_RELAY, with what is waited for after it on its own, and three choices: it happened / wait 1 more week / stop waiting (any other wait is a note in the box). Not when the item's own steps show its work done (one done, none open) or the wait's event names a session the registry knows (and needs holds no decision or external): then the item goes to its mover, to close it or to ask that session, like a wait whose needs names a session
-  list    several waits of any of the kinds above at once (waits/wait_list.py): each line is marked when it arrives, and the item comes back when every line has (`all`) or the first has (`any`) → alive,
-          the post-wake mover, with what arrived and what did not; the backstop day passing first → the same (an open relay line then asks the owner, as a relay's ask-by day does). No chases on a list
-
-  Chases (a relay or anchor wait): a follow-up an older item logged is only read (no call logs one now). With two on the item, the wait's next end (the ask-by day or the
-  backstop) brings the item to the owner as the "stop waiting?" question (Q_DROP, the same three choices) instead of the usual arrival. Reading taken: "after two chases with no reply"
-  is judged when the wait comes due, since only then has the last chase had its time to be answered.
-
-[model] pause = true holds every transition here (and the wake pass beside them); when it turns false the due ones fire in one pass, one message per recipient."""
+The watchers act only on an item with a stored wait_kind. [model] pause = true holds every transition.
+The pure half lives here; the server reads and writes the items.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -49,6 +30,7 @@ from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 CHASE_KINDS = ("relay", "anchor")          # the waits a chase goes with
 CHASES_MAX = 2                             # this many chases, no arrival: the next end of the wait asks the owner whether to stop waiting
@@ -132,16 +114,12 @@ def stored_kind(meta: dict[str, Any]) -> str:
 
 
 def time_epoch(meta: dict[str, Any]) -> float | None:
-    """When a time wait ends: its `until`, else its wake, else (a verifying item) its end date, the end of that day."""
-    su = _wt.stored_until(meta)
-    ep = day_epoch(su) if su else day_epoch(meta.get("wake"))
-    if ep is None and not su and meta.get("state") == "verifying" and meta.get("end"):
-        ep = _wt.due_epoch(meta.get("end"))
-    return ep
+    """When a time wait ends: its `until`, else its wake."""
+    return day_epoch(_wt.stored_until(meta) or meta.get("wake"))
 
 
 def can_end(meta: dict[str, Any]) -> bool:
-    """Can some watcher end this stored wait: a time wait needs a wake (or a verifying end date), a relay its ask-by day, an item wait its `after` or a backstop date, an anchor wait the
+    """Can some watcher end this stored wait: a time wait needs an `until` or a wake, a relay its ask-by day, an item wait its `after` or a backstop date, an anchor wait the
     anchor it watches, an event wait its event phrase and a backstop date. A wait no watcher can end stays with today's mechanisms."""
     k = stored_kind(meta)
     if k == "time":
@@ -162,7 +140,7 @@ def can_end(meta: dict[str, Any]) -> bool:
 def watches(item: dict[str, Any]) -> bool:
     """Does this module own the item's wait: the item is open, it stores a wait_kind and a watcher can end that wait. The wake pass and the `after` release
     skip such an item; one whose wait no watcher can end (a time wait with no date, an anchor wait with no anchor) keeps today's mechanisms."""
-    return item.get("status") == "open" and can_end(item.get("metadata") or {})
+    return is_open(item) and can_end(meta_of(item))
 
 
 # ---------------------------------------------------------------------------------------------------------------- when a wait is over
@@ -238,7 +216,7 @@ def due(item: dict[str, Any], now: float, after_open: list[str] | None = None) -
     """Why this item's wait is over by the clock, "" when it is not: time (the wake passed), item (every `after` item is closed: the catch-up of the close event), backstop (an
     item or anchor wait ran out its date), relay (the ask-by day came). An anchor's arrival is an event (the anchor module), not a date, so it is not here. An item whose last turn failed
     is not due for BACKOFF seconds. `after_open` = the `after` items still open (the server reads them)."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     k = stored_kind(meta)
     fa = failed_at(meta)
     if fa and now < fa + BACKOFF:
@@ -277,21 +255,15 @@ def chased_out(meta: dict[str, Any]) -> bool:
 
 # ---------------------------------------------------------------------------------------------------------------- the asks
 def subject_of(meta: dict[str, Any], clip: int = 110) -> str:
-    """What a relay or an anchor wait is for, as the ask names it: "<party>'s <event>" when the item stores a party that the event does not already name, else the event."""
-    event = _model.clean(meta.get("wait_event")) or (_wl.relay_event(meta) if _wl.stored(meta) else "") or "the news"      # a list's open relay line is what the owner is asked about at the backstop day
-    party = _model.clean(meta.get("party"))
-    text = f"{party}'s {event}" if party and party.lower() not in event.lower() else event
+    """What a relay or an anchor wait is for, as the ask names it: the event."""
+    text = _model.clean(meta.get("wait_event")) or (_wl.relay_event(meta) if _wl.stored(meta) else "") or "the news"      # a list's open relay line is what the owner is asked about at the backstop day
     return text if len(text) <= clip else text[:clip].rstrip() + "…"
 
 
 def event_of(meta: dict[str, Any]) -> str:
-    """What the question shows as waited for, on its own after the question: the wait's event (a list's open relay line), "<party>: <event>" when the item stores a party the event does not already
-    name; "" when the item names none."""
+    """What the question shows as waited for, on its own after the question: the wait's event (a list's open relay line); "" when the item names none."""
     event = _model.clean(meta.get("wait_event")) or (_wl.relay_event(meta) if _wl.stored(meta) else "")      # a list's open relay line is what the owner is asked about at the backstop day
-    if not event:
-        return ""
-    party = _model.clean(meta.get("party"))
-    return _event_line(f"{party}: {event}" if party and party.lower() not in event.lower() else event)
+    return _event_line(event) if event else ""
 
 
 def _event_line(text: str) -> str:
@@ -417,7 +389,7 @@ def _reworded_head(meta: dict[str, Any], head: str) -> str:
         w = meta.get("watch") if isinstance(meta.get("watch"), dict) else {}
         was = w.get("was") if isinstance(w.get("was"), dict) else {}
         old = str(got.get("event") or "")
-        event = event_of({**was, **{k: meta[k] for k in ("party", "wait_event") if meta.get(k)}}) or ("" if old == "the news" else _event_line(old))
+        event = event_of({**was, **({"wait_event": meta["wait_event"]} if meta.get("wait_event") else {})}) or ("" if old == "the news" else _event_line(old))
         if kind == "drop" or (kind == "back" and asked_of(meta) == "dropit"):
             question = Q_DROP.format(n=got.get("n") or len(chases_of(meta)))
         else:

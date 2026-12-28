@@ -13,6 +13,8 @@ The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings 
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
 The tables of BOARD_FILE_ONLY hand out access, so they count in the board's own file alone: one in an included base is dropped, and notes() says so.
 The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
+One exception: the instance config may give a board a machine of its own, `[agents_box.boards.<board_name>]`; on that board the entry is the whole [agents_box] (nothing of the
+instance's table is inherited) and `own_box` names the board (core/agentbox.py).
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
 
@@ -93,7 +95,7 @@ def _stat(p: Path) -> tuple | None:
 
 INSTANCE_CONFIG = "~/.config/stackshot/stackshot.toml"      # the instance config: the main board's own file
 INSTANCE_TABLES = (                                        # read from the instance config on every board of the instance, never from another board's file
-    "sessions_proxy", "sala_app",
+    "sessions_proxy", "sala_app", "user_vms",
     "agents_box",            # the box this server's agents run on
     "hosts",                 # how a `host:<role>` word is looked up, which the values here may be written as
     "registry_database",     # the one database that holds the members and the board addresses
@@ -113,7 +115,9 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
     its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read.
-    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read."""
+    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read.
+    `own_box` is the board's name when the instance config has an [agents_box.boards.<name>] entry for it, else ""."""
+    own_box: str = ""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
     base_ignored: tuple[str, ...] = ()
@@ -208,6 +212,15 @@ def read(p: Path = PATH) -> Loaded:
         out.pop(t, None)
         if t in main:
             out[t] = main[t]
+    box = main.get("agents_box")
+    if isinstance(box, dict) and "boards" in box:      # a board's own machine stands for the whole table; no other board's entry is kept in this board's config
+        entries, name = box["boards"], str((out.get("behind_frontdoor") or {}).get("board_name") or "").strip()
+        if not isinstance(entries, dict) or name in entries:      # `boards` written as something else: who has a machine cannot be told, so this board is closed
+            entry = entries.get(name) if isinstance(entries, dict) else None
+            out["agents_box"] = dict(entry) if isinstance(entry, dict) else {}
+            out.own_box = name or "?"
+        else:
+            out["agents_box"] = {k: v for k, v in box.items() if k != "boards"}
     for t, k in INSTANCE_KEYS:
         mine, theirs = out.get(t, {}), main.get(t, {})
         if not isinstance(mine, dict) or not isinstance(theirs, dict):
@@ -687,7 +700,7 @@ def _board_check_of(v: str) -> str:
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
 from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_hourly, audit_registry_on, audit_times, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_stale_feed_project, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
-from stackshot.core.config_health import HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
+from stackshot.core.config_health import HEALTH_JUDGES, HEALTH_MAX_CALLS, HEALTH_MAX_CALLS_PER_DAY, HEALTH_MAX_MINUTES, HEALTH_MAX_RAISES_PER_DAY, HEALTH_MODES, HEALTH_PROGRESS_MINUTES, HEALTH_RAISE_AFTER_MINUTES, HEALTH_UNANSWERED_MINUTES, HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:
@@ -1002,6 +1015,87 @@ def _weekday(v: Any, default: int) -> int:
     return n if -1 <= n <= 6 else default
 
 
+def _whole_from_one(v: Any, default: int) -> int:     # unlike _count: a float is cut to a whole number; unlike _want_count: 0 and true are no number
+    if isinstance(v, bool):
+        return default
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return n if n >= 1 else default
+
+
+def _whole_floored(v: Any, default: int) -> int:     # a negative number reads as 0, not as the default
+    if isinstance(v, bool):
+        return default
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _from_zero(v: Any, default: float) -> float:     # a negative number reads as 0; "" is unset
+    try:
+        return max(0.0, default if v is None or v == "" else float(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _texts(v: Any, default: tuple[str, ...]) -> tuple[str, ...]:     # one text or a list of them
+    if v is None:
+        return default
+    if isinstance(v, str):
+        v = [v]
+    return tuple(str(x) for x in v if str(x or "")) if isinstance(v, list) else default
+
+
+def _as_table(v: Any, default: dict[str, Any]) -> dict[str, Any]:
+    return v if isinstance(v, dict) else default
+
+
+def _as_is(v: Any, default: Any) -> Any:     # only unset takes the default
+    return default if v is None else v
+
+
+def _park_days(v: Any, default: int) -> int:
+    try:
+        return max(1, int(default if v is None or v == "" else v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _age_seconds(v: Any, default: float) -> float:     # 0 is a value here (no copy is used); NaN and a text are not
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v < 0:
+        return default
+    return float(v)
+
+
+def _int_from_zero(v: Any, default: int) -> int:     # unlike _count: a text is no number
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
+
+
+def _plain_text(v: Any, _: str) -> str:     # as written: spaces stay
+    return str(v or "")
+
+
+def _reason_max(v: Any, default: int) -> int:     # 0 and "" are no limit; a text that is no number raises
+    return int((default if v is None else v) or 0)
+
+
+def _one_up(v: Any, default: int) -> int:     # unlike _count: 0 is no number; a float is none either, so it is never converted
+    if isinstance(v, bool) or not isinstance(v, (int, str)):
+        return default
+    try:
+        n = int(v)
+    except ValueError:
+        return default
+    return n if n >= 1 else default
+
+
+def _one_of(words: tuple[str, ...]) -> Callable[[Any, str], str]:     # one of the words in any case, else the default
+    return lambda v, default: w if (w := _text(v, default).lower()) in words else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1047,15 +1141,93 @@ WAITING_CAP_DAYS = Setting("waiting", "cap_days", 7.0, _days)
 WAITING_CAP_NEEDS_OWNER = Setting("waiting", "cap_needs_owner", True, _cap_switch)
 WAITING_BASIS_WEEKDAY = Setting("waiting", "basis_weekday", 0, _weekday)
 WAITING_DATED_MIN_HOURS = Setting("waiting", "dated_wait_min_hours", 1.0, _days)
+AUTOSPAWN_ENABLED = Setting("autospawn", "enabled", False, _true)
+AUTOSPAWN_IDLE_MINUTES = Setting("autospawn", "idle_minutes", 60.0, _days)       # no real progress for this long
+AUTOSPAWN_BUSY_OVER = Setting("autospawn", "busy_over", 6, _whole_floored)       # the lead holds more than this many STARTED items
+AUTOSPAWN_PER_PROJECT = Setting("autospawn", "per_project", 3, _whole_from_one)  # scoped engineers at once on one project's items (beyond the lead)
+AUTOSPAWN_TOTAL = Setting("autospawn", "total", 9, _whole_from_one)              # scoped engineers at once; three projects can each reach per_project
+AUTOSPAWN_PER_PASS = Setting("autospawn", "per_pass", 2, _whole_from_one)        # requests to sala one pass (one minute) may raise; the rest wait for the next pass
+AUTOSPAWN_SALA = Setting("autospawn", "sala", "", _text)
+AUTOSPAWN_ESCALATE_PROJECT = Setting("autospawn", "escalate_project", "", _text)
+AUTOSPAWN_SALA_TIMEOUT = Setting("autospawn", "sala_timeout", 30.0, _days)       # seconds one `sala op spawn` may take (a longer call is a stuck one)
+JOB_ALERT_PROJECTS: Setting[dict[str, Any]] = Setting("job_alert", "projects", {}, _as_table)
+JOB_ALERT_INTERVALS: Setting[dict[str, Any]] = Setting("job_alert", "intervals", {}, _as_table)
+JOB_ALERT_FALLBACK_PROJECT = Setting("job_alert", "fallback_project", "", _text)
+JOB_ALERT_GRACE_MINUTES = Setting("job_alert", "grace_minutes", 10.0, _from_zero)
+SAID_TRANSCRIPTS = Setting("said", "transcripts", ("~/.claude/projects",), _texts)   # where Claude Code keeps the transcripts on the box
+SAID_INJECTED_MARKER = Setting("said", "injected_marker", "", lambda v, _: str(v or ""))
+SAID_INJECTED_PREFIXES: Setting[tuple[str, ...]] = Setting("said", "injected_prefixes", (), _texts)
+SAID_INJECTED_PHRASES: Setting[tuple[str, ...]] = Setting("said", "injected_phrases", (), _texts)
+TERMINAL_FALLBACK_PROJECT = Setting("terminal", "fallback_project", "", _text)
+CANVAS_IMPORT = Setting("canvas", "import", False, _true)
+CANVAS_WRITE = Setting("canvas", "write", False, _true)
+FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
+STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
+CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
+STALE_WAITS_MODE = Setting("stale_waits", "mode", "report", lambda v, default: _text(v, default).lower())
+STALE_WAITS_KEEPER = Setting("stale_waits", "keeper", "", _text)
+STALE_WAITS_NEVER_CLOSE: Setting[list[Any]] = Setting("stale_waits", "never_close", [], lambda v, default: v if isinstance(v, list) else default)
+STALE_WAITS_MAX_CALLS = Setting("stale_waits", "max_calls", 10, _int_from_zero)      # model calls one run makes at most
+STALE_WAITS_MODEL = Setting("stale_waits", "model", "", _text)
+ANCHORS_OFFERS = Setting("anchors", "offers", True, lambda v, default: v if isinstance(v, bool) else default)
+CALLER_KEYS_ITEM_PROJECT = Setting("caller_keys", "item_project", "", _text)
+GLOSSARY_TERMS = Setting("glossary", "terms", "", lambda v, _: str(v or ""))
+IDLE_PARK_DAYS = Setting("idle", "park_days", 3, _park_days)
+REGISTRY_SNAPSHOT_MAX_AGE = Setting("registry_snapshot", "max_age_seconds", 3 * 86400.0, _age_seconds)
+MACHINES_PANEL_LATEST_LOOKUPS = Setting("machines_panel", "latest_lookups", True, _as_is)
+MACHINES_PANEL_PACKAGES: Setting[Any] = Setting("machines_panel", "packages", [], lambda v, default: v or default)
+PORTAL_ACCOUNT_ID = Setting("portal", "account_id", "", _plain_text)
+PORTAL_SERVER_ID = Setting("portal", "server_id", "", _plain_text)
+PORTAL_TOKEN_FILE: Setting[Any] = Setting("portal", "token_file", None, _as_is)
+PORTAL_CATALOG_FILE: Setting[Any] = Setting("portal", "catalog_file", "", _as_is)
+PORTAL_CATALOG_COMMIT = Setting("portal", "catalog_commit", False, lambda v, _: bool(v))
+CLOSE_REASON_MAX = Setting("close", "reason_max", 120, _reason_max)      # a close's reason is one short line
+INVITES_ADMINS: Setting[Any] = Setting("invites", "admins", None, _as_is)      # judged by core/invites.py, as mcp_url is
+INVITES_MCP_URL: Setting[Any] = Setting("invites", "mcp_url", None, _as_is)
+ANDROID_PACKAGE_NAME: Setting[Any] = Setting("android_app_links", "package_name", None, _as_is)      # both judged by web/routes/app_links.py
+ANDROID_FINGERPRINTS: Setting[Any] = Setting("android_app_links", "sha256_cert_fingerprints", None, _as_is)
+HEALTH_MODE = Setting("health", "mode", "on", _one_of(HEALTH_MODES))
+HEALTH_JUDGE = Setting("health", "judge", "model", _one_of(HEALTH_JUDGES))
+HEALTH_PROGRESS = Setting("health", "progress_minutes", HEALTH_PROGRESS_MINUTES, _one_up)
+HEALTH_UNANSWERED = Setting("health", "unanswered_minutes", HEALTH_UNANSWERED_MINUTES, _one_up)
+HEALTH_RAISE_AFTER = Setting("health", "raise_after_minutes", HEALTH_RAISE_AFTER_MINUTES, _one_up)
+HEALTH_CALLS = Setting("health", "max_calls", HEALTH_MAX_CALLS, _one_up)
+HEALTH_MINUTES = Setting("health", "max_minutes", HEALTH_MAX_MINUTES, _one_up)
+HEALTH_CALLS_PER_DAY = Setting("health", "max_calls_per_day", HEALTH_MAX_CALLS_PER_DAY, _one_up)
+HEALTH_RAISES_PER_DAY = Setting("health", "max_raises_per_day", HEALTH_MAX_RAISES_PER_DAY, _one_up)
+HEALTH_LANE = Setting("health", "lane", "", lambda v, default: w if re.fullmatch(r"[a-z][a-z0-9-]*", w := _text(v, default)) else default)
+HEALTH_MODEL = Setting("health", "model", "", _text)
+HEALTH_SKIP_TEST_ITEMS = Setting("health", "skip_test_items", True, lambda v, _: v is not False)
+AGENT_STATE_SHARED_PATH = Setting("agent_state", "shared_path", "", lambda v, default: v.strip() if isinstance(v, str) else default)
+UI_LOCALE_DIR: Setting[Any] = Setting("ui", "locale_dir", None, _as_is)
+UI_DRIVE_SCHEME: Setting[Any] = Setting("ui", "drive_scheme", "", _as_is)      # judged by core/drive_open.py
+JOB_GAP_REPOS: Setting[dict[str, Any]] = Setting("job_gap", "repos", {}, _as_table)
+VM_GITHUB_MACHINE = Setting("vm_github", "machine", "", lambda v, _: str(v or "").strip())      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
+VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
+VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
+VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
                                       LADDER_ENABLED, LADDER_LOOK_MINUTES, ANSWER_TIMELINE_ENABLED, ANSWER_TIMELINE_SECOND_BRAIN, PRESENCE_MINUTES, LOCKS_CROSS_PROCESS,
                                       ASK_LEAVES, ASK_REFUSE_AFTER, ASK_REFUSE_LINK_PREFIXES, BACKGROUND_AGENT_ENABLED, BACKGROUND_AGENT_MAX_OPEN, BACKGROUND_AGENT_COOLDOWN_MINUTES,
-                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS)
+                                      GREEN_PR_REPOS, GREEN_PR_MINUTES, WAITING_CAP_DAYS, WAITING_CAP_NEEDS_OWNER, WAITING_BASIS_WEEKDAY, WAITING_DATED_MIN_HOURS,
+                                      AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
+                                      AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
+                                      SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
+                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
+                                      STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
+                                      CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
+                                      PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
+                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
+                                      HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
+                                      HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
+                ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
-                ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared
+                ("waiting", "default_days"), ("waiting", "agent_hours"),
+                ("ui", "answer_frame_origins"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:
@@ -1831,6 +2003,12 @@ def sessions_proxy_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """The lines for the `[sessions_proxy]` table (core/sessions_proxy_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
     from stackshot.core import sessions_proxy_config
     return sessions_proxy_config.notes(cfg)
+
+
+def user_vm_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """The lines for the `[user_vms]` table (core/user_vm_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
+    from stackshot.core import user_vm_config
+    return user_vm_config.notes(cfg)
 
 
 def sala_app_notes(cfg: dict[str, Any] | None = None) -> list[str]:

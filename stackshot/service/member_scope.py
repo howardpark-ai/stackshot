@@ -1,7 +1,7 @@
 """member_scope.py: which sessions a caller may name.
 
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
-through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message at all (service/messaging.py); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
+through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message (service/messaging.py), save between the two agents of their VM (`vm_pair`) and from their own sign-in to their own cos back (`own_back`); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
 it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller writes only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
 `--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
@@ -38,6 +38,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects import roster_read as _roster_read
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import jobs as _jobs
+from stackshot.model.item import is_open, meta_of
 
 # the signed-in identity of the tool call in hand (web/middleware.py sets it), for what looks a session up far below the tool
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
@@ -109,6 +110,70 @@ def _key_member(who: str) -> str | None:
     except _agent_keys.StoreError as e:
         print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
         return None
+
+
+def vm_pair(who: str, sender: str, to: str) -> bool:
+    """Whether the message of the held member `who` to `to` is one between their VM's cos front and cos back, the one message of a member that reaches a session (service/messaging.py). Read from what vm/keys.py
+    recorded on the two keys: `who` is signed in by the one and writes as itself, `to` holds the other, both for one member, one VM and this board, and both agents are still that member's. What the VM reports
+    only narrows it: every session that goes by `to` is one its token reports. Anything that cannot be read is a no."""
+    if not who.startswith(AGENT) or sender != who.removeprefix(AGENT) or not to:
+        return False
+    try:
+        a, b = _agent_keys.live_entry(sender), _agent_keys.live_entry(to)
+        if not a or not b or {a.get("side"), b.get("side")} != {"front", "back"} or b["agent"] != to:
+            return False
+        member, machine = a.get("member"), a.get("machine")
+        if not member or b.get("member") != member or b.get("machine") != machine:
+            return False
+        if not (owns_agent(member, a["agent"]) and owns_agent(member, b["agent"])):
+            return False
+        return _runs_on(to, str(machine))
+    except Exception as e:  # noqa: BLE001
+        print(f"member scope: VM pair not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
+
+
+def _runs_on(name: str, machine: str) -> bool:
+    """Whether a session goes by `name` and every one that does is one `machine` reports."""
+    there = _clients.sessions_on(machine)
+    rows = [sid for sid, v in _sr._sessions_index().items() if v.get("name") == name]
+    return bool(rows) and all(sid in there for sid in rows)
+
+
+def own_back(who: str, to: str) -> bool:
+    """Whether the message of the held member `who` to `to` is one from a signed-in member to their own cos back, the one message of a member's own sign-in that reaches a session (service/messaging.py).
+    Every answer leaves one log line. Anything that cannot be read is a no."""
+    try:
+        why = _not_own_back(who, to)
+    except Exception as e:  # noqa: BLE001
+        why = f"not judged: {e.__class__.__name__}"
+    verdict = f"may not message {to[:80]!r}: {why}" if why else f"may message {to[:80]!r}, their own cos back"
+    print(f"member scope: {who!r} {verdict}", file=sys.stderr, flush=True)
+    return not why
+
+
+def _not_own_back(who: str, to: str) -> str:
+    """Why `own_back` says no, "" when it says yes. Read live: the board's kind, the key `to` holds, whose agent it is, the VM's token and the sessions that go by `to`."""
+    if who.startswith((AGENT, MACHINE)):
+        return "the caller is no signed-in member"
+    if _cfg.board_kind() != "personal":
+        return "the board is not personal"
+    p, entry = person(who), _agent_keys.live_entry(to)
+    if p is None or not entry or entry.get("agent") != to:
+        return "no working key of this board names it"
+    if entry.get("side") != "back":
+        return "its key does not record the side back"
+    member, machine = str(entry.get("member") or ""), str(entry.get("machine") or "")
+    if not member or _recorded(member) != p:
+        return "its key does not record this member"
+    if not owns_agent(member, to):
+        return "it is not this member's agent"
+    if not machine or not (vm := _token_member(machine)) or _recorded(vm) != p:
+        return "its key records no VM of this member"
+    index = _sr._sessions_index()
+    if index.unreadable or not _runs_on(to, machine):
+        return "its sessions are not all on this member's VM"
+    return ""
 
 
 def restricted(who: str) -> bool:
@@ -303,9 +368,9 @@ def held_names(strict: bool = False) -> tuple[frozenset[str], frozenset[str]]:
             if strict:
                 raise
             continue
-        if item.get("status") != "open":
+        if not is_open(item):
             continue
-        meta = item.get("metadata") or {}
+        meta = meta_of(item)
         held = [meta.get("mover"), meta.get("then"), meta.get("contact"), *_nd._needs_of(meta), *_nd._observers_of(meta), *_nd._tell_him_of(meta),
                 *(_st.opener(line) for line, _writer in _nl.resolve(meta, str(meta.get("owner") or "")))]
         refs.update(str(x) for x in held if x)
@@ -592,6 +657,24 @@ def _member_sessions(p: _members.Person | None) -> list[str]:
     for machine in _machines_of(p):
         mine += [*_reported(machine, p), *_former(machine, p)]
     return mine
+
+
+def members_session(ref: str) -> bool:
+    """Whether `ref` (a session's name or id) is a session of a member who is no admin of the instance: what a server pass, which has no caller to judge, asks about the session it is about to tell."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return False
+    refs = [ref]
+    if not _sr.resolve(ref):      # an id the session registry does not hold: the name the heartbeat gives it too
+        refs.append(str((dict.get(_sr._sessions_index(), ref) or {}).get("name") or ""))
+    held = [p for p in _members.members() if not _runs_instance(p)]
+    try:
+        keyed = _agent_keys.listing() if held else []      # an agent may be the member's by its key's record alone (`reach`)
+    except _agent_keys.StoreError as e:
+        print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
+        return True
+    theirs = [(str(k["agent"]), _recorded(str(k["member"]))) for k in keyed if k.get("member")]
+    return any(_same(r, n) for p in held for n in (*_member_sessions(p), *(agent for agent, whose in theirs if whose == p)) for r in refs if r)
 
 
 def may_rule(who: str, recipient: str) -> bool:

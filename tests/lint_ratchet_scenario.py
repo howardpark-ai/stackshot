@@ -124,7 +124,14 @@ check("every Python script with no .py suffix is linted", sorted(scripts) == sor
 
 # the workflow step: run its shell in a shallow checkout of a fixture origin, with a stand-in `uv` that records the base it was given
 with open(os.path.join(STACK, ".github", "workflows", "tests.yml"), encoding="utf-8") as fh:
-    step = next(s for s in yaml.safe_load(fh)["jobs"]["suites"]["steps"] if s.get("name") == "no new lint finding")
+    jobs = yaml.safe_load(fh)["jobs"]
+step = next(s for s in jobs["suites"]["steps"] if s.get("name") == "no new lint finding")
+early = next(s for s in jobs["shards"]["steps"] if s.get("name") == "no new lint finding, before the shards start")
+check("the shards wait for the early lint check, which runs for a large pull request selection only",
+      "shards" in jobs["measure"]["needs"] and "needs.shards.result == 'success'" in jobs["measure"]["if"]
+      and early["if"] == "github.event_name == 'pull_request' && steps.plan.outputs.large == 'true'" and "continue-on-error" not in early, early)
+check("the early lint check runs the gate's ratchet against a pull request's base",
+      early["run"].endswith("python tools/lint_ratchet.py check --base HEAD^1") and "python tools/lint_ratchet.py check --base \"$base\"" in step["run"], early["run"])
 origin = os.path.join(tmp, "origin"); os.makedirs(origin)
 shas = []
 repo = origin

@@ -89,10 +89,11 @@ sys.exit(1 if bad else 0)
         check("the puller and every module it loaded import with fcntl, pwd, grp, termios, resource, pty and syslog refused", rc == 0 and "bad []" in out, out)
 
         rc, out = run("""
-import importlib
+import importlib, sys
 for m in ("inbox", "inbox_holds", "clients", "push"):
-    mod = importlib.import_module("stackshot.fleet." + m)
-    assert mod.fcntl is None, m
+    importlib.import_module("stackshot.fleet." + m)
+for m in ("stackshot.core.flock", "stackshot.fleet.clients"):
+    assert sys.modules[m].fcntl is None, m
 print("fleet modules ok")
 """)
         check("fleet/inbox.py, inbox_holds.py, clients.py and push.py import with fcntl refused", rc == 0 and "fleet modules ok" in out, out)
@@ -267,17 +268,12 @@ the mirror never reaches the poll loop; the --once branch mirrors after a poll t
     tests/run-suite puller_runs        → exit 0 / 1"""
     import contextlib, http.server, io, json, os, re, signal, socket, sys, threading, pathlib, logging, urllib.parse
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="mirrortest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    assert 'session_links = ""' in toml                  # no session links store of the host
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^mirror_server_state = false\b', 'mirror_server_state = true', toml); assert n == 1   # the example's default is off; this box asks for it
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    _env.write(tmp, toml, rulebook=False)      # no session links store of the host
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
     for d in ("store/a", "state/site", "state/clients/fleet/a", "state/clients/fleet/b", "state/clients/fleet/c", "secrets", "brain/projects", "agent"): (T / d).mkdir(parents=True)
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")

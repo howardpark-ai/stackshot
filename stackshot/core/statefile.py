@@ -1,5 +1,6 @@
 """statefile.py: reading a JSON state file that a program writes and reads back. A missing file and a broken one are not the same: a broken one is set aside and said,
-so the next save does not destroy what stood there. Stdlib only; the caller holds whatever lock the file needs."""
+so the next save does not destroy what stood there (`read_json`). A record whose loss costs nothing is only read (`read_object`). Stdlib only; the caller holds whatever
+lock the file needs."""
 from __future__ import annotations
 
 import json
@@ -8,6 +9,16 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+
+def read_object(path: Path) -> dict[str, Any] | None:
+    """The object in `path`; None when the file is missing, cannot be read, is not utf-8 or JSON, or holds no object. The file stays as it is and nothing is said.
+    Nesting deeper than the parser goes raises `RecursionError`."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
 
 
 def read_json(path: Path, *, said: str) -> dict[str, Any] | None:

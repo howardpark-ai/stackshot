@@ -18,7 +18,7 @@ Covers:
   * PsqlServer against a real throwaway server when one can be started: state, create twice, the comment, connection rights, drop, and that an error never holds the password.
 
     tests/run-suite board_create         -> exit 0 / 1"""
-import contextlib, hashlib, io, json, os, pathlib, re, shutil, socket, stat, subprocess, sys, tomllib, traceback
+import contextlib, hashlib, io, json, os, pathlib, re, shutil, socket, stat, subprocess, sys, time, tomllib, traceback
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -1314,8 +1314,188 @@ def part_rules_owner():
     reset_members()
 
 
+def part_personal_rerun():
+    """A repeat never changes a board's kind: a personal board (by its config, or recorded and not hosted) takes no second member from a request that says shared, and a refusal writes nothing."""
+    shutil.rmtree(BOARDS, ignore_errors=True); shutil.rmtree(T / "store", ignore_errors=True); reset_members()
+    owner = OWNER_CFG.read_text()
+    served = '\n[board_create.brain_server]\nhost = "127.0.0.1"\nport = 5999\nadmin_user = "admin"\n'
+    if served not in owner:
+        OWNER_CFG.write_text(owner + served)
+    fake = Fake()
+    record = BOARDS / "solo/data/board-data/project-record.json"
+
+    def refused(label, want, *argv):
+        for extra in ((), ("--yes",)):
+            snap, mem = tree(BOARDS), MEMBERS.read_bytes()
+            code, out = run_cli(*argv, *extra, server=fake)
+            check(f"rerun: {label}{' with --yes' if extra else ' dry run'} is refused, says what to do and writes nothing",
+                  code == (1 if extra else 2) and want in out and tree(BOARDS) == snap and MEMBERS.read_bytes() == mem, (code, out))
+
+    try:
+        mine = ("solo", "alice@example.com", "--port", "8051")
+        code, out = run_cli(*mine, "--kind", "personal", "--yes", server=fake)
+        check("rerun: the personal board is made", code == 0 and record.exists(), (code, out))
+        record.unlink()      # a board from before its agents went on record: a refused run must not write them
+        theirs = ("solo", "mallory@example.com", "--port", "8051")
+        refused("another address with no --kind", "--kind personal", *theirs)
+        refused("another address with --kind shared", "--kind personal", *theirs, "--kind", "shared")
+        refused("another address with --kind personal", "exactly one member", *theirs, "--kind", "personal")
+        refused("both addresses with no --kind", "--kind personal", "solo", "alice@example.com", "mallory@example.com", "--port", "8051")
+        refused("its own member with no --kind", "--kind personal", *mine)
+        code, out = run_cli(*mine, "--kind", "personal", "--yes", server=fake)
+        check("rerun: its own member with --kind personal goes on as before", code == 0 and record.exists(), (code, out))
+
+        team = ("team", "bob@example.com", "--port", "8061")
+        code, out = run_cli(*team, "--yes", server=fake)
+        check("rerun: the shared board is made", code == 0, (code, out))
+        refused("a shared board asked for as personal", "leave --kind personal out", *team, "--kind", "personal")
+        code, out = run_cli("team", "bob@example.com", "carol@example.com", "--port", "8061", "--yes", server=fake)
+        held = json.loads(MEMBERS.read_text())
+        check("rerun: a shared board still takes another member", code == 0 and "team" in held.get("carol@example.com", {}).get("boards", []), (code, out))
+
+        MEMBERS.write_text(json.dumps({"dana": {"boards": ["later"], "emails": ["dana@example.com"], "unhosted": ["later"]}}), encoding="utf-8")
+        refused("a recorded, not hosted personal board for another address with no --kind", "--kind personal", "later", "mallory@example.com", "--port", "8071")
+        code, out = run_cli("later", "dana@example.com", "--port", "8071", "--kind", "personal", "--yes", server=fake)
+        check("rerun: a recorded personal board is made for its own member", code == 0 and (BOARDS / "later/stackshot.toml").exists(), (code, out))
+    finally:
+        OWNER_CFG.write_text(owner)
+        reset_members()
+
+
+def part_agents():
+    """A new personal board has its two agents on record; a shared or a no-agent board has none; a repeat or a record already there changes nothing; a name another board holds is refused."""
+    from stackshot.core import board_fields as bf
+    from stackshot.fleet import sessions_registry as bc_registry
+    shutil.rmtree(BOARDS, ignore_errors=True); shutil.rmtree(T / "store", ignore_errors=True); reset_members()
+    st = settings()
+
+    fake = Fake()      # one database server for every board here, so a repeat finds its login
+
+    def made(name, port, ident, kind="personal"):
+        req = bc.Request(name, (f"{name}@example.com",), port, "", 0, kind)
+        plan = bc.make_plan(st, req, fake, lambda: ident * 32, MINT)
+        bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
+        return plan
+
+    def record(name):
+        return BOARDS / name / "data/board-data/project-record.json"
+
+    plan = made("alice", 8051, "a")
+    got = bf.read_file(record("alice"))
+    check("agents: a new personal board has its front and back on record", (got.get("front"), got.get("back")) == ("alice-cos", "alice-cos-back"), got)
+    check("agents: the plan names them", "alice-cos-back" in bc.render_plan(plan), bc.render_plan(plan))
+    # the board's own server reads them: what is for the front goes to the back, and the member's first item (filed by their app, with no agent running) is accepted
+    pages = BOARDS / "alice/data/pages/projects"
+    pages.mkdir(parents=True, exist_ok=True)
+    (pages / "passport.md").write_text("---\ntitle: Passport\ntype: project\n---\n\n# Passport\n", encoding="utf-8")
+    code = ("from stackshot.fleet import front_door as f; print(f.door_for('alice-cos'))\n"
+            "from stackshot.web import server\n"      # installs the create's hooks
+            "from stackshot.service import create\n"
+            "print(create.create_item(subject='[todo] Renew the passport', description='- Goal: The passport is renewed.', project='projects/passport', owner='alice', mover='alice', next='alice: draft the renewal form'))\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(BOARDS / "alice/stackshot.toml"), "PYTHONPATH": STACK}, capture_output=True, text=True, timeout=120)
+    check("agents: on the board's own config a line for the front goes to the back", r.stdout.splitlines()[:1] == ["alice-cos-back"], r.stdout + r.stderr)
+    check("agents: an item is still accepted while neither runs", r.returncode == 0 and "alice#" in r.stdout, r.stdout + r.stderr)
+
+    before = record("alice").read_bytes()
+    again = made("alice", 8051, "a")
+    check("agents: a repeat changes nothing and has nothing to do", again.done and record("alice").read_bytes() == before, bc.render_plan(again))
+    own = json.dumps({"schema": 1, "board": {"front": "mine", "back": "mine-back"}})
+    record("alice").write_text(own, encoding="utf-8")
+    made("alice", 8051, "a")
+    check("agents: a record already there is left as it is", record("alice").read_text() == own)
+
+    made("lab", 8061, "b", "shared")
+    check("agents: a shared board has none", not record("lab").exists())
+    quiet = bc.make_plan(st, bc.Request("pat", ("pat@example.com",), 8071, "", 0, "personal", no_agent=True), fake, lambda: "c" * 32, MINT)
+    check("agents: a no-agent board has none", "agents on record" not in [ln.what for ln in quiet.lines], bc.render_plan(quiet))
+
+    # the board's own config decides, not the request: a no-agent or a shared board that is there never gets the two agents
+    def rerun(name, port, ident, kind):
+        plan = made(name, port, ident, kind)
+        return "agents on record" in [ln.what for ln in plan.lines], record(name).exists()
+
+    made("pat", 8071, "c")      # then made a no-agent board by its config, as `--no-agent` writes it
+    record("pat").unlink()
+    cfg = BOARDS / "pat/stackshot.toml"
+    cfg.write_text(re.sub(r"(?m)^agents = true\b", "agents = false", cfg.read_text(), count=1), encoding="utf-8")
+    check("agents: the test's board says it runs no agent", tomllib.loads(cfg.read_text())["board"]["agents"] is False)
+    got = rerun("pat", 8071, "c", "personal")
+    check("agents: a no-agent board rerun without --no-agent gets none", got == (False, False), got)
+    e = raised(made, "lab", 8061, "b", "personal")
+    check("agents: a shared board rerun as personal is refused and gets none", isinstance(e, bc.CreateError) and not record("lab").exists(), e)
+
+    # a record that is there is shown as it is
+    for label, text in (("an empty file", ""), ("a record with no front", '{"schema": 1, "projects": {}}')):
+        record("alice").write_text(text, encoding="utf-8")
+        line = next(ln.where for ln in made("alice", 8051, "a").lines if ln.what == "agents on record")
+        check(f"agents: the plan says {label} names no front or back", "it names no front or back" in line and "alice-cos" not in line and record("alice").read_text() == text, line)
+
+    # a name another board holds: on the home instance, or on another board of the folder
+    main_record = T / "store/project-record.json"
+    for label, path, doc in (("the home instance lists it as an agent", main_record, {"schema": 1, "projects": {"projects/x": {"agents": {"Carol-cos": {}}}}, "pending_agents": {"Carol-cos": {"project": "projects/x"}}}),
+                             ("another board's record names it as its back", record("lab"), {"schema": 1, "board": {"back": "carol-cos-back"}})):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        e = raised(made, "carol", 8081, "d")
+        check(f"agents: refused when {label}, and nothing is made", isinstance(e, bc.CreateError) and "already has an agent named" in str(e) and not (BOARDS / "carol").exists(), e)
+        path.unlink()
+
+    def refused(label, path, text, say):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        before = path.read_bytes() if path.exists() else None
+        path.write_text(text, encoding="utf-8")
+        e = raised(made, "carol", 8081, "d")
+        check(f"agents: refused when {label}, and nothing is made", isinstance(e, bc.CreateError) and say in str(e) and not (BOARDS / "carol").exists(), e)
+        if before is None:
+            path.unlink()
+        else:
+            path.write_bytes(before)
+
+    roles = json.dumps({"sessions": {"carol-cos": {"role": "worker"}}})
+    refused("another board's roles file holds it", BOARDS / "lab/state/roles-own.json", roles, "already has an agent named")
+    refused("the home instance's roles file holds it", T / "state/roles-own.json", roles, "already has an agent named")
+    refused("another board's roles file cannot be read", BOARDS / "lab/state/roles-own.json", "{", "cannot be read")
+    refused("another board's record is half written", record("lab"), '{"schema": 1, "bo', "cannot be read")
+    refused("the home instance's record is half written", main_record, '{"schema": 1, "bo', "cannot be read")
+    refused("another board's config does not parse", BOARDS / "lab/stackshot.toml", "[paths\n", "cannot be read")
+    for key in ("audit_agent", "builder"):
+        refused(f"another board holds it as its {key} only", record("lab"), json.dumps({"schema": 1, "board": {key: "carol-cos"}}), "already has an agent named")
+    refused("an archived project lists it", record("lab"), json.dumps({"schema": 1, "projects": {"projects/y": {"status": "archived", "agents": {"carol-cos-back": {}}}}}), "already has an agent named")
+
+    # a project-less agent of the registry, another board's row and the main board's own (the local copy of the table)
+    from stackshot.registry import agents as ra, connect
+    real = connect.settings, ra.own_board
+    connect.settings, ra.own_board = (lambda: object()), (lambda: "main")
+    try:
+        for label, doc in (("another board holds it with no project", {"agents": [], "far": {"carol-cos": "lab"}}), ("the main board holds it with no project", {"agents": ["carol-cos"], "far": {}})):
+            refused(label, T / "state" / ra.COPY_FILE, json.dumps({"board": "main", "rows": {}, "saved_at": time.time(), **doc}), "with no project")
+    finally:
+        connect.settings, ra.own_board = real
+
+    # a session renamed to the name, which a board still lists under its old one: the command itself asks the session registry (a process of its own, so only the command's imports count)
+    registry = T / "sala/a/session-registry.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    sid = "0f0f0f0f-1111-2222-3333-444444444444"
+    registry.write_text(json.dumps({"schema": 1, "sessions": {sid: {"id": sid, "name": "Carol-cos", "aliases": ["earlier"], "state": "live"}}}), encoding="utf-8")
+    main_record.write_text(json.dumps({"schema": 1, "projects": {"projects/x": {"agents": {"earlier": {}}}}}), encoding="utf-8")
+    command = ["board-create", "carol", "carol@example.com", "--port", "8081", "--brain-port", "8082", "--kind", "personal"]
+    r = subprocess.run([sys.executable, "-m", "stackshot", *command], cwd=STACK, env={**os.environ, "PYTHONPATH": STACK}, capture_output=True, text=True, timeout=120)
+    out = r.stdout + r.stderr
+    check("agents: refused when a board lists the session under its earlier name", r.returncode != 0 and "already has an agent named carol-cos (listed as earlier)" in out and not (BOARDS / "carol").exists(), out)
+    main_record.unlink()
+
+    # a front another board stores, whose session has been renamed since
+    record("lab").write_text(json.dumps({"schema": 1, "board": {"front": "carol-cos"}, "board_ids": {"front": {"id": sid, "name": "carol-cos"}}}), encoding="utf-8")
+    registry.write_text(json.dumps({"schema": 1, "sessions": {sid: {"id": sid, "name": "renamed", "aliases": ["carol-cos"], "state": "live"}}}), encoding="utf-8")
+    bc_registry.reset()
+    e = raised(made, "carol", 8081, "d")
+    check("agents: refused when a stored front has been renamed since", isinstance(e, bc.CreateError) and "already has an agent named" in str(e) and not (BOARDS / "carol").exists(), e)
+    record("lab").unlink()
+    registry.unlink()
+
+
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_agents, part_personal_rerun, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
         try:
             part()
         except Exception:      # noqa: BLE001

@@ -26,11 +26,7 @@ and the guard pass (model_guards.report) read an anchor held by another page, th
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchcnt-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    toml = _env.write(tmp, toml, rulebook=False, rules=False)
     sys.path.insert(0, STACK)
 
     fails = []; ran = []
@@ -520,7 +516,7 @@ def part_anchor_roster():
     _env.no_publish()
     page_debts._owing_note = lambda debtor: ""
     TOLD = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None      # no push leaves this suite: what would be told is recorded
+    _env.notices(lambda gid, owner, note, tag="wake": TOLD.append((gid, owner, note)) and None)      # no push leaves this suite: what would be told is recorded
     NOW = time.time()
     GONE_ISO = datetime.datetime.fromtimestamp(NOW - 3 * 3600, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     LIVE, GONE = ["lab-india-main", "lab-juliet-main"], ["lab-india-hand", "lab-juliet-old"]
@@ -879,10 +875,9 @@ A create or an update that sets wait_kind=anchor with a wait_anchor that is not 
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))

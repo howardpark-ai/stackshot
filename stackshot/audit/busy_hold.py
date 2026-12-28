@@ -21,20 +21,18 @@ fakes. Stdlib plus the repo's modules."""
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import subagent_tie as _tie
-from stackshot.core import config as _cfg
-from stackshot.core import release_running as _told
+from stackshot.core import release_stage as _rs
 from stackshot.model import steps as _steps
 
 DESC_MAX = 80      # characters of a subagent's description the refusal quotes
 RELEASE_WORDS = "a release of PR #"      # what the words of a running release begin with: service/gates.py `BUSY_RELEASE_PREFIX` is the same string (the gate picks the release refusal by it; gates.py imports no audit/ module, so each side holds it and the suite compares them)
 RELEASE_FRESH_S = 15 * 60.0      # a release unit counts while its log was written within this long: a release in mode off writes at least every 5 minutes (the longest gap seen was 13), so an older log is a stuck release
-LOG_TAIL_BYTES = 8192      # of a release's log at most this much of its end is read for the stage
 STAGE_LINES = 4      # the stage is read from the newest of this many timestamped lines of the log that names one
+LOG_TAIL_BYTES, release_log, release_events = _rs.LOG_TAIL_BYTES, _rs.release_log, _rs.release_events      # the two reads of a release, under the names the hold check is wired with (web/wiring.py)
 
 
 def _quoted(sub: dict[str, Any]) -> str:
@@ -96,24 +94,6 @@ def stage_of(text: str) -> str:
     return ""
 
 
-def release_log(n: int) -> "tuple[float, str] | None":
-    """The log release.sh keeps of the release of PR `n` → (when it was last written, the end of it), None when there is none or it cannot be read. What a release box told this one (core/release_running.py) comes first: a running release says it
-    of itself, while a file of that name here may be an old copy. Else this box's <state>/releases/pr-<n>.log."""
-    try:
-        told = _told.running().get(int(n))
-        if told:
-            return told
-        p = Path(_cfg.state("releases", f"pr-{int(n)}.log"))
-        with open(p, "rb") as f:
-            size = f.seek(0, 2)
-            f.seek(max(0, size - LOG_TAIL_BYTES))
-            tail = f.read().decode("utf-8", errors="replace")
-            mtime = p.stat().st_mtime
-        return mtime, tail
-    except Exception:  # noqa: BLE001  — a log that cannot be read is unknown
-        return None
-
-
 def _stage(tail: str) -> str:
     """The stage in the end of a log: the newest of its last `STAGE_LINES` timestamped lines that names one, "" when none does."""
     stamped = [m.group(1) for m in (_LOG_STAMP.match(ln) for ln in str(tail or "").splitlines()) if m]
@@ -122,6 +102,22 @@ def _stage(tail: str) -> str:
         if s:
             return s
     return ""
+
+
+# the words for a stage the release's events name, and how the log's line begins when it says more of the same stage (the queue position, the checks' head, main's run id): that line is quoted then
+_STAGE_WORDS = {"pr_tests": ("waiting on the PR's checks", "checks on "), "queue": ("in the merge queue", "in the merge queue ("), "merged": ("merged by the merge queue", None),
+                "main_tests": ("waiting on main's tests", "main's run "), "deploy_wait": ("waiting to deploy", None), "deploying": ("deploying", None), "deployed": ("deployed", None),
+                "live_check": ("in the live check", None)}
+
+
+def _said(events: str, tail: str, now: float) -> str:
+    """The stage of a running release in words: by its events (core/release_stage.py), else the log's own words (`_stage`)."""
+    logged = _stage(tail)
+    st = _rs.stage_of(events, tail, now) if events else None
+    if st is None:
+        return logged
+    words, more = _STAGE_WORDS[st.key]
+    return logged if more and logged.startswith(more) else words
 
 
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
@@ -178,10 +174,10 @@ def _since(age: float) -> str:
 
 def live_release(gid: str, *, units: Callable[[], Any], anchored: Callable[[], dict[str, Any]], item: Callable[[str], dict[str, Any]], own_repo: Callable[[], str],
                  canon: Callable[[str], str], step_prs: Callable[[dict[str, Any]], Any], log: Callable[[int], "tuple[float, str] | None"],
-                 now: Callable[[], float]) -> str:
+                 now: Callable[[], float], events: Callable[[int], str] = lambda n: "") -> str:
     """The words for a release of a pull request tied to item `gid` that is running ("a release of PR #12 tied to this item is running (unit stackshot-release-12.service, its log written 3 min ago, in the merge queue (QUEUED position 1))"),
     "" when none is or none can be told. Running = the unit `stackshot-release-<n>.service` is active, here or on the release box that says so (`units()`, web/ui/releasing.py `release_units`: one systemctl call and the entries told to this box) AND its log was written within
-    `RELEASE_FRESH_S` (a unit whose log is older, or missing, is stuck or unknown: the mover is not held for it). The pull request is tied to the item by `tied_releases`; the stage is the log's own words when its last lines
+    `RELEASE_FRESH_S` (a unit whose log is older, or missing, is stuck or unknown: the mover is not held for it). The pull request is tied to the item by `tied_releases`; the stage is what its events name (`events`), else the log's own words when its last lines
     name one (`stage_of`). Nothing runs on a box with no unit and nothing told to it (a failover box has neither), and then no log is read at all. With several, the one written to most recently is named. The units carry no owner, so the proof is of the item, never of the mover: the words say a release tied to this item runs, not that it is the mover's own.
     Every input is passed in, so a suite gives fakes. Unknown (a failure of any input) is "", never a refusal."""
     try:
@@ -202,7 +198,7 @@ def live_release(gid: str, *, units: Callable[[], Any], anchored: Callable[[], d
             if age >= RELEASE_FRESH_S:
                 continue      # the unit runs but its log has not moved for a quarter of an hour: stuck, never a refusal
             if best is None or age < best[0]:
-                best = (age, n, _stage(got[1]))
+                best = (age, n, _said(events(n), got[1], t_now))
         if best is None:
             return ""
         age, n, stage = best

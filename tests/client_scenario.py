@@ -55,14 +55,8 @@ def part_client():
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="clienttest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)   # the session and machine state is a fixture under fleet/
+    _env.write(tmp, toml, prefixes=True)      # never the host's sala store (session links off); the fixtures' subjects; the machine state is a fixture under fleet/
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "sparrow", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": ""}}}))
@@ -187,6 +181,12 @@ def part_client():
     check("a mint refused for a name that has a token is logged as name_taken", any(x["reason"] == "name_taken" and x["actor"] == "cli" for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines())), (rc, out))
     rc, out = _cli("list"); _rows = {l.split()[0]: l for l in out.splitlines()}
     check("list marks the jobs-only token and no other", rc == 0 and _rows["box-help-jobs"].endswith("  jobs-only") and "jobs-only" not in _rows["box-help"].split(None, 1)[1], out)
+    def _logged(event, key, name):
+        return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
+    rc, out = _cli("mint", "box-first")
+    check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
+    check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
     _d = client._clients(); _d["-h"] = dict(_d["box-help"]); client._write_private(client.CLIENTS, json.dumps(_d))
     rc, out = _cli("revoke", "--", "-h")
@@ -775,7 +775,7 @@ def part_client():
         if not ({"needs", "mover", "then", "hold", "after"} & set(meta)): meta["mover"] = owner      # the creator moves nothing; the fixture's items are moved by their former creator
         (T / f"store/a/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] item {n}", "description": "x", "status": status, "metadata": meta, **extra}))
     item(2, U, state_updated=100.0, confirmed=200.0, updated=300.0, meta={"needs": "decision", "then": U, "next": "first\nsecond"})
-    item(3, U, "on_hold")                                       # the retired status, not yet migrated: open and held
+    item(3, U, meta={"hold": True, "mover": U})                 # held
     item(4, U, meta={"hold": True, "mover": U})
     item(5, U, "completed"); item(6, V); item(7, "cse_0123456789abcdef", meta={"owner_name": "sparrow", "mover": "sparrow"})
     gids = lambda body: [x["gid"] for x in json.loads(body)["items"]]
@@ -790,7 +790,7 @@ def part_client():
     check("items: the fields", x["a2"] == {"gid": "a2", "shown": "a2", "subject": "item 2", "needs": ["decision"], "contact": "", "next": "first\nsecond", "state_updated": 100.0, "confirmed": 200.0, "updated": 300.0, "held": False, "list": "your-move",
           "mover": {"kind": _cfgm.owner_mover_kind(), "who": _own_members.first_name()}, "wait": "", "scope": "home", "roles": ["then"]}, x["a2"])   # roles = the asking session's live roles (the owner's item, Oliver moves it: keeper only); the stored item state (derived here); the one rule's fields (waiting.py): whose move, by when
     check("items: expected_by and overdue stay as keys and are always empty (no expected time is computed), wait is the empty string", eb2 is None and od2 is None and x["a2"]["wait"] == "" and all(i["expected_by"] is None for i in json.loads(body)["items"]), (eb2, od2))
-    check("items: held, from metadata.hold and from the retired status", x["a3"]["held"] and x["a4"]["held"] and not x["a1"]["held"], (x["a3"], x["a4"]))
+    check("items: held, from metadata.hold", x["a3"]["held"] and x["a4"]["held"] and not x["a1"]["held"], (x["a3"], x["a4"]))
     check("items: an older file without the clocks: state_updated and updated null, confirmed from its fallback", x["a1"]["state_updated"] is None and x["a1"]["updated"] is None and x["a1"]["confirmed"] > 0, x["a1"])
     for bad in ("", "a\nb", "x" * 201):
         st, ct, b = client_reads_svc._client_get("items", {"key": bad}); check(f"items refuses the key {bad[:6]!r}", st == 400, (st, b))
@@ -823,7 +823,7 @@ def part_client():
     st, ct, b = cr._client_get("item-record", {"key": "a2"}); j = json.loads(b)
     check("item-record: exactly the stored record (compared with the file), with its id and how it is shown", st == 200 and ct == "application/json" and j == {"id": "a2", "shown": "a2", "record": raw(2), "anchors": []} and j["record"]["metadata"]["then"] == U, (st, b[:300]))
     st, ct, b = cr._client_get("item-record", {"key": "a3"}); j = json.loads(b)
-    check("item-record: nothing is read through: the retired status stays as stored, no derived field is added", st == 200 and j["record"] == raw(3) and j["record"]["status"] == "on_hold" and "hold" not in j["record"]["metadata"], b[:300])
+    check("item-record: nothing is read through: no derived field is added", st == 200 and j["record"] == raw(3), b[:300])
     st, ct, b = cr._client_get("item-record", {"key": "a5"}); j = json.loads(b)
     check("item-record: a closed item is returned too", st == 200 and j["record"] == raw(5) and j["record"]["status"] == "completed", b[:300])
     from stackshot.service import pr_link as _prl_
@@ -916,10 +916,10 @@ def part_client():
     check("roster: no file asks for one sync, and 503 when that writes none", st == 503 and _syncs == [1], (st, _syncs, b))
     from stackshot.core import readonly as _ro_roster
     from stackshot.projects import project_registry as _pr_roster
-    _real_ro = _ro_roster.is_read_only; _real_rs = _pr_roster._roster_sync; _ro_roster.is_read_only = lambda: True
+    _real_rs = _pr_roster._roster_sync; _ro_roster._reload_for_test(True)
     _pr_roster._roster_sync = lambda *a: (ROF_.write_text(json.dumps(ROS_)), True)[1]       # a sync that would write the file, so a sync made on the standby shows
     try: ROF_.unlink(missing_ok=True); st, ct, b = cr._client_get("roster", {}); wrote_ro = ROF_.exists()
-    finally: _ro_roster.is_read_only = _real_ro; _pr_roster._roster_sync = _real_rs
+    finally: _ro_roster._reload_for_test(False); _pr_roster._roster_sync = _real_rs
     check("roster: on a read-only standby an absent file is 503 and nothing is written (a read never writes there, as roles does not)", st == 503 and not wrote_ro, (st, wrote_ro, b[:200]))
     ROF_.unlink(missing_ok=True)
     check("roster: the 404 text of an unknown read lists it", "roster" in cr._client_get("no-such-read", {})[2].split("answer?key")[0], cr._client_get("no-such-read", {})[2][:300])
@@ -1025,6 +1025,9 @@ def part_client():
               "backfill-contact decision-canvas repoint event setup-result agent-state machines owner canvas-import said-vouch answer may-sign-in").split()
     check("client_post: the table holds these writes, and the 404 names every one in this order", list(_rt_client._VERBS) == _verbs
           and _rt_client._client_post("home", "no-such-write", {})[1] == {"error": "no such write: " + " | ".join(_verbs)}, list(_rt_client._VERBS))
+    st, _ct, body = client_reads_svc._client_get("no-such-read", {})
+    named = [re.match(r"[a-z-]+", f).group() for f in re.sub(r"<[^>]*>", "", body).split(": ", 1)[1].split(" | ")]
+    check("client_api: the 404 for an unknown read names every read the client offers, each once", st == 404 and sorted(named) == sorted([*client.READS, "requests"]), sorted(set(named) ^ set(client.READS)))   # `requests` is served, and client.py `get` does not take it
     check("client_post: the writes a pass opens", _rt_client._PASS_VERBS == ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", "said-vouch", "answer", "may-sign-in"), _rt_client._PASS_VERBS)
     check("client_post: the writes no member's machine calls", sorted(_named("fleet_wide")) == sorted(("agent-state", "machines", "released", "sweep-released", "sweep-step-proof", "page-debt", "backfill-contact",
           "decision-canvas", "stale-wait-close", "cap-words", "item-sync", "canvas-import", "owner")), _named("fleet_wide"))
@@ -1321,17 +1324,11 @@ def part_caller_keys():
     BOARD = "https://board.example.org"
     tmp = _scratch.mkdtemp(prefix="callerkeys-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]'), (r"(?m)^require_marks = true", "require_marks = false")):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, person=True)
+    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/hub-x", "state/site", "secrets", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     now0 = time.time()
     NAMES = ("home-front", "team-back", "home-stew")
@@ -1366,7 +1363,6 @@ def part_caller_keys():
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    from stackshot.service import telling
     from starlette.testclient import TestClient
     from stackshot.web.colorcombos import WEB_LABEL as WL
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -1374,7 +1370,7 @@ def part_caller_keys():
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.notices()
 
     _src_tag = lambda a: CP._source_tag(a)
     CLOCK = [1_800_000_000.0]
@@ -1548,9 +1544,9 @@ def part_caller_keys():
             e = Caller(); r = enroll(e)
             check("a project that does not exist raises no item and still keeps the key (the command line is the way)", r.status_code == 200 and r.json()["item"] == "" and e.fp in K.pending(), r.text)
             _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
-            real = _ro.is_read_only; _ro.is_read_only = lambda: True
+            _ro._reload_for_test(True)
             try: stand = (enroll(Caller()).status_code, trade(d.claim()).status_code)
-            finally: _ro.is_read_only = real
+            finally: _ro._reload_for_test(False)
             check("a standby copy answers enroll and pass 503", stand == (503, 503), stand)
 
             # ---- 7. the claim
@@ -1786,7 +1782,7 @@ def part_caller_keys():
             web = "ask whether any email address may sign in"
             for who, in_ask, in_full, absent in (
                     ("sala", ("Approve as you", "record your words", "For you, colors"), (*anyone, *sala, "see, save and delete the saved colors"), (web,)),
-                    ("sala-web", ("Approve as you", "record your words", "who may sign in and names", "For you, colors"), (*anyone, *sala, web, "see, save and delete the saved colors"), ()),
+                    ("sala-web", ("it can only ask whether an address may sign in",), (web, "nothing else"), (*anyone, *sala, "saved colors")),
                     ("sala-ios", ("Approve as you", "record your words", "see colors"), (*anyone, *sala, "and see the saved colors"), (web, "delete the saved colors")),
                     ("alpha", ("read items", "see colors"), (*anyone, "and see the saved colors"), (web, *sala))):
                 wipe(); k2 = Caller(); enroll(k2, sender=who)

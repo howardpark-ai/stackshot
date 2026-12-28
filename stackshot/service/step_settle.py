@@ -17,6 +17,7 @@ second attempt is refused too, the first refusal is the one the writer sees.
 Imports point down only (the gate and the model beside it, the store's reader)."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -29,10 +30,12 @@ from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.service import gates as _gates
 from stackshot.service.store import _load
+from stackshot.model.item import is_open, meta_of
 
 NONE_WORDS = ("none", "clear", "-")      # what the write parameters read as "no value" (needs, step, mover, agent)
 SETTLED = "his-step-settled"
 NONE_APPLIED = "step-none-applied"
+SERVER_MARKS: "ContextVar[frozenset[int]]" = ContextVar("server_marks", default=frozenset())      # 0-based positions this module marked on the second attempt: the writer did not mark them, so their lines of next stay the refusal they were
 
 
 def _text(v: Any) -> str:
@@ -108,9 +111,9 @@ def settle(exc: "_gates.HisStepRefusal", kw: dict[str, Any]) -> "tuple[dict[str,
         item = _load(gid)
     except Exception:  # noqa: BLE001 — an item that cannot be read is no item to settle
         return None
-    if item.get("status") != "open":
+    if not is_open(item):
         return None
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     settled = clears_needs(kw) and hands_to_agent(kw, str(meta.get("project") or "")) and not withdraw and not kw.get("done") and not kw.get("dropped")
     if not (settled or withdraw):
         return None
@@ -149,9 +152,13 @@ def run(exc: "_gates.HisStepRefusal", call: Any, again: Any) -> str:
     kw, kind, note = plan
     if kind == NONE_APPLIED:
         _calls.unfix("step-none")      # the no-op line the first attempt may have noted is no longer true
+    sent = call.named()
+    token = SERVER_MARKS.set(frozenset(m - 1 for k in ("done", "dropped") for m in _marks(kw.get(k)) if m not in _marks(sent.get(k)) and isinstance(m, int)))
     try:
         out = again(type(call)(**kw))
     except ToolError:
         raise exc from None
+    finally:
+        SERVER_MARKS.reset(token)
     _calls.fixed(kind, note)
     return out

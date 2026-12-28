@@ -562,6 +562,14 @@ def part_app_token():
         check("poll: a failure that is no refusal (GitHub's 500) says nothing on the anchor", not anchor_u(hp5), anchor_u(hp5))
         DENY.clear(); hp6 = fresh([PERSON_ISSUE], "person"); DENY[PULL] = "gh: Resource not accessible by integration (HTTP 403)"; one_pass()
         check("poll: a refused CI read (the pull request's own path) leaves an anchor whose issue reads fine alone: the anchor is read, so it is not said unreadable", not anchor_u(hp6), anchor_u(hp6))
+        # what one look found is not carried into the next: two anchors in one pass, the first one's look finding something
+        ISS2 = f"{RP}/issues/27"
+        DENY.clear(); DENY[ISS] = "gh: Server Error (HTTP 500)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: a failed look is its own anchor's: the next anchor of the pass is counted as read", PERSON_ISSUE not in hn.gh_state["looked"] and BOT_ISSUE in hn.gh_state["looked"], hn.gh_state["looked"])
+        DENY.clear(); DENY[ISS] = "gh: Not Found (HTTP 404)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: …a 'not found' is said on its own anchor alone, not on the next one", bool(anchor_u(hn)) and not anchor_u(hn, BOT_ISSUE), hn.status["anchors"])
+        DENY.clear(); DENY[ISS] = "gh: Bad credentials (HTTP 401)"; DENY[ISS2] = "gh: Server Error (HTTP 500)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: …a refusal's text is its own anchor's: the next one, whose read fails for no refusal, is not said refused", bool(anchor_u(hn)) and not anchor_u(hn, BOT_ISSUE), hn.status["anchors"])
         DENY.clear()
 
         # ---- 4. the retry of a failed start check, through start_receiver (as the service starts it)
@@ -2811,6 +2819,58 @@ r_ = read_once(err="error connecting to api.github.com " + "x" * 200, rc=1)
 check("read: a call that never reached GitHub is not counted; its error text is cut to 120 characters", r_[5] == 0 and len(r_[0]) == len("error: ") + 120, r_)
 own_ = {P_: '"mine"'}; r_ = read_once(out=OK_, kept={P_: '"poll"'}, conditional=True, **{"tags": own_})
 check("read: a caller's own ETags are the ones sent and updated; the poll's and its touched list stay", r_[1][-1] == 'If-None-Match: "mine"' and own_ == {P_: '"new"'} and r_[3] == {P_: '"poll"'} and r_[4] == [], (r_, own_))
+
+# [anchor_hub] github_http_reads: the HTTP transport answers as `gh` does, and only where stackshot holds a token of its own
+import http.server, threading as _threads
+from stackshot.anchors.anchorhub import github_read as _ghr
+SENT = []      # (path, Authorization, If-None-Match) of each request the stand-in got
+class Api(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        SENT.append((self.path, self.headers.get("Authorization"), self.headers.get("If-None-Match")))
+        code, hdr, body = {"/ok": (200, {"ETag": '"new"'}, '{"a": 1}'), "/same": (304, {}, ""), "/gone": (404, {"ETag": '"e"'}, '{"message": "Not Found"}'),
+                           "/limit": (403, {}, '{"message": "API rate limit exceeded for tok123"}'), "/bad": (502, {}, "<html>"),
+                           "/away": (302, {"Location": f"http://localhost:{self.server.server_port}/ok"}, ""), "/moved": (301, {"Location": "/ok"}, "")}[self.path]
+        self.send_response(code)
+        for k, v in {**hdr, "Content-Length": str(len(body))}.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body.encode())
+def direct(path, cfg, **kw):
+    """→ (answer or error text, the gh argvs run, the requests sent, the tags after, reads counted)"""
+    ran_, tags, n, at = [], {path: '"old"'}, _gb.count("r"), len(SENT)
+    def run(args, **k): ran_.append(args); return types.SimpleNamespace(returncode=0, stdout='{"by": "gh"}', stderr="")
+    real = _ghr._cfg.get
+    _ghr._cfg.get = lambda *a, **k: cfg[a] if a in cfg else real(*a, **k)
+    try: answer = _ghr.reader(run, tags, [])(path, **kw)
+    except RuntimeError as e_: answer = f"error: {e_}"
+    finally: _ghr._cfg.get = real
+    return answer, ran_, SENT[at:], tags, _gb.count("r") - n
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api); _threads.Thread(target=srv.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory() as held_:
+    tokfile = pathlib.Path(held_, "token"); tokfile.write_text("tok123\n")
+    BASE = {("github", "api_url"): f"http://127.0.0.1:{srv.server_port}", ("github", "token_file"): str(tokfile), ("anchor_hub", "github_http_reads"): True}
+    for why, cfg in (("the switch is off", {**BASE, ("anchor_hub", "github_http_reads"): False}), ("gh holds the only sign-in", {**BASE, ("github", "token_file"): ""}),
+                     ("the token file cannot be read", {**BASE, ("github", "token_file"): str(tokfile) + ".none"})):
+        r_ = direct("/ok", cfg)
+        check(f"read over HTTP: when {why}, the read is one `gh api`, nothing asks gh for its token and nothing is sent", r_[:3] == ({"by": "gh"}, [["gh", "api", "/ok"]], []), r_)
+    r_ = direct("/ok", BASE, conditional=True)
+    check("read over HTTP: signed with the token file, no gh, the kept ETag sent and the new one kept, counted once", r_ == ({"a": 1}, [], [("/ok", "Bearer tok123", '"old"')], {"/ok": '"new"'}, 1), r_)
+    r_ = direct("/ok", {**BASE, ("github", "token_file"): ""}, token="own456")
+    check("read over HTTP: a read with a token of its own is signed with it", r_[0] == {"a": 1} and r_[1] == [] and r_[2] == [("/ok", "Bearer own456", None)], r_)
+    r_ = direct("/same", BASE, conditional=True)
+    check("read over HTTP: a 304 is no answer, keeps the ETag and is not counted", (r_[0], r_[3], r_[4]) == (None, {"/same": '"old"'}, 0), r_)
+    r_ = direct("/gone", BASE, conditional=True)
+    check("read over HTTP: a 404 is said as gh says it, counted, and the ETag it carried is kept", (r_[0], r_[3], r_[4]) == ("error: gh: Not Found (HTTP 404)", {"/gone": '"e"'}, 1), r_)
+    r_ = direct("/limit", BASE)
+    check("read over HTTP: a refusal's text never carries the token", r_[0] == "error: gh: API rate limit exceeded for *** (HTTP 403)", r_)
+    r_ = direct("/bad", BASE)
+    check("read over HTTP: an error with no message says the status", r_[0] == "error: gh: HTTP 502", r_)
+    r_ = direct("/away", BASE)
+    check("read over HTTP: a redirect to another host is followed without the token", r_[0] == {"a": 1} and [a for _, a, _ in r_[2]] == ["Bearer tok123", None], r_)
+    r_ = direct("/moved", BASE)
+    check("read over HTTP: a redirect on the same host keeps it", r_[0] == {"a": 1} and [a for _, a, _ in r_[2]] == ["Bearer tok123"] * 2, r_)
+    srv.shutdown(); srv.server_close()
+    r_ = direct("/ok", BASE)
+    check("read over HTTP: no network reads as gh's words for it and is not counted", r_[0].startswith("error: error connecting to 127.0.0.1:") and r_[4] == 0, r_)
 
 check("over the whole run no label, issue-field, blocked-by, comment or comment-edit call reached GitHub", F.forbidden == [], F.forbidden[:5])
 print(f"{MARK} github {len(ran)} {len(fails)}"); sys.stdout.flush(); os._exit(0)      # the parent adds up the parts and exits 1 on a failure

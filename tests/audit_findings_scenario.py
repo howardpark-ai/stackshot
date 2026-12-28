@@ -27,17 +27,12 @@ than 60 minutes is flagged ONCE, in one finding, before its items go idle one by
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     for key, val in (("agent", "falcon-audit"), ("builder", "falcon-engineer"), ("main", "falcon-main")):
         toml, n = re.subn(rf"(?m)^{key} = \"my-[a-z]+\"", f"{key} = \"{val}\"", toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False, home=True)
     (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: the pane registry is a folder of ours
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "brain/projects", "fleet/a", "state", "state2"): (T / d).mkdir(parents=True)
     (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -214,14 +209,9 @@ board's open items sat red, the band the activity line paints for an age over an
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="redmin-"); T = pathlib.Path(tmp)
     toml = _instance.set_person(_instance.apply(_instance.base_toml()))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = true', toml); assert n == 1
     toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'      # the second board's folder, for this process and for the command below (the example's table is commented out)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=str(T / "home")); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, rulebook=False, home=True)
     for d in ("store/a", "fleet/a", "brain/projects", "state", "home", "boards/second/store", "boards/second/state"): (T / d).mkdir(parents=True)
     (T / "fleet/a/sessions.json").write_text("{}"); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("1")
@@ -344,11 +334,11 @@ board's open items sat red, the band the activity line paints for an age over an
     out2 = AT._red_minutes_tick(now=NOW + 10 * MIN)
     check("10 the tick samples the board's store into its own state file", out2 is not None and json.loads(P.read_text())["days"].get("2026-03-10") == 40.0 and json.loads(P.read_text())["red"] == 2, P.read_text() if P.exists() else "no file")
     check("9 the store's files are byte for byte what they were and nothing was sent", tree(T / "store") == before and sent == [], (sent, tree(T / "store") == before))
-    _ro._RO = True
+    _ro._reload_for_test(True)
     try:
         P.unlink(missing_ok=True); r = AT._red_minutes_tick(now=NOW)
         check("10 a read-only copy samples nothing and writes no file", r is None and not P.exists(), r)
-    finally: _ro._RO = False
+    finally: _ro._reload_for_test(False)
     _cfg.CFG["audit"]["enabled"] = False
     try:
         AT._silence_tick()
@@ -460,7 +450,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
     from stackshot.web import server, wiring
     from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
-    from stackshot.service import handoff as handoff_svc, telling
+    from stackshot.service import handoff as handoff_svc
     from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -473,7 +463,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     except ImportError:
         FO = None
     _env.no_publish()
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_push()
     class _Clock:
         t = None
         def __getattr__(self, n): return getattr(time, n)
@@ -483,7 +473,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []
     def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
     handoff_svc.handoff_status = lambda who, idx=None: ("idle", now0 - 3600)

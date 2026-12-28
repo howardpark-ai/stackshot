@@ -5,19 +5,12 @@ the write; the write sees who started it (the create tool's session flag, neithe
 call log keeps one line per call, with the caller and the refusal and no other argument.
 
     tests/run-suite create_call        -> exit 0 / 1"""
-import asyncio, dataclasses, inspect, json, logging, os, pathlib, re, sys
+import asyncio, dataclasses, inspect, json, logging, os, pathlib, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="crtcall-"); T = pathlib.Path(tmp)
 toml = _instance.set_person(_instance.apply(_instance.base_toml()))      # a named person: the placeholder "the owner" opens no step of anyone's
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, timezone=None, home=True)
 for d in ("home", "store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
 NAMES = ("falcon-main", "home-other")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -37,12 +30,12 @@ from stackshot.projects import pages as p
 _stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from fastmcp.exceptions import ToolError
-from stackshot.web import server, publish as _web_publish
-from stackshot.web.tools import anchors as _wt_anchors, create as _wt_create, route as _wt_route
+from stackshot.web import server
+from stackshot.web.tools import create as _wt_create
 from stackshot.service import create as _create_svc, writes
 from stackshot.core import call_log as _calls, config as _cfg, members as _members
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 MAIN = "falcon-main"
 DESC = "- Goal: Done when it is done\n- A second bullet"
@@ -108,6 +101,25 @@ _create_svc.create_item = boom
 try: why = refusal(lambda: _wt_create.stackshot_create(**BASE, sender=MAIN))
 finally: _create_svc.create_item = REAL
 check("2 a refusal of the write is the tool's, word for word, and no flag outlasts it", why == "Refused: a pretend refusal" and not writes.session_next(), why)
+
+# ---------------------------------------------------------------- 2b. what the tool settles before the write: the order of its refusals, what it rewrites and the order of the reply's notes
+why = refusal(lambda: _wt_create.stackshot_create(**BASE, request_id=chr(1)))
+check("2b a request id with a control character is refused before the sender is asked for", why == "request_id = a random string of yours, without control characters", why)
+got = handed(lambda: _wt_create.stackshot_create(**BASE, sender=MAIN, wait_reason="waiting for chrome to be connected", until="2027-02-01"))
+check("2b a wait on a browser is refused before the write is reached", got.get("calls") == 0 and "browser" in got.get("refused", "").lower(), got)
+APPLY, UNTIL = _wt_create._glossary.apply, _cfg.CFG["model"].get("owner_param_until")
+_wt_create._glossary.apply = lambda s, d: (s + " (said right)", d + "\n- Said right", "\nGLOSS-NOTE")
+_cfg.CFG["model"]["owner_param_until"] = "2099-01-01"
+_create_svc.create_item = record
+try:
+    SEEN.clear()
+    out = _wt_create.stackshot_create(**BASE, sender=MAIN, owner="home-other")
+finally:
+    _create_svc.create_item, _wt_create._glossary.apply = REAL, APPLY
+    _cfg.CFG["model"].pop("owner_param_until")
+    if UNTIL is not None: _cfg.CFG["model"]["owner_param_until"] = UNTIL
+check("2b the write gets the rewritten subject and description", bool(SEEN) and (SEEN[0]["args"]["subject"], SEEN[0]["args"]["description"]) == (BASE["subject"] + " (said right)", DESC + "\n- Said right"), SEEN)
+check("2b the reply is the write's, then the glossary's note, then the old owner parameter's", out.startswith("created.\nGLOSS-NOTE\n(note: owner is going away"), out[:300])
 
 # ---------------------------------------------------------------- 3. the real write: the faults of a form, their order and texts, and nothing stored
 BAD = dict(BASE, owner=MAIN, next="no actor here", needs=["nobody-such"], anchors=["https://example.org/a"], until="not a date")

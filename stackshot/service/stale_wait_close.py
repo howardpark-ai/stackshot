@@ -24,24 +24,22 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import store as _store
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line
+from stackshot.model.item import is_open, meta_of
 
 MODES = ("off", "report", "close")
-DEFAULT_MODE = "report"
+DEFAULT_MODE = _cfg.STALE_WAITS_MODE.default
 CONFIRM_HOURS = 12.0
 LABEL = "stale waits check"
 
 
 def mode() -> str:
-    v = _cfg.get("stale_waits", "mode")
-    if v is None or str(v).strip() == "":
-        return DEFAULT_MODE
-    s = str(v).strip().lower()
+    s = _cfg.STALE_WAITS_MODE.value()
     return s if s in MODES else DEFAULT_MODE        # a mistyped word never closes
 
 
 def keeper() -> str:
     """The one session that keeps this board's record, "" when none does."""
-    return str(_cfg.get("stale_waits", "keeper") or "").strip()
+    return _cfg.STALE_WAITS_KEEPER.value()
 
 
 def _text(body: dict[str, Any], key: str, limit: int) -> str:
@@ -68,7 +66,7 @@ def close_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]
         if second - first < CONFIRM_HOURS * 3600 or second > time.time() + 300:
             raise ToolError(f"Refused: the two DEFUNCT verdicts must be at least {CONFIRM_HOURS:g} hours apart")
         item = _store._load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             raise ToolError(f"Refused: {_gh.shown(gid)} is not open")
         if not _is_waiting(item, time.time()):
             raise ToolError(f"Refused: {_gh.shown(gid)} no longer waits")
@@ -90,14 +88,14 @@ def close_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]
 def _never_closed_board() -> bool:
     kind = str(_cfg.get("board", "kind") or "").strip().lower()
     own = str(_cfg.get("behind_frontdoor", "board_name") or "").strip().casefold()      # this process's own board name, as boards.main_name reads it (that module reads the board list)
-    named = _cfg.get("stale_waits", "never_close")      # boards (own names) whose items this path never closes, whatever their mode says
-    return kind == "personal" or (bool(own) and isinstance(named, list) and own in {str(n).strip().casefold() for n in named})
+    named = _cfg.STALE_WAITS_NEVER_CLOSE.value()      # boards (own names) whose items this path never closes, whatever their mode says
+    return kind == "personal" or (bool(own) and own in {str(n).strip().casefold() for n in named})
 
 
 def _close_scope(item: dict[str, Any]) -> tuple[list[int], str]:
     """(the 1-based open steps the close may drop, "" ) or ([], why the item may not be closed here). Only steps of the item's own mover may be dropped; a decision (needs, ask, options) and a step of anyone else, a person included, stand."""
     from stackshot.anchors import anchors as _anchors      # here: the check's own process reads the settings of this module and loads nothing of the write path
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if _wt.needs_of(meta) or meta.get("ask") or meta.get("options"):
         return [], "has a decision or a need open (needs, ask or options)"
     try:

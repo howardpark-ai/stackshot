@@ -3,8 +3,8 @@ and the text of a write with a bare store id (g7) written as the item's shown id
 
 The store's path (`STORE`), the list of its item files, the next item id and the write of an item file are core/store.py's (the owner of `STORE`; a suite that points the server at a copy of the
 store sets it there). The reads of one item are here, in the service layer, because they resolve a moved item's old id through github/ghsync and read the item through model/ (the project it
-is read through, the stored forms of needs and hold), both layers above core/, which imports neither. The one writer of an item is `save` in service/writes.py, which reads the file through `_path`.
-server.py imports `_load`, `_path`, `_shown_ids`, `_legacy_hold` and `_legacy_needs` for its own use."""
+is read through, the stored forms of needs), both layers above core/, which imports neither. The one writer of an item is `save` in service/writes.py, which reads the file through `_path`.
+server.py imports `_load`, `_path`, `_shown_ids` and `_legacy_needs` for its own use."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
 
@@ -21,6 +21,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
 from stackshot.model.ids import _CODE_FENCE, _CODE_SPAN, _without_mq_groups
 from stackshot.model.needs import _canon_needs, _needs_list, _needs_of, _needs_store
+from stackshot.model.item import is_open
 
 
 def _path(gid: str) -> Path:
@@ -38,8 +39,7 @@ def _load(gid: str) -> dict[str, Any]:
         raise ToolError(f"no item {gid}")
     with open(p, encoding="utf-8") as f:
         it = json.load(f)
-    _legacy_hold(it)                         # a file the start-time migration has not rewritten yet reads as it will be
-    _legacy_needs(it)
+    _legacy_needs(it)                        # an old stored form (needs as a word, the linked agent in metadata.agent: closed items still hold it) reads as the current one
     _ip.read_through(it)                     # metadata.project is the page the item's project id points at now (a moved or renamed page keeps its items)
     return it
 
@@ -76,15 +76,32 @@ def _load_open(gid: str) -> dict[str, Any] | None:
     if _remembered_closed(p, st):
         return None
     it = _load(gid)
-    if it.get("status") == "open":
+    if is_open(it):
         return it
     _remember_closed(p, st)
     return None
 
 
+def _open_files() -> Iterator[tuple[str, Path, dict[str, Any]]]:
+    """(gid, path, item as its file holds it) of each open item, for a scan of the whole store that reads the stored form. A file remembered closed costs a `stat`; a closed or unreadable one is not given."""
+    for gid, p in _cstore._item_files():
+        try:
+            st = os.stat(p)
+            if _remembered_closed(p, st):
+                continue
+            with open(p, encoding="utf-8") as f:
+                it = json.load(f)
+            if not is_open(it):
+                _remember_closed(p, st)
+                continue
+        except Exception:  # noqa: BLE001  — an unreadable file is not a scan's to judge
+            continue
+        yield gid, p, it
+
+
 def _legacy_needs(item: dict[str, Any]) -> bool:
     """An item stored before an earlier change (needs a word, the linked agent in metadata.agent) → in memory, needs a list with the agent
-    in it, the agent key gone. → True when it was one. The migration and _load's tolerance only."""
+    in it, the agent key gone. → True when it was one. The tolerance of the reads only."""
     meta = item.get("metadata")
     if not isinstance(meta, dict):
         return False
@@ -95,20 +112,10 @@ def _legacy_needs(item: dict[str, Any]) -> bool:
         meta.pop("needs", None); changed = True
     ag = str(meta.pop("agent", "") or "").strip()
     if ag:
-        if item.get("status") == "open":          # a closed item's agent is a record, and a close carries no needs
+        if is_open(item):          # a closed item's agent is a record, and a close carries no needs
             _needs_store(meta, _canon_needs(_needs_of(meta) + [ag]))
         changed = True
     return changed
-
-
-def _legacy_hold(item: dict[str, Any]) -> bool:
-    """An item stored before on hold became a property (status "on_hold", since retired) → in
-    memory, status open + metadata.hold, its wake kept. → True when it was one. The migration and _load's tolerance only."""
-    if item.get("status") != "on_hold":
-        return False
-    item["status"] = "open"
-    item["metadata"] = {**(item.get("metadata") or {}), "hold": True}
-    return True
 
 
 # The store keys an issue-numbered item as g<n>, but a person

@@ -15,19 +15,12 @@ stamped). The same over HTTP with the machine's token; the client verbs' usage a
 a copy on the server's own machine never counts for it, a deploy and a rollback there show at once, and a machine that gives no answer settles nothing.
 
     tests/run-suite released        → exit 0 / 1"""
-import json, os, re, sys, pathlib, subprocess, time, logging, io, contextlib, shlex, socket
+import json, os, sys, pathlib, subprocess, time, logging, io, contextlib, shlex, socket
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _fake_ssh, _env
 tmp = _scratch.mkdtemp(prefix="releasedtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True)   # never the host's sala store
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/releases", "brain/projects"): (T / d).mkdir(parents=True)
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(("home-builder", "home-other", "home-third"), 1)}
 now = time.time()
@@ -133,9 +126,7 @@ rlive_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, 
 rlive_svc.HERE = T / "repo"
 check("the last-good path is release.sh's ($LOGDIR/last-good, LOGDIR = config.py state releases)", _cfg.state("releases", "last-good") == LAST_GOOD)
 # the delivery path is the real one: tell_woken → the front gate → push.py (a fake that logs what it was asked to send)
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_pushed = _env.push_log(T)
 THREADS = []; GATED = []
 _real_tell, _real_gate = telling.tell_woken, telling.front_gate
 def _gate(gid, owner, note, tag, kind):
@@ -148,7 +139,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return _pushed()
 def pushes_for(gid): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}: ")]
 check("home-builder is a front agent, so the notices below go through the front gate", telling.front_sender(U["home-builder"]))
 

@@ -20,6 +20,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import xlock as _xlock
 from stackshot.core.nums import number_or_zero as num
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 LOCK = _xlock.XLock("health")
 META = "health"
@@ -33,11 +34,7 @@ def path() -> Path:
 
 def load() -> dict[str, Any]:
     """The record; {} for none or a torn file."""
-    try:
-        d = json.loads(path().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _statefile.read_object(path()) or {}
 
 
 def save(st: dict[str, Any]) -> None:

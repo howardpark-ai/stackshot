@@ -47,6 +47,8 @@ from stackshot.service import writes as _writes
 from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load, _load_open, _path
 from stackshot.waits import watchers as _watch
+from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- the done check
@@ -186,7 +188,7 @@ def parse_check(text: str, gid: str = "") -> str:
         rec: Any = {}
         if gid:
             try:
-                rec = (_load(gid).get("metadata") or {}).get("request")
+                rec = (meta_of(_load(gid))).get("request")
             except ToolError:
                 rec = {}
         if not isinstance(rec, dict) or not rec:
@@ -276,11 +278,7 @@ def lane_on(pane: str, lane: str) -> tuple[bool, str]:
 
 def check_gh_every() -> float:
     """[check] github_minutes, in seconds: how often one pull request is read at most (5 min when unset; 0 = every pass)."""
-    v = _cfg.get("check", "github_minutes")
-    try:
-        return max(0.0, 60.0 * (5.0 if v is None or v == "" else float(v)))
-    except (TypeError, ValueError):
-        return 300.0
+    return 60.0 * _cfg.CHECK_GITHUB_MINUTES.value()
 
 
 def check_gh(repo: str) -> Any:
@@ -344,9 +342,9 @@ def delivered_hold(item: dict[str, Any], closer: str, outcome: str, superseded_b
     """The check a close of this item turns into, "" when the close is plain. A request item (metadata.request: the sending front agent and its message id) whose mover closes it as done does not close: it
     stays open with `delivered <sender> <message id>` until the reply that carried the result is drawn. Plain closes: an item that came from no request, a close that is not a plain done (dropped, superseded), a close
     by the sending agent or by a person (it has seen the result), an item that carries a check of its own, and any close while no fleet tool is configured (nothing could ever say drawn)."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     rec = meta.get("request")
-    if item.get("status") != "open" or not isinstance(rec, dict) or rec.get("board") or has_check or superseded_by or outcome not in ("", "done"):      # another board's request: no person is shown a reply here
+    if not is_open(item) or not isinstance(rec, dict) or rec.get("board") or has_check or superseded_by or outcome not in ("", "done"):      # another board's request: no person is shown a reply here
         return ""
     by, mid = str(rec.get("by") or "").strip(), str(rec.get("message") or "").strip()
     who = str(closer or "").strip()
@@ -382,7 +380,7 @@ def delivered_tick(gid: str, it: dict[str, Any], check: str, now: float, prev: d
     if not err and state == "held":      # kept back on purpose, the sender can do nothing: no notice, and the wait restarts from the last held pass
         return {"state": state, "told_n": n, "told_at": now}
     if not err and n < (DELIVERED_UNKNOWN_MAX if state == "unknown" else DELIVERED_AGAIN_MAX):
-        held = float(((it.get("metadata") or {}).get("delivered") or {}).get("at") or it.get("state_updated") or it.get("updated") or now)
+        held = float(((meta_of(it)).get("delivered") or {}).get("at") or it.get("state_updated") or it.get("updated") or now)
         if now >= (last or held) + DELIVERED_AGAIN_S:
             try:
                 delivered_again(gid, it, arg, state, int((now - held) / 60))
@@ -413,7 +411,7 @@ def check_eval(check: str, now: float, gh_st: dict[str, Any]) -> tuple[bool, str
     kind, _, arg = str(check or "").partition(" ")
     if kind == "item_closed":
         try:
-            return _load(arg).get("status") == "completed", ""
+            return is_completed(_load(arg)), ""
         except ToolError:
             return False, f"no item {arg}"
     if kind == "unit_active":
@@ -445,8 +443,8 @@ def check_words(gid: str, item: dict[str, Any] | None = None) -> str:
     """The item's check line's tail for get and the replies: what the pass found last."""
     rec = checks_load()["items"].get(gid) or {}
     err = str(rec.get("err") or "")
-    cur = " ".join(str(((item or {}).get("metadata") or {}).get("check") or "").split())      # the note is true only of the check now on the item, while his decision is still open
-    met = f"; met, and waiting for {_mgates.asked_word((item.get('metadata') or {}) if item else None)}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
+    cur = " ".join(str((meta_of(item or {})).get("check") or "").split())      # the note is true only of the check now on the item, while his decision is still open
+    met = f"; met, and waiting for {_mgates.asked_word((meta_of(item)) if item else None)}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
     seen = f"; the reply read as {rec['state']} at the last pass" if rec.get("state") and cur.startswith("delivered ") else ""
     return " (the server closes the item when it passes" + met + seen + (f"; not readable at the last pass: {err}" if err else "") + ")"
 
@@ -465,10 +463,10 @@ def _live_read_held(gid: str, it: dict[str, Any], check: str, now: float) -> str
     that stayed would write this every minute), the item stays open with its steps, and its mover is told once to read the live data and complete with a `Live data read:` line. The one close the check may still make is
     a delivered one whose held outcome_text already has that line (the mover's own close passed the gate). → the check's label when the item is held open, None when the close may go on.
     The write is made under the item lock (re-entered when the pass holds it); the mover's notice is not sent here: `_held_after` sends it once the lock is let go, as `_close_after` does for a close."""
-    held = (it.get("metadata") or {}).get("delivered") if check.startswith("delivered ") and isinstance((it.get("metadata") or {}).get("delivered"), dict) else {}
+    held = (meta_of(it)).get("delivered") if check.startswith("delivered ") and isinstance((meta_of(it)).get("delivered"), dict) else {}
     if not _live_read.fault(gid, it, "done", str((held or {}).get("outcome_text") or "")):
         return None
-    meta = dict(it.get("metadata") or {})
+    meta = dict(meta_of(it))
     for k in ("check", "idle", "waiting", "watch_reason"):
         meta.pop(k, None)
     label = check_label(check)
@@ -497,7 +495,7 @@ def _close_write(gid: str, it: dict[str, Any], check: str, now: float) -> tuple[
     if held_label is not None:
         return held_label, True
     _telling.CLOSE_WAS.item = json.loads(json.dumps(it))      # the close is told to the mover, which the close drops
-    meta = dict(it.get("metadata") or {})
+    meta = dict(meta_of(it))
     held = meta.get("delivered") if check.startswith("delivered ") and isinstance(meta.get("delivered"), dict) else {}      # the mover's close, kept while the reply was not drawn
     _steps.close_meta(meta, "done", NAME, now)       # a close marks the open steps, the server's own close included
     for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "delivered", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
@@ -539,7 +537,7 @@ def check_fail(gid: str, it: dict[str, Any], check: str, why: str, now: float) -
 
 def _fail_write(gid: str, it: dict[str, Any], check: str, why: str, now: float) -> str:
     """The write of check_fail, under the item lock (a pass that read the item again holds it already). → the check's label."""
-    meta = dict(it.get("metadata") or {})
+    meta = dict(meta_of(it))
     meta.pop("check", None); meta.pop("idle", None); meta.pop("waiting", None); meta.pop("watch_reason", None)
     label = check_label(check)
     meta["wait_failed"] = {"what": f"check {check_shown(check)}", "why": why, "at": now}
@@ -558,7 +556,7 @@ def check_wait(gid: str, it: dict[str, Any], check: str) -> None:
     items[gid]["met"], keeps the check text); the first pass after the decision is cleared closes the item as any passed check does."""
     label = check_label(check)
     with _writes.ITEM_LOCK:
-        _writes.save(gid, it, note=f"done check met: {check_shown(check)}; the item needs {_mgates.asked_word(it.get('metadata') or {})}'s decision, so it stays open and the server closes it once the decision is cleared", activity=_activity.EVENT)
+        _writes.save(gid, it, note=f"done check met: {check_shown(check)}; the item needs {_mgates.asked_word(meta_of(it))}'s decision, so it stays open and the server closes it once the decision is cleared", activity=_activity.EVENT)
     print(f"check: {gid} met, {label}: waits for the decision before it closes — {it.get('subject')}", file=sys.stderr, flush=True)
 
 
@@ -572,7 +570,7 @@ def check_unchanged(gid: str, it: dict[str, Any]) -> dict[str, Any] | None:
         again = _load(gid)
     except Exception:
         return None
-    if again.get("status") != "open" or again.get("updated") != it.get("updated") or again != it:
+    if not is_open(again) or again.get("updated") != it.get("updated") or again != it:
         return None
     return again
 
@@ -595,7 +593,7 @@ def check_tick(now: float | None = None) -> list[str]:
             continue
         if it is None:
             continue
-        meta = it.get("metadata") or {}
+        meta = meta_of(it)
         check = " ".join(str(meta.get("check") or "").split())
         if not check:
             continue
@@ -663,7 +661,7 @@ def check_tick(now: float | None = None) -> list[str]:
     st["github"] = {k: v for k, v in st["github"].items() if k in seen_refs}
     try:
         p = checks_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(st, indent=1) + "\n", tmp=p.with_suffix(".tmp"))
     except Exception as e:
         print(f"check: state not saved: {e}", file=sys.stderr, flush=True)
     if closed or failed:

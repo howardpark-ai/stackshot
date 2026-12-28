@@ -19,7 +19,7 @@ Nothing is stored and no write path reads it: the stored item is the same bytes 
   1  the item page and the home row draw a click path and an attach-with-link under his open step, and no label, fact, date, warning, negation or past event
   2  nothing is drawn once the step has ended (a completed item, an item that is no longer his step), nor for a step that already says the bullet
   3  the detector, one case per rule: two or more arrows, attach or upload with a link; label, date, warning, negation, fact, past event, a single arrow, no link, a fenced line, a step that says it
-  4  no write path changes: drawing the pages leaves the stored items byte for byte, and nothing under stackshot/service or stackshot/tools names the module
+  4  no write path changes: drawing the pages leaves the stored items byte for byte (who imports the module: tests/importer_rules_scenario.py)
   5  a board of several members: the bullets draw under the owner's step block only, never under another member's; the stylesheet holds the list's rules
   6  the detector: an imperative opener wins over when/if, irregular past openers are out, 50000 distinct lines stop at the cap quickly
   7  English coverage: 36 real-shaped how-to lines (action openers with or without a link, click paths) are drawn; 43 label, date, warning, negation, past, fact and bare lines are not
@@ -132,8 +132,6 @@ Nothing is stored and no write path reads it: the stored item is the same bytes 
 
     # ---- 4. no write path changes
     check("4 drawing the item page and the home row leave every stored item byte for byte", stored() == before, None)
-    srcs = "".join(p.read_text() for d in ("service", "tools") for p in (pathlib.Path(STACK) / "stackshot" / d).rglob("*.py"))
-    check("4 no service or tool module names the module: no write path can read it", "step_howto" not in srcs, None)
 
     # ---- 5. several members: the bullets draw under the owner's own step block only
     from stackshot.core import members as _members

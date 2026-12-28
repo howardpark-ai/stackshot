@@ -81,7 +81,7 @@ import tempfile
 import time
 import unicodedata
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 from stackshot.core import agentbox as _ab
 from stackshot.core import board_names as _bn
@@ -94,6 +94,8 @@ from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
 from stackshot.core import atomic as _atomic
 from stackshot.core.text import one_line
+from stackshot.model.schema import NEEDS_KINDS as _NEEDS_KINDS
+from stackshot.model.item import is_completed, meta_of
 
 RULINGS = _routing.RULINGS
 CALL_RULINGS = _routing.CALL_RULINGS
@@ -458,7 +460,6 @@ class Context:
         return list(seen.values())
 
 
-_NEEDS_KINDS = ("decision", "external")
 _BUILDER = _anc.BUILDER
 # A notice that needs the owner: it names a decision, says needs: decision, names the owner or an alias (case as written: a short lowercase alias is a prefix and a
 # host name everywhere), or carries [for <owner>]; the instance's own words for a decision too ([keywords.router] decision), and an alias in another script. Deliberately wide: a
@@ -520,7 +521,7 @@ def attachment_only(text: Any) -> bool:
 
 
 def item_needs(t: dict[str, Any]) -> list[str]:
-    v = (t.get("metadata") or {}).get("needs")
+    v = meta_of(t).get("needs")
     return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else ([str(v).strip()] if str(v or "").strip() else [])
 
 
@@ -568,14 +569,14 @@ def _anchor_items(key: str, n: dict[str, Any], cx: Context) -> list[dict[str, An
         if n.get("anchor") and _anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) == (_anc.anchor_id(str(n["anchor"])) or n["anchor"]):   # both by the anchor's current name ([github.moved])
             scope = [g for g in (e.get("items") or [])]
             break
-    return [cx.index[g] for g in scope if g in cx.index and cx.index[g].get("status") != "completed"]
+    return [cx.index[g] for g in scope if g in cx.index and not is_completed(cx.index[g])]
 
 
 def _waits_his_decision(key: str, n: dict[str, Any], cx: Context) -> bool:
     """Does an open item a notice rests on wait on the owner's decision: one its anchor is scoped to (an anchor notice), or one its text names, of any project (the items a ruling line's `item` is read from)?"""
     rests = _anchor_items(key, n, cx) if n.get("kind") == "anchor" else []
     named = [cx.index[m.group(1)] for m in _TOKEN.finditer(full_text(n)) if m.group(1) in cx.index]
-    return any(waits_decision(t) and t.get("status") != "completed" for t in [*rests, *named])
+    return any(waits_decision(t) and not is_completed(t) for t in [*rests, *named])
 
 
 # stackshot's own `[board]` notice to an item's owner (telling.tell_owner): "[board] <id> <subject>: <writer> set next: …" (or
@@ -621,7 +622,7 @@ def item_worker(t: dict[str, Any], cx: Context) -> str:
         b = cx.background(sname) if sname.lower() not in _NEEDS_KINDS else ""
         if b:
             return b
-    line = next((x for x in str((t.get("metadata") or {}).get("next") or "").splitlines() if x.strip()), "")
+    line = next((x for x in str(meta_of(t).get("next") or "").splitlines() if x.strip()), "")
     m = re.match(r"\s*(?:[-*]\s+)?([A-Za-z][\w.-]*)\s*:", line)
     return cx.background(m.group(1)) if m else ""
 
@@ -700,7 +701,7 @@ def build_side_target(t: dict[str, Any], n: dict[str, Any], root: str, cx: Conte
             return ""
         mover = str(mod.mover or "").strip()
     except Exception:  # noqa: BLE001
-        mover = str((t.get("metadata") or {}).get("mover") or "").strip()
+        mover = str(meta_of(t).get("mover") or "").strip()
         if _is_owner_name(mover):
             return ""
     target = ""
@@ -735,7 +736,7 @@ def own_relay(who: str, text: str, key: str) -> str:
             if for_agent_rule(key, n, root, cx):
                 return ""
             named = cx.items_named(text, root)
-            if len(named) != 1 or named[0].get("status") == "completed":
+            if len(named) != 1 or is_completed(named[0]):
                 return ""
             t = named[0]
             if cx.name_of(_anc.mover_of(t)).strip().lower() != cx.name_of(str(who)).strip().lower():
@@ -897,7 +898,11 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
     no agent of the project, and the lines that are no finding at all, go to the fallback agent, as the whole batch did. The line's
     target is the first group's, the fallback agent first; with more than one group the line carries `split` = {agent: [item ids]} and the
     delivery makes one message per agent (router_live._act). Needs the message's stashed full text (the routing log keeps a gist
-    only): a notice without it, or with no finding line that names an open item of the project, is the call's."""
+    only): a notice without it, or with no finding line that names an open item of the project, is the call's.
+
+    audit-owners: a batch finding of the audit agent (one line per board item, `<board name>#N · category · …`): each item's lines go to
+    that item's mover when the mover is an agent of the project, the rest and the lines of no known mover to the fallback agent
+    agent; one delivery per mover (a `split` on the line when there is more than one). See audit_rule."""
     if re.sub(r"\s*\(.*\)$", "", cx.name_of(str(n.get("who") or ""))).strip().lower() != _cfg.audit_agent().lower():      # a label may carry a uuid suffix: "name (uuid)"
         return None
     from stackshot.router import router_live as _live          # at call time: router_live imports this module
@@ -913,7 +918,7 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
     for tok, _ls in p["findings"]:
         t = cx.index.get(tok)
         target = main
-        if t and t.get("status") != "completed" and cx.root(_anc.project_of(t)) == root:
+        if t and not is_completed(t) and cx.root(_anc.project_of(t)) == root:
             known += 1
             owner = cx.name_of(_anc.mover_of(t))
             agent = cx.agent_of(owner, aroot) if owner and owner != named else ""
@@ -1006,7 +1011,7 @@ def ci_engineer(key: str, n: dict[str, Any], root: str, cx: Context) -> tuple[st
     items = _anchor_items(key, n, cx)
     stored: dict[str, list[str]] = {}      # an agent that builds → the scoped items that store it as their mover
     for t in items:
-        agent = cx.builds(str((t.get("metadata") or {}).get("mover") or ""))
+        agent = cx.builds(str(meta_of(t).get("mover") or ""))
         if agent:
             stored.setdefault(agent, []).append(cx.shown(t["gid"]))
     ties = [(agent, f"the stored mover of {', '.join(refs)}") for agent, refs in stored.items()] if len(stored) == 1 else []
@@ -1044,7 +1049,12 @@ def for_agent_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[
     """A message addressed on its first line ("For my-engineer: ...", "for other-main, from ...") to an agent the
     project's page lists (front or background; a hub component reads its hub's page, as the router does everywhere else): passed to it.
     The sender chose the recipient, so neither the item rule nor the front-agent clamp applies. None for any other message, for a name
-    the page does not list and for the sender's own name."""
+    the page does not list and for the sender's own name.
+
+    for-agent: a message whose first line is "For <agent>" (case-insensitive; the name may be followed by ":", "," or more text) and the
+    name is an agent the project's page lists, a front agent included: passed to that agent, before any other message rule
+    and before the call; the front-agent clamp does not apply when the sender named it. A name the page does not list, or
+    the sender's own name, falls through. See for_agent_rule."""
     first = next((ln.strip() for ln in str(n.get("text") or "").splitlines() if ln.strip()), "")
     m = _FOR_AGENT.match(first)
     if not m:
@@ -1082,7 +1092,16 @@ def anchor_work_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers:
     agent the page's lead names for the work (Context.work_agent), without the thin call's judgment: the filter is the project's own
     choice of what reaches its agents, and the thin call archived a release post as "asks nothing of the PR agents". A notice that is itself for
     the owner passes too (the agent is the one who judges it; no clamp). An identical repeat within an hour is dropped (as anchor-builder). None when
-    the anchor is not filtered, the page's lead names no single work agent, or the work agent is the sender."""
+    the anchor is not filtered, the page's lead names no single work agent, or the work agent is the sender.
+
+    anchor-work: an anchor notice from an anchor that carries a `#mention=<text>` filter: passed to the agent the
+    page's lead names for the work (the one agent of the project's agents map, front or background, other than its front
+    agent; the registry's `lead_agents`, Context.work_agent), without the thin call's judgment, also when the notice names
+    <owner>: the work agent judges it. An identical repeat within an hour is dropped. An unfiltered anchor, a lead that names
+    no agent or several, a work agent that is the sender, and an anchor scoped to items (anchor-item) go on to the rules below as
+    before. An image-only notice is archived by `image` before this rule. It runs ahead of `quiet` (a filtered anchor of
+    a project page that configures quiet-hour archiving goes to its work agent, not into the quiet-hour archive). It fires once the page registry is rebuilt
+    with the pages' `lead_agents` (publish.py's pass, pages.cmd_registry); until then it falls through."""
     if str(n.get("kind") or "") != "anchor" or not n.get("anchor"):
         return None
     flt = anchor_filter(key, n, cx)
@@ -1253,12 +1272,12 @@ def _anchor_busy(key: str, n: dict[str, Any], cx: Context) -> bool:
         if (_anc.pilot_root(k) or k) != page:
             continue      # another page's item hangs on this anchor: it is that page's notice that is the answer to it; this page has nothing waiting
         for e in cx.anchors.get(k, []):
-            if (_anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) or "") == aid and any(g in cx.index and cx.index[g].get("status") != "completed" for g in (e.get("items") or [])):
+            if (_anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) or "") == aid and any(g in cx.index and not is_completed(cx.index[g]) for g in (e.get("items") or [])):
                 return True
     for t in cx.index.values():
-        if t.get("status") == "completed":
+        if is_completed(t):
             continue
-        meta = t.get("metadata") or {}
+        meta = meta_of(t)
         proj = str(meta.get("project") or "")
         if proj and (_anc.pilot_root(proj) or proj) != page:
             continue      # an item of another page that waits on this anchor is that page's
@@ -1315,7 +1334,7 @@ def live_place_line(ln: dict[str, Any], n: dict[str, Any], key: str, root: str, 
 
 def _his_move(t: dict[str, Any]) -> bool:
     """Is an item the owner's own move: its stored mover is the owner (the item is his to move, so a reply on its thread needs him)."""
-    m = str((t.get("metadata") or {}).get("mover") or "").strip().lower()
+    m = str(meta_of(t).get("mover") or "").strip().lower()
     return bool(m) and m in (_cfg.owner().lower(), "owner")
 
 
@@ -1373,7 +1392,14 @@ def gate_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[d
     """The read-first gate's sorting of an anchor notice that no rule before it settled, run before the thin call: machine news (machine_reason) is archived with its reason, unless its text is for the owner
     (strong_owner) or an open item hangs on its anchor (_anchor_busy: the rules before the gate ended such a wait by passing or merging); a person's message (person_notice) is passed where person_place says, or None
     when nothing places it (the call picks, and its worst outcome is a hold for the page's background agent). An identical repeat of a person's message within an hour is dropped only when the earlier one was ruled passed or held (code_rule checks it
-    for every rule that drops a repeat); one whose earlier ruling is not known to be that is held. None for any other notice."""
+    for every rule that drops a repeat); one whose earlier ruling is not known to be that is held. None for any other notice.
+
+    gate-machine: (after anchor-work) machine news (machine_reason: a bot's post, a CI result, a routine pull request or issue event, the owner's own edit of a document): archived by rule with its reason,
+    unless it is for the owner or an open item hangs on its anchor (then the rules below act, as before, so the item's wait ends).
+
+    gate-person: (after gate-machine) a person's message (person_notice) that names the owner, asks a question or replies in a watched thread: passed to the scoped item's one mover when it is a background agent, else to
+    the item's doer, else to the page's background agent, and to a front agent only as a held line and only when the message needs the owner; one that nothing places goes to the thin call, whose
+    worst outcome is a hold for the page's background agent (a page with none: a held line for its contact front agent). `image` holds a person's picture the same way."""
     if str(n.get("kind") or "") != "anchor":
         return None
     why = machine_reason(n)
@@ -1465,150 +1491,302 @@ def code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[d
     return ln
 
 
-def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The rules in code, in order (code_rule's guard follows). `peers` = the project key's
-    notices, for the repeat rule. The rules, in order:
-      gate-trivial  (after `image`) a person's bare laugh, ack or emoji (trivial_kind): archived with its reason, read and recorded, never passed; not on an anchor an open item hangs on (_anchor_busy): there it goes on as a person's message.
-      gate-machine  (after anchor-work) machine news (machine_reason: a bot's post, a CI result, a routine pull request or issue event, the owner's own edit of a document): archived by rule with its reason,
-                    unless it is for the owner or an open item hangs on its anchor (then the rules below act, as before, so the item's wait ends).
-      gate-person   (after gate-machine) a person's message (person_notice) that names the owner, asks a question or replies in a watched thread: passed to the scoped item's one mover when it is a background agent, else to
-                    the item's doer, else to the page's background agent, and to a front agent only as a held line and only when the message needs the owner; one that nothing places goes to the thin call, whose
-                    worst outcome is a hold for the page's background agent (a page with none: a held line for its contact front agent). `image` holds a person's picture the same way.
-      auto          already ruled by `stackshot (auto)` or logged without delivery: the turn-rule builds 2 to 4 (a green release,
-                    the fleet's own routine PR events) rule those at once; the router copies the ruling.
-      page-pass     a message of a job named in [router] page_senders about a page (its text carries `keeper:`): archived, the page pass
-                    is the page pass's weekly sitting; never delivered to an agent.
-      watch         an anchor notice on a WATCH anchor ([[router.watch]]): passed to the agent it names, for the owner.
-      wake          a board wake notice ("woke") for the mover of the item it is about: dropped, the mover is the one reminded.
-      close-words   a board notice that an item was closed and carries the `words` mark (the owner's own words are on the item:
-                    a `said` entry or a quoted attribution). The server no longer records one: such a close
-                    is a row on the owner's For you list (notify/foryou.py, made by `_foryou_on_save` in service/foryou_events.py), never a pass to a front agent. The rule
-                    stays only to settle a notice recorded before that: merged, with the reason.
-      hand-back     a board notice that an item was handed back to its mover alone and carries the `handback` mark (a session other than the
-                    mover left the item's needs naming only the mover, a front agent, who is never woken by item notices otherwise,
-                    telling.tell_handback), for a mover that is one of the project's agents: passed to that mover, whatever the thin
-                    call would make of it. Delivered as one line (router_live.compose), with the mark when the mover is a front agent.
-      image         a notice whose text is only a file marker ("[files: image.png]"): archived, reason "image not read"; never passed.
-      merge-queue-release  a message from the release script (`release (a script on <machine>)`) whose whole text is the one line the script writes (`[release] PR #<n> merged and deployed through GitHub's merge queue — <title> — main at <sha>; changed: <changed> · log <path>`), pinned to one line of plain characters (the title, the changed list and the log path are limited to ASCII letters, digits and a few marks), with no failure word (fail, error, rolled back, unhealthy, not deployed, read after NFKC and on the letters alone, also abort, partial, crash, revert), not aimed at the owner, no item named in the text and no anchor, item or agent target: archived, no call. It is tried last, after message-item, repeat and for-agent, so a notice those rules rule keeps its ruling. The sender label alone is no proof (a session could send the same one): the pin is the guard. Any other shape goes to the call.
-      release-self  a `[release]` message from the project's own maintainer (a sender named *-maintainer that the page lists as an
-                    agent), green (no red, failed or error word, no [for <owner>]): merged, "log only: the maintainer's own release".
-      anchor-builder  an anchor notice on a GitHub pull request whose head branch starts with a background agent's name and a slash
-                    (`my-engineer/topic`; anchor-hub puts the head in the notice, routing `head`) and is not itself for the owner
-                    ([for <owner>] or needs: decision): passed to that builder, whatever item or keeper the anchor has (a CI or PR notice on a builder's PR is the builder's to act on, not a turn of the item's front keeper). An identical
-                    repeat within an hour is dropped. A notice with no head, a branch of anyone else and a notice that names the owner
-                    go on to the rules below as before.
-      anchor-ci     an anchor notice that reports a CI or check-run result (anchor-hub's etype ci_failed, ci_passed or ci_activity; `who` "CI"
-                    for a record without an etype) and is not itself for the owner ([for <owner>] or needs: decision): passed to the engineer who
-                    builds the pull request, whatever item or keeper the anchor has (a PR's CI run goes only to an engineer and never produces a
-                    front turn). It follows anchor-builder (a branch prefixed with a background agent's name is that agent's); `watch` and `image`
-                    come first. For every other branch it picks in this order (ci_engineer), each candidate only when it is an agent that builds
-                    (Context.builds: a background agent of any project, so also one this page does not list, never a name held as a front agent
-                    anywhere, not retired, whose mandate line says build, maintain, merge or engineer):
-                      the mover stored on the open items the anchor is scoped to, when those that build are one agent;
-                      else, for a scope of one open item, that item's mover as its notices go (anchors.mover_of: the first session its needs
-                      name, else its stored mover, else its `then`, else the project's builder or fallback agent);
-                      else, only when no open item of the scope can be read (a project-wide anchor, every scoped item closed or unread), the one
-                      agent the notice's `target` names (`for <agent>`, which anchor-hub writes from anchors.mover_of over the page's own open
-                      items in the scope, as it last read them);
-                      last the project's builder (a sub-page's: its hub's).
-                    The stored mover comes first because the needs list also holds an agent the server named for a message about the item or a
-                    write on it, and the target, built from that list too, is never read against an item that can be read. A candidate that does
-                    not qualify (a front agent, the owner, a background agent that does not build such as a researcher, a retired session, a name
-                    no page lists) is passed over for the next, and so is one that is the notice's sender; items of one scope that store
-                    different building movers settle nothing, so the project's builder takes it; a target that names several agents is read as
-                    none. The item id rides along when the anchor is scoped to exactly one open item. It applies also when the item waits on the owner's decision (a CI result is never his). A CI notice is a
-                    repeat, and dropped, only when the latest earlier CI notice on the anchor is identical within the hour (_ci_repeat). A notice
-                    with nobody to take it (no source qualifies, and the project has no builder or its builder is the sender), and a notice that is
-                    [for <owner>] or needs: decision go on to the rules below as before.
-      anchor-work   an anchor notice from an anchor that carries a `#mention=<text>` filter: passed to the agent the
-                    page's lead names for the work (the one agent of the project's agents map, front or background, other than its front
-                    agent; the registry's `lead_agents`, Context.work_agent), without the thin call's judgment, also when the notice names
-                    <owner>: the work agent judges it. An identical repeat within an hour is dropped. An unfiltered anchor, a lead that names
-                    no agent or several, a work agent that is the sender, and an anchor scoped to items (anchor-item) go on to the rules below as
-                    before. An image-only notice is archived by `image` before this rule. It runs ahead of `quiet` (a filtered anchor of
-                    a project page that configures quiet-hour archiving goes to its work agent, not into the quiet-hour archive). It fires once the page registry is rebuilt
-                    with the pages' `lead_agents` (publish.py's pass, pages.cmd_registry); until then it falls through.
-      anchor-item   an anchor notice on an anchor scoped to exactly one open item, whose mover is the one the notice is for:
-                    passed to that mover, so it goes onto the item. Since (a front mover
-                    gets a turn only for what may need him) a GitHub anchor's build-side notice (is_build_news, a whitelist by event type: every
-                    type is comment, review, review_comment, pr_* or issue_*, or the anchor is `@releases`; a notice with no type on another
-                    anchor, such as a `@notifications` reason, stays) on an item whose mover is a front agent goes to the item's mover
-                    instead when that is a background agent, else to a background agent its needs name, else its worker, else the project's
-                    builder (build_side_target); the front agent mover keeps it when the owner wrote it (any sender of a burst), its text names him
-                    (names_owner: [for <owner>], needs: decision, a decision word, the owner or an alias, @his login), the item waits on his
-                    decision or he is its mover (model.derive), the project has no builder, or the anchor is not GitHub's. An identical
-                    repeat within an hour is dropped for such a pass.
-      audit-owners  a batch finding of the audit agent (one line per board item, `<board name>#N · category · …`): each item's lines go to
-                    that item's mover when the mover is an agent of the project, the rest and the lines of no known mover to the fallback agent
-                    agent; one delivery per mover (a `split` on the line when there is more than one). See audit_rule.
-      for-agent     a message whose first line is "For <agent>" (case-insensitive; the name may be followed by ":", "," or more text) and the
-                    name is an agent the project's page lists, a front agent included: passed to that agent, before any other message rule
-                    and before the call; the front-agent clamp does not apply when the sender named it. A name the page does not list, or
-                    the sender's own name, falls through. See for_agent_rule.
-      message-item  a message that names exactly one open item of the project, which has a mover other than the name-line session:
-                    item_route (whoever does the item's work: a project background agent in the needs, a background mover, the
-                    item's worker of any project (needs or first next line), the project's builder; a worker that wrote the
-                    notice itself, also as the writer a `[board]` owner notice reports, is merged).
-      repeat        an anchor notice identical (anchor, sender, text, link) to one that came in less than an hour before: dropped.
-                    A message whose sender and normal_text match an earlier, already ruled message of the project (an earlier
-                    ruling or the router's own) within [router] max_age_hours: dropped, "repeat of <id>" (a sync-check script). Only
-                    a script's or tool's message, never one that asks for a decision, never a session's.
-      quiet         on a project page whose config marks Drive anchors as quiet (e.g. projects/example-site), a notice on a Drive anchor that is not itself for
-                    the owner ([for <owner>] or needs: decision) and is not urgent: archived, for one digest to that agent after the quiet
-                    hour. A notice that only names the owner or a decision is archived too, not passed.
-    message-item and quiet pass to a front agent only on a strong signal; a weak one (the text names the owner or an alias, or says decision) is archived, reason "archived for the digest: …"."""
-    shown = cx.shown
+def _repeat_line(n: dict[str, Any], key: str, root: str, rp: dict[str, Any]) -> dict[str, Any]:
+    """The line that drops an anchor notice as a repeat of `rp`."""
+    return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"a repeat of notice {rp['id']} (same anchor, sender, text and link, within an hour)")
+
+
+def auto_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """auto: already ruled by `stackshot (auto)` or logged without delivery: the turn-rule builds 2 to 4 (a green release,
+    the fleet's own routine PR events) rule those at once; the router copies the ruling."""
     if n.get("ruled_by") == AUTO_RULER or n.get("log_only"):
         return _line(n, key, root, source="code", rule="auto", ruling=str(n.get("ruling") or "merged"),
                      reason="already ruled automatically (" + _clean(n.get("reason") or "log only", 120) + ")")
-    kind = str(n.get("kind") or "")
-    if kind == "message" and str(n.get("who") or "").lower().startswith(page_senders()) and "keeper:" in str(n.get("text") or ""):
+    return None
+
+
+def page_pass_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """page-pass: a message of a job named in [router] page_senders about a page (its text carries `keeper:`): archived, the page pass
+    is the page pass's weekly sitting; never delivered to an agent."""
+    if str(n.get("who") or "").lower().startswith(page_senders()) and "keeper:" in str(n.get("text") or ""):
         return _line(n, key, root, source="code", rule="page-pass", ruling="archived", reason="page pass")
+    return None
+
+
+def watch_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """watch: an anchor notice on a WATCH anchor ([[router.watch]]): passed to the agent it names, for the owner."""
     watched = watch_map()
-    if kind == "anchor" and (root, str(n.get("anchor") or "")) in watched:
-        agent = watched[(root, str(n["anchor"]))]
-        named = cx.agent_of(agent, root)
-        if named and named in cx.agents(root)[1]:      # a background agent of the page: the row's own pick
-            return _line(n, key, root, source="code", rule="watch", ruling="passed", target=named, for_owner=True,
-                         reason=f"the WATCH ({n['anchor']}): every notice on it goes to {named}, for {_cfg.owner()}")
-        why = f"{named} is a front agent" if named else f"{agent} is not on the page"
-        lead = cx.lead(_import_live().agent_root(root, cx.reg))
-        if lead:      # a raw anchor notice is the lead's to read first, never a front agent's
-            return _line(n, key, root, source="code", rule="watch", ruling="passed", target=lead,
-                         reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why}, so the notice goes to the page's lead {lead}, who reads it and decides whether {_cfg.owner()} needs it")
-        target = named or cx.main_agent(root)
-        return _line(n, key, root, source="code", rule="watch", ruling="passed", target=target, for_owner=True,
-                     reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why} and the page has no lead, so every notice on it goes to {target}, for {_cfg.owner()}")
-    if kind == "board" and n.get("words") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.match(r"closed\b", str(n.get("text") or ""), re.I):
+    if (root, str(n.get("anchor") or "")) not in watched:
+        return None
+    agent = watched[(root, str(n["anchor"]))]
+    named = cx.agent_of(agent, root)
+    if named and named in cx.agents(root)[1]:      # a background agent of the page: the row's own pick
+        return _line(n, key, root, source="code", rule="watch", ruling="passed", target=named, for_owner=True,
+                     reason=f"the WATCH ({n['anchor']}): every notice on it goes to {named}, for {_cfg.owner()}")
+    why = f"{named} is a front agent" if named else f"{agent} is not on the page"
+    lead = cx.lead(_import_live().agent_root(root, cx.reg))
+    if lead:      # a raw anchor notice is the lead's to read first, never a front agent's
+        return _line(n, key, root, source="code", rule="watch", ruling="passed", target=lead,
+                     reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why}, so the notice goes to the page's lead {lead}, who reads it and decides whether {_cfg.owner()} needs it")
+    target = named or cx.main_agent(root)
+    return _line(n, key, root, source="code", rule="watch", ruling="passed", target=target, for_owner=True,
+                 reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why} and the page has no lead, so every notice on it goes to {target}, for {_cfg.owner()}")
+
+
+def close_words_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """close-words: a board notice that an item was closed and carries the `words` mark (the owner's own words are on the item:
+    a `said` entry or a quoted attribution). The server no longer records one: such a close
+    is a row on the owner's For you list (notify/foryou.py, made by `_foryou_on_save` in service/foryou_events.py), never a pass to a front agent. The rule
+    stays only to settle a notice recorded before that: merged, with the reason."""
+    if n.get("words") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.match(r"closed\b", str(n.get("text") or ""), re.I):
         m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
         from stackshot.router import router_live as _live        # at call time: router_live imports this module
         owner = cx.agent_of(m.group(1).strip(), _live.agent_root(root, cx.reg)) if m else ""      # a hub component's owner is listed on its hub's page (as router_live._act marks it)
         named = cx.items_named(n.get("label"), root)
         if owner:       # Such a close is a row on the owner's For you list now (`_foryou_on_save` in service/foryou_events.py), no longer a pass to the front agent; this settles one recorded before that
-            return _line(n, key, root, source="code", rule="close-words", ruling="merged", item=shown(named[0]["gid"]) if len(named) == 1 else "",
+            return _line(n, key, root, source="code", rule="close-words", ruling="merged", item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
                          reason=f"the owner's own words are on the closed item ({n['words']}): it is a row on his For you list, not a message to its mover {owner}")
-    if kind == "board" and n.get("handback") and re.match(r"hand-back\b", str(n.get("label") or ""), re.I) and re.match(r"handed back\b", str(n.get("text") or ""), re.I):
+    return None
+
+
+def hand_back_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """hand-back: a board notice that an item was handed back to its mover alone and carries the `handback` mark (a session other than the
+    mover left the item's needs naming only the mover, a front agent, who is never woken by item notices otherwise,
+    telling.tell_handback), for a mover that is one of the project's agents: passed to that mover, whatever the thin
+    call would make of it. Delivered as one line (router_live.compose), with the mark when the mover is a front agent."""
+    if n.get("handback") and re.match(r"hand-back\b", str(n.get("label") or ""), re.I) and re.match(r"handed back\b", str(n.get("text") or ""), re.I):
         m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
         from stackshot.router import router_live as _live        # at call time: router_live imports this module
         owner = cx.agent_of(m.group(1).strip(), _live.agent_root(root, cx.reg)) if m else ""
         named = cx.items_named(n.get("label"), root)
         if owner:
-            return _line(n, key, root, source="code", rule="hand-back", ruling="passed", target=owner, item=shown(named[0]["gid"]) if len(named) == 1 else "",
+            return _line(n, key, root, source="code", rule="hand-back", ruling="passed", target=owner, item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
                          reason=f"the item was handed back to its mover {owner} alone: it goes to it")
-    if kind in ("anchor", "message") and attachment_only(n.get("text")):
-        if person_notice(n):     # a person's picture or file is never archived: the agent can open what the router cannot
-            return person_hold_line(n, key, root, cx, "image not read: the notice is only a file or an image, which the router cannot read", rule="image")
-        return _line(n, key, root, source="code", rule="image", ruling="archived",
-                     reason="image not read: the notice is only a file or an image, which the router cannot read; archived for the digest")
-    if kind == "anchor":      # the read-first gate, first half: a person's bare laugh, ack or emoji is read and recorded, never passed (it comes before every rule that passes a notice)
-        tv = trivial_rule(key, n, root, cx)
-        if tv:
-            return tv
-    if (kind == "message" and re.match(r"\[release\]", str(n.get("text") or "")) and cx.name_of(str(n.get("who") or "")).strip().lower().endswith("-maintainer")
+    return None
+
+
+def image_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """image: a notice whose text is only a file marker ("[files: image.png]"): archived, reason "image not read"; never passed."""
+    if not attachment_only(n.get("text")):
+        return None
+    if person_notice(n):     # a person's picture or file is never archived: the agent can open what the router cannot
+        return person_hold_line(n, key, root, cx, "image not read: the notice is only a file or an image, which the router cannot read", rule="image")
+    return _line(n, key, root, source="code", rule="image", ruling="archived",
+                 reason="image not read: the notice is only a file or an image, which the router cannot read; archived for the digest")
+
+
+def release_self_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """release-self: a `[release]` message from the project's own maintainer (a sender named *-maintainer that the page lists as an
+    agent), green (no red, failed or error word, no [for <owner>]): merged, "log only: the maintainer's own release"."""
+    if (re.match(r"\[release\]", str(n.get("text") or "")) and cx.name_of(str(n.get("who") or "")).strip().lower().endswith("-maintainer")
             and cx.agent_of(str(n.get("who") or ""), root) and not strong_owner(n.get("text"))
             and not re.search(r"\b(?:red|failed|failure|error|rolled back|rollback)\b", str(n.get("text") or ""), re.I)):
         return _line(n, key, root, source="code", rule="release-self", ruling="merged", reason="log only: the maintainer's own release")
-    if kind == "board" and re.match(r"wake\b", str(n.get("label") or ""), re.I) and re.match(r"woke\b", str(n.get("text") or ""), re.I):
+    return None
+
+
+def close_mention_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """close-mention: a live close that an open item names, told to that item's mover alone: passed to the mover."""
+    if n.get("live") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.search(r"; \S+ names it", str(n.get("text") or "")):
+        m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
+        reminded = [cx.name_of(x.strip()) for x in m.group(1).split(",")] if m else []
+        if len(reminded) == 1 and reminded[0]:      # a close that an open item names, told to that item's mover alone: it passes to the mover, whoever the mover is
+            return _line(n, key, root, source="code", rule="close-mention", ruling="passed", target=reminded[0],
+                         reason=f"a close that an item {reminded[0]} moves names: it goes to {reminded[0]}")
+    return None
+
+
+def anchor_builder_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """anchor-builder: an anchor notice on a GitHub pull request whose head branch starts with a background agent's name and a slash
+    (`my-engineer/topic`; anchor-hub puts the head in the notice, routing `head`) and is not itself for the owner
+    ([for <owner>] or needs: decision): passed to that builder, whatever item or keeper the anchor has (a CI or PR notice on a builder's PR is the builder's to act on, not a turn of the item's front keeper). An identical
+    repeat within an hour is dropped. A notice with no head, a branch of anyone else and a notice that names the owner
+    go on to the rules below as before."""
+    if n.get("head") and not strong_owner(n.get("text")):
+        builder = builder_of_branch(n.get("head"), cx)
+        if builder and not _is_sender(n, builder, cx):
+            rp = _same_anchor_repeat(n, peers)
+            if rp:
+                return _repeat_line(n, key, root, rp)
+            open_items = _anchor_items(key, n, cx)
+            return _line(n, key, root, source="code", rule="anchor-builder", ruling="passed", target=builder, item=cx.shown(open_items[0]["gid"]) if len(open_items) == 1 else "",
+                         reason=f"the pull request's branch {_clean(n.get('head'), 80)} is {builder}'s: the notice goes to the builder, not to the item's mover")
+    return None
+
+def anchor_ci_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """anchor-ci: an anchor notice that reports a CI or check-run result (anchor-hub's etype ci_failed, ci_passed or ci_activity; `who` "CI"
+    for a record without an etype) and is not itself for the owner ([for <owner>] or needs: decision): passed to the engineer who
+    builds the pull request, whatever item or keeper the anchor has (a PR's CI run goes only to an engineer and never produces a
+    front turn). It follows anchor-builder (a branch prefixed with a background agent's name is that agent's); `watch` and `image`
+    come first. For every other branch it picks in this order (ci_engineer), each candidate only when it is an agent that builds
+    (Context.builds: a background agent of any project, so also one this page does not list, never a name held as a front agent
+    anywhere, not retired, whose mandate line says build, maintain, merge or engineer):
+      the mover stored on the open items the anchor is scoped to, when those that build are one agent;
+      else, for a scope of one open item, that item's mover as its notices go (anchors.mover_of: the first session its needs
+      name, else its stored mover, else its `then`, else the project's builder or fallback agent);
+      else, only when no open item of the scope can be read (a project-wide anchor, every scoped item closed or unread), the one
+      agent the notice's `target` names (`for <agent>`, which anchor-hub writes from anchors.mover_of over the page's own open
+      items in the scope, as it last read them);
+      last the project's builder (a sub-page's: its hub's).
+    The stored mover comes first because the needs list also holds an agent the server named for a message about the item or a
+    write on it, and the target, built from that list too, is never read against an item that can be read. A candidate that does
+    not qualify (a front agent, the owner, a background agent that does not build such as a researcher, a retired session, a name
+    no page lists) is passed over for the next, and so is one that is the notice's sender; items of one scope that store
+    different building movers settle nothing, so the project's builder takes it; a target that names several agents is read as
+    none. The item id rides along when the anchor is scoped to exactly one open item. It applies also when the item waits on the owner's decision (a CI result is never his). A CI notice is a
+    repeat, and dropped, only when the latest earlier CI notice on the anchor is identical within the hour (_ci_repeat). A notice
+    with nobody to take it (no source qualifies, and the project has no builder or its builder is the sender), and a notice that is
+    [for <owner>] or needs: decision go on to the rules below as before."""
+    if is_ci_notice(n) and not strong_owner(n.get("text")):
+        engineer, tie = ci_engineer(key, n, root, cx)
+        if engineer:
+            rp = _ci_repeat(n, peers)
+            if rp:
+                return _repeat_line(n, key, root, rp)
+            open_items = _anchor_items(key, n, cx)
+            return _line(n, key, root, source="code", rule="anchor-ci", ruling="passed", target=engineer, item=cx.shown(open_items[0]["gid"]) if len(open_items) == 1 else "",
+                         reason=f"a CI result is an engineer's to act on: the notice goes to {engineer} ({tie}), not to a front agent")
+    return None
+
+def anchor_item_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """anchor-item: an anchor notice on an anchor scoped to exactly one open item, whose mover is the one the notice is for:
+    passed to that mover, so it goes onto the item. Since (a front mover
+    gets a turn only for what may need him) a GitHub anchor's build-side notice (is_build_news, a whitelist by event type: every
+    type is comment, review, review_comment, pr_* or issue_*, or the anchor is `@releases`; a notice with no type on another
+    anchor, such as a `@notifications` reason, stays) on an item whose mover is a front agent goes to the item's mover
+    instead when that is a background agent, else to a background agent its needs name, else its worker, else the project's
+    builder (build_side_target); the front agent mover keeps it when the owner wrote it (any sender of a burst), its text names him
+    (names_owner: [for <owner>], needs: decision, a decision word, the owner or an alias, @his login), the item waits on his
+    decision or he is its mover (model.derive), the project has no builder, or the anchor is not GitHub's. An identical
+    repeat within an hour is dropped for such a pass."""
+    owners = target_owners(n)
+    if len(owners) == 1 and n.get("anchor"):
+        open_items = _anchor_items(key, n, cx)
+        if len(open_items) == 1:
+            t = open_items[0]
+            owner = cx.name_of(_anc.mover_of(t))
+            if owner and owner == owners[0] and owner != cx.name_of(cx.keeper_session(root)):
+                bt = build_side_target(t, n, root, cx)
+                if bt:
+                    rp = _same_anchor_repeat(n, peers)
+                    if rp:
+                        return _repeat_line(n, key, root, rp)
+                    return _line(n, key, root, source="code", rule="anchor-item", ruling="passed", target=bt, item=cx.shown(t["gid"]),
+                                 reason=f"the anchor is scoped to {cx.shown(t['gid'])}, whose mover {owner} is a front agent: build-side news goes to {bt}, who moves the item")
+                return _line(n, key, root, source="code", rule="anchor-item", ruling="passed", target=owner, item=cx.shown(t["gid"]),
+                             reason=f"the anchor is scoped to {cx.shown(t['gid'])}: it goes onto that item, for its mover {owner}")
+    return None
+
+def anchor_repeat_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """repeat: an anchor notice identical (anchor, sender, text, link) to one that came in less than an hour before: dropped.
+    A message whose sender and normal_text match an earlier, already ruled message of the project (an earlier
+    ruling or the router's own) within [router] max_age_hours: dropped, "repeat of <id>" (a sync-check script). Only
+    a script's or tool's message, never one that asks for a decision, never a session's."""
+    for p in peers:
+        if (p["id"] != n["id"] and p.get("kind") == "anchor" and float(p.get("ts", 0)) < float(n.get("ts", 0))
+                and float(n.get("ts", 0)) - float(p.get("ts", 0)) <= REPEAT_WINDOW
+                and all(p.get(f) == n.get(f) for f in ("anchor", "who", "text", "url")) and n.get("text")):
+            return _repeat_line(n, key, root, p)
+    return None
+
+
+def message_repeat_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """repeat, for a message: one the project has already ruled, sent again (message_repeat; anchor_repeat_rule has the whole rule)."""
+    rp = message_repeat(n, peers, cx)
+    if rp:
+        return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"repeat of {rp['id']} (same sender, same text but for numbers, ids and dates; already ruled)")
+    return None
+
+
+def message_item_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """message-item: a message that names exactly one open item of the project, which has a mover other than the name-line session:
+    item_route (whoever does the item's work: a project background agent in the needs, a background mover, the
+    item's worker of any project (needs or first next line), the project's builder; a worker that wrote the
+    notice itself, also as the writer a `[board]` owner notice reports, is merged)."""
+    named = cx.items_named(n.get("text"), root)
+    if len(named) == 1 and not is_completed(named[0]):
+        t = named[0]
+        r = item_route(t, n, root, cx)
+        if r:
+            ruling, target, why, to_owner = r
+            return _line(n, key, root, source="code", rule="message-item", ruling=ruling, target=target, item=cx.shown(t["gid"]), reason=why, for_owner=to_owner)
+    return None
+
+def quiet_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """quiet: on a project page whose config marks Drive anchors as quiet (e.g. projects/example-site), a notice on a Drive anchor that is not itself for
+    the owner ([for <owner>] or needs: decision) and is not urgent: archived, for one digest to that agent after the quiet
+    hour. A notice that only names the owner or a decision is archived too, not passed.
+
+    message-item and quiet pass to a front agent only on a strong signal; a weak one (the text names the owner or an alias, or says decision) is archived, reason "archived for the digest: …"."""
+    quiet = quiet_map().get(root)
+    if quiet and not strong_owner(n.get("text")) and not _urgent_rx().search(str(n.get("text") or "")):
+        for_agent = bool(re.search(r"\bfor\b.*\b" + re.escape(quiet) + r"\b", str(n.get("target") or ""), re.I))
+        if for_agent or (n.get("kind") == "anchor" and str(n.get("anchor") or "").startswith("drive:")):
+            return _line(n, key, root, source="code", rule="quiet", ruling="archived",
+                         reason=f"archived for the digest: quiet hour, one digest to {quiet} after the quiet hour, not for {_cfg.owner()}")
+    return None
+
+
+def merge_queue_release_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """merge-queue-release: a message from the release script (`release (a script on <machine>)`) whose whole text is the one line the script writes (`[release] PR #<n> merged and deployed through GitHub's merge queue — <title> — main at <sha>; changed: <changed> · log <path>`), pinned to one line of plain characters (the title, the changed list and the log path are limited to ASCII letters, digits and a few marks), with no failure word (fail, error, rolled back, unhealthy, not deployed, read after NFKC and on the letters alone, also abort, partial, crash, revert), not aimed at the owner, no item named in the text and no anchor, item or agent target: archived, no call. It is tried last, after message-item, repeat and for-agent, so a notice those rules rule keeps its ruling. The sender label alone is no proof (a session could send the same one): the pin is the guard. Any other shape goes to the call."""
+    if mq_release(n, cx, root):          # last: every rule above keeps its old ruling for such a notice
+        return _line(n, key, root, source="code", rule="merge-queue-release", ruling="archived",
+                     reason="ruled archived by the merge-queue-release code rule: the release script's green merge-queue report")
+    return None
+
+class Rule(NamedTuple):
+    name: str                  # the rule name its lines carry (gate_rule's: gate-machine and gate-person)
+    kinds: tuple[str, ...]     # the notice kinds it is tried on; () = every kind
+    fn: Callable[[str, dict[str, Any], str, Context, list[dict[str, Any]]], dict[str, Any] | None]
+
+
+SHAPE_RULES: tuple[Rule, ...] = (     # the rules on a notice's own shape, tried first, in order (_code_rule)
+    Rule("auto", (), auto_rule),
+    Rule("page-pass", ("message",), page_pass_rule),
+    Rule("watch", ("anchor",), watch_rule),
+    Rule("close-words", ("board",), close_words_rule),
+    Rule("hand-back", ("board",), hand_back_rule),
+    Rule("image", ("anchor", "message"), image_rule),
+    # the read-first gate, first half: a person's bare laugh, ack or emoji is read and recorded, never passed (it comes before every rule that passes a notice)
+    Rule("gate-trivial", ("anchor",), lambda key, n, root, cx, peers: trivial_rule(key, n, root, cx)),
+    Rule("release-self", ("message",), release_self_rule),
+)
+RULES: tuple[Rule, ...] = (     # tried after SHAPE_RULES and the wake rule, in order (_code_rule)
+    Rule("close-mention", ("board",), close_mention_rule),
+    Rule("anchor-builder", ("anchor",), anchor_builder_rule),
+    Rule("anchor-ci", ("anchor",), anchor_ci_rule),
+    Rule("anchor-work", (), anchor_work_rule),
+    Rule("gate", (), gate_rule),       # the read-first gate, second half: machine news archived, a person's message placed, before anchor-item and the thin call
+    Rule("anchor-item", ("anchor",), anchor_item_rule),
+    Rule("repeat", ("anchor",), anchor_repeat_rule),
+    Rule("repeat", ("message",), message_repeat_rule),
+    Rule("for-agent", ("message",), lambda key, n, root, cx, peers: for_agent_rule(key, n, root, cx)),
+    Rule("audit-owners", ("message",), lambda key, n, root, cx, peers: audit_rule(key, n, root, cx)),
+    Rule("message-item", ("message",), message_item_rule),
+    Rule("quiet", (), quiet_rule),
+    Rule("merge-queue-release", (), merge_queue_release_rule),
+)
+
+
+def _first_line(rules: tuple[Rule, ...], key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The line of the first rule of `rules` that takes the notice's kind and rules it, else None."""
+    kind = str(n.get("kind") or "")
+    for rule in rules:
+        if not rule.kinds or kind in rule.kinds:
+            ln = rule.fn(key, n, root, cx, peers)
+            if ln:
+                return ln
+    return None
+
+
+def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The rules in code, in order (code_rule's guard follows): SHAPE_RULES, the wake rule, RULES; the first line wins. `peers` = the project key's
+    notices, for the repeat rule. The wake rule is written out here:
+      wake          a board wake notice ("woke") for the mover of the item it is about: dropped, the mover is the one reminded."""
+    ln = _first_line(SHAPE_RULES, key, n, root, cx, peers)
+    if ln:
+        return ln
+    if str(n.get("kind") or "") == "board" and re.match(r"wake\b", str(n.get("label") or ""), re.I) and re.match(r"woke\b", str(n.get("text") or ""), re.I):
         m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
         reminded = [cx.name_of(x.strip()) for x in m.group(1).split(",")] if m else []
         named = cx.items_named(n.get("label"), root)
@@ -1618,91 +1796,12 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
             owner = cx.name_of(mo.group(1)) if mo else ""
         if len(reminded) == 1 and owner and owner.lower() == reminded[0].lower() and n.get("live"):
             # a live notice is held for the router, so this ruling is the mover's only delivery: it passes to the one reminded, never dropped
-            return _line(n, key, root, source="code", rule="wake", ruling="passed", target=reminded[0], item=shown(named[0]["gid"]) if len(named) == 1 else "",
+            return _line(n, key, root, source="code", rule="wake", ruling="passed", target=reminded[0], item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
                          reason=f"a wake for {owner}, the item's mover: it goes to {owner}")
         if len(reminded) == 1 and owner and owner.lower() == reminded[0].lower():
-            return _line(n, key, root, source="code", rule="wake", ruling="dropped", item=shown(named[0]["gid"]) if len(named) == 1 else "",
+            return _line(n, key, root, source="code", rule="wake", ruling="dropped", item=cx.shown(named[0]["gid"]) if len(named) == 1 else "",
                          reason=f"a wake for {owner}, the item's mover, who is the one reminded: nothing for anyone else")
-    if kind == "board" and n.get("live") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.search(r"; \S+ names it", str(n.get("text") or "")):
-        m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
-        reminded = [cx.name_of(x.strip()) for x in m.group(1).split(",")] if m else []
-        if len(reminded) == 1 and reminded[0]:      # a close that an open item names, told to that item's mover alone: it passes to the mover, whoever the mover is
-            return _line(n, key, root, source="code", rule="close-mention", ruling="passed", target=reminded[0],
-                         reason=f"a close that an item {reminded[0]} moves names: it goes to {reminded[0]}")
-    if kind == "anchor" and n.get("head") and not strong_owner(n.get("text")):
-        builder = builder_of_branch(n.get("head"), cx)
-        if builder and not _is_sender(n, builder, cx):
-            rp = _same_anchor_repeat(n, peers)
-            if rp:
-                return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"a repeat of notice {rp['id']} (same anchor, sender, text and link, within an hour)")
-            open_items = _anchor_items(key, n, cx)
-            return _line(n, key, root, source="code", rule="anchor-builder", ruling="passed", target=builder, item=shown(open_items[0]["gid"]) if len(open_items) == 1 else "",
-                         reason=f"the pull request's branch {_clean(n.get('head'), 80)} is {builder}'s: the notice goes to the builder, not to the item's mover")
-    if kind == "anchor" and is_ci_notice(n) and not strong_owner(n.get("text")):
-        engineer, tie = ci_engineer(key, n, root, cx)
-        if engineer:
-            rp = _ci_repeat(n, peers)
-            if rp:
-                return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"a repeat of notice {rp['id']} (same anchor, sender, text and link, within an hour)")
-            open_items = _anchor_items(key, n, cx)
-            return _line(n, key, root, source="code", rule="anchor-ci", ruling="passed", target=engineer, item=shown(open_items[0]["gid"]) if len(open_items) == 1 else "",
-                         reason=f"a CI result is an engineer's to act on: the notice goes to {engineer} ({tie}), not to a front agent")
-    aw = anchor_work_rule(key, n, root, cx, peers)
-    if aw:
-        return aw
-    gt = gate_rule(key, n, root, cx, peers)       # the read-first gate, second half: machine news archived, a person's message placed, before anchor-item and the thin call
-    if gt:
-        return gt
-    if kind == "anchor":
-        owners = target_owners(n)
-        if len(owners) == 1 and n.get("anchor"):
-            open_items = _anchor_items(key, n, cx)
-            if len(open_items) == 1:
-                t = open_items[0]
-                owner = cx.name_of(_anc.mover_of(t))
-                if owner and owner == owners[0] and owner != cx.name_of(cx.keeper_session(root)):
-                    bt = build_side_target(t, n, root, cx)
-                    if bt:
-                        rp = _same_anchor_repeat(n, peers)
-                        if rp:
-                            return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"a repeat of notice {rp['id']} (same anchor, sender, text and link, within an hour)")
-                        return _line(n, key, root, source="code", rule="anchor-item", ruling="passed", target=bt, item=shown(t["gid"]),
-                                     reason=f"the anchor is scoped to {shown(t['gid'])}, whose mover {owner} is a front agent: build-side news goes to {bt}, who moves the item")
-                    return _line(n, key, root, source="code", rule="anchor-item", ruling="passed", target=owner, item=shown(t["gid"]),
-                                 reason=f"the anchor is scoped to {shown(t['gid'])}: it goes onto that item, for its mover {owner}")
-        for p in peers:
-            if (p["id"] != n["id"] and p.get("kind") == "anchor" and float(p.get("ts", 0)) < float(n.get("ts", 0))
-                    and float(n.get("ts", 0)) - float(p.get("ts", 0)) <= REPEAT_WINDOW
-                    and all(p.get(f) == n.get(f) for f in ("anchor", "who", "text", "url")) and n.get("text")):
-                return _line(n, key, root, source="code", rule="repeat", ruling="dropped",
-                             reason=f"a repeat of notice {p['id']} (same anchor, sender, text and link, within an hour)")
-    elif kind == "message":
-        rp = message_repeat(n, peers, cx)
-        if rp:
-            return _line(n, key, root, source="code", rule="repeat", ruling="dropped", reason=f"repeat of {rp['id']} (same sender, same text but for numbers, ids and dates; already ruled)")
-        fa = for_agent_rule(key, n, root, cx)
-        if fa:
-            return fa
-        au = audit_rule(key, n, root, cx)
-        if au:
-            return au
-        named = cx.items_named(n.get("text"), root)
-        if len(named) == 1 and named[0].get("status") != "completed":
-            t = named[0]
-            r = item_route(t, n, root, cx)
-            if r:
-                ruling, target, why, to_owner = r
-                return _line(n, key, root, source="code", rule="message-item", ruling=ruling, target=target, item=shown(t["gid"]), reason=why, for_owner=to_owner)
-    quiet = quiet_map().get(root)
-    if quiet and not strong_owner(n.get("text")) and not _urgent_rx().search(str(n.get("text") or "")):
-        for_agent = bool(re.search(r"\bfor\b.*\b" + re.escape(quiet) + r"\b", str(n.get("target") or ""), re.I))
-        if for_agent or (kind == "anchor" and str(n.get("anchor") or "").startswith("drive:")):
-            return _line(n, key, root, source="code", rule="quiet", ruling="archived",
-                         reason=f"archived for the digest: quiet hour, one digest to {quiet} after the quiet hour, not for {_cfg.owner()}")
-    if mq_release(n, cx, root):          # last: every rule above keeps its old ruling for such a notice
-        return _line(n, key, root, source="code", rule="merge-queue-release", ruling="archived",
-                     reason="ruled archived by the merge-queue-release code rule: the release script's green merge-queue report")
-    return None
+    return _first_line(RULES, key, n, root, cx, peers)
 
 
 def fallback_line(n: dict[str, Any], key: str, root: str, cx: Context, why: str, call: str = "", answer: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1755,13 +1854,13 @@ def open_items_block(root: str, cx: Context) -> list[str]:
     title cut to ITEM_TITLE_CHARS: `- <id> · mover <name> (or: no agent of this project moves it) · work by <name> · party <who> · <title>` (the last two parts only when
     there is one), then a count of the rest. So the call can send a notice about an item's work to whoever does it, not to the agent whose
     mandate shares a word with it. An empty list when the project has no open item."""
-    mine = [t for t in cx.items if t.get("status") != "completed" and cx.root(_anc.project_of(t)) == root]
+    mine = [t for t in cx.items if not is_completed(t) and cx.root(_anc.project_of(t)) == root]
     mine.sort(key=lambda t: float(t.get("updated") or 0), reverse=True)
     lines = [f"Open items of the project ({len(mine)}; a notice about an item's work goes to whoever does it):"]
     for t in mine[:OPEN_ITEMS_SHOWN]:
         mover = cx.agent_of(_anc.mover_of(t), root)         # only an agent of this project's own list: the call may name no other
         doer = item_doer(t, root, cx)
-        party = _neutral(_clean((t.get("metadata") or {}).get("party") or (t.get("metadata") or {}).get("wait_event"), 30))      # titles are data too: no angle bracket reaches the call; the wait_event stands in for a party the retire pass took out (retire_fields.py)
+        party = _neutral(_clean(meta_of(t).get("wait_event"), 30))      # titles are data too: no angle bracket reaches the call
         who = f"mover {_neutral(_clean(mover, 80))}" if mover else "no agent of this project moves it"
         lines.append(f"- {cx.shown(t['gid'])} · {who}" + (f" · work by {_neutral(_clean(doer, 80))}" if doer and doer != mover else "") + (f" · party {party}" if party else "")
                      + f" · {_neutral(_clean(_anc.notice_title(t), ITEM_TITLE_CHARS))}")
@@ -1995,7 +2094,7 @@ def _call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Co
     to_owner = a.get("for_owner") is True
     strong = strong_owner(n.get("text"))
     weak = needs_owner(n.get("text")) and not strong
-    named = [t for t in cx.items_named(n.get("text"), root) if t.get("status") != "completed"]
+    named = [t for t in cx.items_named(n.get("text"), root) if not is_completed(t)]
     anchor_items = _anchor_items(key, n, cx) if n.get("kind") == "anchor" else []
     decision_item = next((t for t in anchor_items if waits_decision(t)), None)
     item = decision_item or (anchor_items[0] if len(anchor_items) == 1 else None) or (named[0] if len(named) == 1 else None)

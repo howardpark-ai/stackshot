@@ -170,7 +170,7 @@ def text_of(result: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="List the person-name candidates of open items and what the Korean text has for them (read only; exit 0 always).")
     ap.add_argument("--json", action="store_true", help="one JSON object instead of text")
     ap.add_argument("--max", type=int, default=MAX_ROWS, help=f"the most rows shown (default {MAX_ROWS})")
@@ -185,4 +185,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(_sys.argv[1:]))
+    raise SystemExit(main())

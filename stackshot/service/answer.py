@@ -62,6 +62,8 @@ from stackshot.waits import held as _held
 from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import watchers as _watch
 from stackshot.core.text import one_line
+from stackshot.model.answer_code import AnswerCode, AnswerKind
+from stackshot.model.item import is_open, meta_of
 
 _NO_CALL = ("No decision is taken. Answer the question on the item (rewrite its description, saying it answers the question), then put the decision back (needs=decision with its ask): "
             "after that rewrite the same ask line is accepted at once.")      # ends the line that takes a question of his, asked in place of a call, to a session that acts on it
@@ -125,7 +127,7 @@ def _record_told(gid: str, rec: dict[str, Any], ids: list[str]) -> None:
         return
     try:
         it = _svcstore._load(gid)
-        meta = dict(it.get("metadata") or {})
+        meta = dict(meta_of(it))
         recs = [dict(a) if isinstance(a, dict) else a for a in (meta.get("answers") or [])]
         mine = next((a for a in reversed(recs) if isinstance(a, dict) and a.get("ts") == rec.get("ts")), None)
         if mine is None:
@@ -186,9 +188,9 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
     line for a session that only keeps up (_tell_aside) do not.
     `said` (with it no `then`): the line in place of the ones above, for an answer on a step more than one member has a part in (_shared_line); `also` is the session that takes the item once the members are through, told that line as the then-mover is.
     → the session ids told: one the front gate archived is left out, so its next write is still told his answer."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     owner, project = _telling.holder(item), str(meta.get("project") or "")
-    verb = "answered" if rec.get("kind") == "decision" else "asked a question on" if rec.get("question") else "commented on"
+    verb = "answered" if rec.get("kind") == AnswerKind.DECISION else "asked a question on" if rec.get("question") else "commented on"
     asked = bool(rec.get("question") and rec.get("ask"))      # a question in place of his call: the line for a session that acts on it says what to do (a comment keeps no ask)
     his, he = ("their", "they") if _mgates.many() else ("his", "he")      # beside a member's name, never "his"
     url = _item_url(gid) or _telling.notice_link(gid)
@@ -202,7 +204,7 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
         note = f", with {his} note: “{_answers()._answer_words({'text': rec.get('text'), 'files': rec.get('files')}, 300)}”" if rec.get("text") or rec.get("files") else ""
         line = f"[stackshot] {by} did {his} step on {_gh.shown(gid)}: {step}. It goes to {_sr._session_label(then)} now{note} → {url}"
     judge = ""
-    if then and rec.get("kind") == "step-reply":      # his note on the step, sent with no Done: the session that takes the item judges it (only its own line says so)
+    if then and rec.get("kind") == AnswerKind.STEPREPLY:      # his note on the step, sent with no Done: the session that takes the item judges it (only its own line says so)
         line = (f"[stackshot] {by} sent a note on {his} step on {_gh.shown(gid)}: {step}. It goes to {_sr._session_label(then)} now with {his} note: "
                 f"“{_answers()._answer_words({'text': rec.get('text'), 'files': rec.get('files')}, 300)}” → {url}")
         judge = (f". Judge the note: if it finishes the step, carry on as after a Done; if it is a question or a request, answer it or do it, then hand the item back to {by} "
@@ -211,7 +213,7 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
                  f"leave {his} step open and hand no new step back. {_telling.ON_ITEM}")
     if said:
         line = f"{said} → {url}"
-    typed = bool(rec.get("text")) and not rec.get("choice") and not rec.get("applied") and not (rec.get("kind") == "step-reply" and then)      # words alone: a comment, an answer typed with no button, a note on a step the item did not move on from (a note he sends the then-mover says it in `judge`)
+    typed = bool(rec.get("text")) and not rec.get("choice") and not rec.get("applied") and not (rec.get("kind") == AnswerKind.STEPREPLY and then)      # words alone: a comment, an answer typed with no button, a note on a step the item did not move on from (a note he sends the then-mover says it in `judge`)
     def acting(t: str) -> str:      # the line for a session that acts on his words: typed words alone also say where an answer goes
         body = t.removesuffix(f" → {url}")
         if asked:
@@ -268,7 +270,7 @@ def _mail_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: str
     """The notice after the server ticked his send step on a mail he sent (`_answer` with via "mail"): a plain line to each session that now has the item, in its own words (the server did it, from a mail: it is not his
     answer and not his note), and only to a background agent. A front agent is told nothing: the board shows the step ticked, and a front turn is for what he must do. A session whose role cannot be read counts as front. `stays`: the member the
     item passed to for their own step (a board of several members), which every line then names. → the session ids told."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     project = str(meta.get("project") or "")
     url = _item_url(gid) or _telling.notice_link(gid)
     step = _states.clean(rec.get("step"))
@@ -311,19 +313,19 @@ def _release_dropped(gid: str, drop: list[Any]) -> Iterator[None]:
                 print(f"answer: {gid} answered but the waits on its answer were not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
 
-def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice: str, text: str, who: str) -> str:
+def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice: str, text: str, who: str) -> AnswerCode:
     """The consent step's answer, under the item lock: the member it asks writes B or declined into `metadata.consent` and ticks the step, and the item keeps waiting (nothing is handed over, no session is told).
     Another member's pick writes nothing (`notyours`), and a record that names another item (copied or moved here) writes nothing (`stale`). → the code the page's notice reads: decision | notyours | stale (also an A that the record does not offer)."""
     c = _consent_step.asking(meta)
     if c["item"] not in {x for x in (str(gid), str(item.get("gid") or ""), str(item.get("id") or "")) if x}:
         print(f"consent: {gid}: the record names item {c['item']}, not this one: not answered", file=sys.stderr, flush=True)
-        return "stale"
+        return AnswerCode.STALE
     if _mgates.many() and not _model.names_member(c["member"], _model.norm_who(who)):
-        return "notyours"
+        return AnswerCode.NOTYOURS
     if _consent_step.LABELS[choice] == "A" and not _consent_step.offers_a(c):      # A was never offered on this record (no personal board): the question the page drew had no such answer, nothing is written
-        return "stale"
+        return AnswerCode.STALE
     now = time.time()
-    rec: dict[str, Any] = {"ts": now, "kind": "decision", "choice": choice, "via": "board", "ask": _consent_step.ask_line(c), **({"text": text} if text else {})}      # `ask`: the question he answered, as every decision record keeps it (the answer frame's and the History's readers)
+    rec: dict[str, Any] = {"ts": now, "kind": AnswerKind.DECISION, "choice": choice, "via": "board", "ask": _consent_step.ask_line(c), **({"text": text} if text else {})}      # `ask`: the question he answered, as every decision record keeps it (the answer frame's and the History's readers)
     _members.stamp(rec, who)
     meta["answers"] = [*(meta.get("answers") if isinstance(meta.get("answers"), list) else []), rec]
     state = _consent_step.answer(meta, choice, who, now)
@@ -331,16 +333,16 @@ def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice
     _writes.save(gid, item, note=f"consent {state}: {choice}", author=(who, "board"))
     print(f"consent: {gid}: {c['member']} answered {choice} ({state}) for {c['source']}", file=sys.stderr, flush=True)
     _hooks().publish()
-    return "decision"
+    return AnswerCode.DECISION
 
 
-def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str = "", why: str = "", by: str = "", mark: dict[str, Any] | None = None, files: list[dict[str, Any]] | None = None) -> str:
+def _keep_note(gid: str, item: dict[str, Any], note: str, code: AnswerCode, pick: str = "", why: str = "", by: str = "", mark: dict[str, Any] | None = None, files: list[dict[str, Any]] | None = None) -> AnswerCode:
     """An answer note that has no decision to go with it (the item is closed, or the question it answered has changed) is kept as his comment on the item and told to the mover, as any comment of his
     is: the board never drops what he wrote. `pick` is the option he sent with it and `why` the words that name it in front of the note ("the item is closed", "the item no longer asks this"). A second
     send of the same thing by the same person is a no-op: the same text, or the same pick with the same note that a decision just recorded, among the item's latest answers within ten minutes (a double click). `by` is the person who wrote it (the first person when none is named): it is kept on the comment and is the save's author. `files` (service/memo_files.records) go with the comment and move from pending to the item once it is saved.
     → `code`, the notice the page shows (it says the note was kept). `mark`: what the caller read of the words and keeps on the record (a question's mark). The caller holds the item and answer locks."""
     now = time.time()
-    meta = dict(item.get("metadata") or {})
+    meta = dict(meta_of(item))
     text = f"({why}: {pick}) {note}" if why and pick else note
     def _ts(a: dict[str, Any]) -> float:
         try:
@@ -351,7 +353,7 @@ def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str =
     for a in (meta.get("answers") if isinstance(meta.get("answers"), list) else [])[-3:]:
         if isinstance(a, dict) and _mgates.said_by(a, who) and now - _ts(a) < 600 and (a.get("text") == text or (pick and a.get("choice") == pick and a.get("text") == note)):
             return code
-    rec: dict[str, Any] = _members.stamp({"ts": now, "kind": "comment", **(mark or {}), "text": text, "via": "board"}, who)      # `by` only when it is not the first person's (a record with none reads as the first person's)
+    rec: dict[str, Any] = _members.stamp({"ts": now, "kind": AnswerKind.COMMENT, **(mark or {}), "text": text, "via": "board"}, who)      # `by` only when it is not the first person's (a record with none reads as the first person's)
     if files:
         rec["files"] = files
     prior = meta.get("answers") if isinstance(meta.get("answers"), list) else []
@@ -367,8 +369,8 @@ def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str =
     return code
 
 
-def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[Any] | None = None) -> str:
-    """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits | keyitem (nothing written; `keyitem` = anyone but the owner, on the item that asks about a caller's key; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
+def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[Any] | None = None) -> AnswerCode:
+    """Record one answer from the board → what happened, the code the page's notice reads (model/answer_code.py): decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits | keyitem (nothing written; `keyitem` = anyone but the owner, on the item that asks about a caller's key; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
     that word: it is stored and handled as a note (act=note, below), because a note never closes the step by itself. `via` is where the answer came from: "board" for his click, "mail" when the server settles
     his send step because a mail he sent fits it (service/sent_match.py; the answer then reads Done by a mail, and is no word of his for a wait or a date). A mail tick passes `mail` = {"step": the step it was asked about, "since": the item's state clock then, "note": the server's
@@ -391,7 +393,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     choice, text, act = str(choice or "").strip(), str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip(), str(act or "").strip()
     who = one_line(by) or _members.first_name()      # the person the answer is recorded under: the route passes the signed-in person's name (`by`); a server tick on a mail, and a caller that names none, stand for the first person
     if len(text) > _answers()._ANSWER_TEXT_MAX:
-        return "toolong"
+        return AnswerCode.TOOLONG
     own_release = drop is None      # a caller that holds the locks itself (web/client_answer.py) passes its own `drop` and runs the release as its outermost, with the locks let go
     drop = [] if drop is None else drop       # set once the drop is saved: the release below then runs on every way out of the locks, a delivery or a bookkeeping step that raised included
     stored: dict[str, Any] | None = None      # the answer's record once it is saved: the page's timeline line is queued from it after the locks (service/answer_timeline.py)
@@ -399,33 +401,33 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         item = _svcstore._load(gid)
         about_key = _key_card.asks_about(item)
         if about_key and who != _members.first_name():      # whether to trust a caller's key is the owner's to say, and nobody else writes on that item (writes.key_item_guard)
-            return "keyitem"
+            return AnswerCode.KEYITEM
         if about_key and act == "answer" and not choice:
             act = "comment"      # words with no button are his note there: the question stays put, since no session could put it back
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
-        if item.get("status") != "open":
-            return _keep_note(gid, item, text, "closednote", choice, "the item is closed", by=who, files=recs) if text else "closed"      # a note on a closed item is kept as his comment
-        meta = dict(item.get("metadata") or {})
+        if not is_open(item):
+            return _keep_note(gid, item, text, AnswerCode.CLOSEDNOTE, choice, "the item is closed", by=who, files=recs) if text else AnswerCode.CLOSED      # a note on a closed item is kept as his comment
+        meta = dict(meta_of(item))
         if via != "mail" and _consent_step.asking(meta) and choice in _consent_step.LABELS:      # the member's answer to the consent step of an item that waits (model/consent_step.py): no decision is stored, the wait stays
             return _consent_answer(gid, item, meta, choice, text, who)
         if via == "mail":               # the server's tick: checked again here, under the lock, against the step it was asked about; anything else dropped, nothing written
             if not mail or text or act != "done":
-                return "empty"
+                return AnswerCode.EMPTY
             try:
                 clock_ok = float(item.get("state_updated") or 0) == float(mail.get("since"))
             except (TypeError, ValueError):
                 clock_ok = False
             if meta.get("state") != "your-step" or _states.clean(meta.get("step")) != mail.get("step") or not clock_ok:
-                return "changed"
+                return AnswerCode.CHANGED
             if meta.get("ask") or meta.get("options") or "decision" in _needs_kinds(meta):
-                return "beside"         # a question for him stands beside the step: a mail is no answer to it, and a Done would take his decision need off
+                return AnswerCode.BESIDE         # a question for him stands beside the step: a mail is no answer to it, and a Done would take his decision need off
         earlier = _watch.before_rewording(meta)      # the server worded its own question again (an earlier version's words, the same buttons): a page that showed it before asked this very question
         if ref and earlier and ref == _answers()._question_ref({**item, "metadata": earlier}):
             ref = _answers()._question_ref(item)
         if ref and "decision" in _needs_kinds(meta) and (choice or (act == "answer" and text)) and ref != _answers()._question_ref(item):      # the question was rewritten after the page showed it: a label it kept is no pick of the new one
             late = "late, the question was rewritten after the page showed it"      # said in front of a note with no pick too: its reader must not take it for an answer to the new question
             pick = _answers()._posted_name(choice)      # never split against the item's options: they may stand in another order now
-            return _keep_note(gid, item, text if pick else f"({late}) {text}", "stalenote", pick, late, by=who, mark={} if pick else _question_fields(item, text), files=recs) if text else "stale"
+            return _keep_note(gid, item, text if pick else f"({late}) {text}", AnswerCode.STALENOTE, pick, late, by=who, mark={} if pick else _question_fields(item, text), files=recs) if text else AnswerCode.STALE
         stepped, then, handed, letter, until = False, "", "", "", ""
         pressed = choice      # the button he pressed, if any, whatever the branches below make of it
         if choice:
@@ -434,55 +436,55 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             valid = [f[0] for f in _answers()._option_forms(item)] or [o["label"] for o in _hooks().yesno_options(item)]
             if "decision" not in _needs_kinds(meta) or choice not in valid:
                 if "decision" in _needs_kinds(meta) or not isinstance(meta.get(_askl.LEFT), dict):
-                    return _keep_note(gid, item, text, "stalenote", choice, "late, the item no longer asks this", by=who, files=recs) if text else "stale"      # his note is kept as a comment; a bare pick on a question that changed is not an answer to the new one
-                text, choice, kind = f"(late, on the ask the server took off {'their' if _mgates.many() else 'his'} move: {_clip_line(str(meta[_askl.LEFT].get('ask') or ''), 120)}) {choice}" + (f" — {text}" if text else ""), "", "comment"      # his pick is kept as his comment, never lost
+                    return _keep_note(gid, item, text, AnswerCode.STALENOTE, choice, "late, the item no longer asks this", by=who, files=recs) if text else AnswerCode.STALE      # his note is kept as a comment; a bare pick on a question that changed is not an answer to the new one
+                text, choice, kind = f"(late, on the ask the server took off {'their' if _mgates.many() else 'his'} move: {_clip_line(str(meta[_askl.LEFT].get('ask') or ''), 120)}) {choice}" + (f" — {text}" if text else ""), "", AnswerKind.COMMENT      # his pick is kept as his comment, never lost
                 if meta[_askl.LEFT].get("draft") and meta[_askl.LEFT]["draft"] == _draft.normalize(_draft.kept(item)):
                     meta[_draft.ANSWERED] = True      # that ask offered this very text (decided when it was taken off): it stays readable for the session his pick reaches, as a pick made in time leaves it
             else:
-                kind = "decision"
+                kind = AnswerKind.DECISION
         elif act == "done" and not ((text or recs) and meta.get("state") == "your-step" and _states.clean(meta.get("step"))):      # the Done button of a step form with nothing written beside it. Only an item that stands in your-step with its step line has one: any other is refused, nothing written. Words or files beside a Done on a step are a note (the next branch): a note never closes the step, the session that takes the item judges it
             if meta.get("state") != "your-step" or not _states.clean(meta.get("step")):
-                return "nostep"
-            kind, choice, stepped = "decision", "Done", True
+                return AnswerCode.NOSTEP
+            kind, choice, stepped = AnswerKind.DECISION, "Done", True
         elif act in ("note", "done"):    # the Send note button of a step form, and a Done pressed (a Ctrl+Enter in the box) with words or files in it: only with text (an empty box is no Done); his note on the step, handed to the then-mover to judge; an item that has no step any more: a comment
             if not text and not recs:
-                return "emptynote"
+                return AnswerCode.EMPTYNOTE
             if meta.get("state") == "your-step" and _states.clean(meta.get("step")) and text:
-                kind, choice, stepped = "step-reply", "", True
+                kind, choice, stepped = AnswerKind.STEPREPLY, "", True
             else:
-                kind = "comment"
+                kind = AnswerKind.COMMENT
         elif act == "send":             # the one button of a step form before the two-button form (a page loaded earlier posts it). Empty box = the step is done; a note = his note on the step, handed to the then-mover to judge. An item that has no step any more: a note is a comment, an empty box nothing
             if meta.get("state") == "your-step" and _states.clean(meta.get("step")):
-                kind, choice, stepped = ("step-reply", "", True) if text else ("decision", "Done", True)
+                kind, choice, stepped = (AnswerKind.STEPREPLY, "", True) if text else (AnswerKind.DECISION, "Done", True)
             elif text or recs:
-                kind = "comment"
+                kind = AnswerKind.COMMENT
             else:
-                return "nostep"
+                return AnswerCode.NOSTEP
         elif act in ("answer", "comment") and (text or recs):
-            kind = "decision" if act == "answer" and text and "decision" in _needs_kinds(meta) else "comment"      # a stale tab's Send as an answer, after the decision is gone, is a comment: nothing he wrote is lost
+            kind = AnswerKind.DECISION if act == "answer" and text and "decision" in _needs_kinds(meta) else AnswerKind.COMMENT      # a stale tab's Send as an answer, after the decision is gone, is a comment: nothing he wrote is lost
         else:
-            return "empty"
+            return AnswerCode.EMPTY
         sender = _model.norm_who(_members.first_name() if via == "mail" else who) if _mgates.many() else ""      # several members: only the one asked answers (a mail is the first person's)
         member = sender if stepped else ""      # and a step is answered member by member
         asked_of = _mgates.held_for(meta) if member else ""      # whose question stands beside the step
         if member and (asked_of not in ("", member) or (asked_of and _steps.several_hold(meta)) or (via == "mail" and member != _steps.member_for(meta.get("step"), meta)) or not _steps.takes_part(meta, member)):
             if not text:
-                return "askwaits" if asked_of and _steps.takes_part(meta, member) else "nostep"      # a part in the step, held back by the question: the notice says what to do
-            kind, choice, stepped, member = "comment", "", False, ""      # not theirs to finish: what they wrote is kept as their note
-        elif sender and not stepped and kind == "decision" and sender != _mgates.asked_member(meta):      # a question asked of another member: nothing is answered
+                return AnswerCode.ASKWAITS if asked_of and _steps.takes_part(meta, member) else AnswerCode.NOSTEP      # a part in the step, held back by the question: the notice says what to do
+            kind, choice, stepped, member = AnswerKind.COMMENT, "", False, ""      # not theirs to finish: what they wrote is kept as their note
+        elif sender and not stepped and kind == AnswerKind.DECISION and sender != _mgates.asked_member(meta):      # a question asked of another member: nothing is answered
             if not text:
-                return "notyours"
-            kind, text, choice = "comment", f"(pressed: {choice}) {text}" if choice else text, ""      # their note, the card they picked named in front of it
+                return AnswerCode.NOTYOURS
+            kind, text, choice = AnswerKind.COMMENT, f"(pressed: {choice}) {text}" if choice else text, ""      # their note, the card they picked named in front of it
         if member:
             _steps.settle_members(meta, meta)      # whose each bare step is, read before this answer takes any line out
         shared = bool(member) and (member != _steps.member_for(meta.get("step"), meta) or any(m != member for m in _steps.open_members(meta)))      # another member has a part in it too
         stays, done, moved = "", False, False      # of a shared step: who it is with after this answer, whether the answer finished the member's part, and whether the step passed on
-        eff = _watch.answer_effect(meta, choice, text, _pages.zone_now().date()) if kind == "decision" and not stepped else {"do": ""}     # a pick on a watcher ask, or his words in the box, acts on the item
+        eff = _watch.answer_effect(meta, choice, text, _pages.zone_now().date()) if kind == AnswerKind.DECISION and not stepped else {"do": ""}     # a pick on a watcher ask, or his words in the box, acts on the item
         now = time.time()
-        asks = _question_fields(item, text) if kind in ("decision", "comment") and not stepped and not pressed and via != "mail" else {}      # nothing but a question, typed with no pick: no call of his
+        asks = _question_fields(item, text) if kind in (AnswerKind.DECISION, AnswerKind.COMMENT) and not stepped and not pressed and via != "mail" else {}      # nothing but a question, typed with no pick: no call of his
         if asks and eff["do"] == "words":
             eff["question"] = "1"      # a watcher ask: the item goes to its mover as with any words in the box, and the lines say he asked
-        rec: dict[str, Any] = {"ts": now, "kind": "comment" if asks else kind, **asks}
+        rec: dict[str, Any] = {"ts": now, "kind": AnswerKind.COMMENT if asks else kind, **asks}
         if choice:
             rec["choice"] = choice
         if text:
@@ -503,18 +505,18 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         else:
             picked = next((o for o in meta.get("options") or [] if isinstance(o, dict) and str(o.get("label") or "").strip() == choice), {}) if choice and not stepped else {}     # a Done is no option: a stale option named Done (with a wake) is not his pick
         matched = bool(choice) and not stepped and choice in names   # his pick is one of the item's (valid) options, by label
-        if kind == "decision" and not stepped and forms and not asks:      # the options he was shown stay on his answer (the History lists them whole, the picked one marked, though a pick takes them off the item); as stored, the card's letter is dropped again on read
+        if kind == AnswerKind.DECISION and not stepped and forms and not asks:      # the options he was shown stay on his answer (the History lists them whole, the picked one marked, though a pick takes them off the item); as stored, the card's letter is dropped again on read
             rec["options"] = _hooks().options_of(item, raw=True)
         if matched:                     # the record keeps what he chose: the clear below takes the options off the item
             rec["choice_line"] = str(picked.get("line") or "").strip()
             if letter:
                 rec["letter"] = letter      # the letter the box drew beside it (three or more options): a note that names a letter still reads right later
         parked = ""                     # an option that carries a wake (a stored raise's "Park until …"): the server applies his choice itself
-        if kind == "decision" and picked.get("wake"):
+        if kind == AnswerKind.DECISION and picked.get("wake"):
             parked = rec["parked"] = _pane_recovery._idle_park_at(str(picked["wake"]), text)
         prior = meta.get("answers") if isinstance(meta.get("answers"), list) else []
         meta["answers"] = [*prior, rec]
-        if stepped or (kind == "decision" and not asks):
+        if stepped or (kind == AnswerKind.DECISION and not asks):
             _parked_step.forget(meta)      # a newer answer of his replaces what an earlier note left to hand back
         if stepped:                     # the step is done: the state and its step go, and the item moves to its then-mover with his words (the answer) on it, recorded as his
             rec["step"] = _states.clean(meta.get("step"))
@@ -525,16 +527,16 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             if not then or _members.is_member(then):      # no default mover and no session in needs: the front agent that holds the item's next open named step when the project has a builder; a project with no builder hands it to the session its next open step names, else its contact; else the item goes to its project's keeper at once, as mover
                 then = _handover._front_step_holder(meta) or _holders._builderless_answer_to(meta, str(meta.get("project") or "")) or _telling.auto_mover(_telling.project_keeper(str(meta.get("project") or ""), ""), str(meta.get("project") or ""), admit=True, stamp=True)      # never a front agent when the project has a builder
             if not shared and (not then or _members.is_member(then)):      # nobody to take it (no default mover, no session in needs, no keeper): not recorded, nothing written
-                return "nomover"
+                return AnswerCode.NOMOVER
         if shared:                      # another member has a part in the step: it stays a step, with one of them
-            done = kind == "decision" or bool(_noteread.read(text, _pages.zone_now(), _watch.parse_date)["done"])
+            done = kind == AnswerKind.DECISION or bool(_noteread.read(text, _pages.zone_now(), _watch.parse_date)["done"])
             was = _steps.member_for(meta.get("step"), meta)
             stays = rec["left_with"] = _handover._share_step(meta, rec, member, done, now)      # the item is still on a step, and whose: the answer line says so whenever it is read
             moved = stays != was
             if moved:
                 item["state_updated"] = item["confirmed"] = now
         elif stepped:
-            if kind == "decision":          # his word that the step is done checks it on the item's checklist (a note leaves it open: the session that takes the item judges it)
+            if kind == AnswerKind.DECISION:          # his word that the step is done checks it on the item's checklist (a note leaves it open: the session that takes the item judges it)
                 _handover._check_his_step(meta, rec["step"], now, by=who, member=member)
             else:                           # N4: his note on the step is his answer too: the server's step is ticked with his words (`→ "…"`); the lines a session wrote stay open for the session that judges them
                 said = _noteread.read(text, _pages.zone_now(), _watch.parse_date)      # what the note says, applied by the server (note_read.py): a note that says he did it, or names a later time
@@ -563,7 +565,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 meta["until"] = until           # the one date the wait ends on (until_write.py); no hold and no wake are stored
                 _owner_words._cap_ok_put(meta, "wake", until, "a board note", quote=text, source=f"{sender or _model.item_person(meta).name}'s note on {'their' if sender else 'his'} step, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")
             item["state_updated"] = item["confirmed"] = now
-        if kind == "decision" and not stepped:          # his call is in, or he asked about it first: off his queue at once; the sessions named in needs stay named
+        if kind == AnswerKind.DECISION and not stepped:          # his call is in, or he asked about it first: off his queue at once; the sessions named in needs stay named
             mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # as stored before the call: read now, for the hand-over below
             beside = meta.get("state") == "your-step" and bool(_states.clean(meta.get("step")))      # the ask stands beside a your-step: his answer to it is not his word that the step is done
             if beside and parked:      # "Park until" on the ask parks the step beside it too: it comes back when the wait ends
@@ -594,15 +596,15 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                                     waiting=_item_read._model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING, now=now)
         item["metadata"] = meta
         item["updated"] = now
-        _writes.save(gid, item, note=_answers()._answer_note(rec) + (f"\n\n(effect: {effect})" if kind == "decision" and eff["do"] and effect else ""), author=(NAME, "mail") if via == "mail" else (who, "board"))
+        _writes.save(gid, item, note=_answers()._answer_note(rec) + (f"\n\n(effect: {effect})" if kind == AnswerKind.DECISION and eff["do"] and effect else ""), author=(NAME, "mail") if via == "mail" else (who, "board"))
         stored = rec
         if recs:
             _memo.commit(gid, recs)      # the note is saved: its files move from pending to the item
-        if parked or until or (kind == "decision" and eff["do"] == "wait"):
+        if parked or until or (kind == AnswerKind.DECISION and eff["do"] == "wait"):
             _wake_event.wake()                     # the minute loop takes the new wake in (the event, and the wake file for a runner in another process)
-        if kind == "decision" and not stepped and not asks and not eff["do"]:      # his call is recorded: the items that wait on it with item_answered are told once both locks are let go (_release_dropped)
+        if kind == AnswerKind.DECISION and not stepped and not asks and not eff["do"]:      # his call is recorded: the items that wait on it with item_answered are told once both locks are let go (_release_dropped)
             drop.append(ANSWERED)
-        if kind == "decision" and eff["do"] == "drop":      # the items that waited on this one are released after both locks are let go (_release_dropped): a release tells the waiters
+        if kind == AnswerKind.DECISION and eff["do"] == "drop":      # the items that waited on this one are released after both locks are let go (_release_dropped): a release tells the waiters
             drop.append(True)
         item["gid"] = gid
         took = then if then and not _members.is_member(then) else ""      # the session that takes the item after the step
@@ -612,11 +614,11 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             told = _mail_deliver(gid, item, rec, then) if via == "mail" else _answer_deliver(gid, item, rec, then if stepped else "", handed)
         told = [t for t in told if t]
         ticked = shared and done and not rec.get("text")      # a bare Done on a shared step asks no session for anything
-        notes = kind == "comment" and bool(told)      # his note on the item (a comment, a question among them): the session told of it answers in the brief's Answer part, which settles it
+        notes = kind == AnswerKind.COMMENT and bool(told)      # his note on the item (a comment, a question among them): the session told of it answers in the brief's Answer part, which settles it
         if notes:
             prior_rec = _answers()._answers_load().get(gid)
             notes = not prior_rec or "answer_was" in prior_rec      # a call or a step of his still waiting on its mover is not taken over by a note beside it
-        if via != "mail" and (kind in ("decision", "step-reply") or notes) and not ticked and not parked and eff["do"] != "wait" and item.get("status") == "open":   # a park is acted on here, and so is a wait put back; any other decision waits for a session's write
+        if via != "mail" and (kind in (AnswerKind.DECISION, AnswerKind.STEPREPLY) or notes) and not ticked and not parked and eff["do"] != "wait" and is_open(item):   # a park is acted on here, and so is a wait put back; any other decision waits for a session's write
             st = _answers()._answers_load()
             if not (_mgates.partial(rec) and sender and gid in st and st[gid].get("by") != sender):      # another member's part takes the place of no answer that still waits: that one escalates
                 st[gid] = {"ts": now, "owner": _session_id(_telling.holder(item)), "project": str(meta.get("project") or ""),
@@ -624,16 +626,17 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 _answers()._answers_save(st)
     if stored is not None and not asks:
         _timeline.note(gid, item, stored, _answers()._choice_words(stored))      # never raises, never waits on a brain: the answer is stored and returned as ever
-    if asks:
-        kind = "comment"      # the page's notice and the log line: nothing was decided
-    kind =("stepreply" if kind == "step-reply" else "done") if stepped else kind      # a Done with words in the box is a step-reply by now (`donenote` is no code the server returns any more; the page keeps its notice for a link from an earlier version)
     if shared and not moved:      # the item is where it was: the notices that say it moved on do not fit
-        kind = "partdone" if done else "comment"
-    print(f"answer: {gid} {kind} from {'a sent mail' if via == 'mail' else 'the board'}" + (f", parked until {parked}" if parked else "") + f", told {', '.join(told) or 'nobody'}", file=sys.stderr, flush=True)
+        code = AnswerCode.PARTDONE if done else AnswerCode.COMMENT
+    elif stepped:      # a Done with words in the box is a step-reply by now (`donenote` is no code the server returns any more; the page keeps its notice for a link from an earlier version)
+        code = AnswerCode.STEPREPLY if kind == AnswerKind.STEPREPLY else AnswerCode.DONE
+    else:      # a question in place of his call decided nothing
+        code = AnswerCode.DECISION if kind == AnswerKind.DECISION and not asks else AnswerCode.COMMENT
+    print(f"answer: {gid} {code} from {'a sent mail' if via == 'mail' else 'the board'}" + (f", parked until {parked}" if parked else "") + f", told {', '.join(told) or 'nobody'}", file=sys.stderr, flush=True)
     _hooks().publish()
     if stored is not None and not asks:
         _hooks().stale_wake("answer")      # an item that waits on this one may now hold on a basis that happened: its mover is told once (health/stale_wait_wake.py)
-    return kind
+    return code
 
 
 def _answer_tick(now: float | None = None) -> list[str]:
@@ -666,9 +669,9 @@ def _answer_escalate(now: float | None = None) -> list[str]:
                 it = _svcstore._load(gid)
             except ToolError:
                 continue
-            if it.get("status") != "open":
+            if not is_open(it):
                 continue
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             owner, project = _telling.holder(it), str(e.get("project") or meta.get("project") or "")
             at = _hooks().when_words(dt.datetime.fromtimestamp(float(e.get("ts") or now), _hooks().zone()))
             who = e.get("by") or _model.item_person(meta).name

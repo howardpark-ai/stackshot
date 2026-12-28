@@ -75,11 +75,10 @@ def part_close_names_lines():
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import text as _wt_text
-    from stackshot.service import telling
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told: list[tuple[str, str, str, str]] = []           # every notice the server sends: (gid(s), recipient, note, tag)
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     def close_told(since=0): return [t for t in told[since:] if t[3] == "close"]
     OWN = _model.item_person().name
     ZONE_HOURS = 4                                  # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST)
@@ -219,7 +218,7 @@ recheck its steps — fixture items made by the test, no live store, no network,
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told: list[tuple[str, str, str, str]] = []           # every notice the server sends: (gid(s), recipient, note, tag)
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     def close_told(since=0): return [t for t in told[since:] if t[3] == "close"]
     OWN = _model.item_person().name
     ZONE_HOURS = 4                                  # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST)
@@ -329,8 +328,7 @@ def part_verifying_apart():
     """Scenario test for the verifying items in the board's totals — fixture data, the renderer only, no live store, no
 network, no server socket.
 
-An open item in the verifying state (stored: states.py never derives it) is work that is done and being checked, not work still to do: the item model reads it as waiting
-on its end date. So board.md's head and the brief count it with the waiting ("7 open · 1 your move · 1 on agents · 5 waiting") and say nothing of verifying, and the project
+An open item in the verifying state (stored: states.py never derives it) is work that is done and being checked, not work still to do: the item model reads it as waiting. So board.md's head and the brief count it with the waiting ("7 open · 1 your move · 1 on agents · 5 waiting") and say nothing of verifying, and the project
 table's open count holds every open item. The web board's home lists and the project page's Items count keep their verifying words.
 
 Covers the brief line, the board.md header and its project table, the web board's home lists, and the project page's Items count.
@@ -371,7 +369,7 @@ Covers the brief line, the board.md header and its project table, the web board'
             (S / f"a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": status,
                                                         "metadata": {"owner": A, "project": "projects/alpha", **md}, "updated": 1.0e9 + i}))
         return str(S)
-    VER = {"state": "verifying", "proof": "uptime 200 for 3 days", "end": "2026-10-30"}
+    VER = {"state": "verifying"}
     D = "open"
     # the fixture: 7 open items, 3 of them verifying (one of each: on agent, on hold, and one whose needs says decision; the model reads all three as waiting)
     ITEMS = {
@@ -411,8 +409,8 @@ Covers the brief line, the board.md header and its project table, the web board'
     h = ub.html()
     _sec = lambda html, sid: html[html.find(f'<section id="{sid}">'):html.find("</section>", html.find(f'<section id="{sid}">'))]
     _hw, _hm = _sec(h, "waiting-list"), _sec(h, "your-move")
-    check("web home: no state tiles; the three verifying items are rows of Waiting, each naming its proof, and none is a row of Your move (a6's needs said decision)",
-          'class="stat' not in h and all(f'id="task-a-{i}"' in _hw for i in (4, 5, 6)) and _hw.count("proof: uptime 200 for 3 days") == 3 and 'id="task-a-6"' not in _hm and 'id="task-a-1"' in _hm, _hw[:900])
+    check("web home: no state tiles; the three verifying items are rows of Waiting, and none is a row of Your move (a6's needs said decision)",
+          'class="stat' not in h and all(f'id="task-a-{i}"' in _hw for i in (4, 5, 6)) and 'id="task-a-6"' not in _hm and 'id="task-a-1"' in _hm, _hw[:900])
     check("web board: the sections still list the verifying items where they sit (grouping unchanged)",
           all(f'id="task-a-{i}"' in h for i in (1, 2, 3, 4, 5, 6, 7)))
     ph = ub.routing_html("projects/alpha")

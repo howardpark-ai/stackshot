@@ -372,7 +372,7 @@ def part_idle_scan():
         N_CLOSED, OPEN = 60, (1, 2, 3, 4)
         for i in OPEN: item_file(i, "open")
         for i in range(10, 10 + N_CLOSED): item_file(i, "completed")
-        item_file(9, "on_hold")                                                    # an old stored form of a hold: read as an open item
+        item_file(9, "open", hold=True)                                            # a held item is an open one
         scans = {
             "anchor_pass": lambda: wakes.anchor_pass(),
             "sent_match._views": lambda: sent_match._views(),
@@ -551,7 +551,7 @@ def part_item_reads():
         tmpf = p.with_name(f".{p.name}.new")
         tmpf.write_text(json.dumps({"id": ref[1:], "subject": f"item {ref}", "status": status, "metadata": {"project": "projects/alpha", **meta}}), encoding="utf-8")
         os.replace(tmpf, p)
-    put("a1"); put("a2", needs="decision", agent="alpha-main"); put("a3", "on_hold"); put("a4", "completed", outcome="done"); put("a10")
+    put("a1"); put("a2", needs="decision", agent="alpha-main"); put("a3", hold=True); put("a4", "completed", outcome="done"); put("a10")
     put("a11", test=True); put("a12", test="true"); put("b7"); put("g3", "completed")
     (T / "store/a/13.json").write_text("{"); (T / "store/a/14.json").write_bytes(b'{"subject": "\xff"}'); (T / "store/a/15.json").write_text("[1]"); (T / "store/a/16.json").write_text("null")
     (T / "store/a/9.json").mkdir()
@@ -561,7 +561,7 @@ def part_item_reads():
     try:
         from stackshot.core import store as CS
         from stackshot.model import item_project as _ip
-        from stackshot.service.store import _legacy_hold, _legacy_needs
+        from stackshot.service.store import _legacy_needs
         from stackshot.tools import next_report as NR
         from stackshot.tools import model_guard_report as MG
 
@@ -589,7 +589,7 @@ def part_item_reads():
                 except Exception:
                     continue
                 if not isinstance(it, dict): continue
-                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+                _legacy_needs(it); _ip.read_through(it)
                 if it.get("status") == "open": out.append((gid, p, it))
             return out
 
@@ -631,6 +631,40 @@ def part_item_reads():
         check("a write between two reads is seen: the files written are the ones opened", opens(NR.load_all) == sorted(["a1", "a17", "a18", *BAD]), opens(NR.load_all))
         same("after a replace, an add, a removal and a write through a link")
         check("…and by the scan of the open items", SI.open_items() == old_open(), [g for g, _p, _i in SI.open_items()])
+
+        # the client's word search (web/client_search.py): the items it may list
+        from stackshot.web import client_search as CQ
+
+        def old_rows():      # its own walk before the shared reader, as it was (without the parse it kept)
+            out = []
+            for gid, p in CS._item_files():
+                try:
+                    mtime = p.stat().st_mtime
+                    d = json.loads(p.read_bytes())
+                    status, updated = str(d.get("status") or ""), float(d.get("updated") or mtime)
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue
+                if status != "deleted": out.append({"gid": gid, "_path": str(p), "status": status, "updated": updated})
+            return out
+
+        extra = {"8": {"status": "deleted"}, "9": {"status": "open", "updated": "no time"}, "10": {"updated": 5}}
+        for name, rec in extra.items(): (T / "store/b" / f"{name}.json").write_text(json.dumps(rec))
+        want, got = old_rows(), CQ._item_rows()
+        check("the search lists the old walk's rows, in its order", got == want and [r["gid"] for r in got] == ["a1", "a2", "a3", "a4", "a12", "a17", "a18", "b7", "b10", "g3"], got)
+        for name in extra: (T / "store/b" / f"{name}.json").unlink()
+        time.sleep(0.3); NR.load_all()
+        check("the search opens no item file another read of the board has kept", opens(CQ._item_rows) == BAD, opens(CQ._item_rows))
+        put("a2", "completed")
+        check("…and sees a write: the file written is the one it opens", opens(CQ._item_rows) == sorted(["a2", *BAD]) and [r["status"] for r in CQ._item_rows() if r["gid"] == "a2"] == ["completed"], CQ._item_rows())
+        put("a2", needs="decision", agent="alpha-main")
+        store_at, CS.STORE = CS.STORE, T / "no-store"
+        try:
+            CQ._item_rows(); raised = ""
+        except OSError as e:
+            raised = type(e).__name__
+        finally:
+            CS.STORE = store_at
+        check("a store that cannot be listed fails the search, not an empty answer", raised == "FileNotFoundError", raised)
 
         # the anchors' read of every board and the renderer's read of one letter folder
         import glob
@@ -739,10 +773,10 @@ def part_item_reads():
         def read_as_load():
             out = {}
             for gid, it in stored():
-                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it); out[gid] = it
+                _legacy_needs(it); _ip.read_through(it); out[gid] = it
             return out
         put("a1", answers=[{"ts": now - 50, "via": "board"}, {"ts": now - 5, "via": "mail"}], consent="x"); put("a2", "completed", answers=[{"ts": now - 20, "via": "github"}])
-        put("a3", "on_hold", consent="x"); put("a10", hold=True, consent="x", handoff={"to": "alpha-main", "from": "x", "at": now}); put("g3", "completed", hold=True)
+        put("a3", hold=True, consent="x"); put("a10", hold=True, consent="x", handoff={"to": "alpha-main", "from": "x", "at": now}); put("g3", "completed", hold=True)
         (T / "store/a/13.json").write_text("{"); (T / "store/a/15.json").write_text("[1]")
         def want_answers():
             out = {}
@@ -763,7 +797,7 @@ def part_item_reads():
             for ref in ("a1", "a3", "a10", "a2"):
                 f = T / "store/a" / f"{ref[1:]}.json"; d = json.loads(f.read_text()); d["metadata"]["_of"] = ref; f.write_text(json.dumps(d))
             want = [CL._gh.shown(g) for g, it in stored() if it.get("status") == "open" and it["metadata"].get("_of")]
-            check("the consent list holds the open items in the store's order", [r["item"] for r in CL.rows("m")] == want == [CL._gh.shown(g) for g in ("a1", "a10")], (CL.rows("m"), want))
+            check("the consent list holds the open items in the store's order", [r["item"] for r in CL.rows("m")] == want == [CL._gh.shown(g) for g in ("a1", "a3", "a10")], (CL.rows("m"), want))
             check("the owner's answer times are the old walk's, closed items included", PA.answer_times(now) == want_answers() != {}, (PA.answer_times(now), want_answers()))
             while swapped:      # the holds and guard reports read the real members
                 mod, name, value = swapped.pop(); setattr(mod, name, value)
@@ -794,7 +828,7 @@ def part_item_reads():
             (T / "store/a/13.json").write_text("{")
             drawn.clear()
             check("the hand-off brief says nothing over an item file it cannot read, not answering with part of the board", HO.handoff_brief() == "" and drawn == {}, drawn)
-            check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a10")] and "a13" not in NT._model_report(0))
+            check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a3", "a10")] and "a13" not in NT._model_report(0))
         finally:
             for mod, name, value in reversed(swapped): setattr(mod, name, value)
     except Exception:

@@ -16,7 +16,7 @@ before every line, no network.
 13 the answer frame, open and answered, is in the frame's own language (`lang`, else the person's), posts the stored label and leaves the draft as written
 
     tests/run-suite item_words  -> exit 0 / 1"""
-import hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
+import ast, hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -100,11 +100,11 @@ from stackshot.web import publish as web_publish, page_debts          # noqa: E4
 from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
 from stackshot.web.auth import signin                                # noqa: E402
 from stackshot.web.ui import item_words                              # noqa: E402
-from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
+from stackshot.service import translate as tr, answer as answer_svc, landed as landed_svc   # noqa: E402
 from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
 _env.no_publish()
 page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []
 
 FAILS = []
@@ -395,6 +395,28 @@ valued = {**json.loads((T / "store/a/12.json").read_text()), "gid": "a12"}
 with i18n.use("ko"), item_words.drawing(valued):
     said, word = item_words.tr("Enter the name the value below in the form"), i18n.t("home.value_below")
 check("a translated step names the value below where the original does, never a command", KO in said and word in said, said)
+
+# ---- item_words is imported by the renderers and never imports render_text.py back (read with ast: any import form, anywhere in the file)
+def imported(source):
+    """Every dotted name a source of web/ui/ imports: `import a.b`, `from a import b` (as a.b), a relative one, a literal __import__ or import_module."""
+    names = set()
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, ast.Import):
+            names.update(a.name for a in n.names)
+        elif isinstance(n, ast.ImportFrom):
+            base = ".".join(["stackshot", "web", "ui"][:4 - n.level] + ([n.module] if n.module else [])) if n.level else n.module
+            names.update(f"{base}.{a.name}" for a in n.names)
+        elif isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant) and getattr(n.func, "attr", getattr(n.func, "id", None)) in ("__import__", "import_module"):
+            names.add(str(n.args[0].value))
+    return names
+
+
+BACK = "stackshot.web.ui.render_text"
+reads_back = lambda source: any(n == BACK or n.startswith(BACK + ".") for n in imported(source))
+FORMS = (f"import {BACK}", f"import {BACK} as r", f"from {BACK} import esc", "from stackshot.web.ui import render_text", "from . import render_text",
+         "def f():\n    from .render_text import esc", f"importlib.import_module('{BACK}')")
+check("the reader sees every form of the import", all(map(reads_back, FORMS)), [f for f in FORMS if not reads_back(f)])
+check("ui/item_words.py does not import ui/render_text.py", not reads_back((pathlib.Path(STACK) / "stackshot/web/ui/item_words.py").read_text(encoding="utf-8")))
 
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)
