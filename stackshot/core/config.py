@@ -1261,7 +1261,7 @@ RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer re
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
                 ("waiting", "default_days"), ("waiting", "agent_hours"),
-                ("ui", "answer_frame_origins"), ("front", "back"))      # or left unsaid, as before the table was declared
+                ("ui", "answer_frame_origins"), ("front", "back"), ("front", "idle_peers_to_background"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:

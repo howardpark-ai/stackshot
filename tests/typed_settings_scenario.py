@@ -215,7 +215,7 @@ check("notes: the removed [ui] answer_frame_origins stays unsaid", unused({"ui":
 slice9 = ["released", "front", "web", "pages"]
 got = unused({table: {"no_such_key": 1} for table in slice9})
 check("notes: a misspelt key of the released, front, web and project page tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice9), got)
-check("notes: the retired [front] back gets no second line", unused({"front": {"back": "x"}}) == [], unused({"front": {"back": "x"}}))
+check("notes: the retired [front] back and idle_peers_to_background get no unread-key line", unused({"front": {"back": "x", "idle_peers_to_background": True}}) == [], unused({"front": {"back": "x", "idle_peers_to_background": True}}))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))
