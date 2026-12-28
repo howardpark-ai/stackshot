@@ -392,6 +392,7 @@ HINTS: dict[str, str] = {
     "a changelog word in a description": "describe what the item is and where it lives, not what changed (what finished looks like is a `- Done when:` bullet); changes belong in the status line.",
     "next sent as a list": "send next as ONE string, one step per line, the lines separated by a newline, each line starting with who takes it and a colon; never a list.",
     "a line of next over its limit": "keep each line of next within its limit; one step per line.",
+    "a line of next that reads like a report": "write each line of next as the action to take; put results and test counts on the project page.",
     "a subject over its limit": "reword the subject as a whole short title within its limit; put detail in the description.",
     "a subject that ends cut": "write the whole title short from the start, never ending in \"...\" or an ellipsis; put the rest in the description.",
     "a wait with no end date": "give a wait on another item, an anchor, an event or news the user relays an end date: until=YYYY-MM-DD.",

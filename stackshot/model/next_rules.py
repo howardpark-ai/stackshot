@@ -6,7 +6,7 @@ The rules of the Next design this module serves (N1, N3, N6 and N7; N2, N4 and N
   N3  nothing leaves the list: a step is marked done or dropped, or kept; a reworded open step drops the old and adds the new, so the text is never rewritten to carry progress
       (the old text plus added words is refused: that is the rewrite)
   N6  an open item has an open step: a session write that leaves no open step on an item that stays open is refused (his server-made step counts; a close is exempt)
-  N7  a step is an action, never a status: a new step that quotes a commit hash as a result is refused (field_gates.next_hash_faults); results, test counts and "at work since" stamps are noted, never refused (web/tools/notes._report_note carries the matcher)
+  N7  a step is an action, never a status: a new step that quotes a commit hash as a result (field_gates.next_hash_faults) or reads as a report, a test count or a past-tense status (field_gates.next_report_faults), is refused; "at work since" stamps and the rest of what reads like a report are noted (web/tools/notes._report_note)
 
 Pure text functions, no server import. Only a session's write through the create and update tools is judged (the `session_next` mark of `service/writes.py`); a script's, the router's and the server's own writes are not,
 and a line already stored is read as it is (a line naming no one still counts as his in steps.is_his): no data is changed here."""
@@ -126,8 +126,10 @@ RX_PAST = re.compile(rf"^(?:[\w.@-]+:\s*)?{_PAST}|\bPR\s*#?\d+\s*(?:\([^)]*\))?\
 # A stamp of when work began ("since 09:30", "at work since"), and a status word in the middle of a line ("PR #12 is live", "it was merged", "already deployed"). A status word after a word that makes it a condition or a thing
 # to look for (once, when, until, after, if, wait, check, verify …) is quiet: that line is an action on the state to come, not the state. "release PR #123" and "merge PR #12 after green CI" carry no status.
 RX_STAMP = re.compile(r"\b(?:at work |working |in progress )?since \d{1,2}[:.]\d{2}\b|\bat work since\b", re.I)
-RX_STATUS = re.compile(r"\b(?:(?:is|was|now|already|got|been)\s+(?:now\s+|already\s+)?(?:live|merged|deployed|released)\b|PR\s*#?\d+\s+(?:is\s+)?(?:merged|live|deployed|released)\b)", re.I)
-RX_COND = re.compile(r"\b(?:once|when|whenever|until|till|after|before|if|unless|wait|waits|waiting|check|verify|confirm|whether|that|so)\b", re.I)
+_STATUS_VERB = r"(?:is|was|now|already|got|been)\s+(?:now\s+|already\s+)?(?:live|merged|deployed|released)\b"
+RX_STATUS_VERB = re.compile(rf"\b{_STATUS_VERB}", re.I)
+RX_STATUS = re.compile(rf"\b(?:{_STATUS_VERB}|PR\s*#?\d+\s+(?:is\s+)?(?:merged|live|deployed|released)\b)", re.I)
+RX_COND = re.compile(r"\b(?:as soon as|once|when|whenever|until|till|after|before|if|unless|wait|waits|waiting|check|verify|confirm|whether|that|so)\b", re.I)
 
 
 def _status_hit(ln: str) -> "re.Match[str] | None":
@@ -193,6 +195,26 @@ def quoted_result_hash(ln: str) -> str:
         if not _RX_DATE_TAG.fullmatch(m.group(0)) and RX_HASH_RESULT.search(ln[:m.start()]):
             return m.group(0)
     return ""
+
+
+_RX_PR_BEFORE = re.compile(r"(?:\bPR |#)$", re.I)      # the number that names a pull request or an issue ("fix the PR 12 test") is no count
+
+
+def refused_report(ln: str) -> tuple[str, str] | None:
+    """What makes a line of next a report the write check refuses, as (kind, the matched words, 40 characters at most), None for none: a test count, a past-tense report, or "is/was/now/… live, merged, deployed, released"
+    with no condition word earlier in the line. Narrower than report_signals: a bare "PR N live", a hash and a since-time stamp are left to their own checks. `ln` is the line as written: its markdown links (words and all),
+    naked URLs, backticked commands (a span with a space), list marker and bold marks are cut here."""
+    ln = _RX_NAKED.sub("", RX_LINK_URL.sub("link", ln))
+    ln = _RX_CODE.sub(lambda m: "command" if " " in m.group(1).strip() else m.group(0), ln)
+    ln = _MARKER.sub("", ln.replace("**", "")).strip()
+    count = next((m for m in RX_COUNT.finditer(ln) if not _RX_PR_BEFORE.search(ln[:m.start()])), None)
+    status = RX_STATUS_VERB.search(ln)
+    if status and RX_COND.search(ln[:status.start()]):
+        status = None
+    for kind, m in (("a test count", count), ("a past-tense report", RX_PAST.search(ln) or status)):
+        if m:
+            return kind, m.group(0).strip()[:40]
+    return None
 
 
 def report_signals(ln: str) -> dict[str, str]:

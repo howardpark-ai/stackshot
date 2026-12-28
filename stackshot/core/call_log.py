@@ -434,6 +434,7 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"the description must open with its goal", "a description that does not open with its goal"),
     (r"description contains '", "a changelog word in a description"),
     (r"a line of next is \d+ characters", "a line of next over its limit"),
+    (r"a line of next reads like a report", "a line of next that reads like a report"),
     (r"the subject is \d+ characters", "a subject over its limit"),
     (r"the subject ends in \"\.\.\.\" or an ellipsis", "a subject that ends cut"),
     (r"ask must read|needs an ask line", "an ask in the wrong form"),

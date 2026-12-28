@@ -282,13 +282,13 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     hj = next(ids)
     refused("N7: a commit id in a new line is refused, naming the hash, the line and the fix", lambda: upd(hj, next="home-agent: merge 015cc0de01 after the checks", dropped=[1]),
             "the commit hash 015cc0de01", '"home-agent: merge 015cc0de01 after the checks"', "project page", "a link", i=hj)
-    n7("N7: a test count is noted", "rerun the suite, 12 tests passed so far", False, "a test count")
-    n7("N7: a past-tense status at a line's start is noted", "merged to main", False, "a past-tense report")
-    n7("N7: `PR #12 merged` is noted", "PR #12 merged, release it", False, "a past-tense report")
+    for text, kind in (("rerun the suite, 12 tests passed so far", "a test count"), ("merged to main", "a past-tense report"), ("PR #12 merged, release it", "a past-tense report"),
+                       ("the export is merged and live; tell the reviewer", "a past-tense report")):
+        refused(f"N7: a new line that reads as a report is refused: {text!r}", lambda: upd(hj, next=f"home-agent: {text}", dropped=[1]), "reads like a report", kind, "project page", i=hj)
     n7("N7: a since-time stamp is noted", "watch the deploy, at work since 23:28", False, "a since-time stamp", "since 23:28")
     n7("N7: `since 23:28` alone is noted", "review the run since 23:28", False, "a since-time stamp")
     n7("N7: `at work since` is noted", "builder at work since the PR went up", False, "a since-time stamp")
-    n7("N7: a status word in the middle of a line is noted (`is live`)", "tell Oliver PR #12 is live", False, "a past-tense report")
+    n7("N7: a bare `PR #12 live` is noted, not refused", "tell Oliver PR #12 live", False, "a past-tense report")
     n7("N7: `release PR #16` is an action and stays quiet (the PR number false positive)", "release PR #16", True)
     n7("N7: `merge PR #12 after green CI` is an action and stays quiet", "merge PR #12 after green CI", True)
     n7("N7: a condition before a status word is quiet (`once PR #12 is live`)", "tell Oliver once PR #12 is live", True)
@@ -346,13 +346,22 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
                       ("lane-example: until the 0204c0d is gone, hold", True)):
         hit = "a commit hash" in _nr7.report_signals(ln)
         check(f"N7: {'a hash that is waited on is quiet' if quiet else 'a hash that reports finished work is noted'}: {ln!r}", hit != quiet, _nr7.report_signals(ln))
+    for text in ("turn the export on as soon as PR #12 is live", "tell the reviewer once the export is live", "fix the PR 12 test", "rerun PR #12 checks",
+                 "review [the fix](https://github.com/o/r/commit/015cc0de01)", "merge [the branch with 12 tests](https://github.com/o/r/pull/12)", "run `grep -c '12 tests' run.log` on the server"):
+        got = _fg7.next_report_faults(f"home-agent: {text}", set(), "a create")
+        check(f"N7: an action is not refused as a report: {text!r}", not got, got)
+    rj, past = next(ids), "home-agent: the export is merged"
+    _update_svc._update(f"a{rj}", next=past, dropped=[1], sender="home-agent")      # stored before the check
+    passes("N7: a stored report line sent back unchanged is not refused", lambda: upd(rj, next=f"{past}\nhome-agent: tell the reviewer"), lambda: ("open", past) in st(rj))
+    refused("N7: a reword into a report is refused", lambda: upd(rj, reword={2: "home-agent: 12 tests passed"}), "a test count", i=rj)
     i = next(ids)
     r = upd(i, next="home-agent: build it\nOliver: merged 015cc0de01 to main, run `uptime` to confirm")
     check("N7: a `Oliver:` line is exempt from the signals", "next reads like a report" not in r and "Oliver: merged" in mt(i)["next"], r)
     before = files()
     refused("N7: a create with a commit hash is refused", lambda: mk(next="home-agent: merged to main, 015cc0de01"), "015cc0de01")
     check("…and nothing is created", files() == before, files())
-    r = mk(next="home-agent: merged to main")
+    refused("N7: a create with a past-tense report is refused", lambda: mk(next="home-agent: merged to main"), "reads like a report")
+    r = mk(next="home-agent: PR #12 live, release it")
     check("N7: a create notes it too and still creates", r.startswith("created") and "next reads like a report" in r, r)
     check("N7: the note says a step is an action and sends results to the project page", "project page" in _notes_tool._report_note("home-agent: merged to main") and "never a status" in _notes_tool._report_note("home-agent: merged to main"), None)
 
