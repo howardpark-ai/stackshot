@@ -393,7 +393,7 @@ def stub_text(content, slug, a):
     today = datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
     return ("---\ntype: redirect\ntitle: moved to " + name + ": " + slug + "\nredirect_to: " + slug + "\n" + ("tags:\n" + tags.group(1).rstrip("\n") + "\n" if tags else "") + "---\n\n"
             "# moved to " + name + "\n\nThis page moved to " + name + " under the same slug `" + slug + "`: " + link + "\n\n" + keep +
-            "- **" + today + "** | " + str(_cfg.get("pages", "timeline_source") or "stackshot") + " - Moved to " + name + ": " + a.why + "\n")
+            "- **" + today + "** | " + str(_cfg.PAGES_TIMELINE_SOURCE.raw() or "stackshot") + " - Moved to " + name + ": " + a.why + "\n")
 
 def phase_stub(run, whole, work):
     if run.a.restub: return phase_restub(run, whole, work)

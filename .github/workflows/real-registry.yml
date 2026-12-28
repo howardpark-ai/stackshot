@@ -12,9 +12,16 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  route:   # hosted or not, for every job below: docs/ci.md, "VM builders' branches"
+    uses: ./.github/workflows/route.yml
+    permissions:
+      contents: read
+      pull-requests: read
   shards:
+    needs: route
+    if: ${{ !cancelled() }}
     name: real registry shard plan
-    runs-on: ${{ fromJSON(vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     outputs:
       shard0: ${{ steps.plan.outputs.shard0 }}
@@ -45,13 +52,14 @@ jobs:
           set -o pipefail   # a failing plan must fail the step, not hide behind tee's exit status
           uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --map .suitemap/map.json | tee -a "$GITHUB_OUTPUT"
   run:
-    needs: shards
+    needs: [route, shards]
+    if: ${{ !cancelled() && needs.shards.result == 'success' }}
     name: real registry shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 120
     env:
       SUITE_T: 900
@@ -82,10 +90,10 @@ jobs:
           exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" $SELECTED   # exec: a cancel's signal reaches suitemap.py
   # A failed night is raised as an issue, and closed again by the next green run. It reads the checkout and writes issues, nothing else; every value goes in through env.
   report:
-    needs: [shards, run]
+    needs: [route, shards, run]
     if: ${{ !cancelled() }}
     name: report a failed night
-    runs-on: ${{ fromJSON(vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     permissions:
       contents: read   # the checkout

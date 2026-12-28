@@ -6,7 +6,8 @@ What this page covers: the module notes of the scripts under `tools/` named belo
 
 tools/clean_text.py: commit messages, branch names, PR titles and PR bodies carry none of the instance owner's data.
 
-Standard library only (Python 3.12+). CI runs it on every pull request (.github/workflows/clean-text.yml); a person or a
+Standard library only (Python 3.12+). CI runs it on every pull request (.github/workflows/clean-text.yml, which runs the base branch's copy, so a change to
+it takes effect there once merged; so does tools/title_check.py); a person or a
 commit-msg hook can run it on a message file or a branch name. CONTRIBUTING.md ("Commit and PR text") states the rule.
 
 What is checked, line by line:
