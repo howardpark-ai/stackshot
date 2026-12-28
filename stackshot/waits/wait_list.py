@@ -12,6 +12,7 @@ import time
 from typing import Any, Callable
 
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 LIST = "list"
 KINDS = ("time", "anchor", "item", "relay", "event")       # the kinds a line may be (the five single waits)
@@ -32,10 +33,10 @@ def _one(v: Any, cap: int | None = None) -> str:
     whitespace). Cutting a raw head anywhere leaves a normalised head that is a prefix of the whole one, so the clip is exact."""
     s = str(v or "")
     if cap is None:
-        return " ".join(s.split())
+        return one_line(s)
     n = cap * 4
     while True:
-        head = " ".join(s[:n].split())
+        head = one_line(s[:n])
         if len(head) >= cap or len(s) <= n:
             return head[:cap]
         n *= 4
