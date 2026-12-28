@@ -360,7 +360,7 @@ def _cross_origin(request: Request) -> bool:
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
 
 
-_ROUTE_WORDS = frozenset("api app-signin assets board chat harness jobs lane machines new overview s sessions side find start static terminal tty usage".split())
+_ROUTE_WORDS = frozenset("api app-signin assets board call-record chat harness jobs lane machines new overview push s sessions side find start static terminal tty usage".split())
 
 
 def log_refused(reason: str, path: str) -> None:

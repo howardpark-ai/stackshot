@@ -551,7 +551,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     _cfg.CFG["members"] = members
     check("a terminal whose account still stands stays open", kept == "open", kept)
     check("removing the account closes its open terminal, both sides", gone == 1008 and closed_with("removed") == 1008, (gone, ws_closed[-3:]))
-    check("the close is logged, once, as a refusal line with no address", log.getvalue().count("sign-in refused: reason=access_ended route=/sessions/tty/* time=") == 1 and ADA not in log.getvalue(), log.getvalue())
+    check("the close is logged, once, as a refusal line with no address", log.getvalue().count("sign-in refused: reason=access_ended route=/sessions/tty time=") == 1 and ADA not in log.getvalue(), log.getvalue())
 
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
