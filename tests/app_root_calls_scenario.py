@@ -17,7 +17,7 @@ Covers:
   * the log capture holds no cookie value and no key.
 
     tests/run-suite app_root_calls        -> exit 0 / 1"""
-import asyncio, datetime, hashlib, http.server, io, json, logging, os, pathlib, re, secrets, socket, ssl, struct, subprocess, sys, threading, time
+import asyncio, contextlib, datetime, hashlib, http.server, io, json, logging, os, pathlib, re, secrets, socket, ssl, struct, subprocess, sys, threading, time
 from urllib.parse import unquote
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -316,6 +316,12 @@ st, hs, bd, got, _ = call("POST", "/api/call-record", CK_OWNER, body=b"not a zip
 check("the listener's own 415 for a file that is no zip comes back as it is", st == 415 and len(got) == 1, (st, bd))
 
 # ---------------------------------------------------------------- who may not
+refusal_log = io.StringIO()
+with contextlib.redirect_stderr(refusal_log):
+    for cookie in (None, CK_UNKNOWN, CK_MEMBER):
+        call("POST", "/api/call-record", cookie, body=ZIP)
+lines = [x.split(" time=")[0] for x in refusal_log.getvalue().splitlines() if x.startswith("sign-in refused:")]
+check("each refused call is one line with the reason and the route, nothing of the caller", lines == [f"sign-in refused: reason={r} route=/api/call-record" for r in ("signed_out", "app_cookie_refused", "not_owner")], refusal_log.getvalue())
 for path, body in CALLS:
     for label, cookie, extra, want in (("no cookie", None, (), 401), ("no cookie, a browser's page request", None, PAGE, 401), ("a cookie sala does not know", CK_UNKNOWN, (), 401),
                                       ("an address that is no admin", CK_MEMBER, (), 403), ("a cookie no sign-in can be", "a b", (), 401)):

@@ -299,6 +299,9 @@ finally:
 
 # ---------------------------------------------------------------- no secret in the log
 log = logbuf.getvalue()
+refusals = [x for x in log.splitlines() if x.startswith("sign-in refused:")]
+check("each refusal is one line with the reason, the route and the time, nothing of the caller", {x.split(" time=")[0] for x in refusals} == {f"sign-in refused: reason={r} route=/app-signin/start" for r in ("signed_out", "not_owner")}
+      and all(re.fullmatch(r"sign-in refused: reason=[a-z_]+ route=/app-signin/start time=\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+", x) for x in refusals), refusals)
 check("the log capture holds no cookie value and no key", not any(s_ in log for s_ in (CK_SALA, CK_OTHER, CK_REQ, KEY, SESSION, MEMBER)), [s_ for s_ in (CK_SALA, CK_OTHER, CK_REQ, KEY, SESSION, MEMBER) if s_ in log])
 
 httpd.shutdown(); httpd.server_close()

@@ -41,9 +41,11 @@ async def start(request: Request) -> Response:
         return _text(404, "not found")
     early = _signin._ui_guard(request)      # signed out: the login for a browser (next = path and query as asked), the plain 401 for a script
     if early is not None:
+        _sp.log_refused("signed_out" if early.status_code in (302, 401) else "not_member", PATH)
         return early
     who = _signin._ui_email(request)
     if not _sp.is_owner(who) or not who.isprintable():
+        _sp.log_refused("not_owner", PATH)
         return _text(403, "forbidden")
     headers = ((_sp.USER_HEADER, who), *_sp.forwarded_for(request))
     return await _relay.relay(request, door.upstream, _relay.Route(headers=headers, methods=("GET",)), s)

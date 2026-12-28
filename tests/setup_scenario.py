@@ -375,6 +375,47 @@ r = ss("client", "mint", "ops", "--rotate", "--member", "tester", "--operations"
 check("…and with --operations it replaces the token, mark kept", r.returncode == 0 and (rec("ops") or {}).get("operations") is True and rec("ops") != was, r.stdout + r.stderr)
 r = ss("client", "mint", "ops2", "--operations")
 check("client mint --operations without --member is refused and mints nothing", r.returncode != 0 and "--member" in r.stderr and rec("ops2") is None, r.stdout + r.stderr)
+# a token record that is there and cannot be read: no command writes over it
+good = (SEC / "clients.json").read_bytes(); files_were = {p.name: p.read_bytes() for p in (SEC / "client-tokens").iterdir()}
+def on_record(*a): return subprocess.run([sys.executable, os.path.join(STACK, "stackshot/fleet/client.py"), *a], capture_output=True, text=True, env={**ENV, "STACKSHOT_CONFIG": str(CFG)}, stdin=subprocess.DEVNULL)
+for what, bad in (("is not JSON", b"{half"), ("is not text", bytes((255, 254, 0))), ("is no object", b"[]"), ("may not be opened", None), ("is a link to nothing", "link")):
+    rec_file = SEC / "clients.json"
+    if bad is None: rec_file.chmod(0)
+    elif bad == "link": rec_file.unlink(); rec_file.symlink_to(T / "no-such-record")
+    else: rec_file.write_bytes(bad)
+    for label, run in (("client mint of a new name", lambda: ss("client", "mint", "fresh")), ("client mint --rotate", lambda: ss("client", "mint", "laptop", "--rotate")),
+                       ("client.py mint", lambda: on_record("mint", "fresh")), ("client revoke", lambda: ss("client", "revoke", "laptop")), ("client list", lambda: ss("client", "list"))):
+        r = run()
+        if bad is None: left = mode(rec_file) == 0
+        elif bad == "link": left = rec_file.is_symlink() and not (T / "no-such-record").exists()
+        else: left = rec_file.read_bytes() == bad
+        check(f"{label} while the record {what}: fails plainly, writes nothing", r.returncode != 0 and "cannot be read" in r.stdout + r.stderr and "Traceback" not in r.stderr and left
+              and {p.name: p.read_bytes() for p in (SEC / "client-tokens").iterdir()} == files_were, (r.returncode, r.stdout[-300:], r.stderr[-600:]))
+        if not left:      # put it back, so the next command is judged alone
+            break
+    rec_file.unlink(missing_ok=True); rec_file.write_bytes(good); rec_file.chmod(0o600)
+    for p in (SEC / "client-tokens").iterdir():
+        if p.name not in files_were: p.unlink()
+    for n, b in files_were.items(): (SEC / "client-tokens" / n).write_bytes(b)
+# `revoke` waits on the client-state lock inside `forget`: it refuses an unreadable record before that, and writes back what the record holds after it
+def in_client(code): return subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client, clients\n" + code, STACK], capture_output=True, text=True, env={**ENV, "STACKSHOT_CONFIG": str(CFG)}, stdin=subprocess.DEVNULL, timeout=120)
+r = in_client("st = clients.load(); st['machines']['laptop'] = {'letter': 'q'}; clients._write(clients.STATE, st)")
+good = (SEC / "clients.json").read_bytes()
+(SEC / "clients.json").write_bytes(b"{half")
+b = ss("client", "revoke", "laptop")
+(SEC / "clients.json").write_bytes(good)
+left = in_client("print('laptop' in clients.load()['machines'])")
+check("client revoke over an unreadable record leaves the machine's client state", r.returncode == 0 and b.returncode != 0 and "cannot be read" in b.stderr and left.stdout.strip() == "True", (r.stderr[-400:], b.stderr[-400:], left.stdout, left.stderr[-400:]))
+for n in ("going", "meanwhile"): ss("client", "mint", n)
+r = in_client("""
+real = client.forget
+def forget(machine):
+    if machine == "going": client.revoke("meanwhile")
+    return real(machine)
+client.forget = forget
+print(client.revoke("going"))
+""")
+check("a revoke that lands while another waits in forget stays revoked", r.returncode == 0 and r.stdout.strip() == "True" and rec("going") is None and rec("meanwhile") is None, (r.stdout, r.stderr[-600:], rec("going"), rec("meanwhile")))
 # a jobs-only name: `client mint` takes no --jobs-only, so what it says is a command that works as printed
 kept = (SEC / "clients.json").read_text()
 (SEC / "clients.json").write_text(json.dumps({**json.loads(kept), "lap-jobs": {"sha256": "0" * 64, "jobs_only": True}}))
