@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Iterable
 
-from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt

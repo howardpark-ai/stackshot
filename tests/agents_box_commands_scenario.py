@@ -183,6 +183,22 @@ refused("a wider glob of the transcripts", *request(mode="glob", pattern="~/.cla
 secret = put("secret.jsonl", "secret\n"); (BOX / ".claude/projects/-srv-demo/link.jsonl").symlink_to(secret)
 for name, path in (("a file outside the transcripts", str(secret)), ("a path that climbs out", f"{BOX}/.claude/projects/../../secret.jsonl"), ("a link that leads out", f"{BOX}/.claude/projects/-srv-demo/link.jsonl")):
     refused(name, *request(mode="lines", path=path, all=[], any=[], ci=False, cap=1000))
+# only <projects folder>/<folder>/<session id>.jsonl, links followed, is found or read
+def sid(n):
+    return f"0f0e0d0c-0000-4000-8000-{n:012d}"
+
+project = BOX / ".claude/projects/-srv-demo"
+subagent = put(f".claude/projects/-srv-demo/{UUID}/subagents/agent-a1.jsonl", "secret\n")
+deeper = put(f".claude/projects/-srv-demo/more/{sid(2)}.jsonl", "secret\n")
+other = put(".claude/projects/-srv-demo/history.jsonl", "secret\n")
+for n, target in ((3, subagent), (4, deeper), (5, other)):
+    (project / f"{sid(n)}.jsonl").symlink_to(target)
+for name, path in (("a subagent's transcript", subagent), ("a file in a deeper folder", deeper), ("another .jsonl name", other), ("a link to a subagent's transcript", project / f"{sid(3)}.jsonl"),
+                   ("a link to a deeper file", project / f"{sid(4)}.jsonl"), ("a link to another .jsonl name", project / f"{sid(5)}.jsonl"), ("a session id outside a project folder", put(f".claude/projects/{UUID}.jsonl", "secret\n"))):
+    refused(name, *request(mode="lines", path=str(path), all=[], any=[], ci=False, cap=1000))
+for name, stem in (("a link to a subagent's transcript", sid(3)), ("a link to a deeper file", sid(4)), ("a link to another .jsonl name", sid(5)), ("another .jsonl name", "history")):
+    code, out, err = asks(*request(mode="glob", pattern=f"~/.claude/projects/*/{stem}.jsonl"))
+    check(f"reader finds nothing for {name}", code == 0 and json.loads(out or "null") == [], (code, out, err))
 refused("a checkout that is not listed", shlex.join(["timeout", "10", "git", "-C", "elsewhere", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"]))
 refused("another git command", shlex.join(["timeout", "10", "git", "-C", "work/app", "log", "--output=x", "HEAD"]))
 refused("shell text in the released-live script", shlex.join(["timeout", "10", "sh", "-c", f"h=$(git -C work/app rev-parse --verify --quiet 'HEAD^{{commit}}'); touch {PWNED}"]))

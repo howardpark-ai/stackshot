@@ -5,49 +5,15 @@
     python3 tools/frontdoor_undo.py [--apply] --drop-saved
 
 Dry run by default: it prints what it would do and writes nothing. It asks no question. It commits and pushes nothing. With --apply it ignores the signals
-that would end it (an interrupt, a hangup, a termination, quit, the user signals) from before its first change to its end, so a dropped terminal leaves no
-half of a way back; each program it runs has a time limit. One run of the scripts that write goes at a time (a lock). Which way it goes is read from the
-config on disk (STACKSHOT_CONFIG):
 
-THE CONFIG IS REVERTED (the commits of the switch are reverted, pushed and pulled)
-  The checkout's code has to load the config (`python -m stackshot.core.config check`). When it does not, nothing is changed: fix the config, or run this
-  with --saved (and --snapshot DIR when there is no saved copy that such a run would take).
-  1  the splitter is disabled; it runs on until step 4
-  2  an override of an earlier run is removed
-  3  `./install.sh units`. When step 2 or 3 fails, nothing is restarted and the override is put back
-  4  the splitter is stopped. When it still runs afterwards, nothing is restarted and the override is put back
-  5  the board is restarted; it answers on its old port
-  6  the minute runner and the portal sync are restarted
-  7  the board answers on the public address
-  When the board does not come up on this config (step 5) and there is a saved copy to run on (below), it is put on the saved copy.
-
-THE CONFIG STILL SHOWS THE SWITCH (the cut-over runs this by itself after a failed check), or --saved is given
-  The board comes back on a SAVED copy of the single-user config: the one the cut-over put aside from the snapshot, or the one in --snapshot DIR. A saved
-  copy that no unit reads and that is more than a day old may be left from an earlier switch: it is refused, and --snapshot DIR is asked for. A person's
-  run also refuses a saved copy that the checkout's code cannot load.
-  1  the saved copy is put where the units are to read it
-  2  the splitter is disabled and stopped
-  3  a drop-in for the same three units points STACKSHOT_CONFIG at the saved copy (it holds across a reboot, and `install.sh units` leaves it)
-  4  the board is restarted; it answers on its old port
-  5  the minute runner and the portal sync are restarted
-  6  the board answers on the public address
-  A person still has to revert the commits of the switch (or fix the config on disk), push and pull, run this script again (it removes the override) and
-  end the release hold. These steps are printed on every end of this way, a failed one included.
-
-The cut-over's own run does not refuse: when the config on disk cannot be loaded, its units cannot be set up for it, or the board does not come up on it,
-it takes the saved copy.
+Full notes: docs/frontdoor-switch-scripts.md, "tools/frontdoor_undo.py".
 
 NO DATA IS RESTORED OR REMOVED, either way: the board's records stay as they are, with everything written since the snapshot. The snapshot's archive
 is not used.
 
---drop-saved removes the saved copy of a switch that is kept. It is refused while an override makes a unit read the copy.
-
-When the cut-over runs this, every program is held to what is left of the cut-over's window, and the portal sync's restart is asked for and not waited for.
-
 Exit 3: reverted config, the automated checks pass, MANUAL checks are left. 4: the board is back on the saved config (--saved, a config that still shows
 the switch, or one it did not come up on); the revert or the fix is left.
 5: a step or a check failed, a person is needed now. 1: refused (no config the board can come back on, or another run holds the lock), nothing changed.
-2: the script cannot run. A dry run exits 0, or 1 when it would refuse. FRONTDOOR_PUBLIC_URL is required with --apply (not with --drop-saved).
 """
 from __future__ import annotations
 
