@@ -1182,8 +1182,14 @@ def _next_wait_line(w: Write) -> Iterator[Found]:
     text = _new_next(w)
     if w.model is None or w.model.state != _model.ALIVE:
         return
+    if w.windows_text == "" and (w.date_given or w.until_wait):
+        return      # this call leaves next alone and gives the date the refusal asks for: the stored date stands as the old working fields here (until_write), and is saved as the wait
     hits, broad = wait_lines(text, w.meta.get("owner_step"))
     hits = [h for h in hits if h[0] not in w.deferred]      # a line the new guard refuses is not refused twice
+    if hits:
+        from stackshot.waits import wait_end as _we      # noqa: PLC0415  (lazy: wait_end reaches this module)
+        left = _we.handled_hashes(w.meta)
+        hits = [h for h in hits if _we.line_hash(h[0]) not in left]      # a line whose server-set wait the mover sent back: the server said it leaves that line alone
     if not hits:
         w.flags = broad
         return
