@@ -8,7 +8,7 @@ has sala) and the boards `shop` and `barn` behind the same address; zed is on `s
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
   - sala's screens and the shell still refuse that member, and no request of theirs reaches the sessions manager;
   - Machines and Usage are the admins': no row, no not-set-up page, and each refusal is logged; a board's own admin who does not run the instance gets no Runners and no Machines data either;
-  - `/chat` of a member with a personal board of their own is that board's not-set-up chat page (the root address sends them there, the menu's Chat row opens it); on a shared board it is refused as before.
+  - `/chat` of a member without sala is the not-set-up chat page itself (the menu's Chat row opens it, their own board's `/<board>/chat` sends them there); on a shared board it is refused as before.
 
     tests/run-suite member_menu        -> exit 0 / 1"""
 import contextlib, html, json, os, pathlib, re, socket, subprocess, sys, threading, time
@@ -29,6 +29,12 @@ def check(name, cond, got=None):
     print(("ok    " if cond else "FAIL  ") + name + ("" if cond or got is None else f"  :: {str(got)[:900]}"), flush=True)
     if not cond:
         fails.append(name)
+
+
+def screen_row(rid, href):
+    """Whether a sala screen's row goes where it should: Chat to `/chat`, every other to its not-set-up page."""
+    path = urlsplit(href).path
+    return path == "/chat" if rid == "chat" else path.endswith(f"/not-set-up/{rid}")
 
 
 def menu_of(text):
@@ -228,6 +234,7 @@ def frame(boards, who, address):
     nav = text.split('<nav id="mm"', 1)[-1].split("</nav>", 1)[0]
     check(f"{who} {address}: the fold button, the icon and the account name head the menu", all(w in nav for w in ('id="mm-fold"', 'class="mm-mark" href="/"', f'<span class="mm-l">{who}</span>')), nav[:600])
     check(f"{who} {address}: no `stackshot: <name>` title on the page", 'class="site acct-n"' not in text)
+    check(f"{who} {address}: sign out is the popup's alone, no second link on the page", text.count('href="/ui/logout"') == 1, text.count('href="/ui/logout"'))
     said = re.findall(r'id="mm-email">([^<]*)<', nav)
     check(f"{who} {address}: the account row opens a popup with their own sign-in address", 'popovertarget="mm-pop"' in nav and said == [f"{who}@example.invalid"], said)
     check(f"{who} {address}: nobody else's address", set(re.findall(r"[\w.]+@example\.invalid", nav)) == {f"{who}@example.invalid"}, nav[-900:])
@@ -257,7 +264,7 @@ def pages(boards):
         rows, current = got
         check(f"{who} {address}: the button that opens it is in the page's header, once", r.text.count('<header class="top"><button type="button" class="b ico" id="mm-show" popovertarget="mm"') == 1 and r.text.count('id="mm-show"') == 1)
         check(f"{who} {address}: a sala screen's row goes to its not-set-up page, no row is greyed",
-              all(urlsplit(rows.get(i, "")).path.endswith(f"/not-set-up/{i}") for i in SCREENS) and all(rows.get(i) == "" for i in GREYED), rows)
+              all(screen_row(i, rows.get(i, "")) for i in SCREENS) and all(rows.get(i) == "" for i in GREYED), rows)
         check(f"{who} {address}: the current row is {here or 'none'}", current == here, current)
         return rows, r
 
@@ -296,7 +303,7 @@ def pages(boards):
             want = f"{labels[rid]} {labels[rid]} is not set up yet. It comes with your own machine."
             check(f"zed {address}: the row's name and the one sentence, nothing else", html.unescape(words) == want, words)
             drawn = [html.unescape(a) for a in re.findall(r'(?:href|src|action)="([^"]*)"', r.text)]
-            through = [a for a in drawn if "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
+            through = [a for a in drawn if a != "/chat" and "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
             check(f"zed {address}: no link to a sala screen, no frame", not through and "<iframe" not in r.text, through)
             check(f"zed {address}: not kept by the browser", "no-store" in r.headers.get("cache-control", ""), r.headers.get("cache-control"))
     for address, who in (("/not-set-up/chat", "ada"), ("/shop/not-set-up/shell", "ada"), ("/not-set-up/runners", "zed"), ("/not-set-up/audits", "zed"), ("/not-set-up/open", "zed"),
@@ -355,17 +362,19 @@ def own_chat(boards, menu):
                 on = f"chat_at_root {at_root}"
                 before = manager.calls
                 for method in ("GET", "HEAD"):
-                    r = boards.send(method, "/chat", "pia", PAGE)
-                    check(f"pia {method} /chat, {on}: 302 to their own board's chat, not kept", (r.status_code, r.headers.get("location"), r.headers.get("cache-control")) == (302, "/barn/chat", "no-store"),
-                          (r.status_code, r.headers.get("location")))
+                    for who in ("pia", "zed"):
+                        r = boards.send(method, "/chat", who, PAGE)
+                        check(f"{who} {method} /chat, {on}: answered there, not kept", r.status_code == 200 and "no-store" in r.headers.get("cache-control", ""), (r.status_code, r.headers.get("location")))
                     r = boards.send(method, "/barn/chat", "pia", PAGE)
-                    check(f"pia {method} /barn/chat, {on}: 200", r.status_code == 200 and "no-store" in r.headers.get("cache-control", ""), (r.status_code, r.headers.get("location")))
-                page = boards.send("GET", "/barn/chat", "pia", PAGE).text
-                check(f"pia /barn/chat, {on}: chat is not set up yet, under the menu with Chat current",
-                      words_of(page) == "Chat Chat is not set up yet. It comes with your own machine." and (menu_of(page) or ({}, ""))[1] == "chat", (words_of(page), menu_of(page)))
-                for address in (*NO_BOARD, "/barn/chat", "/projects?board=shop"):
-                    check(f"pia {address}, {on}: the Chat row opens their own board's chat", menu(address).get("chat") == "/barn/chat", menu(address))
-                for who, address in (("pia", "/shop/chat"), ("zed", "/shop/chat"), ("zed", "/chat"), ("zed", "/barn/chat"), ("pia", "/sessions/chat")):
+                    check(f"pia {method} /barn/chat, {on}: 302 to /chat, not kept", (r.status_code, r.headers.get("location"), r.headers.get("cache-control")) == (302, "/chat", "no-store"),
+                          (r.status_code, r.headers.get("location")))
+                for who in ("pia", "zed"):
+                    page = boards.send("GET", "/chat", who, PAGE).text
+                    check(f"{who} /chat, {on}: chat is not set up yet, under the menu with Chat current",
+                          words_of(page) == "Chat Chat is not set up yet. It comes with your own machine." and (menu_of(page) or ({}, ""))[1] == "chat", (words_of(page), menu_of(page)))
+                for address in (*NO_BOARD, "/chat", "/projects?board=shop"):
+                    check(f"pia {address}, {on}: the Chat row opens /chat", menu(address).get("chat") == "/chat", menu(address))
+                for who, address in (("pia", "/shop/chat"), ("zed", "/shop/chat"), ("zed", "/barn/chat"), ("pia", "/sessions/chat")):
                     r, final, _hops = boards.get(address, who)
                     check(f"{who} {address}, {on}: refused", r.status_code in (403, 404) and "is not set up" not in r.text, (r.status_code, final, r.text[:120]))
                 check(f"no member request reached the sessions manager, {on}", manager.calls == before, manager.calls - before)
@@ -453,6 +462,7 @@ def on_no_board(boards):
         boards.members.write_text(json.dumps({**json.loads(was), "gus": {"boards": ["mind-brain"], "emails": [address]}}), encoding="utf-8")
         r = boards.get("/", "gus")[0]
         check("gus, on no board: the page is served, with no menu", r.status_code == 200 and 'id="mm' not in r.text, (r.status_code, r.text[:200]))
+        check("gus, on no board: the page keeps its own sign-out link", r.text.count('href="/ui/logout"') == 1, r.text.count('href="/ui/logout"'))
         r = boards.send("GET", "/not-set-up/chat", "gus", PAGE)
         check("gus, on no board: the not-set-up page is refused", r.status_code in (403, 404) and "is not set up" not in r.text, (r.status_code, r.text[:200]))
     finally:
@@ -468,7 +478,7 @@ def sala_stays_the_owners(boards):
     with Manager() as manager:
         _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{manager.port}", "host": "manager.example.invalid", "key_file": str(keyf), "chat_at_root": True, "timeout_seconds": 5}
         try:
-            addresses = ("/chat", "/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
+            addresses = ("/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
                          "/sessions/terminal", "/sessions/tty/", "/sessions/api/list", "/runners", "/audits", "/shop/audits", "/shop/sessions/terminal", "/shop/chat")
             with logged() as lines:
                 for address in ("/machines", "/usage", "/board"):
@@ -477,6 +487,8 @@ def sala_stays_the_owners(boards):
             for address in addresses:
                 r, final, _hops = boards.get(address, "zed")
                 check(f"zed {address}: still refused ({r.status_code} at {final})", r.status_code in (403, 404) or (r.status_code == 200 and urlsplit(final).path == "/"), (r.status_code, final, r.text[:120]))
+            r = boards.get("/chat", "zed")[0]
+            check("zed /chat: the not-set-up chat page, not the manager's", r.status_code == 200 and words_of(r.text) == "Chat Chat is not set up yet. It comes with your own machine.", (r.status_code, r.text[:200]))
             r = boards.send("POST", "/sessions/api/send", "zed", {"origin": BOARD, "sec-fetch-site": "same-origin", "content-type": "application/json"}, content=b"{}")
             check("zed, a write to the manager: refused", r.status_code in (403, 404), r.status_code)
             closed = None
@@ -491,7 +503,7 @@ def sala_stays_the_owners(boards):
             check("no request of zed's reached the sessions manager", manager.calls == 0, manager.calls)
             rows = menu_of(boards.get("/", "zed")[0].text)
             check("zed's menu is the same with the manager configured, and names no address of it",
-                  rows is not None and all(urlsplit(h).path.endswith(f"/not-set-up/{i}") for i, h in rows[0].items() if i in SCREENS), rows)
+                  rows is not None and all(screen_row(i, h) for i, h in rows[0].items() if i in SCREENS), rows)
             boards.send("GET", "/sessions/api/list", "ada", {"accept": "application/json", "sec-fetch-mode": "cors"})
             check("the owner's request does reach it (the count is a real one)", manager.calls >= 1, manager.calls)
         finally:
