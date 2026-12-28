@@ -117,7 +117,6 @@ def part_close():
     from stackshot.service import update as _update_svc
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import complete as _wt_complete
@@ -126,7 +125,7 @@ def part_close():
     from stackshot.web.tools import update as _wt_update
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     def refused(name, f, *want):
         try:
             out = f(); check(name, False, out)
@@ -328,13 +327,12 @@ def part_marks():
     from stackshot.core import members as _own_members
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import checks as checks_svc
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told: list = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag))
+    _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     telling.tell_check_closed = lambda gid, item, label: []
     def close(i, outcome="done", sup="", **kw):
         return _update_svc._update(f"board#{i}", status="completed", outcome=outcome, reason="it ended", description=NEW, superseded_by=sup, sender="home-front", **kw)
@@ -527,14 +525,13 @@ def part_keeps_description():
     from stackshot.core import members as _own_members
     from stackshot.model import said as _said
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.ui import render as r2
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     def refused(name, f, *want):
         try:
             out = f(); check(name, False, out)
@@ -695,13 +692,12 @@ def part_own_steps():
     from stackshot.web.tools import text as _web_tools_text
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import checks as checks_svc
     from stackshot.web.tools import update as _wt_update
     from stackshot.web.tools import complete as _wt_complete
     OWNER = _own_members.first_name()
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MINE, THEIRS = "home-front: build it", "team-back: verify the deploy"
     def item(i, lines=(MINE, THEIRS), writers=None, status="open", **meta):

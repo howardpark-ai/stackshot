@@ -1,53 +1,10 @@
 """project_registry.py — the projects of the project record: one entry per permanent project id, and the one place the registry's readers resolve a project.
 
-A project is defined on its own. Its entry in `<store>/project-record.json` (the section `projects`, keyed by the permanent id `prj_<8 hex>`) holds what the
-project is; the knowledge-base page it points at is one optional field of it. The page's own lines (`display-name:`, `agents:`, `status:`, `hub:`) are what the
-registry was derived from until now; with an entry, the entry is read first and the page line is the fallback. A project with no entry is read exactly as before.
-
-An entry (every field optional unless said):
-
-    name           the project's name, the prefix of its agents' names (`<name>-<role>`)
-    title, type    what the registry shows ("project")
-    scope          one of [project_scopes] order
-    status         "active" | "archived" (default active)
-    agents         {agent name: {"role": "front" | "lead" | "builder" (absent: a background agent with no role), "mandate_line": str, "keeper": true, "surface": str}} in the order the project lists them (the first builder listed is the builder). `keeper: true` marks the
-                   project's keeper: at most one agent of the entry carries it (a second flag is ignored and reported, never an error); with none the keeper is derived (keeper.py).
-                   `surface` is where a front agent talks with him: absent means "sala" (the session list), and "slack" is an agent that answers his Slack app messages. Only a value other than
-                   "sala" is stored. A non-sala agent is a front agent for the gates that guard front agents, but it is never the keeper, never a background agent and never named -main, and no
-                   picker of "the project's front agent" (the -main agent, the keeper, a successor, a recipient of a router or audit notice) chooses it.
-                   `role` is the agent's stored role on the project, the one source of its side and of the board roster (core/roster.py): a front agent holds `front`, a background agent `lead` or `builder` (at most one
-                   agent of the entry holds each) or no role at all (a plain background agent; the roster reports it as `role-missing` drift and never guesses a role). No writer stores a `front` flag any more.
-                   Only the record's own verbs write the role. Not the name-derived `role` the views show (`<name>-<role>`): that one is never stored.
-                   The side an entry is on is read through `agent_is_front`: front exactly when the role is `front`. An entry that stores no role is a background agent. A leftover `front` flag is not read: parse still accepts one that agrees with the role and refuses one that disagrees, and a flag true with no role reads as a background agent.
-    page_keepers   {sub-page key: agent name}: the sub-pages under this project's page that carry a keeper mark of their own (keeper.py). The agent need not be on this project's map, only listed by some
-                   project; a name nobody lists, or a key that is no page under the project, is ignored and reported on this project's row (`keeper_problems`), never an error. An empty name hands the
-                   page back to the page above it (its keeper follows that page's)
-    hub            the page key of the project this one belongs to ("" = none)
-    page           the pointer to the project's knowledge-base page: a page key of this instance's page store, or any link to another knowledge base; absent = the project has none
-    former_keys    page keys the project's page had before ("projects/old-name"), so a stored key still finds the project
-    former_names   names the project had before
-    former_agents  names of agents a retire or a rename took off the agents map (at most the last 50; a keeper mark that names one is reported as `keeper-retired`)
-    made, retired  {"at": ISO time, "by": who, "how": "made" | "adopted" | "migrated"}; `retired` only once the status is archived. `made.revision` (adopted only) is the revision of the page the entry was read from
-
-The section is versioned (`projects_schema`, 1) and sits beside the older tables of the file (`ids`, `pending_agents`, `marks`) whose schema stays 1: a code that
-does not know the section keeps it untouched when it rewrites the file (projects.py `_read` keeps every other top-level field).
-
-The read path, in one place:
-
-    entries()       every entry by id, read from the file when it changed; {} when there is none or the section is damaged (the readers then fall back to the pages)
-    resolve(x)      an id, a page key (a current page or one of a project's former keys), a bare slug or a former name → the project's view, or None
-    page_key_of(i)  the page key of the project with id i, "" when it has none (or none that is a key)
-    pageless(x)     the view of a project the record says has no page, else None
-    apply(reg)      the page registry with the entries laid over it (title, type, name → session/role, status, hub, agents, scope), page lines where an entry has no field
-
-The registry as the server reads it, and the two files it keeps (the helpers that more than one part of the server reads):
-
-    _registry(name)       a registry file of the store ([registries]); `projects` has the record's entries laid over the pages' lines
-    _roles_sync()         <state>/roles.json, every session's role, rewritten when the roles changed or the file is ROLES_EVERY old (`_roles_sync_safe` also keeps projects.json)
-    _projects_sync()      <state>/projects.json, the project record's published file
+See docs/project-modules.md, "project_registry.py": an entry's fields, the read path and the files kept.
 
 Stdlib only at load: config.py, readonly.py, store.py (core/) and keeper.py (itself stdlib only at load) are its imports. projects.py, anchors.py and renamed_agents.py are imported inside the functions that need them, since they import this module;
-so is the router (router_live, with the anchors and routing modules it reads): keeper.derive imports it lazily, the first time a row's keeper is derived (apply, for the rows an entry changes), never at load."""
+so is the router (router_live, with the anchors and routing modules it reads): keeper.derive imports it lazily, the first time a row's keeper is derived (apply, for the rows an entry changes), never at load.
+"""
 from __future__ import annotations
 
 import copy
@@ -61,6 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import atomic as _atomic
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
@@ -386,7 +344,12 @@ def _status_word(cur_word: str, status: str, retired: set) -> str:
     return cur if cur.lower() not in retired else "active"
 
 
-def _overlay(cur: dict, e: dict, retired: set, board_front: str | None = None) -> dict:
+def _board_names() -> "frozenset[str]":
+    """The names the board's `front` and `back` fields store (core/board_fields.py): agents of the board, listed on a project or not."""
+    return frozenset(n for n in _bf.pair() if n)
+
+
+def _overlay(cur: dict, e: dict, retired: set, board: "frozenset[str] | None" = None) -> dict:
     new = dict(cur)
     for f in ("title", "type", "scope"):
         if e.get(f):
@@ -398,13 +361,13 @@ def _overlay(cur: dict, e: dict, retired: set, board_front: str | None = None) -
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)
-    board_front = _bf.get(_bf.FRONT) if board_front is None else board_front      # the board's own front is a member wherever a page lists it (core/roster.py, the board-membership rule): its page mark stands though the record's list omits it
-    if page_mark and page_mark not in listed and page_mark != board_front:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
+    board = _board_names() if board is None else board      # the board's own front and back are members wherever a page lists them (core/roster.py, the board-membership rule): their page mark stands though the record's list omits them
+    if page_mark and page_mark not in listed and page_mark not in board:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
         problems = [*problems, f"`keeper: {page_mark}` on the page names an agent the project record does not list; the record's agents rule, so the line is ignored"]
     elif page_mark and _kp.off_sala(listed.get(page_mark)):      # a Slack agent is never the keeper: the line is read as a name the record does not list is
         problems = [*problems, f"`keeper: {page_mark}` on the page names a {surface_of(listed[page_mark])} agent, and the keeper is a sala session; the line is ignored"]
         page_mark = ""
-    mark = mark or (page_mark if page_mark in listed or page_mark == board_front else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
+    mark = mark or (page_mark if page_mark in listed or page_mark in board else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
     if mark:                                                     # the marked agent is the row's keeper; the name line stays beside it
         new["session"] = mark; new["role"] = _kp.MARK
     elif cur.get("role") == _kp.MARK:                            # a page mark whose agent the record no longer lists: the page keeps no one by it
@@ -495,7 +458,7 @@ def _lay_page_keepers(base: dict, ents: dict) -> dict:
             elif row.get("role") == _kp.MARK:
                 why = "has a `keeper:` line of its own, which rules"
             elif who:
-                known = _listed_agents(out, ents, True) if known is None else known
+                known = _listed_agents(out, ents, True) | _board_names() if known is None else known
                 if who not in known:
                     why = f"{who} is not an agent any project lists" if who not in _listed_agents(out, ents) else f"{who} is not a sala session (the project lists it as a Slack agent, which never keeps a page)"
             else:
@@ -557,20 +520,20 @@ def rekey_page_marks(e: dict, old: str, new: str) -> list:
 
 
 def agent_gone(raw: dict, ents: dict, name: str) -> bool:
-    """Whether no project lists the agent `name` any more, read from the pages `raw` with the entries `ents` laid over them (the page lines of a project with an entry are the entry's)."""
+    """Whether no project lists the agent `name` any more, read from the pages `raw` with the entries `ents` laid over them (the page lines of a project with an entry are the entry's). The board's front and back agents are never gone this way."""
     n = str(name or "").casefold()
-    return n not in {x.casefold() for x in _listed_agents(apply(raw, ents), ents)}
+    return n not in {x.casefold() for x in {*_listed_agents(apply(raw, ents), ents), *_board_names()}}
 
 
 def _lay_entries(reg: dict, ents: dict) -> dict:
     retired = _retired_words()
-    front = _bf.get(_bf.FRONT)      # one read of the board's fields for every entry
+    board = _board_names()      # one read of the board's fields for every entry
     out: dict | None = None; changed = []; tops = set()
     for pid, e in sorted(ents.items()):
         k = page_key(e); cur = reg.get(k) if k else None
         if not isinstance(cur, dict):
             continue
-        new = _overlay(cur, e, retired, front)
+        new = _overlay(cur, e, retired, board)
         if not _differs(new, cur):
             continue
         if out is None:
@@ -732,12 +695,8 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
             return False
         gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ROLES.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ROLES.with_name(".roles.json.tmp")
-        tmp.write_text(json.dumps({"generated": gen, "sessions": sessions, **({"ids": ids} if ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, ROLES)
-        tmp = ROLES_OWN.with_name(".roles-own.json.tmp")      # written with the merged file, so its age is the merged file's: a board whose server stopped leaves a file the others stop reading
-        tmp.write_text(json.dumps({"generated": gen, "sessions": own_sessions, **({"ids": own_ids} if own_ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, ROLES_OWN)
+        _atomic.write_text(ROLES, json.dumps({"generated": gen, "sessions": sessions, **({"ids": ids} if ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), tmp=ROLES.with_name(".roles.json.tmp"))
+        _atomic.write_text(ROLES_OWN, json.dumps({"generated": gen, "sessions": own_sessions, **({"ids": own_ids} if own_ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), tmp=ROLES_OWN.with_name(".roles-own.json.tmp"))      # written with the merged file, so its age is the merged file's: a board whose server stopped leaves a file the others stop reading
     return True
 
 
@@ -834,13 +793,7 @@ def _roster_sync(now: float | None = None) -> bool:
             return False
         gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ROSTER.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ROSTER.with_name(".roster.json.tmp")
-        try:
-            tmp.write_text(json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-            os.replace(tmp, ROSTER)
-        except BaseException:
-            tmp.unlink(missing_ok=True)      # a failed write leaves the old file whole and no temp file beside it
-            raise
+        _atomic.write_text(ROSTER, json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), tmp=ROSTER.with_name(".roster.json.tmp"), unlink_on_error=True)      # a failed write leaves the old file whole and no temp file beside it
     return True
 
 

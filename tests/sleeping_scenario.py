@@ -19,16 +19,10 @@ import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="sleepingtest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/links"', 1); assert f'session_links = "{tmp}/links"' in toml        # the fixture store, never the host's
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+_env.write(tmp, toml, prefixes=True, transcripts=("transcripts",), sessions="links")   # the fixture store, never the host's
 (T / "names.tsv").write_text("host-a\tbox-a\ta\n")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/state/clients/fleet", PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg")
+os.environ.update(PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg", STACKSHOT_FLEET_DIR=f"{tmp}/state/clients/fleet")
 for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "ANCHOR_PUSH_FORCE"): os.environ.pop(k, None)
 for d in ("store/a", "links/a", "brain/projects", "secrets", "touch", "transcripts"): (T / d).mkdir(parents=True)
 sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
@@ -50,7 +44,6 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import fleet_events as fleetev
 from stackshot.fleet import inbox
 from stackshot.core import config as cfg
-from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
 _env.no_publish()
@@ -147,8 +140,7 @@ page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "ta
 _stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 _sr.TTL = 0
-(T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.push_log(T)
 HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME
 push.SRC, push.Q = "msg", str(Q)

@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
 import re
 import threading
 import time
@@ -44,6 +43,7 @@ from typing import Any
 from stackshot.core import board_fields as _bf
 from stackshot.core import filecache as _fc
 from stackshot.core import passmemo as _pm
+from stackshot.core import text as _textlib
 from stackshot.core import timing as _timing
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
@@ -89,10 +89,6 @@ def _files(d: Path) -> list[Path]:
     return sorted(p for p in d.glob("*/" + FILE) if len(p.parent.name) == 1)
 
 
-def _text(x: Any) -> str:
-    return x.strip() if isinstance(x, str) else ""
-
-
 def _read_rows(p: Path) -> dict[str, Any] | None:
     """The `sessions` map of one registry file; {} for a file that reads but is not schema 1 (a deliberate change of format is not a failed read,
     so the last good rows do not stand in for it); None when it does not read (missing, torn, not JSON)."""
@@ -128,7 +124,7 @@ def _build(files: list[Path]) -> _Reg:
             try:
                 if not isinstance(row, dict):
                     continue
-                sid = _text(row.get("id")) or _text(k)
+                sid = _textlib.text_or_empty(row.get("id")) or _textlib.text_or_empty(k)
                 sid = sid.lower() if _UUID.match(sid.lower()) else sid
                 if not sid or sid in reg.rows:
                     continue
@@ -136,13 +132,13 @@ def _build(files: list[Path]) -> _Reg:
                 als = row.get("aliases") if isinstance(row.get("aliases"), list) else []
                 row = {**row, "id": sid, "transcripts": trs, "aliases": als}
                 reg.rows[sid] = row
-                if _text(row.get("name")):
-                    _NAMES[sid] = _text(row.get("name"))
+                if _textlib.text_or_empty(row.get("name")):
+                    _NAMES[sid] = _textlib.text_or_empty(row.get("name"))
                 for t in trs:
-                    tid = _text(t.get("id") if isinstance(t, dict) else t).lower()
+                    tid = _textlib.text_or_empty(t.get("id") if isinstance(t, dict) else t).lower()
                     if tid:
                         reg.by_transcript.setdefault(tid, set()).add(sid)
-                for n in dict.fromkeys(n for n in [_text(row.get("name")), *[_text(a) for a in als]] if n):
+                for n in dict.fromkeys(n for n in [_textlib.text_or_empty(row.get("name")), *[_textlib.text_or_empty(a) for a in als]] if n):
                     reg.by_name.setdefault(n, set()).add(sid)
             except Exception:  # noqa: BLE001
                 continue
@@ -216,13 +212,13 @@ def unreadable() -> bool:
 
 def is_perm_id(x: Any) -> bool:
     """Is `x` exactly a permanent id the registry holds (a retired row's included)."""
-    s = _text(x).lower()
+    s = _textlib.text_or_empty(x).lower()
     return bool(s) and s in load().rows
 
 
 def resolve(x: Any) -> str | None:
     """Any reference to a session (permanent id, transcript id, name or alias) → its permanent id; None when zero rows or more than one fit."""
-    s = _text(x)
+    s = _textlib.text_or_empty(x)
     if not s:
         return None
     reg = load()
@@ -248,7 +244,7 @@ def _resolve(reg: _Reg, s: str) -> str | None:
         return next(iter(ids))
     live = [i for i in ids if reg.rows[i].get("state") == "live"]
     if len(live) > 1:                                  # one live row whose CURRENT name it is beats live rows that keep it only as an alias
-        live = [i for i in live if _text(reg.rows[i].get("name")) == s]
+        live = [i for i in live if _textlib.text_or_empty(reg.rows[i].get("name")) == s]
     if not ids and _SHORT.match(low):                  # no name is this: the short id of a session (the start of its permanent id), only when it names one row
         hit = [i for i in reg.rows if i.replace("-", "").startswith(low)]
         return hit[0] if len(hit) == 1 else None
@@ -257,7 +253,7 @@ def _resolve(reg: _Reg, s: str) -> str | None:
 
 def explain(x: Any) -> tuple[str | None, str]:
     """resolve(x) with the reason it did not: (permanent id, "") or (None, why). For the migration's summary."""
-    s = _text(x)
+    s = _textlib.text_or_empty(x)
     sid = resolve(s)
     if sid:
         return sid, ""
@@ -281,28 +277,28 @@ def explain(x: Any) -> tuple[str | None, str]:
 
 def carriers(name: Any) -> dict[str, bool]:
     """Every session, live or retired, that goes or went by `name`: permanent id → whether it is a live session whose current name it is. {} when there is no registry."""
-    s = _text(name)
+    s = _textlib.text_or_empty(name)
     reg = load()
-    return {i: reg.rows[i].get("state") == "live" and _text(reg.rows[i].get("name")) == s for i in reg.by_name.get(s) or ()}
+    return {i: reg.rows[i].get("state") == "live" and _textlib.text_or_empty(reg.rows[i].get("name")) == s for i in reg.by_name.get(s) or ()}
 
 
 def spellings(name: Any) -> list[str]:
     """The names and aliases the registry's rows carry that differ from `name` in case at most."""
-    low = _text(name).casefold()
+    low = _textlib.text_or_empty(name).casefold()
     return [n for n in load().by_name if n.casefold() == low]
 
 
 def newest_live(name: Any) -> str:
     """The permanent id of the live session whose current name is `name`, the latest made where several share it; "" when there is none."""
     live = [i for i, holds in carriers(name).items() if holds]
-    return max(live, key=lambda i: (_text(load().rows[i].get("created")), i), default="")
+    return max(live, key=lambda i: (_textlib.text_or_empty(load().rows[i].get("created")), i), default="")
 
 
 def retired_before(pid: str, when: Any) -> bool:
     """Whether the registry says the session `pid` was retired before the epoch second `when`; False on any doubt (no row, a live one, a time that does not read)."""
     row = load().rows.get(pid) or {}
     try:
-        at = datetime.datetime.fromisoformat(_text(row.get("retired_at")).replace("Z", "+00:00"))
+        at = datetime.datetime.fromisoformat(_textlib.text_or_empty(row.get("retired_at")).replace("Z", "+00:00"))
         return row.get("state") == "retired" and at.tzinfo is not None and at.timestamp() < float(when)
     except (ValueError, TypeError, OverflowError):
         return False
@@ -311,7 +307,7 @@ def retired_before(pid: str, when: Any) -> bool:
 def retired(x: Any) -> bool:
     """Is the session `x` a retired one: `x` is a name the registry holds only on retired rows (as a name or an alias), or a permanent id, short id or transcript id that resolves to a retired row? False for a
     reference the registry does not know, for a live session and when there is no registry (a doubt is never "gone"). What is sent to a retired session is read by nobody."""
-    s = _text(x)
+    s = _textlib.text_or_empty(x)
     if not s:
         return False
     reg = load()
@@ -339,8 +335,8 @@ def display_name(x: Any) -> str | None:
     a mark or a label written during a bad read never carries the bare id."""
     r = _row(x)
     if r:
-        return _text(r.get("name")) or None
-    s = _text(x)
+        return _textlib.text_or_empty(r.get("name")) or None
+    s = _textlib.text_or_empty(x)
     return (_NAMES.get(s) or _NAMES.get(s.lower())) if s else None      # a permanent id the registry does not give now (a read that failed, an empty listing): the name it had when last read
 
 
@@ -362,6 +358,7 @@ def _not_followed(sid: str, was: str, now: str) -> str:
 
 _bf.NAME_OF = display_name       # the board's front and back fields follow their session's name (core/board_fields.py)
 _bf.WHY_NOT = _not_followed
+_bf.CARRIERS = lambda name: {sid for spelt in spellings(name) for sid in carriers(spelt)}      # a name a new board would take (core/board_create.py)
 
 
 def transcripts(x: Any) -> list[str]:
@@ -369,9 +366,9 @@ def transcripts(x: Any) -> list[str]:
     r = _row(x)
     if not r:
         return []
-    ts = [t for t in (r.get("transcripts") or []) if isinstance(t, dict) and _text(t.get("id"))]
-    ts.sort(key=lambda t: _text(t.get("at")))
-    return [_text(t["id"]).lower() for t in ts]
+    ts = [t for t in (r.get("transcripts") or []) if isinstance(t, dict) and _textlib.text_or_empty(t.get("id"))]
+    ts.sort(key=lambda t: _textlib.text_or_empty(t.get("at")))
+    return [_textlib.text_or_empty(t["id"]).lower() for t in ts]
 
 
 def names_of(x: Any) -> list[str]:
@@ -379,7 +376,7 @@ def names_of(x: Any) -> list[str]:
     r = _row(x)
     if not r:
         return []
-    out = [_text(r.get("name")), *[_text(a) for a in (r.get("aliases") if isinstance(r.get("aliases"), list) else [])]]
+    out = [_textlib.text_or_empty(r.get("name")), *[_textlib.text_or_empty(a) for a in (r.get("aliases") if isinstance(r.get("aliases"), list) else [])]]
     return list(dict.fromkeys(n for n in out if n))
 
 
@@ -388,12 +385,12 @@ def delivery(x: Any) -> str:
     → the session's current name only when that name belongs to this session alone (it resolves back to this id) and the row is live; else
     the row's latest transcript id (a twin name or a retired row's name could land on another session); a row with neither → as it came.
     Anything that is not a permanent id, as it came."""
-    s = _text(x)
+    s = _textlib.text_or_empty(x)
     low = s.lower()
     if low and _UUID.match(low):
         r = load().rows.get(low)
         if r:
-            nm = _text(r.get("name"))
+            nm = _textlib.text_or_empty(r.get("name"))
             if nm and r.get("state") == "live" and resolve(nm) == low:
                 return nm
             ts = transcripts(low)
@@ -435,7 +432,7 @@ def expand_flag(keys: Any) -> set[str]:
 
 def all_names() -> dict[str, str]:
     """permanent id → current name of every row (retired ones too: an old item still names its owner)."""
-    return {i: _text(r.get("name")) for i, r in load().rows.items() if _text(r.get("name"))}
+    return {i: _textlib.text_or_empty(r.get("name")) for i, r in load().rows.items() if _textlib.text_or_empty(r.get("name"))}
 
 
 def _session_label(value: str) -> str:
@@ -531,7 +528,7 @@ def session_link(x: Any, template: str | None = None) -> tuple[str, str]:
     if template is None:
         from stackshot.core import config as _cfg
         template = str(_cfg.get("client", "session_view") or "")
-    s = _text(x)
+    s = _textlib.text_or_empty(x)
     sid = resolve(s)
     label = (display_name(sid) if sid else None) or s
     if not template or not s:

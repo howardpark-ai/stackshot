@@ -1,0 +1,238 @@
+plan: create alice (guest 10.231.1.2, host port 24001, server 192.0.2.10:443)
+mkdir  <root>/var/lib/stackshot-vm (755)
+mkdir  <root>/var/lib/stackshot-vm/alice (711)
+write  <root>/var/lib/stackshot-vm/alice/vm.json (600)
+    | {
+    |  "name": "alice",
+    |  "index": 1,
+    |  "server": "192.0.2.10",
+    |  "port": 443,
+    |  "server_name": "board.example",
+    |  "maint_key": "ssh-ed25519 AAAAexample operator",
+    |  "cpus": 2,
+    |  "memory": 4096,
+    |  "os_disk": 20,
+    |  "data_disk": 20,
+    |  "forward_port": 24001,
+    |  "dns": [
+    |   "1.1.1.1",
+    |   "9.9.9.9"
+    |  ],
+    |  "account": "member"
+    | }
+keys   <root>/var/lib/stackshot-vm/alice: tls.crt, tls.key, relay.key (new, mode 600; kept if present)
+run    qemu-img convert -O qcow2 <tmp>/image.img <root>/var/lib/stackshot-vm/alice/os.qcow2
+run    qemu-img resize -q <root>/var/lib/stackshot-vm/alice/os.qcow2 20G
+write  <root>/var/lib/stackshot-vm/alice/meta-data (644)
+    | {"instance-id": "alice", "local-hostname": "alice"}
+write  <root>/var/lib/stackshot-vm/alice/network-config (644)
+    | {
+    |  "version": 2,
+    |  "ethernets": {
+    |   "lan": {
+    |    "match": {
+    |     "macaddress": "52:54:00:23:01:02"
+    |    },
+    |    "set-name": "lan0",
+    |    "addresses": [
+    |     "10.231.1.2/24"
+    |    ],
+    |    "routes": [
+    |     {
+    |      "to": "default",
+    |      "via": "10.231.1.1"
+    |     }
+    |    ],
+    |    "nameservers": {
+    |     "addresses": [
+    |      "1.1.1.1",
+    |      "9.9.9.9"
+    |     ]
+    |    }
+    |   }
+    |  }
+    | }
+write  <root>/var/lib/stackshot-vm/alice/user-data (600)
+    | #cloud-config
+    | {
+    |  "ssh_pwauth": false,
+    |  "disable_root": true,
+    |  "users": [
+    |   {
+    |    "name": "member",
+    |    "uid": 2000,
+    |    "shell": "/bin/bash",
+    |    "lock_passwd": true
+    |   },
+    |   {
+    |    "name": "maint",
+    |    "uid": 2001,
+    |    "homedir": "/var/lib/maint",
+    |    "shell": "/bin/bash",
+    |    "lock_passwd": true,
+    |    "sudo": "ALL=(ALL) NOPASSWD:ALL",
+    |    "ssh_authorized_keys": [
+    |     "ssh-ed25519 AAAAexample operator"
+    |    ]
+    |   }
+    |  ],
+    |  "mounts": [
+    |   [
+    |    "LABEL=stackshot-home",
+    |    "/home",
+    |    "ext4",
+    |    "defaults",
+    |    "0",
+    |    "2"
+    |   ]
+    |  ],
+    |  "write_files": [
+    |   {
+    |    "path": "/etc/stackshot-vm/tls.crt",
+    |    "content": "<tls.crt>\n",
+    |    "owner": "root:member",
+    |    "permissions": "0644",
+    |    "defer": true
+    |   },
+    |   {
+    |    "path": "/etc/stackshot-vm/tls.key",
+    |    "content": "<tls.key>\n",
+    |    "owner": "root:member",
+    |    "permissions": "0640",
+    |    "defer": true
+    |   },
+    |   {
+    |    "path": "/etc/stackshot-vm/relay.key",
+    |    "content": "<relay.key>\n",
+    |    "owner": "root:member",
+    |    "permissions": "0640",
+    |    "defer": true
+    |   },
+    |   {
+    |    "path": "/etc/hosts",
+    |    "content": "192.0.2.10 board.example\n",
+    |    "append": true
+    |   }
+    |  ]
+    | }
+run    genisoimage -quiet -output <root>/var/lib/stackshot-vm/alice/seed.iso -volid cidata -joliet -rock <root>/var/lib/stackshot-vm/alice/user-data <root>/var/lib/stackshot-vm/alice/meta-data <root>/var/lib/stackshot-vm/alice/network-config
+run    chmod 600 <root>/var/lib/stackshot-vm/alice/os.qcow2 <root>/var/lib/stackshot-vm/alice/seed.iso
+run    qemu-img create -q -f raw <root>/var/lib/stackshot-vm/alice/data.raw 20G
+run    mkfs.ext4 -q -F -L stackshot-home -E root_owner=0:0 <root>/var/lib/stackshot-vm/alice/data.raw
+run    qemu-img convert -f raw -O qcow2 <root>/var/lib/stackshot-vm/alice/data.raw <root>/var/lib/stackshot-vm/alice/data.qcow2
+run    chmod 600 <root>/var/lib/stackshot-vm/alice/data.qcow2
+delete <root>/var/lib/stackshot-vm/alice/data.raw
+write  <root>/var/lib/stackshot-vm/alice/firewall.nft (600)
+    | table inet ssvm_alice
+    | delete table inet ssvm_alice
+    | table inet ssvm_alice {
+    |     set blocked4 {
+    |         type ipv4_addr
+    |         flags interval
+    |         elements = { <blocked ranges> }
+    |     }
+    |     chain input {
+    |         type filter hook input priority filter - 5; policy accept;
+    |         iifname != "ssvm1" return
+    |         ct state established,related accept
+    |         ip saddr 10.231.1.2 ip daddr 192.0.2.10 tcp dport 443 accept
+    |         drop
+    |     }
+    |     chain forward {
+    |         type filter hook forward priority filter - 5; policy accept;
+    |         iifname "ssvm1" jump from_guest
+    |         oifname "ssvm1" jump to_guest
+    |     }
+    |     chain from_guest {
+    |         meta nfproto != ipv4 drop
+    |         ip saddr != 10.231.1.2 drop
+    |         ct state established,related accept
+    |         ip daddr 192.0.2.10 tcp dport 443 accept
+    |         ip daddr @blocked4 drop
+    |         accept
+    |     }
+    |     chain to_guest {
+    |         ct state established,related accept
+    |         ip saddr 192.0.2.10 ip daddr 10.231.1.2 tcp dport 8443 ct status dnat accept
+    |         drop
+    |     }
+    |     chain prerouting {
+    |         type nat hook prerouting priority dstnat; policy accept;
+    |         iifname != "ssvm1" ip saddr 192.0.2.10 fib daddr type local tcp dport 24001 dnat ip to 10.231.1.2:8443
+    |     }
+    |     chain postrouting {
+    |         type nat hook postrouting priority srcnat; policy accept;
+    |         ip saddr 10.231.1.2 oifname != "ssvm1" masquerade
+    |     }
+    | }
+write  <root>/etc/systemd/system/stackshot-vm-alice-firewall.service (644)
+    | [Unit]
+    | Description=Firewall rules of the VM alice
+    | Before=libvirtd.service virtqemud.service virtnetworkd.service
+    | After=nftables.service
+    | PartOf=nftables.service
+    | ReloadPropagatedFrom=nftables.service
+    | 
+    | [Service]
+    | Type=oneshot
+    | RemainAfterExit=yes
+    | ExecStart=/usr/sbin/nft -f <root>/var/lib/stackshot-vm/alice/firewall.nft
+    | ExecStart=-/usr/sbin/ip link set dev ssvm1 up
+    | ExecReload=/usr/sbin/nft -f <root>/var/lib/stackshot-vm/alice/firewall.nft
+    | ExecStop=-/usr/sbin/ip link set dev ssvm1 down
+    | ExecStop=-/usr/sbin/nft delete table inet ssvm_alice
+    | 
+    | [Install]
+    | WantedBy=multi-user.target
+mkdir  <root>/etc/systemd/system/libvirtd.service.d (755)
+write  <root>/etc/systemd/system/libvirtd.service.d/stackshot-vm-alice-firewall.conf (644)
+    | [Unit]
+    | Wants=stackshot-vm-alice-firewall.service
+    | After=stackshot-vm-alice-firewall.service
+mkdir  <root>/etc/systemd/system/virtqemud.service.d (755)
+write  <root>/etc/systemd/system/virtqemud.service.d/stackshot-vm-alice-firewall.conf (644)
+    | [Unit]
+    | Wants=stackshot-vm-alice-firewall.service
+    | After=stackshot-vm-alice-firewall.service
+run    systemctl daemon-reload
+run    systemctl enable --now stackshot-vm-alice-firewall.service
+write  <root>/var/lib/stackshot-vm/alice/network.xml (644)
+    | <network>
+    |   <name>ssvm-alice</name>
+    |   <forward mode='open'/>
+    |   <bridge name='ssvm1' stp='off' delay='0'/>
+    |   <dns enable='no'/>
+    |   <ip address='10.231.1.1' netmask='255.255.255.0'/>
+    | </network>
+run    virsh -c qemu:///system net-define <root>/var/lib/stackshot-vm/alice/network.xml
+run    virsh -c qemu:///system net-autostart ssvm-alice
+run    virsh -c qemu:///system net-start ssvm-alice
+mkdir  <root>/etc/libvirt/hooks/qemu.d (755)
+write  <root>/etc/libvirt/hooks/qemu.d/stackshot-vm-alice (755)
+    | #!/bin/sh
+    | # vm/create.py made this for the VM alice, and removes it with the VM
+    | [ "$1" = alice ] || exit 0
+    | # fail closed, for this VM alone: it does not start without its own rules
+    | if [ "$2" = prepare ]; then
+    |     systemctl is-active --quiet stackshot-vm-alice-firewall.service && nft list table inet ssvm_alice >/dev/null 2>&1 && exit 0
+    |     echo "alice does not start: its firewall rules are not loaded (stackshot-vm-alice-firewall.service)" >&2
+    |     exit 1
+    | fi
+    | [ "$2" = release ] || exit 0
+    | if said=$(chown -h root:root <root>/var/lib/stackshot-vm/alice/os.qcow2 <root>/var/lib/stackshot-vm/alice/data.qcow2 <root>/var/lib/stackshot-vm/alice/seed.iso 2>&1); then
+    |     logger -t stackshot-vm "alice is off: its disks are root's"
+    | else
+    |     logger -t stackshot-vm -p daemon.err "alice is off: its disks are NOT all root's: $said"
+    |     exit 1
+    | fi
+run    systemctl try-reload-or-restart libvirtd.service   [if the unit libvirtd.service is active]
+run    systemctl try-reload-or-restart virtqemud.service   [if the unit virtqemud.service is active]
+write  <root>/etc/tmpfiles.d/stackshot-vm-alice.conf (644)
+    | # vm/create.py made this for the VM alice, and removes it with the VM
+    | z! <root>/var/lib/stackshot-vm/alice/os.qcow2 0600 root root -
+    | z! <root>/var/lib/stackshot-vm/alice/data.qcow2 0600 root root -
+    | z! <root>/var/lib/stackshot-vm/alice/seed.iso 0600 root root -
+need   the unit stackshot-vm-alice-firewall.service is active   [else refuse]
+need   the table ssvm_alice is loaded   [else refuse]
+run    virt-install --connect qemu:///system --name alice --memory 4096 --vcpus 2 --import --osinfo detect=on,require=off --disk path=<root>/var/lib/stackshot-vm/alice/os.qcow2,bus=virtio --disk path=<root>/var/lib/stackshot-vm/alice/data.qcow2,bus=virtio,serial=stackshot-data --disk path=<root>/var/lib/stackshot-vm/alice/seed.iso,device=cdrom --network network=ssvm-alice,model=virtio,mac=52:54:00:23:01:02 --graphics none --noautoconsole --autostart
+nothing was changed; --apply does it

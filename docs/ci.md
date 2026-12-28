@@ -80,6 +80,10 @@ The `suites` job's step "no new lint finding" runs `tools/lint_ratchet.py`: a fi
 | push to `queue/**`, manual run on a branch | the merge base with origin's main |
 | manual run on main | main itself: the run can find nothing new |
 
+A pull request whose selection runs in the shards runs the same lint check once more in the `shards` job, after the plan (step "no new lint finding, before the shards start"): on a new finding that job fails, the shards are skipped and `suites` fails at its lint step. Such a run reports no suite failure; the run of the push that fixes the finding does.
+
+The next step, "no new type error", runs `tools/type_ratchet.py` against the same base commit: a file of `stackshot/model/` may not have more pyright errors of a rule than it has there. The settings are `[tool.pyright]` in pyproject.toml, the version is the one uv.lock pins, and pyright uses the runner's `node`. It counts an error that a change elsewhere causes in `stackshot/model/`. `tools/prepush` runs it only for a change of `stackshot/model/` or of what sets the check up.
+
 ## Dependencies and the one test environment
 
 Dependencies are pinned: the package has one pyproject.toml and one uv.lock, and the suites run with --locked against it (the `tests` dependency group); the first step fails when uv.lock is stale.
@@ -138,3 +142,15 @@ A job of `tests.yml` runs on GitHub's hosted runners (`ubuntu-latest`) unless a 
 The gate jobs (`changes`, `fast-check`, `proof`, `suites`) share one `runs-on:` expression: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event (a pull request, a `queue/**` push, a manual run on any branch) is hosted. While QUEUE_RUNNER names our runners, a job that follows it waits for a free queue runner, not for a GitHub-hosted one. Runners that go offline after the run read the variable leave it waiting, as they do the shards.
 A step that makes sense only on a hosted runner (it installs what a machine set up by hand would already have) is gated on `runner.environment == 'github-hosted'`, which is true
 exactly where the job runs on one. CONTRIBUTING.md, "Where CI runs", has the whole account.
+
+## VM builders' branches
+
+A builder in a VM makes branches that are pushed as `vm/<vm-name>/<branch>`. Their code never runs on a self-hosted runner: not on the pull request, and not in any merge-queue entry that holds it, its own or a later one stacked on it.
+
+- `.github/workflows/route.yml` decides once a run. It is hosted, checks out nothing and answers `self_hosted`. Every job whose `runs-on:` names a repository variable needs it (`needs: route`) and starts the expression with `needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' ||`. A job added without that fails `tests/vm_runner_scenario.py`.
+- A `route` job that fails or times out skips nothing: every job below it has a status function in its `if:`, reads no answer and is hosted.
+- A pull request: the head branch's name. A push or a manual run: hosted on `vm/**` and `queue/**`. `vm/` is matched in any letter case.
+- A merge-queue entry names no member's branch, so the decision walks the entry's merge commits from its head down to the default branch and reads the head branch of the pull request behind each one's second parent. A failed lookup, a commit that is not such a merge (another merge method), or a comparison longer than one reply is hosted.
+- What this rests on, outside these files: the delivery of a VM's branch refuses any change under `.github/` (a pull request runs its own copy of the workflows); every branch that carries a VM's commits is pushed under `vm/`, since the name is all GitHub sees; and no self-hosted runner carries the label `ubuntu-latest` or `windows-latest`.
+- So this holds only while the branch's workflows are unedited: a commit that reaches a `vm/` branch by another way and changes them can name any runner, and only a check on the runner itself holds against that.
+- Once reviewed and merged, the code is main's, and main's runs use the self-hosted runners as before.

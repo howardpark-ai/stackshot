@@ -285,21 +285,23 @@ st, hs, bd = asgi("GET", "/app-signin/pickup", headers=OWNER + BROWSER)
 check("GET pickup is a 405", st == 405, st)
 
 # ---------------------------------------------------------------- off, and a standby copy
-_ro_was = _ro.is_read_only
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
 st, hs, bd = asgi("GET", START, headers=OWNER + BROWSER); st2, hs2, bd2 = asgi("GET", START, headers=BROWSER)
 check("with no [sala_app] table the start address is a 404 for everyone, and nothing is sent", st == 404 and st2 == 404 and len(seen) == n, (st, st2))
 _cfg.CFG["sala_app"] = saved
-_ro.is_read_only = lambda: True
+_ro._reload_for_test(True)
 try:
     st, hs, bd, got = call("GET", START + QUERY, headers=OWNER + BROWSER)
     check("a standby copy still passes the sign-in's GET (it writes nothing)", st == 303 and len(got) == 1, (st, len(got)))
 finally:
-    _ro.is_read_only = _ro_was
+    _ro._reload_for_test(False)
 
 # ---------------------------------------------------------------- no secret in the log
 log = logbuf.getvalue()
+refusals = [x for x in log.splitlines() if x.startswith("sign-in refused:")]
+check("each refusal is one line with the reason, the route and the time, nothing of the caller", {x.split(" time=")[0] for x in refusals} == {f"sign-in refused: reason={r} route=/app-signin/start" for r in ("signed_out", "not_owner")}
+      and all(re.fullmatch(r"sign-in refused: reason=[a-z_]+ route=/app-signin/start time=\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+", x) for x in refusals), refusals)
 check("the log capture holds no cookie value and no key", not any(s_ in log for s_ in (CK_SALA, CK_OTHER, CK_REQ, KEY, SESSION, MEMBER)), [s_ for s_ in (CK_SALA, CK_OTHER, CK_REQ, KEY, SESSION, MEMBER) if s_ in log])
 
 httpd.shutdown(); httpd.server_close()

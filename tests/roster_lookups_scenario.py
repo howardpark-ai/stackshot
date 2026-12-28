@@ -23,7 +23,7 @@ lab-hub-slack are surface agents.
   5  published  roster.json is written beside roles.json and projects.json by the same sync, with a board on every entry, not rewritten while unchanged, rewritten when a page or the record changes
   6  identical  roles.json and projects.json are byte for byte the same with the roster sync and without it
   7  report     `registry_report --roster-drift` lists every line and exits 0; the audit's read() is not touched by it
-  8  pinned     exactly these modules name the roster: the model, its publisher, the report, board-create, the boards reader, roster_read, the client verb's reader and the off-the-map check
+  8  pinned     who may import or use the roster is held by tests/importer_rules_scenario.py
   9  create     board-create's apply writes an empty roster to the new board's state folder, and a board's own existing file is left as it is
   10 atomic     roster.json is written through a temp file beside it and os.replace; a failed write leaves the old file whole and no temp file
   11 one name   two boards, the home board reached by the other through [board_create] main_state: both rosters carry the same name for the home board's agents (its address), no drift line
@@ -32,23 +32,18 @@ lab-hub-slack are surface agents.
     tests/run-suite roster_lookups        → exit 0 / 1"""
     import contextlib, io, json, os, pathlib, re, sys, logging, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="roster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     base = _instance.apply(_instance.base_toml(), owner=True)
     base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
     toml = base
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml += f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'
     for d in ("store", "state", "brain/projects", "secrets", "touch", "boards"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    toml = _env.write(tmp, toml, prefixes=True)
     (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+    os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala")
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -235,15 +230,6 @@ lab-hub-slack are surface agents.
     res = RR.read(sessions=lambda: None, items=[], pending={}, live_pages=False)
     check("7: the audit's read() carries no roster finding (the drift is not an audit finding and opens no item)", all("roster" not in json.dumps(f) and f["line"] not in {d["kind"] for d in rows} for f in res["findings"]) and "roster" not in json.dumps({k: v for k, v in res.items() if k != "findings"}), res["findings"])
 
-    # ---- 8. no reader of membership uses it
-    model = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
-    readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/audit/page_agents.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py", "stackshot/tools/registry_agents_backfill.py"}      # The agents backfill builds each board's roster to check that the planned rows change no cell; nothing decides membership by it. S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
-    allowed = model | readers
-    use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
-    users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
-    check("8: exactly these modules name the roster: the model, its publisher, the report, board-create, the boards reader, roster_read.py, the client verb's reader, the off-the-map check and the agents backfill (no other reader without an update here)", set(users) == allowed, users)
-    for f in ("anchors/anchors.py", "router/router_live.py", "service/audit_ticks.py"):
-        check(f"8: {f} (the readers of membership) does not name roster.json or core.roster", not re.search(r"roster\.json|core import[^\n]*\broster\b|core\.roster", pathlib.Path(STACK, "stackshot", f).read_text(encoding="utf-8")), f)
 
     # ---- 9. board-create
     from stackshot.core import board_create as BC
@@ -357,22 +343,17 @@ def part_roster_read():
   5  loader     load_roster() is the board's roster from project_registry.roster_build, and answers per project on a two-board fixture (a project of the other board is the fallback with a line naming it, never the roster at hand's answer)
 
     tests/run-suite roster_lookups   → exit 0 / 1"""
-    import contextlib, io, json, os, pathlib, re, sys, logging
+    import contextlib, io, json, os, pathlib, sys, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance, _stored_roles
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix="rosterread-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
     os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for d in ("store", "state", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    _env.write(tmp, toml)
     (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
-    os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+    os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala")
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []

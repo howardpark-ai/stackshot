@@ -34,7 +34,6 @@ import threading
 import time
 from typing import Any
 
-from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
@@ -42,7 +41,6 @@ from stackshot.anchors import sent_mail as _sm
 from stackshot.core import config as _cfg
 from stackshot.core.lines import append_record
 from stackshot.core import readonly as _ro
-from stackshot.core.store import _item_files
 from stackshot.model import activity as _activity
 from stackshot.model import draft as _draft
 from stackshot.model import owner_steps as _hs
@@ -51,9 +49,11 @@ from stackshot.model import work as _work
 from stackshot.service import answer as _answer_svc
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.waits import waiting as _waiting
 from stackshot.waits import watchers as _watch
 from stackshot.core.text import one_line as _clean
+from stackshot.model.item import is_open, meta_of
 
 MODEL = "haiku"             # a Haiku-class model: the call reads a few lines and says yes, no or unsure
 TIMEOUT = 60.0              # s per call
@@ -126,7 +126,7 @@ def is_send_step(item: dict[str, Any]) -> bool:
     """Is the item's step one to send a mail: his step on an open item whose text names a mail (and no other channel)? A step that names another place to say it (Slack, KakaoTalk, a text message, a call) is none."""
     if not _draft.owner_steps(item):
         return False
-    step = _clean((item.get("metadata") or {}).get("step"))
+    step = _clean((meta_of(item)).get("step"))
     if not step:
         return False
     prose = _NOT_PROSE.sub(" ", step)
@@ -137,16 +137,10 @@ def _views() -> list[dict[str, Any]]:
     """The open send steps, one per item: {gid, since (when the step was made), clock (the item's state clock), step, sig, words (of the step), addrs (in the item's text), threads}. An item that cannot be read is skipped."""
     scoped = _ascope.scoped_map(_anc.load())
     out: list[dict[str, Any]] = []
-    for gid, p in _item_files():
-        try:
-            it = _svcstore._load_open(gid)
-            if it is None or '"your-step"' not in p.read_text(encoding="utf-8"):
-                continue
-        except (OSError, ValueError, ToolError):
-            continue
+    for gid, _p, it in _open_items():
         if not is_send_step(it):
             continue
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         step = _clean(m.get("step"))
         text = " ".join(_clean(x) for x in (it.get("subject"), it.get("description"), step, _draft.of(it), m.get("next")))
         try:
@@ -205,7 +199,7 @@ def _data(text: Any, limit: int) -> str:
 
 def build_message(item: dict[str, Any], row: dict[str, Any], named: tuple[str, ...] = ()) -> str:
     """The prompt: the step, the start of the draft, the mail's recipients' addresses (at most four, the ones that name the party first; never a display name), its subject and its first words."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     addrs = [a for _n, a in row["to"] + row["cc"]]
     ordered = [a for a in addrs if a in named] + [a for a in addrs if a not in named]
     who = ", ".join(_data(a, 80) for a in ordered[:RECIPIENTS_MAX])
@@ -297,7 +291,7 @@ def _ask(v: dict[str, Any], now: float, c: dict[str, Any]) -> bool:
     try:
         with _writes.ITEM_LOCK:
             it = _svcstore._load(v["gid"])
-            if it.get("status") != "open" or not _draft.owner_steps(it) or _clean((it.get("metadata") or {}).get("step")) != v["step"]:
+            if not is_open(it) or not _draft.owner_steps(it) or _clean((meta_of(it)).get("step")) != v["step"]:
                 return False
             meta = it.setdefault("metadata", {})
             cl = _steps.view(meta, keeper=str(meta.get("owner") or ""))
@@ -414,7 +408,7 @@ def sent_mail_tick(now: float | None = None) -> list[str]:
                     if not free or len(jobs) >= PASS_MAX:
                         continue                  # no worker free, or this pass has started its calls: the next pass
                     item = _svcstore._load(gid)
-                    if item.get("status") != "open" or _clean((item.get("metadata") or {}).get("step")) != v["step"]:
+                    if not is_open(item) or _clean((meta_of(item)).get("step")) != v["step"]:
                         rest.pop()                # the step changed since the pass began (an earlier mail of this pass ticked it): nothing to ask, and no call is counted for it
                         continue
                     if not _allow_call(now, c):

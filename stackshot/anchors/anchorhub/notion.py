@@ -50,6 +50,7 @@ class NotionReceiver:
         self.hook_tok = env.get("NOTION_HOOK_TOKEN", "").strip()
         self.reach: dict[str, bool] = {}   # page id → connection can see it (push-covered) or not (fallback poll)
         self.verif = {"token": self.hub.watches.get("notion").get("verification_token")}
+        self.reg_lock = threading.Lock()   # the hook server is threaded: one registration at a time
         self.hub.hooks["/hook/notion"] = self.hook_notion
         self.hub.push.setdefault("notion", {})["mode"] = "push" if self.hook_tok else "poll (no NOTION_HOOK_TOKEN)"
         self.times = PollSchedule()
@@ -230,13 +231,19 @@ class NotionReceiver:
         n = self.scan(f"notion:{pid}", pid, self.state, pid, seed_all=True, skip_trashed=False)
         if n and source == "health" and self.reach.get(pid): self.hub.push.setdefault("notion", {})["push_miss"] = now_iso()
         return n
+    def register_token(self, token):
+        """Keep the subscription's token, only while none is stored. To register again: remove the "notion" entry of watches.json
+        and restart anchor-hub (INSTALL.md)."""
+        with self.reg_lock:
+            if self.verif["token"]: return 409, "a verification token is already stored"
+            if not isinstance(token, str) or not token: return 400, "bad body"
+            self.hub.watches.put("notion", {"verification_token": token}); self.verif["token"] = token
+        log.info("notion hook: verification token received — paste it in the subscription form: %s", token); return 200, "ok"
     def hook_notion(self, h, body):
         try: data = json.loads(body or b"{}")
         except Exception: return 400, "bad body"
         if "verification_token" in data:      # one-time subscription handshake: the owner pastes this into the Notion UI
-            self.verif["token"] = data["verification_token"]; self.hub.watches.put("notion", {"verification_token": self.verif["token"]})
-            self.hub.push.setdefault("notion", {})["verification_token"] = self.verif["token"]; self.hub.write_status()
-            log.info("notion hook: verification token received — paste it in the subscription form: %s", self.verif["token"]); return 200, "ok"
+            return self.register_token(data["verification_token"])
         sig = h.get("X-Notion-Signature", "")
         if not self.verif["token"]: return 401, "not verified yet"
         want = "sha256=" + hmac.new(self.verif["token"].encode(), body, hashlib.sha256).hexdigest()

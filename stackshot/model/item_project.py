@@ -1,37 +1,11 @@
 """item_project.py — an item's project by its permanent id: the id an item stores, and the page key it reads through that id.
 
-An item has always stored the page key of its project (`metadata.project`). A page key is not permanent: the project's page moves, and the registry derived everything from the page. The
-project record (project_registry.py, projects.py) gives every project a permanent id and holds, per project, the page it points at and the keys the page had before. An item now stores that id
-too (`metadata.project_id`), and every reader that groups, filters or labels items by project reads the page through it:
-
-    metadata.project_id   the permanent id (`prj_<8 hex>`) of the TOP-LEVEL project the item belongs to. A sub-page is no project (the record has entries for top-level projects only), so an item
-                          filed on a sub-page stores the id of the project that owns the sub-page.
-    metadata.project      still stored, as before: the page the item is filed on. It is the item's plain link to its detail page when that is a sub-page, and a copy of the project's own page key
-                          otherwise. The copy is never trusted over the id: key_of() reads the project's page through the id.
-
-The functions, all stdlib plus project_registry and config, none of them writing a file:
-
-    key_of(meta)        the page key the item is filed under now, as every reader wants it: the project's current page when the stored key is that page or one of the project's former keys
-                        (the page moved or was renamed); the stored key itself when it is a sub-page of the project (the plain detail link), or names another project or a page no project owns (the id is stale: the key wins),
-                        or the item has no id; the stored value as it is when nothing is known about the id.
-    id_of(meta)         the stored id, else the id the stored key derives to ("" when it names no project)
-    derive(key)         the id of the top-level project that a page key, a former key, a bare slug or a sub-page's key names ("" for none): through the record's entries first, then through its id table
-                        (a project that has no entry yet is known by the id table alone)
-    stamp(meta)         the write path: set `project_id` from the stored key when the key names a project whose id the item does not carry → True when it changed
-    read_through(item)  the item as a reader sees it: `metadata.project` replaced by key_of() in the in-memory dict (a file is never written by it)
-    project_of(meta)    the page key of the item's TOP-LEVEL project: what a reader that SHOWS, groups or counts an item by its project writes. An item filed on a sub-page reads as the project that owns the sub-page; one on a
-                        top-level page, or on a key that names no project, reads as key_of() does. Display only: a reader that needs the PAGE (page debt, the keeper, anchors scoped to a page, the page-update gate, a move or rename of
-                        a page) keeps reading key_of(), the page the item is filed on, which is also the item's plain link to its detail page.
-    line_of(meta)       the `project:` line's value in get and brief: the top-level key, with `(filed on <sub-page>)` after it for an item on a sub-page
-    top_of(key)         the same for a page key: the top-level project's page key, or `key` itself when it names no project
-
-Reads the record file and the page registry file through caches that look at their size and time (one `stat` each per call); an unreadable file reads as empty, so key_of() gives the stored key.
-Nothing here raises."""
+The module note is in docs/model-modules.md. Warnings: the stored page key is never trusted over `metadata.project_id`. Nothing here raises.
+"""
 from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +14,6 @@ from stackshot.core import passmemo as _pm
 from stackshot.projects import project_registry as pr
 
 FIELD = "project_id"
-_ID_RE = pr.ID_RE
 
 _RECORD: dict = {"sig": None, "by_id": {}, "by_key": {}}
 _REG: dict = {"sig": None, "pages": {}}
@@ -95,13 +68,6 @@ def _pages_read() -> dict:
 
 def _norm(x: Any) -> str:
     return pr._norm_key(x)
-
-
-def _first_dir() -> str:
-    try:
-        return (_cfg.page_dirs() or ["projects"])[0]
-    except Exception:  # noqa: BLE001
-        return "projects"
 
 
 def _cands(k: str) -> list:

@@ -59,13 +59,12 @@ def check(name, cond, got=None):
 
 from stackshot.web import server, uiprefs
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import telling
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from starlette.testclient import TestClient
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.tell_woken = lambda *a, **k: None
+_env.no_owing_note()
+_env.notices()
 
 cookie_for = lambda email, ttl=3600: _signin._ui_sign(json.dumps({"email": email, "exp": time.time() + ttl}))
 ME, SECOND = cookie_for(EMAIL), cookie_for(EMAIL2)

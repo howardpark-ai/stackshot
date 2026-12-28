@@ -1,27 +1,10 @@
 """dated_wait.py — a doing item that is only waiting for a later day (an item that something holds up is marked waiting, not alive).
 
-A stored `doing` item carries no expected time, so a doing item that is really a wait is written one way: the item has a wake (one it still carries from before `until`) some hours or a day away, and every open step of its
-next is dated for that day or later ("Mon Mar 2nd after the 09:00 run", "after 2099-03-02"). Nothing can happen before then, so the board shows it as waiting on a time until the wake, without a write; the stored state stays doing.
+How it works: docs/wait-modules.md, "waits/dated_wait.py".
 
-The rule, deterministic and conservative (a doubt keeps the item doing):
-
-  * the item is open, its state is doing (stored, or read from its fields when none is stored: a wake and a mover with no stored state read as doing), it is not on hold and its mover is a session;
-  * it has a readable wake, more than [waiting] dated_wait_min_hours (1) ahead of now;
-  * it has at least one open step, and every open step names a date (states.named_dates: "Mon Mar 2nd", "Mar 2", "2099-03-02") that is a later calendar day than today and not before the day of
-    that time and at most MAX_AHEAD_DAYS (60) after the day of that time (a yearless date that rolled a year forward is no wait). A date counts as a wait only when the step
-    says it waits for it: a waiting word (after, once, until, till, when, following, wait, waiting) stands directly before it, or with one filler word (the, a, on) between, in the same clause, or it opens the step (line start, or right after its `<name>:` opener) with a waiting word right after it ("Mon Mar 2nd after the run"). A date right after
-    by, due, before, deadline, closed, since, on, ended, finished, done, eta or target is a deadline or a reference, never a wait, and neither is one followed by deadline or due, or one after a
-    comma, colon or dash behind other text ("deadline: Mar 3", "land the PR, Mar 3 at the latest", "Mar 3 - draft the notes"). A step with several waiting dates counts by its earliest. A step with no such date means the agent can act now: the item stays doing. A bare sub-bullet (a line with no `<name>:` opener) is part of
-    the step above it, as the checklist draws it. A time of day in a step is not read: the day decides.
-
-A doing item whose wake stands on a stated real-world reason (metadata.wait_basis, read for that very wake: `waiting.basis_of`) and is still ahead is a wait whether or not it is on hold (`basis_wait`): the basis
-names what the item waits for, so the board lists it as waiting until the wake with that text as the reason, and nothing is read from its steps. A wake with no wait_basis and no until is a backstop and the item stays active. Once the wake has passed
-the item reads as it is stored again.
-
-A doing item that is ON HOLD with a wake more than that hour ahead is the other case (`held_wait`): the hold is the park, the wake the day it ends, and nothing is read from its steps. A hold with no wake, or a
-wake already past or within the hour, is no wait here.
-
-Pure functions of an item and a time, no server import; model.view and audit_run share this one copy."""
+The rule is conservative: a doubt keeps the item doing.
+Pure functions of an item and a time, no server import.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -35,6 +18,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open
 
 
 MAX_AHEAD_DAYS = 60          # a date further than this past the wake's day is no wait (a yearless date that rolled a year ahead: "Dec 28th the run finished" read in January)
@@ -110,7 +94,7 @@ def _entries(text: Any) -> list[str]:
 def of(item: dict[str, Any], now: float) -> DatedWait | None:
     """The item's dated wait, or None when it has none (every condition in the module doc)."""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") != "open" or _states.of(item)[0] != "doing" or _wt.is_held(item):      # no stored state reads as doing too (an after link reads as blocked: no wait here)
+    if not is_open(item) or _states.of(item)[0] != "doing" or _wt.is_held(item):      # no stored state reads as doing too (an after link reads as blocked: no wait here)
         return None
     if _wt.mover_of(m)["kind"] != "session":
         return None
@@ -140,7 +124,7 @@ def held_wait(item: dict[str, Any], now: float) -> DatedWait | None:
     """The wait of a stored doing item that is on hold with a wake: `until` the wake, when it is more than [waiting] dated_wait_min_hours ahead; None for a hold with no readable wake, a wake already past or
     within the hour, an item that is not doing or whose mover is not a session. (An on-hold item with no stored state already reads as parked, so only a stored doing one needs this.)"""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") != "open" or _states.stored(item) != "doing" or not _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
+    if not is_open(item) or _states.stored(item) != "doing" or not _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
         return None
     wake = _wt.wake_epoch(_wt.wake_value(m)) if _wt.wake_value(m) else None
     soon = now + _wt.dated_wait_min_hours() * 3600.0
@@ -154,7 +138,7 @@ def basis_wait(item: dict[str, Any], now: float, after_open: Any = None) -> Date
     wait_basis (a wake with none is a backstop: the item stays active), an item that is on hold (held_wait reads it), not doing, whose mover is not a session, or that names a decision or an outside party in needs or waits after another item
     (those say their own state). `after_open(item)` says which of the items it waits after are still open, as model.derive takes it (without it every `after` link counts as open): a closed link is no wait."""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    if item.get("status") != "open" or _states.of(item)[0] != "doing" or _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
+    if not is_open(item) or _states.of(item)[0] != "doing" or _wt.is_held(item) or _wt.mover_of(m)["kind"] != "session":
         return None
     if _states.kinds_of(m) or str(m.get("wait_kind") or "").strip():
         return None

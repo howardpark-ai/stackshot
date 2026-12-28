@@ -10,6 +10,7 @@ A pull request is queued when GitHub shows auto-merge enabled on it, or when a m
 it merges or drops it; a marker not touched for `MARKER_HOURS` hours is not read, so one a queue forgot silences nothing for long).
 A pull request of the repository release.sh serves that is listed in release.sh's own queue (<state>/releases/queue) is queued too, and so is one that is an entry of its repository's GitHub merge queue (one GraphQL read per repository per pass, only for a
 repository with a green pull request that is not queued otherwise; an answer that fails, or a repository with no merge queue, is "unknown": the pull request is then not counted as queued).
+A pull request the release feeder says it will queue by itself (core/release_running.py `waiting`: its list for this head, not yet stale) is treated as queued here, unless its body holds the release.
 
 After `[green_pr] minutes` (30) green, unqueued and with no wait (a pull request whose body holds the release, `Release: hold (<tag>: <why>)`, gets its own notice when the hold has stood that long: held on purpose, the tag and why, who owns the hold; tag `hold_pr`, a wake route, no ladder): (1) the item's mover is told once per hour ("PR <repo>#<n> has been green and mergeable for <m> min and is not queued or waiting"), a History line on
 the item says it, and a front agent gets the History line alone (as `ladder_quiet_look` does: no item notice wakes one); (2) `minutes` after the first notice, still green and unqueued, the item enters the
@@ -49,7 +50,7 @@ from stackshot.anchors import event_log as _events
 from stackshot.anchors import merge_log as _mlog
 from stackshot.core import check_runs as _runs
 from stackshot.core import config as _cfg
-from stackshot.core.store import _item_files
+from stackshot.core import release_running as _relrun
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
 from stackshot.model import merge_tie as _mtie
@@ -63,6 +64,7 @@ from stackshot.service import released_live as _rlive
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.stall_hooks import hooks as _hooks
 from stackshot.service.store import _load, _load_open
 from stackshot.waits import handoff as _ho
@@ -70,6 +72,7 @@ from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
+from stackshot.model.item import is_open, meta_of
 
 REALARM_S = 3600.0          # one notice per pull request per hour
 MARKER_HOURS = 6.0          # a queued marker not touched for this long is not read
@@ -255,7 +258,7 @@ def _queue_removals(rows: list[dict[str, Any]], now: float) -> list[str]:
 
 def queued(repo: str, n: int, auto_merge: Any, now: float, entries: set[int] | None = None) -> bool:
     """Is the pull request queued: GitHub shows auto-merge on it, it is one of `entries` (the numbers in its repository's GitHub merge queue, None when unknown), a marker file for it was touched within `MARKER_HOURS`,
-    or (a pull request of the repository release.sh serves) it is in release.sh's queue."""
+    or (a pull request of the repository release.sh serves) it is in release.sh's queue, here or as the box that runs release.sh last told it."""
     if auto_merge or (entries is not None and int(n) in entries):
         return True
     try:
@@ -263,7 +266,7 @@ def queued(repo: str, n: int, auto_merge: Any, now: float, entries: set[int] | N
             return True
     except OSError:
         pass
-    return int(n) in release_queue() and bool(_own_repo()) and _cfg.canon_repo(repo) == _own_repo()
+    return (int(n) in release_queue() or int(n) in _relrun.queue_told()) and bool(_own_repo()) and _cfg.canon_repo(repo) == _own_repo()
 
 
 def _client_get(repo: str, rest: str, params: dict[str, Any] | None = None) -> Any:
@@ -308,7 +311,7 @@ def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str, 
     """The History line on the item and, for a session that is no front agent, the notice (`notify` False writes the line only, with its reason). → whether the item was saved."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
-        if item.get("status") != "open":
+        if not is_open(item):
             return False
         meta = item.setdefault("metadata", {})
         front = bool(who) and _telling.front_keeper(who, str(meta.get("project") or ""))[0]
@@ -559,14 +562,15 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
             acted += _skip_step(key, gids, row, d, sha, st["skipped"], now, minutes)
         except Exception as e:  # noqa: BLE001  — one pull request's failure never stops the rest
             print(f"green pr: {key} skip not checked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        is_q = green and queued(row["repo"], row["n"], d.get("auto_merge"), now)
+        fed = green and not hold_of(row.get("body")) and _relrun.waiting(row["repo"], now).get(int(row["n"])) == sha      # the release feeder will queue it itself
+        is_q = green and (fed or queued(row["repo"], row["n"], d.get("auto_merge"), now))
         if green and not is_q:      # the merge queue is read only when nothing else says queued
             qk = (row["repo"], row["base"])
             if qk not in mq:
                 mq[qk] = _queue_entries(row["repo"], row["base"])
             is_q = queued(row["repo"], row["n"], d.get("auto_merge"), now, mq[qk])
         if not green or is_q:
-            prs[key] = {"sha": sha}      # not green, a draft, or queued: no clock
+            prs[key] = {"sha": sha}      # not green, a draft, queued, or the feeder's to queue: no clock
             continue
         if rec.get("sha") != sha or not rec.get("since"):
             rec = {"sha": sha, "since": now}      # a new head restarts the clock
@@ -589,14 +593,11 @@ def _next_flags(now: float, st: dict[str, Any]) -> list[str]:
     flags: dict[str, str] = st["flags"]
     seen: dict[str, str] = {}
     acted: list[str] = []
-    for gid, _p in _item_files():
+    for gid, _p, it in _open_items():
         try:
-            it = _load_open(gid)
-            if it is None:
-                continue
-            if _stall.not_due(it, now, lambda i_: _item_read._after_open(i_.get("metadata") or {})) or _holders._is_held(it):
+            if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or _holders._is_held(it):
                 continue      # a wait is stored (or the item is the owner's): the line has its wait
-            meta = it.get("metadata") or {}
+            meta = meta_of(it)
             m = WAITS_FOR_PR.search(str(meta.get("next") or ""))
             if not m:
                 continue

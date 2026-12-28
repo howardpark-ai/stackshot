@@ -21,6 +21,7 @@ from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import watchers as _wat
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, meta_of
 
 CLIP = 160                         # the longest an action or an entry is quoted inside a sentence
 _WATCHERS = {"time": "the scheduler", "relay": "the scheduler", "item": "the server", "anchor": "the anchor module", "event": "the server"}   # who ends each kind of wait (design section 4)
@@ -64,15 +65,11 @@ def watched_by(kind: str) -> str:
     return _home.watcher_word(_WATCHERS.get(kind, "the server"))
 
 
-def age_text(seconds: float, age_words: Callable[[float], str]) -> str:
-    return age_words(max(0.0, float(seconds)))
-
-
 # ---------------------------------------------------------------------------------------------------------------- since when
 def since_of(item: dict[str, Any], mod: "_model.Model") -> float:
     """When the item's present state began (epoch seconds; 0 when nothing says). An alive item: the latest of its state clock, its last hand-off and the time it woke (a wait that
     ended); a closed one: its state clock (the close), else its last update. The server's own saves leave `state_updated` alone, so a wake or an idle mark never moves it."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
 
     def num(v: Any) -> float:
         try:
@@ -102,9 +99,9 @@ def list_watchers(mod: "_model.Model") -> list[str]:
     return list(dict.fromkeys(_WATCHERS.get(ln.kind, "the server") for ln in ls))
 
 
-def wait_what(w: "_model.Wait", *, shown: Callable[[str], str] = str, party: str = "", words: str = "", mode: str = "") -> str:
+def wait_what(w: "_model.Wait", *, shown: Callable[[str], str] = str, words: str = "", mode: str = "") -> str:
     """What a wait waits on, as the state line says it: a time → his words or the basis, else "a date"; an item → the close of board#N; an anchor → the anchor's event; a relay → the
-    party's news. `party` names who the relay waits on, `words` is the time wait's reason (the basis, or his recorded words)."""
+    event, else "outside news". `words` is the time wait's reason (the basis, or his recorded words)."""
     if w.kind == "time":
         return clean(words) or _t("wait.a_date")
     if w.kind == "list":
@@ -117,11 +114,7 @@ def wait_what(w: "_model.Wait", *, shown: Callable[[str], str] = str, party: str
         return clean(w.event) or _t("wait.what.anchor_event")
     if w.kind == "event":
         return _ew.words(w.event) if clean(w.event) else _t("wait.what.fleet_event")
-    ev = clean(w.event)
-    p = clean(party)
-    if not ev:
-        return _t("wait.what.news_from", party=p) if p else _t("wait.what.outside_news")
-    return _t("wait.what.event_from", event=ev, party=p) if p and p.lower() not in ev.lower() else ev
+    return clean(w.event) or _t("wait.what.outside_news")
 
 
 def wait_shows_end(w: "_model.Wait") -> bool:
@@ -218,9 +211,9 @@ def step_block(item: dict[str, Any]) -> "StepBlock | None":
     """The step of an open item whose stored state is your-step (the single thing only the owner does: states.py), None for any other item or one with no step line. The one reading
     the home row (render.Board.home_row) and the item page (Board.item_html) share, so they cannot drift: a numbered list or a fenced block is drawn part by part (step_commands.parse); a `! ...` line stays verbatim in one block; a backticked command (a span with
     a space in it) leaves the line for a block of its own; else the step is text, a link in it staying inline."""
-    if item.get("status") == "completed" or _states.stored(item) != "your-step":
+    if is_completed(item) or _states.stored(item) != "your-step":
         return None
-    raw = str((item.get("metadata") or {}).get("step") or "").strip()
+    raw = str(meta_of(item).get("step") or "").strip()
     if not clean(raw):
         return None
     if _forms.structured(raw):
@@ -275,11 +268,6 @@ def plain(html_text: str) -> str:
     """An escaped History line without its tags, as one clean line of text."""
     import html as _html
     return clean(_html.unescape(_TAG.sub("", str(html_text or ""))))
-
-
-def is_comment(kind: str, line: str) -> bool:
-    """Does a History entry belong in Comments (a person's words) rather than History (what changed)? A comment written on GitHub, or the owner's comment from the board's box."""
-    return kind == "comment" or (kind == "answer" and clean(line).lower().startswith("comment:"))
 
 
 def chase_rows(meta: dict[str, Any]) -> list[dict[str, Any]]:

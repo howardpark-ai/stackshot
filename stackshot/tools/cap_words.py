@@ -48,11 +48,11 @@ from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
+from stackshot.model.answer_code import AnswerKind
 
 A_ITEMS: tuple[int, ...] = ()      # the items --a-item names (the owner's own park)
 B_ITEMS: tuple[int, ...] = ()      # the items --b-item names (an agent's park to a real-world date)
 B_BASIS: dict[int, str] = {}       # a basis proposed for a B item before --basis: none; every basis comes from --basis
-_ISO = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
 
 
 def _bid(n: Any) -> str:
@@ -79,7 +79,7 @@ def attributed(a: Any) -> bool:
     """An entry the store attributes to the owner, by the same test the server applies when it records it (owner_words._record_cap_words): written by the
     board's answer form (via board) or by the reader of his hand-written GitHub comments (via github, with the comment's id and url), kind decision or
     comment, with text. No session's tool writes metadata.answers."""
-    if not isinstance(a, dict) or a.get("kind") not in ("decision", "comment") or a.get("via") not in ("board", "github") or not _mgates.owners(a):
+    if not isinstance(a, dict) or a.get("kind") not in (AnswerKind.DECISION, AnswerKind.COMMENT) or a.get("via") not in ("board", "github") or not _mgates.owners(a):
         return False
     if not str(a.get("text") or "").strip():
         return False
@@ -218,7 +218,7 @@ def plan_b(n: int, basis_override: str, now: float) -> dict[str, Any]:
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Record the park words of the board's owner (A) and the real-world date of a long wait (B) on the items named by --a-item and --b-item. Dry run by default.")
     ap.add_argument("--apply", action="store_true", help="record what the dry run prints, through the server's client API")
     ap.add_argument("--sender", default="", help="with --apply: the name of the session that runs the job (required; the record keeps \"<sender> via a script on <machine>\")")
@@ -282,4 +282,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

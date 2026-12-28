@@ -11,22 +11,16 @@ Fixture registry, heartbeats and agent-state snapshot; the push is a recorder, t
   6  a script's notice for a gone session no project takes (retired_recipient.handle): a taker has it; with none awake the line says `undelivered` (never `queued`), and a person's message is returned as before
 
     tests/run-suite wake_taken         -> exit 0 / 1"""
-import json, os, pathlib, re, subprocess, sys, time
+import json, os, pathlib, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _env
 tmp = _scratch.mkdtemp(prefix="waketaken-"); T = pathlib.Path(tmp)
 sys.path.insert(0, STACK)
 
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml, n = re.subn(r'(?m)^session_links = "[^"]*"', f'session_links = "{tmp}/links"', toml); assert n == 1
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, person=True, rulebook=False, home=True, sessions="links")
 (T / "home/.claude/sessions").mkdir(parents=True)
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "brain/projects", "fleet/a", "links/a", "state", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "store/anchors.json").write_text("{}"); (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1")
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))

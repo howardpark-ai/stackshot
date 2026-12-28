@@ -53,6 +53,8 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import states as _states
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_open, meta_of
+from stackshot.core.text import one_line
 
 MINUTES = 10.0          # [stall] minutes: how long a mover's pane may have no turn running before a step is taken
 EVERY = 20.0            # [stall] every_seconds: how often the pass runs (the runner ticks every 60 s, so a smaller value runs at every tick)
@@ -71,9 +73,9 @@ def not_due(item: dict[str, Any], now: float, after_open: Callable[[dict[str, An
     `after` link to an item still open, a stored wait, a wake that carries a wait_basis, the states parked, blocked, outside and verifying) is left alone, and nothing else is. A wake kept as a hand-off's backstop (no until) leaves the
     item on agent, so it does not hold the pass off; a wake that has passed is due as before. Not on an agent at all are an item in the owner's move (the states your-call and your-step, a need of `decision`) and one that
     waits on an outsider (a need of `external`): those are the owner's and the outsider's lanes on the board, never an agent's work. A doing item carries no expected time, so a quiet mover is due at once."""
-    if item.get("status") != "open":
+    if not is_open(item):
         return "closed"
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     try:
         mod = _model.view(item, _model.derive(item, now, after_open), now, after_open)
     except Exception:  # noqa: BLE001  (an item the model cannot read is not looked at)
@@ -91,7 +93,7 @@ def not_due(item: dict[str, Any], now: float, after_open: Callable[[dict[str, An
 def due_at(item: dict[str, Any], now: float | None = None) -> float:
     """When the item's work fell due: its wake once it has passed (0.0 when it has none, or it is still ahead). The pass counts a mover's idle time from then, as it counts from the item's arrival, so
     an item whose wake has just passed gets the minutes before its first step, not an instant one on the pane's age alone. With no `now` the wake is returned whenever it is set."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     wake = _wt.wake_epoch(_wt.wake_value(m)) if _wt.wake_value(m) else None      # a stored until is read as a wake is
     if wake is not None and now is not None and wake > now:
         return 0.0
@@ -178,7 +180,7 @@ def log_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
 def note(meta: dict[str, Any], now: float, text: str, keep: int = 8, width: int = 240) -> None:
     """Write a step onto the item's metadata (History shows each new entry as a line, cut at `width` characters)."""
     log = log_of(meta)
-    log.append({"at": now, "text": " ".join(str(text).split())[:width]})
+    log.append({"at": now, "text": one_line(str(text))[:width]})
     meta["stall"] = {"log": log[-keep:]}
 
 

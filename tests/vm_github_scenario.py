@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance, _form_pass
+import _scratch, _instance, _form_pass, _env
 tmp = _scratch.mkdtemp(prefix="vmgithub-"); T = pathlib.Path(tmp)
 fails = []; ran = []
 
@@ -73,14 +73,11 @@ KEY_LINES = [ln for ln in (APP / "app.private-key.pem").read_text().splitlines()
 (APP / "app.json").write_text(json.dumps({"app_id": 4242, "installations": {"acme-org": 11, "acme": 22}}))
 
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^api_url = "[^"]*"', f'api_url = "http://127.0.0.1:{gh.server_address[1]}"', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, rules=False, timezone=None)
 HOME = T / "home"; HOME.mkdir()
 PORTAL = "portal-token-" + "p" * 40
-os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", HOME=str(HOME), STACKSHOT_FLEET_DIR=f"{tmp}/fleet", STACKSHOT_PORTAL_TOKEN=PORTAL)
+os.environ.update(HOME=str(HOME), STACKSHOT_PORTAL_TOKEN=PORTAL)
 for k in ("STACKSHOT_URL", "STACKSHOT_CLIENT_PASS", "BOARD_MCP_CONFIG"): os.environ.pop(k, None)
 for d in ("store", "state", "secrets", "fleet"): (T / d).mkdir()
 

@@ -70,11 +70,11 @@ from starlette.testclient import TestClient
 from stackshot.core import config as _cfg
 from stackshot.core import sala_app_config as _sac
 from stackshot.web import server, sala_owner as _sala, answers as _web_answers
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.web.auth import signin as _signin
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 
 UI = {e: f"{_signin._UI_COOKIE}={_signin._ui_sign(json.dumps({'email': e, 'exp': time.time() + 3600}))}" for e in (ADMIN, MEMBER)}

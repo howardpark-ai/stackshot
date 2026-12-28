@@ -129,11 +129,6 @@ def fold(meta: dict[str, Any]) -> str:
     return u
 
 
-def fold_item(item: dict[str, Any]) -> str:
-    m = item.get("metadata")
-    return fold(m) if isinstance(m, dict) and item.get("status") == "open" else ""
-
-
 def needs_date(meta: dict[str, Any]) -> bool:
     """Does the item stand in a wait kind and have no date for it (no until, wake or ask_by)? The case `fallback_date` fills."""
     return bool(kind_of(meta)) and not _wt.stored_until(meta) and not date_of(meta)

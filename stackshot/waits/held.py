@@ -47,7 +47,6 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
 import datetime as dt
-import fcntl
 import json
 import re
 import secrets
@@ -58,8 +57,10 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import flock as _flock
 from stackshot.core.lines import MSG_MAX, records
 from stackshot.core import atomic as _atomic
+from stackshot.core.datewords import ordinal as _ordinal
 from stackshot.core.text import one_line as _one_line
 
 KINDS = ("closed", "changed", "queue", "page-owed", "fyi", "person")
@@ -76,7 +77,6 @@ LEASE = 60.0                # s a line handed to a hook stays reserved for it un
 REACHED_KEEP = 86400.0      # s the words of a line that reached a session are kept (note_reached)
 REACHED_MAX = 200           # lines kept per session in that record; past it the oldest go
 CLIENT_DAYS = 30            # a session counts as fetching held lines for this long after its hook last asked
-_ORD = {1: "st", 2: "nd", 3: "rd"}
 
 
 def enabled() -> bool:
@@ -126,18 +126,9 @@ def _file(key: str) -> Path:
     return dir_() / (re.sub(r"[^A-Za-z0-9._-]", "_", key)[:120] + ".jsonl")
 
 
-class _locked:
+def _locked():
     """An exclusive lock on the store (one lock file for all sessions: the lines are few and the work is short)."""
-    def __enter__(self):
-        dir_().mkdir(parents=True, exist_ok=True)
-        self.f = open(dir_() / "lock", "w")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *a):
-        fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
-        return False
+    return _flock.held(dir_() / "lock")
 
 
 def _read(path: Path) -> list[dict[str, Any]]:
@@ -379,7 +370,7 @@ def _when(ts: float, now: float) -> str:
     if t.date() == n.date():
         return hm
     d = t.day
-    return f"{t.strftime('%a %b')} {d}{'th' if 10 <= d % 100 <= 20 else _ORD.get(d % 10, 'th')} {hm}"
+    return f"{t.strftime('%a %b')} {d}{_ordinal(d)} {hm}"
 
 
 # What the hook's text says above the lines. A person's own message is no notice of another session: it carries its own header, so an agent reads it as a person's words and does not set it aside.

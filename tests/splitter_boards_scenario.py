@@ -136,6 +136,8 @@ for m in re.finditer(r"(?m)^\t\t(@\S+) path (.*)$", blk): sec[m.group(1)] = m.gr
 dead = {n for n in sec if f"\t\trespond {n} 404\n" in blk}
 closed = sorted(p for n in dead for p in sec[n])
 check("every closed path answers 404 in the app block", closed == sorted(CLOSED), closed)
+check("the app block passes the App Links file to the board ahead of the closed paths, the main block has no such line",
+      "reverse_proxy @app_assetlinks 127.0.0.1:" in blk and blk.index("reverse_proxy @app_assetlinks") < blk.index("respond @app_closed_0") and "assetlinks" not in main_block(app), blk)
 check("/keys and what is under it answer 404 in the app block only: machine callers enroll and fetch their pass on the main listener",
       {"/keys", "/keys/*"} <= set(closed) and "/keys" not in main_block(app), (closed, main_block(app)))
 check("the app block has no connector route: no sign-in check, no front door, no client proxy",
@@ -208,6 +210,57 @@ if shutil.which("caddy"):
           ["/ops-room", "/ops-room/*"] in [g[0] for g in got] and ["/third", "/third/*"] in [g[0] for g in got]
           and any(pp == ["/third", "/third/*"] and "18041" in up for pp, up in got) and any(pp == ["/ops-room", "/ops-room/*"] and "18040" in up for pp, up in got), (a.returncode, a.stderr[-300:], got))
     check("real Caddy: no matcher takes `/third*` or `/third` as a bare prefix, so `/thirdfoo` goes to the catch-all", all("/third*" not in pp for pp, _u in got))
+
+    # which request lines the running app block passes to the board: a stub board records them
+    import http.client, http.server, socket, threading, time
+    reached = []
+
+    class Stub(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def do_GET(self):
+            reached.append((self.command, self.path)); self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+        do_HEAD = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_GET
+
+    def free_port():
+        with socket.socket() as sk:
+            sk.bind(("127.0.0.1", 0)); return sk.getsockname()[1]
+
+    stub = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    front = free_port()
+    live = app.replace(f"http://:{APP} ", f"http://:{front} ").replace("http://:18020 ", f"http://:{free_port()} ").replace("127.0.0.1:18010", f"127.0.0.1:{stub.server_address[1]}")
+    lf = T / "Caddyfile.live"; lf.write_text(live, encoding="utf-8")
+    proc = subprocess.Popen(["caddy", "run", "--config", str(lf), "--adapter", "caddyfile"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
+
+    def ask(method, path):
+        c = http.client.HTTPConnection("127.0.0.1", front, timeout=20)
+        try:
+            c.request(method, path); r = c.getresponse(); r.read(); return r.status
+        finally:
+            c.close()
+
+    try:
+        for _ in range(200):
+            try:
+                ask("GET", "/healthz"); break
+            except OSError:
+                time.sleep(0.05)
+        A = "/.well-known/assetlinks.json"
+        for method in ("GET", "HEAD"):
+            del reached[:]
+            st = ask(method, A)
+            check(f"real Caddy: {method} {A} reaches the board", st == 200 and reached == [(method, A)], (st, reached))
+        del reached[:]
+        got = {(m, p): ask(m, p) for m, p in [(m, A) for m in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS")] + [("GET", p) for p in (
+            A + "/", A + "/x", "/.well-known", "/.well-known/", "/.well-known/other.json", A.upper(), "/.Well-Known/assetlinks.json", "/.well-known/AssetLinks.json", "/.well-known/%61ssetlinks.json",
+            "/%2ewell-known/assetlinks.json", "/.well-known%2Fassetlinks.json", "//.well-known/assetlinks.json", "/.well-known//assetlinks.json", "/.well-known/./assetlinks.json",
+            "/x/../.well-known/assetlinks.json", A + "%2F", A + "%3Fx", A + ";x=1", A + ".bak")]}
+        stray = [r for r in reached if "well" in r[1].lower() and r[1] != "/.well-known"]      # the bare folder name is no closed path (`/.well-known/*`): it goes to the board, as before
+        check("real Caddy: no other method or spelling under /.well-known/ reaches the board", not stray, (stray, got))
+    finally:
+        proc.terminate(); proc.wait(timeout=30); stub.shutdown(); stub.server_close()
 else:
     print("skipped: the real Caddy check (no caddy on PATH)", flush=True)
 

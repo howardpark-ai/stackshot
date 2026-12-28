@@ -111,6 +111,9 @@ rc, units, out = render(conf("off2.toml"), "stackshot-portal-sync.service", "anc
 check("a unit named explicitly still renders whatever the config says", rc == 0 and units == ["stackshot-portal-sync.service", "anchor-hub.service"], units)
 rc, units, out = render(conf("off3.toml"), "stackshot.service.d-portal-sync.conf")
 check("the portal drop-in renders on request", rc == 0 and units == ["stackshot.service.d-portal-sync.conf"], out[-300:])
+(T / "pre").mkdir(); (T / "pre/outside.txt").write_text("not-a-unit\n")      # beside the folder install.sh pre-renders into (under this TMPDIR)
+rc, out, err = render_out(conf("esc.toml"), "stackshot.service", "../outside.txt", env={**ENV, "TMPDIR": str(T / "pre")})
+check("a name that is no template is refused, not read as a path out of the pre-rendered files", rc != 0 and "no template " in err and "not-a-unit" not in out, (rc, out[-200:], err[-200:]))
 rc, out, err = render_out(conf("wd.toml", account_id="0123abcd"), "stackshot-portal-sync.service")
 check("portal-sync runs in the checkout, never the home folder (claude mcp list there sees its local servers)",
       rc == 0 and f"WorkingDirectory={STACK}\n" in out, out[-500:] + err[-200:])
@@ -404,8 +407,8 @@ check("the stale-waits timer: 09:10 and 21:10 in the instance timezone, persiste
       rc == 0 and len(re.findall(r"(?m)^OnCalendar=\*-\*-\* (09|21):10:00 \S+$", tout)) == 2 and len(re.findall(r"(?m)^OnCalendar=", tout)) == 2 and "\nPersistent=true\n" in tout
       and "\nUnit=stackshot-stale-waits.service\n" in tout and "\nWantedBy=timers.target\n" in tout and "@" not in re.sub(r"(?m)^#.*$", "", tout), tout)
 rc, sout, _ = render_out(conf("stale-s.toml"), "stackshot-stale-waits.service")
-check("the stale-waits service: a oneshot running the all-boards module with the main config, a model lane, a project and X-Runs-With=servers once, and no [Install]",
-      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked --extra server python -m stackshot\.audit\.stale_waits_boards$", sout)
+check("the stale-waits service: a oneshot running the all-boards program with the main config, a model lane, a project and X-Runs-With=servers once, and no [Install]",
+      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked --extra server stackshot stale-waits$", sout)
       and re.search(r"(?m)^Environment=STACKSHOT_CONFIG=\S+$", sout) and len(re.findall(r"(?m)^X-Project=", sout)) == 1 and len(re.findall(r"(?m)^X-Model-Lane=", sout)) == 1
       and len(re.findall(r"(?m)^X-Runs-With=servers$", sout)) == 1 and "[Install]" not in sout, sout)
 SH = {**UENV, "HOME": str(T / "uhome-stale")}; sdir = T / "uhome-stale/.config/systemd/user"
@@ -620,7 +623,8 @@ check("minute unit: [Install] WantedBy=default.target", MP.get("Install", {}).ge
 tpl = pathlib.Path(STACK, "units", MIN + ".in").read_text(encoding="utf-8")
 check("minute unit: a header comment names the unit and how it is installed, and the template carries nothing of one machine (no home folder, host, sala or address)",
       tpl.startswith("# stackshot-minute.service") and "./install.sh units" in tpl.split("[Unit]")[0] and not re.search(r"/home/|/Users/|hp-|sala|@\w+\.(com|ai)", tpl, re.I), tpl[:300])
-check("`stackshot minute` is a program of the package", re.search(r'(?m)^    "minute": \("stackshot\.web\.minute"', pathlib.Path(STACK, "stackshot/cli.py").read_text(encoding="utf-8")) is not None)
+h = subprocess.run([sys.executable, "-m", "stackshot", "--help"], capture_output=True, text=True, env=ENV, cwd=STACK)
+check("`stackshot minute` is a program of the package", h.returncode == 0 and re.search(r"(?m)^  minute +the minute set's runner", h.stdout) is not None, (h.stdout + h.stderr)[-600:])
 
 # install.sh units at inline: nothing new, and said so
 IC = conf("m-ic.toml", account_id="0123abcd", enabled="true")      # inline, hub and portal on: the largest set at the default
@@ -913,8 +917,8 @@ check("units when the config read behind the server-host check fails: the check 
       rc == 0 and "refused" not in out and "Traceback" not in out and (hdir(24) / "stackshot.service").is_file(), (rc, out[-300:]))
 r = subprocess.run([os.path.join(STACK, "install.sh")], capture_output=True, text=True, env=ENV)
 check("the usage text names --force-host and the server host rule", "--force-host" in r.stdout and "server host" in r.stdout and "deploy_ssh" in r.stdout, r.stdout[:600])
-# the usage lines of the header: the description starts in the same column on each
-usage = [l for l in pathlib.Path(STACK, "install.sh").read_text(encoding="utf-8").splitlines() if re.match(r"#   \./install\.sh (units|puller|render)\b", l)]
+# the usage lines as printed: the description starts in the same column on each
+usage = [l for l in r.stdout.splitlines() if re.match(r"#   \./install\.sh (units|puller|render)\b", l)]
 cols = {len(re.match(r"#   \./install\.sh (?:units|puller|render(?: \[name\])?) +", l).group(0)) for l in usage}
 check("the usage lines of install.sh (units, puller, render) start their text in one column", len(usage) == 3 and len(cols) == 1, (usage, cols))
 

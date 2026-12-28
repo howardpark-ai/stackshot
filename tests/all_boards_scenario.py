@@ -1362,7 +1362,7 @@ try:
             async def held(settings, backend, member, page=1, lang="en", lean=False, cards=True):
                 gate = asyncio.get_running_loop().create_future(); gates.append((member, gate))
                 state, mark = await gate
-                return _ab.Read(backend.name, "", state, None if mark is None else {"mark": mark})
+                return _ab.Read(backend.name, "", state, None if mark is None else {"mark": mark, "new": 0, "counts": dict.fromkeys(_rows.LISTS + (_rows.CLOSED,), 0), "lists": {}})
 
             async def begun(n):
                 while len(gates) < n:

@@ -653,6 +653,7 @@ def _record_brain(plan, req, s, backup: str = "") -> None:
 
 
 def cmd_board_create(a: argparse.Namespace) -> int:
+    from stackshot.fleet import sessions_registry  # noqa: F401  (make_plan asks it which sessions go by a name: board_fields.CARRIERS)
     from stackshot.core import board_create as bc
     from stackshot.core import invites
     cfg = default_config()
@@ -752,6 +753,7 @@ def _record_personal(s, pairs, due: list[tuple[str, str]], yes: bool) -> int:
 def cmd_board_personal(a: argparse.Namespace) -> int:
     """`stackshot board-personal [--yes] [--brain-url URL]`: a personal board for each member of the members file who is due one and holds none (core/personal_boards.py), made by board-create's own plan and apply."""
     from stackshot.core import board_addresses as ba
+    from stackshot.fleet import sessions_registry  # noqa: F401  (make_plan asks it which sessions go by a name: board_fields.CARRIERS)
     from stackshot.core import board_create as bc
     from stackshot.core import frontdoor_files as files
     from stackshot.core import invites
@@ -1625,6 +1627,10 @@ PROGRAMS = {
     "server": ("stackshot.web.server", "the MCP connector and the board (needs the server extra: uv run --extra server stackshot server)"),
     "minute": ("stackshot.web.minute", "the minute set's runner as a process of its own, when [runner] process = \"unit\" (needs the server extra: uv run --extra server stackshot minute)"),
     "requests": ("stackshot.tools.request_summary", "the server's request log: `requests summary` (p50 and p95 per route, the slowest calls, the errors, the starts)"),
+    "frontdoor": ("stackshot.frontdoor.__main__", "the front door: serve, or `frontdoor --check` (needs the server extra; docs/front-door.md)"),
+    "signin": ("stackshot.frontdoor.signin", "the front door's sign-in service: serve, or `signin --check` (needs the server extra; docs/front-door.md, The sign-in service)"),
+    "stale-waits": ("stackshot.audit.stale_waits_boards", "the check for defunct waiting and parked items over every board (needs the server extra; docs/audit.md)"),
+    "unit-freshness": ("stackshot.tools.unit_freshness", "the check that no server unit runs older code than the last release (docs/release.md)"),
     "frontdoor-token": ("stackshot.frontdoor.boardtoken", "copy a board's machine token (its oauth.env; --board NAME for a board made by board-create) into the front door's token file, after a new token (docs/front-door.md)"),
     "page-commit": ("stackshot.web.page_commit", "commit page files a script wrote straight into the brain's tree, as the board's page-written notice does (server box only; needs the server extra; docs/front-door.md, A brain write reaches the board)"),
     "publish": ("stackshot.web.publish", "the stackshot publisher"),
@@ -1849,4 +1855,4 @@ def setup_main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

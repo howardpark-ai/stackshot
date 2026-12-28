@@ -1,28 +1,8 @@
 """migration.py — the planner of the item model's migration (the design: docs/design, sections 2, 5, 6 and 9, and
 its build plan, Step 4).
 
-The migration moves every item onto the model: an open item gets stored what model.derive only infers (its mover, `then`, the wait's kind, input and post-wake mover), the guards'
-residue is filled where the item states what is missing, and a closed item without an outcome gets one. This module is the PLAN, pure of the server: it reads items, the session
-registry, the fleet and the anchors (through model_guards.Ctx) and returns writes and residue lists; it changes nothing. tools/migrate_model.py runs it (and the cold call it needs),
-and the server applies the writes (service/migrations.py `migrate_write`, op `apply`, behind POST /client/migrate): the script plans, the server is the only writer.
-
-A write is `{item, set, drop, expect, kind, note}`: the metadata fields to set and to drop, the item's `updated` it was planned on (an item that moved since is planned again, never
-overwritten), the transition it stands for and a one-line note for the History (no issue comment since an earlier change). The migration records no hand-off, sends no notice and wakes nobody (the server holds the
-board-wide pause while it applies, and the due waits fire in one batch when it lifts).
-
-What each open item gets, by the table of section 2 (the mover and the post-wake mover are what model.derive reads today, so an item reads the same before and after):
-  your-call, your-step    alive, <owner>: mover the owner, `then` the asker
-  doing                   alive, the agent: mover the first session in needs, else the owner
-  outside                 waiting on an anchor (the one scoped to the item) or on the owner's relay: wait_kind, the anchor or the party as the event, ask_by the day to chase
-  blocked                 waiting on an item: wait_kind item (after stays)
-  parked, verifying       waiting on a time: wait_kind time (wake, or a verifying item's end)
-and the residue of the guards:
-  wait input, wait with no end   the input and the end from the item's own fields (party, chase, wake, the anchor scoped to it), else from a confident read of its text; else listed
-  snooze                         the hold stays when a quote of his that parks is found in the item's answers (copied, never typed); otherwise the hold goes and the item is alive with its last mover
-  next line with no name         the line gets the item's mover as its name
-  mover gone                     the project's background agent takes the item
-  a wait hidden in next          a confident read of the text sets the wait; the rest are listed
-A state-defining write the guards would still refuse is not made (the item stays as it is, on the old machinery, and is listed); the text edit that passes alone is."""
+The module note is in docs/model-modules.md. Warnings: this module is the plan and changes nothing; the server is the only writer.
+"""
 from __future__ import annotations
 
 import copy
@@ -46,6 +26,8 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import states as _states
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
+from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 # the metadata fields a planned write may set or drop (the server's route refuses any other), split by status: an open item takes the model's fields and never an outcome, a closed one only its
 # outcome. `needs` follows a mover swap (the one session that moves the item now).
@@ -112,7 +94,7 @@ class Write:
 
 def activity_sig(item: dict[str, Any], comments: int) -> list[int]:
     """What an answer or a comment changes without moving the item's `updated`: [its stored answers, 0: the mirror keeps no copy of the issue's comments since an earlier change, and the owner's own comment on GitHub is an answer on the item]. A write is planned on it and refused as `moved` when it differs."""
-    return [len([a for a in (item.get("metadata") or {}).get("answers") or [] if isinstance(a, dict)]), int(comments)]
+    return [len([a for a in (meta_of(item)).get("answers") or [] if isinstance(a, dict)]), int(comments)]
 
 
 @dataclass
@@ -176,7 +158,7 @@ class Env:
             return []
 
     def after_open(self, it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (self.items.get(g) or {}).get("status") == "open"]
+        return [g for g in _wt.after_of(meta_of(it)) if is_open(self.items.get(g) or {})]
 
     def scoped(self, project: str, gid: str) -> list[str]:
         return [str(e.get("url") or "") for e in _ascope.anchor_scope(self.anchors, gid, project) if e.get("url")]
@@ -185,7 +167,7 @@ class Env:
         return lambda _it: bool(self.scoped(project, gid))
 
     def derive(self, gid: str, it: dict[str, Any]) -> "_model.Model":
-        project = clean((it.get("metadata") or {}).get("project"))
+        project = clean((meta_of(it)).get("project"))
         return _model.derive(it, self.now, self.after_open, self.anchored(gid, project))
 
     def label(self, who: str) -> str:
@@ -236,7 +218,7 @@ class Env:
         recorded as the mover). From the record, in this order: the mover it stores, the session its hand-off record names, the session in its needs, its `then`, its owner; the first that can
         be a mover now. → (who, where the record has it), or ("", "") when none can."""
         from stackshot.waits import handoff as _ho
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         rec = _ho.record_of(it) or {}
         cands = [(clean(m.get("mover")), "stored mover"), (clean(rec.get("to")), "hand-off"), (next(iter(_states.sessions_of(m)), ""), "needs"), (clean(m.get("then")), "then"), (clean(m.get("owner")), "owner")]
         for who, src in cands:
@@ -269,7 +251,7 @@ class Env:
     def choices(self, gid: str, it: dict[str, Any], mod: "_model.Model | None" = None) -> dict[str, str]:
         """The names a post-wake mover may be offered as → the reference stored: the owner, the item's own mover or post-wake mover, its owner, the sessions in its needs and the project's
         background agents; only those the guards would accept now."""
-        m = it.get("metadata") or {}
+        m = meta_of(it)
         project = clean(m.get("project"))
         refs = [_members.first().name]
         if mod is not None:
@@ -302,7 +284,7 @@ def next_lines(text: Any) -> list[tuple[int, str, str]]:
     return out
 
 
-def _owner_lead() -> "re.Match[str] | None":
+def _owner_lead() -> "re.Pattern[str] | None":
     """The pattern of a nameless line that opens with the owner's name or an alias and no colon ("<owner> reviews the draft"); None when no name is known."""
     names = _cfg.owner_names()
     if not names:
@@ -344,10 +326,10 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
     """The newest entry of the item's answers that the store attributes to the owner (the board's answer form or his own GitHub comment, with text) that reads as a park and stands behind the
     current wake (waiting.entry_pairs, without a git history: given since the move that set the wake, or at most a day before it) → the entry, else None. The text is copied from
     the entry, never typed (tools/cap_words.py does the same for its handful of items)."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     best = None
     for a in m.get("answers") or []:
-        if not isinstance(a, dict) or a.get("kind") not in ("decision", "comment") or a.get("via") not in ("board", "app", "github") or not _mgates.owners(a):
+        if not isinstance(a, dict) or a.get("kind") not in (AnswerKind.DECISION, AnswerKind.COMMENT) or a.get("via") not in ("board", "app", "github") or not _mgates.owners(a):
             continue
         text = _wt.answer_words(a)
         if not text or (a.get("via") == "github" and (a.get("comment_id") is None or not clean(a.get("url")))):
@@ -356,7 +338,7 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
             continue
         ok, _how = _wt.entry_pairs(item, a.get("ts"), now, None)
         if not ok:        # no git history here: the hold's own stamp is the move that set the wake; his words at most a day before it (or just after: the stamp is the session's, a moment later)
-            hs = m.get("hold_set") if isinstance(m.get("hold_set"), dict) else {}
+            hs = h if isinstance(h := m.get("hold_set"), dict) else {}
             try:
                 lead = float(hs.get("at")) - float(a.get("ts"))
             except (TypeError, ValueError):
@@ -369,11 +351,11 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
 
 def cap_ok_from(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """metadata.cap_ok for the item's wake from his stored entry: the wake, who recorded it, his quote and where it came from."""
-    m = item.get("metadata") or {}
+    m = meta_of(item)
     co = dict(m["cap_ok"]) if isinstance(m.get("cap_ok"), dict) else {}
     when = dt.datetime.fromtimestamp(float(entry.get("ts") or 0), _tz()).strftime("%a %b %d %H:%M")
     co.update(wake=m.get("wake"), by=f"{AUTHOR} (copied from his stored answer)", quote=_wt.answer_words(entry),
-              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') in ('board', 'app') else 'GitHub'}, {when} {_cfg.tz_abbr()}")
+              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == AnswerKind.COMMENT else 'answer'} on {'the board' if entry.get('via') in ('board', 'app') else 'GitHub'}, {when} {_cfg.tz_abbr()}")
     return co
 
 
@@ -390,7 +372,7 @@ def after_state(it: dict[str, Any], set_: dict[str, Any], drop: list[str]) -> di
 
 def problems(env: Env, gid: str, after: dict[str, Any]) -> list[_mg.Problem]:
     """What the guards, judging every field of the item as it would stand, find wrong with it."""
-    project = clean((after.get("metadata") or {}).get("project"))
+    project = clean((meta_of(after)).get("project"))
     try:
         probs, _flags = _mg.check(after, env.ctx, touched=None, gid=gid, after_open=lambda i: env.after_open(i), anchored=env.anchored(gid, project), one_mover=env.one_mover, windows_text="")
     except Exception as e:  # noqa: BLE001
@@ -410,7 +392,7 @@ def missing_fields(env: Env, gid: str, after: dict[str, Any], key: str) -> tuple
         return ()
     out: list[str] = []
     if w.kind == "anchor":
-        if not (w.anchor or env.scoped(clean((after.get("metadata") or {}).get("project")), gid)):
+        if not (w.anchor or env.scoped(clean((meta_of(after)).get("project")), gid)):
             out.append("wait_anchor")
         if not w.event:
             out.append("wait_event")
@@ -438,7 +420,7 @@ def default_end(env: Env, it: dict[str, Any], kind: str) -> tuple[str, str]:
     if kind == "item":
         days = []
         for g in env.after_open(it):
-            d = day_of(((env.items.get(g) or {}).get("metadata") or {}).get("expected_by"))
+            d = day_of((meta_of(env.items.get(g) or {})).get("expected_by"))
             try:
                 if d:
                     days.append(dt.date.fromisoformat(d) + dt.timedelta(days=EXPECTED_PLUS_DAYS))
@@ -477,8 +459,8 @@ def _take(env: Env, plan: Plan, gid: str, who: str, project: str, what: str) -> 
 
 def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.Model") -> tuple[dict[str, Any], list[str]]:
     """The wait fields a waiting item should store, from what the item itself holds: its kind, the post-wake mover (the project's background agent when it is gone), an anchor scoped to it
-    (the one, or the one its text names), the party as the event, the chase day or the wake day as the end. → (the fields, notes on what could not be chosen)."""
-    m = it.get("metadata") or {}
+    (the one, or the one its text names), the stored event, and for a relay with no ask_by the wake day as one. → (the fields, notes on what could not be chosen)."""
+    m = meta_of(it)
     w = mod.wait
     assert w is not None
     project = clean(m.get("project"))
@@ -502,8 +484,7 @@ def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.
     if want:
         post, _swapped = _take(env, plan, gid, want, project, "post-wake mover")
         out["mover"] = post
-    end_day = day_of(m.get("ask_by")) or day_of(m.get("chase"))
-    event = clean(m.get("wait_event")) or clean(m.get("party"))
+    event = clean(m.get("wait_event"))
     if w.kind == "anchor":
         url = clean(m.get("wait_anchor"))
         if not url:
@@ -521,17 +502,11 @@ def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.
             out["wait_anchor"] = url
         if event:
             out["wait_event"] = event
-        if end_day and not w.backstop and not m.get("ask_by"):
-            out["ask_by"] = end_day
     elif w.kind == "relay":
         if event:
             out["wait_event"] = event
-        end = end_day or day_of(m.get("wake"))
-        if end and not m.get("ask_by"):
+        if not m.get("ask_by") and (end := day_of(m.get("wake"))):
             out["ask_by"] = end
-    elif w.kind == "item":
-        if end_day and not w.backstop and not m.get("ask_by"):
-            out["ask_by"] = end_day
     return out, extra
 
 
@@ -551,7 +526,7 @@ def _relay_owner(m: dict[str, Any], set_: dict[str, Any], picker: str = "") -> s
 def _commit(env: Env, plan: Plan, gid: str, it: dict[str, Any], kind: str, set_: dict[str, Any], drop: list[str], notes: list[str], mover_label: str) -> None:
     """Name the nameless lines of next, judge the item as the write would leave it, and record the write: a state the guards would still refuse is not written (it is listed), the text
     edit alone is."""
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     nxt, changed, why = name_next(m.get("next"), mover_label, env.ctx.roster())
     if changed:
         set_["next"] = nxt
@@ -580,7 +555,7 @@ def _commit(env: Env, plan: Plan, gid: str, it: dict[str, Any], kind: str, set_:
 
 
 def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.Model") -> None:
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     project = clean(m.get("project"))
     today_state = mod.today or "?"
     set_: dict[str, Any] = {}
@@ -649,13 +624,13 @@ def _wait_label(env: Env, it: dict[str, Any], today: str, post: str) -> str:
     step in the meantime: the one who asks him, `then` of section 3's defaults)."""
     if post and not _members.is_member(post):
         return env.label(post)
-    return env.label(_model._default_then(it.get("metadata") or {}))
+    return env.label(_model._default_then(meta_of(it)))
 
 
 def _anchor_seen(env: Env, plan: Plan, gid: str, it: dict[str, Any], set_: dict[str, Any]) -> None:
     """A migrated anchor wait counts the notices anchor-hub logged on its anchor since the item's last move (the server stamps its `set_at` from `state_updated`, not from the pass): they are its
     arrivals, which the wait counts. List each such item, so the person who takes the item after the wake is told before the message arrives."""
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     if plan.outcome.get(gid) == "left" or clean(set_.get("wait_kind") or m.get("wait_kind")).lower() != "anchor":
         return
     url = clean(set_.get("wait_anchor") or m.get("wait_anchor"))
@@ -684,7 +659,7 @@ def _same_anchor(a: str, b: str) -> bool:
 
 
 def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.Model") -> None:
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     project = clean(m.get("project"))
     w = mod.wait
     assert w is not None
@@ -780,7 +755,7 @@ def plan_items(items: dict[str, dict[str, Any]], env: Env) -> Plan:
     plan = Plan()
     for gid in sorted(items, key=_num):
         it = items[gid]
-        if it.get("status") != "open":
+        if not is_open(it):
             continue
         try:
             plan_open(gid, it, env, plan)
@@ -791,7 +766,7 @@ def plan_items(items: dict[str, dict[str, Any]], env: Env) -> Plan:
 
 # ---------------------------------------------------------------------------------------------------------------- the closed items
 def closed_without_outcome(items: dict[str, dict[str, Any]]) -> list[str]:
-    return [g for g in sorted(items, key=_num) if items[g].get("status") == "completed" and not clean((items[g].get("metadata") or {}).get("outcome"))]
+    return [g for g in sorted(items, key=_num) if is_completed(items[g]) and not clean((meta_of(items[g])).get("outcome"))]
 
 
 # The words of a record that say how an item ended: drop words (what the back-fill reads as dropped or superseded) and completion words. The "Done when ..." line every description carries is the
@@ -804,7 +779,7 @@ _DONE_LINE = re.compile(r"\bdone when\b[^.\n]*[.\n]?", re.I)
 
 def record_text(it: dict[str, Any]) -> str:
     """What the closed item's own record says about its end: the reason it stored, its last next line, his answers on it, and its description without the done-line."""
-    m = it.get("metadata") or {}
+    m = meta_of(it)
     answers = [clean(a.get("text") or a.get("choice")) for a in (m.get("answers") or []) if isinstance(a, dict) and _mgates.owners(a)]
     return _DONE_LINE.sub(" ", " \n".join([clean(m.get("reason")), clean(m.get("next")), *answers, str(it.get("description") or "")]))
 

@@ -27,14 +27,8 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="titlegroup-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=str(T)); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True)
+    os.environ["HOME"] = str(T)
     for d in ("store/a", "fleet/a", "state/s1", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
     NAMES = ("falcon-main", "home-other")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -60,7 +54,6 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from stackshot.core import config as _cfg
     from stackshot.core import call_log as CL
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import field_gates as _fg
     from stackshot.model import title_label as TL
@@ -70,7 +63,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; WORK, HOME = "projects/dsl", "projects/hmp"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -297,25 +290,6 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
           _anc2.notice_title(_it_boom) == "Fix the broken one", _anc2.notice_title(_it_boom))
     check("7 telling._title is the same one helper (not a second copy of the wording)", _telling2._title is _anc2.notice_title, _telling2._title)
 
-    NOTICE_SITES = [
-        ("stackshot/service/telling.py", ["item.get('subject')", 'item.get("subject")', "it.get('subject')", 'it.get("subject")', "closed.get('subject')"]),
-        ("stackshot/service/wakes.py", ["it.get('subject')", 'it.get("subject")']),
-        ("stackshot/service/handoff.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/handoff_cold.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/ladder.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/stall.py", ["item.get('subject')"]),
-        ("stackshot/service/watching.py", ["it.get('subject')"]),
-        ("stackshot/service/audit_ticks.py", ["items[gid].get('subject')"]),
-        ("stackshot/service/pane_recovery.py", ["item.get('subject')"]),
-        ("stackshot/service/github_events.py", ["item.get('subject')"]),
-        ("stackshot/service/event_waits.py", ['it.get("subject")']),
-    ]
-    for relpath, patterns in NOTICE_SITES:
-        body_lines = [ln for ln in (pathlib.Path(STACK) / relpath).read_text(encoding="utf-8").splitlines() if "file=sys.stderr" not in ln]      # a stderr debug print is a developer's line, not a notice; it is left alone
-        hit = next((p for ln in body_lines for p in patterns if p in ln), None)
-        check(f"7 {relpath} never builds a notice line straight off a raw tagged subject again", hit is None, hit)
-        del hit
-
     # 8  the leftovers of the first round: every other place a title is shown reads it the same way
     check("8 bare: a dash that stands alone after the tag is the tag's own punctuation, taken off with it",
           TL.bare("[work] - Fix the export") == "Fix the export" and TL.bare("[work]  \u2013  Fix") == "Fix" and TL.bare("[work][home] \u2014 Fix") == "Fix" and TL.bare("[work] : Fix") == "Fix", TL.bare("[work] - Fix the export"))
@@ -387,7 +361,7 @@ def part_title_short():
     _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, update as _wt_update
     from stackshot.service import store as _service_store
     from stackshot.core import config as _cfg, call_log as CL
@@ -396,7 +370,7 @@ def part_title_short():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     MAIN = "falcon-main"; STK = "projects/example"; NOW = time.time()
     LIM = int(_cfg.CFG["subject"]["max_length"]); assert LIM == 80, LIM
     ELL = chr(0x2026)

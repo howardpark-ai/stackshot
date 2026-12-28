@@ -62,7 +62,7 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
 
 ADA, BO, CY = "ada@example.test", "bo@example.test", "cy@example.test"      # work, home, and an account that is not in GMAIL_ACCOUNTS
-from stackshot.anchors.anchorhub import core, gworkspace as gw
+from stackshot.anchors.anchorhub import core, google_gmail as gm, gworkspace as gw
 from stackshot.anchors import anchors as anc
 
 # ---- the id syntax (pure)
@@ -166,8 +166,8 @@ check("reader: groups joined by AND", heard(GRP) == [ADA, BO], events)
 check("reader: a stored query the grammar refuses is read as it always was (here: no match) and does not stop the reader", heard(STOREDBAD) == [] and heard(W) == [ADA], events)
 HDR = {"from": "Pat <pat@example.test>", "subject": "Quarterly numbers"}
 check("reader: query_hits called directly, an empty scope matches nowhere, and the account address is matched in any case",
-      gw.query_hits([EMPTY], ADA, HDR, h.status["google"]["mailboxes"]) == [] and gw.query_hits([W], "ADA@Example.Test", HDR, {"work": "Ada@EXAMPLE.test"}) == [W]
-      and gw.query_hits([W], BO, HDR, h.status["google"]["mailboxes"]) == [], gw.query_hits([W], "ADA@Example.Test", HDR, {"work": "Ada@EXAMPLE.test"}))
+      gm.query_hits([EMPTY], ADA, HDR, h.status["google"]["mailboxes"]) == [] and gm.query_hits([W], "ADA@Example.Test", HDR, {"work": "Ada@EXAMPLE.test"}) == [W]
+      and gm.query_hits([W], BO, HDR, h.status["google"]["mailboxes"]) == [], gm.query_hits([W], "ADA@Example.Test", HDR, {"work": "Ada@EXAMPLE.test"}))
 check("reader: a mailbox outside GMAIL_ACCOUNTS is read by nobody (its account was never polled for mail)", accts[CY].reads == 0 and all(t != CY for _a, t in events), (accts[CY].reads, events))
 
 check("status: the anchors service reports the mailboxes it reads, by label", h.status["google"].get("mailboxes") == {"home": BO, "work": ADA}, h.status.get("google"))
@@ -502,10 +502,10 @@ class Paged(Account):
         return super().handle(key, kw)
 def run_paged(cap, size):
     """One mailbox with Paged history, polled with `cap` pages to a poll: → (the mail heard, the history.list calls, the cursor at the end, whether a further poll is queued)."""
-    env0 = pathlib.Path(core.ENVF).read_text(); acct0, cap0, hl0 = accts[ADA], gw.HISTORY_PAGES, gw.HEALTH
+    env0 = pathlib.Path(core.ENVF).read_text(); acct0, cap0, hl0 = accts[ADA], gm.HISTORY_PAGES, gw.HEALTH
     try:
         pathlib.Path(core.ENVF).write_text(f"GMAIL_ACCOUNTS={ADA}\n")
-        pg = accts[ADA] = Paged(ADA, size); gw.HISTORY_PAGES = cap; gw.HEALTH = 10 ** 12
+        pg = accts[ADA] = Paged(ADA, size); gm.HISTORY_PAGES = cap; gw.HEALTH = 10 ** 12
         hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers["google"] = FastQ(); hp.bindings = {UN: {"sess"}}
         got = []; hp.event = lambda anchor, summ, kind="slack": got.append(summ["text"]); pg.stop = hp.stopping.set
         n = len(caught); gw.run(hp)
@@ -513,12 +513,12 @@ def run_paged(cap, size):
         hp.trigger("gmail", ADA); lp()
         return got, pg.calls, hp.savers["google"]()[ADA]["hist"], not hp.triggers["google"].empty()
     finally:
-        pathlib.Path(core.ENVF).write_text(env0); accts[ADA], gw.HISTORY_PAGES, gw.HEALTH = acct0, cap0, hl0
+        pathlib.Path(core.ENVF).write_text(env0); accts[ADA], gm.HISTORY_PAGES, gw.HEALTH = acct0, cap0, hl0
         pathlib.Path(core.STATUS).write_text(saved_status)
 got, calls, cur, more = run_paged(10, 2)
 check("paging: every page of a busy mailbox's history is read in one poll, and its mail heard once", got == [f"m{i}" for i in range(1, 7)], got)
 check("paging: the next page is asked for by the token the last one gave, and each call asks for the biggest page",
-      [c.get("pageToken") for c in calls] == [None, "2", "4"] and all(c["startHistoryId"] == "0" and c["maxResults"] == gw.HISTORY_PAGE == 500 for c in calls), calls)
+      [c.get("pageToken") for c in calls] == [None, "2", "4"] and all(c["startHistoryId"] == "0" and c["maxResults"] == gm.HISTORY_PAGE == 500 for c in calls), calls)
 check("paging: the cursor ends at the history id Gmail reported, with no poll left queued", cur == "99" and not more, (cur, more))
 got, calls, cur, more = run_paged(2, 2)
 check("paging cap: a poll reads at most the cap's pages, and the rest is read on from where the poll stopped", [c["startHistoryId"] for c in calls] == ["0", "0", "4"] and [c.get("pageToken") for c in calls] == [None, "2", None], calls)
@@ -528,18 +528,18 @@ got, calls, cur, more = run_paged(2, 3)
 check("paging cap: a history that ends on the last page the cap allows leaves no second poll", len(calls) == 2 and got == [f"m{i}" for i in range(1, 7)] and cur == "99" and not more, (calls, got, cur, more))
 
 # ---- the reader tells an expired history from any other failure by the status, never by the text
-_NONE = object()
 def run_fake(make, bindings, total=None, saved=None, saved_all=None, peek=None, queue_of=None, poll=("gmail", ADA), push=None, **consts):
-    """One mailbox (ADA) served by the fake `make()` returns, polled until the fake calls its stop(); `consts` are gworkspace constants set for the run.
+    """One mailbox (ADA) served by the fake `make()` returns, polled until the fake calls its stop(); `consts` are reader constants set for the run, on each of the two reader modules that has the name.
     `saved` is what a service that ran before left for this mailbox (its read position as hub.saved holds it); None: a first start. `saved_all` is the whole of hub.saved["google"]
     instead (for a damaged file). `peek`, a list, gets what the saver gives right after the start, before the first pass. `queue_of(hub)` makes the trigger queue; `poll` is the first trigger.
     → (the (anchor, text) heard, the fake, the saved read position, whether a further poll is queued)."""
     consts = {"RETRY_SPACING": 0, **consts}      # the spacing of a mail's tries is its own tests' business: the other runs poll again at once
-    env0 = pathlib.Path(core.ENVF).read_text(); acct0 = accts[ADA]; old = {k: getattr(gw, k, _NONE) for k in ("HEALTH", *consts)}      # _NONE: a constant the reader does not have (yet)
+    env0 = pathlib.Path(core.ENVF).read_text(); acct0 = accts[ADA]; old = {(m, k): getattr(m, k) for k in ("HEALTH", *consts) for m in (gw, gm) if hasattr(m, k)}
     try:
         pathlib.Path(core.ENVF).write_text(f"GMAIL_ACCOUNTS={ADA}\n")
         pg = accts[ADA] = make(); gw.HEALTH = 10 ** 12
-        for k, v in consts.items(): setattr(gw, k, v)
+        for m, k in old:
+            if k in consts: setattr(m, k, consts[k])
         hp = core.Hub(); hp.status["receivers"] = {}; hp.triggers["google"] = FastQ(); hp.bindings = {k: {"sess"} for k in bindings}
         if queue_of: hp.triggers["google"] = queue_of(hp)
         if push is not None: hp.push = push      # what the push channels say per kind and mailbox (mode push: Google tells the hub of new inbox mail)
@@ -557,9 +557,7 @@ def run_fake(make, bindings, total=None, saved=None, saved_all=None, peek=None, 
         return got, pg, hp.savers["google"]()[ADA], not hp.triggers["google"].empty()
     finally:
         pathlib.Path(core.ENVF).write_text(env0); accts[ADA] = acct0
-        for k, v in old.items():
-            if v is _NONE: gw.__dict__.pop(k, None)
-            else: setattr(gw, k, v)
+        for (m, k), v in old.items(): setattr(m, k, v)
         pathlib.Path(core.STATUS).write_text(saved_status)
 class HttpErr(Exception):
     """What googleapiclient raises: a message that spells out the request URL, and the status on .resp."""
@@ -583,8 +581,8 @@ check("expired history: Google's own 404 (the status, with no '404' in the text)
 class StatusCode(Exception):
     status_code = 404
 check("expired history: the status is read from resp.status, status_code or status, never from the text",
-      gw.http_status(HttpErr(404, "x")) == 404 and gw.http_status(StatusCode("404")) == 404 and gw.http_status(types.SimpleNamespace(status=404)) == 404
-      and gw.http_status(Exception("HTTP 404 /history?startHistoryId=404")) is None and gw.http_status(HttpErr(503, "404")) == 503, gw.http_status(HttpErr(503, "404")))
+      core.http_status(HttpErr(404, "x")) == 404 and core.http_status(StatusCode("404")) == 404 and core.http_status(types.SimpleNamespace(status=404)) == 404
+      and core.http_status(Exception("HTTP 404 /history?startHistoryId=404")) is None and core.http_status(HttpErr(503, "404")) == 503, core.http_status(HttpErr(503, "404")))
 
 # ---- API calls per poll: no get for a mailbox nobody reads, a cap on gets per poll, and mail never delivered twice
 class Many(Account):
@@ -614,7 +612,7 @@ got, pg, sv, more = run_fake(lambda: Many(ADA, 10, stop_lists=1), ["gmail:q@home
 check("gets: a thread anchor needs the get for its own thread's mail and no other", pg.gets == 1 and got == [("gmail:t3-0", "m3-0")], (pg.gets, got))
 got, pg, sv, more = run_fake(lambda: Many(ADA, 10, stop_lists=1), ["gmail:q@work:from:pat"])
 check("gets: a query anchor that reads the mailbox gets every mail once", pg.gets == 10 and sorted(t for _a, t in got) == sorted(ids(10)), (pg.gets, got))
-check("gets: the default cap is 200 and the default pages are 10", gw.MESSAGE_GETS == 200 and gw.HISTORY_PAGES == 10 and gw.HISTORY_PAGE == 500, (gw.MESSAGE_GETS, gw.HISTORY_PAGES))
+check("gets: the default cap is 200 and the default pages are 10", gm.MESSAGE_GETS == 200 and gm.HISTORY_PAGES == 10 and gm.HISTORY_PAGE == 500, (gm.MESSAGE_GETS, gm.HISTORY_PAGES))
 got, pg, sv, more = run_fake(lambda: Many(ADA, 500), [UN], total=500)
 check("cap: 500 added mails with the default cap take three polls", pg.lists == 3 and pg.starts == ["0", "200", "400"], (pg.lists, pg.starts))
 check("cap: every mail is delivered exactly once, 500 gets in all, and no poll is left queued", sorted(t for _a, t in got) == sorted(ids(500)) and len(got) == 500 and pg.gets == 500 and not more, (len(got), pg.gets, more))
@@ -770,10 +768,10 @@ with block("retry"):
     check("retry: a messages.get that failed is tried again at a later poll and its mail is delivered, once", heardids(got) == ids(3) and len(got) == 3 and pg.attempts["m2-0"] == 2 and sv["retry"] == [], (got, pg.attempts, sv))
     got, pg, sv, _m = run_fake(lambda: Flaky(ADA, 3, fail={"m2-0": 99}, stop_lists=6), [UN])
     check("retry: a get that keeps failing is tried GET_TRIES times in all, then given up on (the others are delivered, nothing stays queued)",
-          pg.attempts["m2-0"] == gw.GET_TRIES == 3 and heardids(got) == ["m1-0", "m3-0"] and sv["retry"] == [] and sv["hist"] == "3", (pg.attempts, got, sv))
+          pg.attempts["m2-0"] == gm.GET_TRIES == 3 and heardids(got) == ["m1-0", "m3-0"] and sv["retry"] == [] and sv["hist"] == "3", (pg.attempts, got, sv))
     got, pg, sv, _m = run_fake(lambda: Flaky(ADA, 4, inclusive=True, fail={"m4-0": 99}, stop_lists=8), [UN])
     check("stall: an inclusive position whose own record's get fails advances after GET_TRIES tries, the record read again is not fetched again, and the other mail is delivered once",
-          pg.attempts["m4-0"] == gw.GET_TRIES and heardids(got) == ids(3) and len(got) == 3 and sv["hist"] == "4" and sv["retry"] == [], (pg.attempts, got, sv))
+          pg.attempts["m4-0"] == gm.GET_TRIES and heardids(got) == ids(3) and len(got) == 3 and sv["hist"] == "4" and sv["retry"] == [], (pg.attempts, got, sv))
     got, pg, sv, _m = run_fake(lambda: Flaky(ADA, 3, fail={"m2-0": 99}, stop_lists=1), [UN])
     check("retry: a failed get is saved with the position and its tries so far", heardids(got) == ["m1-0", "m3-0"] and [e[:3] for e in sv["retry"]] == [["m2-0", "t2-0", 1]] and sv["hist"] == "3", (got, sv))
     got2, pg2, sv2, _m = run_fake(lambda: Flaky(ADA, 3, stop_lists=1), [UN], saved=sv)
@@ -841,7 +839,7 @@ with block("retry review"):
     got, pg, sv, _m = ticking(59, polls=2)
     check("spacing: 59 s after its try a failed get is not yet tried again", pg.attempts["m2-0"] == 1 and sv["retry"] == [["m2-0", "t2-0", 1, 1059.0]], (pg.attempts, sv))
     got, pg, sv, _m = ticking(60)
-    check("spacing: 60 s after its try it is tried again: GET_TRIES tries in all, then given up on, and the other mail is delivered", pg.attempts["m2-0"] == gw.GET_TRIES and sv["retry"] == [] and heardids(got) == ["m1-0", "m3-0"], (pg.attempts, sv, got))
+    check("spacing: 60 s after its try it is tried again: GET_TRIES tries in all, then given up on, and the other mail is delivered", pg.attempts["m2-0"] == gm.GET_TRIES and sv["retry"] == [] and heardids(got) == ["m1-0", "m3-0"], (pg.attempts, sv, got))
     got, pg, sv, _m = ticking(60, fail=1, polls=2)
     check("spacing: a get that fails once and is tried again after the spacing is delivered, once", pg.attempts["m2-0"] == 2 and heardids(got) == ids(3) and sv["retry"] == [], (pg.attempts, got, sv))
     got, pg, sv, _m = ticking(1, saved={"hist": "3", "retry": [["m2-0", "t2-0", 1, 900.0]]}, polls=4)
@@ -1245,7 +1243,7 @@ with block("backfill"):
     check("backfill: with 2 gets a poll the five mails are read over the polls, each reported once", sorted(heard_at(got, QB)) == sorted(m[0] for m in many) and sv["q"]["back"] is None, (got, sv["q"]))
     # a saved state of the wrong shape is ignored
     for bad in (None, 5, "x", [], {"known": "x"}, {"known": [1, None]}, {"seen": 5}, {"back": {"anchors": [], "since": 1}}, {"back": {"anchors": ["a"], "since": True}}, {"back": 7}):
-        sq = gw.saved_q(bad)
+        sq = gm.saved_q(bad)
         check(f"backfill: a saved query state {bad!r} reads as a state with nothing in it", sq["known"] in (None, []) and sq["seen"] == {} and sq["back"] is None, sq)
     # a send-only mail is not reported
     SENTMAIL = ("ms", "ts", NOW - DAY, ["SENT"], "Example Publisher is now verified (my reply)")
@@ -1341,7 +1339,7 @@ with block("split reply"):
     got, pg, sv, _l = split_run([["r1"], [], []], {"r1": SPLIT}, get_errors={"r1": 1})
     check("split: after one failed get the reply is heard at a later poll, once", got == [(TA, "r1")], (got, pg.gets))
     got, pg, sv, lines = split_run([["r1"], [], [], [], []], {"r1": SPLIT}, get_errors={"r1": 99}, status=500)
-    check("split: a get that keeps failing is given up after GET_TRIES, with a log line", got == [] and len(pg.gets) == gw.GET_TRIES and sv["split"] == [] and any("gave up" in x and "r1" in x for x in lines), (pg.gets, sv, lines))
+    check("split: a get that keeps failing is given up after GET_TRIES, with a log line", got == [] and len(pg.gets) == gm.GET_TRIES and sv["split"] == [] and any("gave up" in x and "r1" in x for x in lines), (pg.gets, sv, lines))
     got, pg, sv, _l = split_run([["r1"]], {"r1": SPLIT}, thread_errors={A: 1}, status=500)
     got2, pg2, _s, _l = split_run([[]], {"r1": SPLIT}, saved=sv)
     check("split: a reply still to be looked at when the service stops is heard after the restart", got == [] and got2 == [(TA, "r1")], (got, got2, sv))

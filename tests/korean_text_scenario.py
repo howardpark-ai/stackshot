@@ -9,9 +9,9 @@ import _parts, _env
 
 
 def part_translate_retranslate_plain():
-    """Scenario test for tools/translate_retranslate_plain.py, the tool that drops the cached Korean strings in the plain register so that the translator makes them again: fixture caches in a temporary state folder, no live board, no model, no network.
+    """Scenario test for tools/translate_retranslate_plain.py, the tool that marks the cached Korean strings in the plain register so that the translator makes them again: fixture caches in a temporary state folder, no live board, no model, no network.
 
-Covers: a dry run (the default) lists the plain strings and writes nothing (the files' bytes are the same); --apply drops only those strings and their tries and parked marks, keeps every polite string, noun fragment and
+Covers: a dry run (the default) lists the plain strings and writes nothing (the files' bytes are the same); --apply marks only those strings (and clears their tries and parked marks), removes no Korean, keeps every polite string, noun fragment and
 other item's cache as it was, leaves a canvas cache alone, and reads back; a second apply is a no-op that says so; a cache with nothing plain is not rewritten; a file that cannot be written exits 1. The Korean is written as escapes.
 
     tests/run-suite korean_text        -> exit 0 / 1"""
@@ -62,18 +62,18 @@ other item's cache as it was, leaves a canvas cache alone, and reads back; a sec
     rc, out = run()
     check("1: dry run exits 0", rc == 0, (rc, out))
     check("1: dry run leaves every file's bytes as they were", {p.name: p.read_bytes() for p in DIR.iterdir()} == snap)
-    check("1: dry run lists each plain string once and the totals", out.count("a1  ") == 4 and "plain strings: 4   dropped: 0" in out and "dry run" in out and "--apply" in out, out)
+    check("1: dry run lists each plain string once and the totals", out.count("a1  ") == 4 and "plain strings: 4   marked: 0" in out and "dry run" in out and "--apply" in out, out)
     check("1: it lists no polite string, no other item and no canvas", not re.search(r"(?m)^(a2|canvas-3)  ", out), out)
 
-    # ---- 2. apply drops only the plain strings
+    # ---- 2. apply marks only the plain strings to be made again, and removes no Korean
     rc, out = run("--apply")
     a1 = load("a1")
-    check("2: apply exits 0 and reads back", rc == 0 and "dropped: 4" in out and "read-back: no plain string is cached" in out, (rc, out))
-    check("2: the polite strings and noun fragments stay", a1["strings"] == {k(f"q{i}"): s for i, s in enumerate(POLITE)}, a1)
-    check("2: a dropped string's tries and parked mark go with it, another string's tries stay", a1["tries"] == {k("q0"): 1} and "parked" not in a1, a1)
+    check("2: apply exits 0 and reads back", rc == 0 and "marked: 4" in out and "read-back: every plain string is marked" in out, (rc, out))
+    check("2: every stored string stays, and only the plain ones are marked", a1["strings"] == mixed and sorted(a1["redo"]) == sorted(k(f"p{i}") for i in range(4)), a1)
+    check("2: a marked string's tries and parked mark go with it, another string's tries stay", a1["tries"] == {k("q0"): 1} and "parked" not in a1, a1)
     check("2: another item's cache is as it was", (DIR / "a2.json").read_bytes() == snap["a2.json"])
     check("2: a canvas's cache is as it was", (DIR / "canvas-3.json").read_bytes() == snap["canvas-3.json"])
-    check("2: the translator now sees the dropped strings as missing", all(k(f"p{i}") not in tr.cached("a1") for i in range(4)) and k("q0") in tr.cached("a1"))
+    check("2: the marked strings are still shown", all(k(f"p{i}") in tr.cached("a1") for i in range(4)) and k("q0") in tr.cached("a1"))
 
     # ---- 3. a second run changes nothing
     after = {p.name: p.read_bytes() for p in DIR.iterdir() if p.name != "changed"}
@@ -104,7 +104,7 @@ other item's cache as it was, leaves a canvas cache alone, and reads back; a sec
     r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/translate_retranslate_plain.py")], env=env, capture_output=True, text=True, timeout=120)
     check("5: a missing config file says so and exits nonzero, with no traceback", r.returncode == 1 and "config cannot be read" in r.stdout and "no-such-config" in r.stdout and "Traceback" not in r.stdout + r.stderr, (r.returncode, r.stdout, r.stderr))
 
-    # ---- 6. the tool and the translator agree: what the tool drops is what restore rejects, and what the tool keeps restore takes (this goes red when restore stops calling the check)
+    # ---- 6. the tool and the translator agree: what the tool marks is what restore rejects, and what the tool keeps restore takes (this goes red when restore stops calling the check)
     SRC = "Do the test-email check on your two Google Cloud contacts and write back what you see"
     def verdict(ko):
         try:
@@ -112,7 +112,7 @@ other item's cache as it was, leaves a canvas cache alone, and reads back; a sec
         except tr.Rejected as e:
             return str(e)
         return ""
-    check("6: every string the tool drops is rejected by restore as plain register", all(verdict(x) == "plain register" for x in PLAIN), [verdict(x) for x in PLAIN])
+    check("6: every string the tool marks is rejected by restore as plain register", all(verdict(x) == "plain register" for x in PLAIN), [verdict(x) for x in PLAIN])
     check("6: every string the tool keeps is taken by restore", all(verdict(x) == "" for x in POLITE), [verdict(x) for x in POLITE])
 
     if fails:
@@ -210,15 +210,15 @@ the translator with a fake model that puts two Hangul syllables before every lin
     from starlette.testclient import TestClient                          # noqa: E402
     from stackshot.core import config as cfg                             # noqa: E402
     from stackshot.web import server, i18n, uiprefs, answers as web_answers   # noqa: E402
-    from stackshot.web import publish as web_publish, page_debts          # noqa: E402
+    from stackshot.web import publish as web_publish          # noqa: E402
     from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
     from stackshot.web.auth import signin                                # noqa: E402
     from stackshot.web.ui import item_words                              # noqa: E402
-    from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
+    from stackshot.service import translate as tr, answer as answer_svc, landed as landed_svc   # noqa: E402
     from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
     _env.no_publish()
-    page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
     answer_svc._answer_deliver = lambda *a, **k: []
 
     FAILS = []

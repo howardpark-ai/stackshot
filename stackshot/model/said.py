@@ -11,42 +11,33 @@ transcript that fails the check refuses the write; a transcript the box cannot r
 stores the entry unchecked. With [agents_box] ssh set the transcripts are on that box and are read there over ssh (`locate`; core/agentbox.py): a session with no transcript on it is
 unchecked as before, but a box that does not answer (`agentbox.BoxError`) is never read as "no transcript": the gate refuses the write and says why.
 
-A second, separate kind of entry (kind "acted", stored with the tag Done-by): proof that the owner DID his steps, never his words.
-A message he sends while a session is working (a reply he got elsewhere, pasted in) is not stored as a typed user message: Claude Code
-stores it as an attachment entry of type queued_command, chained after a tool result (or a meta user entry) inside the session's turn,
-with attachment.origin.kind "human" and his text in attachment.prompt. {kind: acted, quote, msg, session} cites such an entry: it must be
-an attachment entry, its attachment.type queued_command, its attachment.origin.kind human, and the quote must be in attachment.prompt
-(nothing else of the entry is read). That human-origin entry is itself the proof, so it is accepted wherever it sits in the transcript;
-no other entry counts by its position. Every other attachment (hook_additional_context, edited_text_file, file, nested_memory …) and a
-queued_command whose origin is a peer, a task notification or missing is refused. The origin is not the whole test: the prompt gets the same
-check as his typed words (injected(): the marker, the prefixes and the phrases), since a fleet tool can type its own text into the pane as a
-queued message. An acted entry never counts where his words or his
-decision are needed: it carries no Acked-by, Suggested-by or Reported-by tag. The audit's N4 (tools/next_report.py) reads a checked one as
-proof of his steps ticked on the item within a day after its date.
-
-Pure helpers with no config and no store, shared by the server (the gate and the reply), the GitHub mirror (the trailer lines
-of a comment) and the renderer (the History's tags): the caller passes the transcript root, the marker and the prefixes it read.
-The one exception is `_owner_words`, which tells whether an item shows the owner's own words: it reads the owner's name from core/instance.py and nothing else."""
+The module note is in docs/model-modules.md. Warnings: a readable transcript that fails the check refuses the write, and a box that does not answer is never read as "no transcript".
+"""
 from __future__ import annotations
 
 import contextlib
 import datetime as _dt
 import functools
 import json
+import os
 import re
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.core import agentbox as _ab
+from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
+from stackshot.model.item import is_completed, meta_of
+from stackshot.core.text import one_line, text_or_empty
 
 TAGS = ("Acked-by", "Suggested-by", "Reported-by")      # his words: the only tags any check of his words or decision reads
 ACTED = "acted"                     # the kind of an entry that proves he did his steps (a queued message of his, origin human), never his words
 WORDS = "words"                     # the kind of every other entry (the default)
 ACTED_TAG = "Done-by"               # the tag an acted entry is stored and shown with; never one of TAGS
 KEYS = ("tag", "quote", "msg", "session", "kind")
-DEFAULT_ROOTS = ("~/.claude/projects",)   # [said] transcripts: where Claude Code keeps the transcripts on the box (a second config dir, CLAUDE_CONFIG_DIR, keeps its own)
+DEFAULT_ROOTS = _cfg.SAID_TRANSCRIPTS.default   # [said] transcripts: where Claude Code keeps the transcripts on the box (a second config dir, CLAUDE_CONFIG_DIR, keeps its own)
 # Stopgaps for messages typed by a fleet tool before it wrote a marker: none by default (an instance lists the ones its tool typed in its own file)
 DEFAULT_PREFIXES: tuple[str, ...] = ()      # [said] injected_prefixes: the message starts with one
 DEFAULT_PHRASES: tuple[str, ...] = ()       # [said] injected_phrases: the message contains one (the fleet tool's wording)
@@ -55,8 +46,6 @@ FORM = ("said=[{tag: Acked-by | Suggested-by | Reported-by, quote: his sentences
 JSON_EXAMPLE = ('said=[{"tag": "Acked-by", "quote": "<his sentences, cut verbatim>", "msg": "00000000-0000-4000-8000-000000000000"}] '
                 '(the zero uuid stands for the uuid of his message)')
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
-TRAILER_RX = re.compile(r"^(?P<tag>Acked-by|Suggested-by|Reported-by|Done-by): (?P<who>[^<\n]+?) <(?P<url>[^>\s]+)>(?P<unchecked> \(unchecked\))?$")
-_ANCHOR_RX = re.compile(r"#said-(\d+)$")
 
 
 def norm_ws(text: Any) -> str:
@@ -168,7 +157,7 @@ def plain_quote(spec: Any) -> str:
         v = json.loads(s)
     except ValueError:
         return s
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(v)
 
 
 def find_by_quote(path: Path, quote: str, prefixes: tuple[str, ...] | list[str] = DEFAULT_PREFIXES, phrases: tuple[str, ...] | list[str] = DEFAULT_PHRASES, marker: str = "") -> str:
@@ -176,18 +165,64 @@ def find_by_quote(path: Path, quote: str, prefixes: tuple[str, ...] | list[str] 
     entry that carries the quote's longest word, or a \\u escape (which may spell it), is parsed. OSError when the file cannot be read."""
     q = norm_ws(quote)
     words = sorted(set(re.findall(r"[A-Za-z0-9]{4,}", q)), key=len, reverse=True)[:1]
+
+    def step(line: str, found: str) -> str:
+        if '"user"' not in line or (any(w not in line for w in words) and "\\u" not in line):      # a line with a \u escape may spell a word of the quote in escapes: parse it
+            return found
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return found
+        if isinstance(e, dict) and e.get("uuid") and check(e, q, prefixes, phrases, marker)[0] == "ok":
+            return str(e["uuid"]).lower()
+        return found
+
+    if not isinstance(path, _ab.RemoteFile):
+        return _scan(path, ("quote", q, tuple(prefixes), tuple(phrases), marker), step, "")
     found = ""
     with _lines_of(path, all_of=('"user"',), any_of=(*words, "\\u") if words else ()) as f:
         for line in f:
-            if '"user"' not in line or (any(w not in line for w in words) and "\\u" not in line):      # a line with a \u escape may spell a word of the quote in escapes: parse it
-                continue
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(e, dict) and e.get("uuid") and check(e, q, prefixes, phrases, marker)[0] == "ok":
-                found = str(e["uuid"]).lower()
+            found = step(line, found)
     return found
+
+
+_KEPT = threading.local()           # what this thread's write has read of the transcripts on this box (`kept_scans`)
+
+
+@contextlib.contextmanager
+def kept_scans():
+    """Around a write that takes the item lock: what find_entry and find_by_quote read of a transcript on this box before the lock is kept, and the same lookup under the lock reads only what was appended since
+    (a transcript is only appended to), so the lock is not held while a whole transcript is read. Nested: the outer one stays. A file on the agents' box is agentbox.lookaside's."""
+    if getattr(_KEPT, "d", None) is not None:
+        yield
+        return
+    _KEPT.d = {}
+    try:
+        yield
+    finally:
+        _KEPT.d = None
+
+
+def _scan(path: Path, what: tuple, step: Callable[[str, Any], Any], start: Any, done: Callable[[Any], bool] = lambda _: False) -> Any:
+    """`value = step(line, value)` over the lines of a transcript on this box, from `start`, until `done(value)`. Inside `kept_scans` a second scan for the same `what` goes on from the end of the last whole line
+    the first one read, unless the file was replaced or got shorter. OSError when the file cannot be read."""
+    kept = getattr(_KEPT, "d", None)
+    with open(path, "rb") as f:
+        stat = os.fstat(f.fileno())
+        ident, at, value = (stat.st_dev, stat.st_ino), 0, start
+        if kept is not None and (got := kept.get((str(path), what))) and got[0] == ident and got[1] <= stat.st_size:
+            _, at, value = got
+        if not done(value):
+            f.seek(at)
+            for raw in f:
+                value = step(raw.decode("utf-8", errors="replace"), value)
+                if done(value):
+                    break
+                if raw.endswith(b"\n"):      # a line still being written is read again
+                    at += len(raw)
+        if kept is not None:
+            kept[(str(path), what)] = (ident, at, value)
+    return value
 
 
 @contextlib.contextmanager
@@ -203,11 +238,6 @@ def _lines_of(path: Any, all_of: tuple[str, ...] = (), any_of: tuple[str, ...] =
 
 def is_uuid(value: Any) -> bool:
     return bool(_UUID.match(str(value or "").strip()))
-
-
-def roots_of(value: Any) -> tuple[str, ...]:
-    """[said] transcripts as read from the config (one path or a list) → the roots to search; the defaults when absent."""
-    return _list_of(value, DEFAULT_ROOTS)
 
 
 def find_transcript(session: str, roots: Any) -> Path | None:
@@ -241,19 +271,25 @@ def locate(session: str, roots: Any) -> "Path | _ab.RemoteFile | None":
     return _ab.RemoteFile(max(hits, key=lambda h: h[0])[1]) if hits else None
 
 
-def find_entry(path: Path, msg: str) -> dict[str, Any] | None:
+def find_entry(path: "Path | _ab.RemoteFile", msg: str) -> dict[str, Any] | None:
     """The transcript entry whose uuid is `msg`, None when none has it. The file is read line by line; only a line that
     carries the uuid is parsed. OSError when the file cannot be read."""
     m = str(msg or "").strip().lower()
+
+    def step(line: str, found: dict[str, Any] | None) -> dict[str, Any] | None:
+        if m not in line.lower():
+            return found
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return found
+        return e if isinstance(e, dict) and str(e.get("uuid") or "").lower() == m else found
+
+    if not isinstance(path, _ab.RemoteFile):
+        return _scan(path, ("entry", m), step, None, done=lambda found: found is not None)
     with _lines_of(path, any_of=(m,), ci=True) as f:
         for line in f:
-            if m not in line.lower():
-                continue
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(e, dict) and str(e.get("uuid") or "").lower() == m:
+            if (e := step(line, None)) is not None:
                 return e
     return None
 
@@ -301,7 +337,7 @@ def transcript_error(path: Any, tail: int = TAIL, clip: int = 160) -> str:
         if e.get("type") == "assistant":
             if not e.get("isApiErrorMessage"):
                 return ""
-            text = " ".join(text_of(e)[0].split())
+            text = one_line(text_of(e)[0])
             if len(text) > clip:
                 cut = text[:clip].rsplit(" ", 1)[0] if " " in text[:clip] else text[:clip]
                 text = cut.rstrip(" ,;:") + " …"
@@ -351,7 +387,7 @@ def check(entry: dict[str, Any] | None, quote: str, prefixes: tuple[str, ...] | 
     text, tool = text_of(entry)
     if tool:
         return "tool_result", "it is a tool result"
-    origin = entry.get("origin") if isinstance(entry.get("origin"), dict) else {}
+    origin = o if isinstance(o := entry.get("origin"), dict) else {}
     kind = str(origin.get("kind") or "")
     if kind != "human":
         return "not_human", (f"its origin is {kind}, not human" if kind else "it has no human origin")
@@ -406,7 +442,7 @@ _ATTACHMENT_WHAT = {                # a plain word on the attachment types a cit
 
 def queued_prompt(entry: dict[str, Any]) -> str:
     """The text of a queued message: its attachment's `prompt` only (a string, or a list of content blocks whose text parts are joined by newlines)."""
-    att = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
+    att = a if isinstance(a := entry.get("attachment"), dict) else {}
     p = att.get("prompt")
     if isinstance(p, str):
         return p
@@ -429,13 +465,13 @@ def check_acted(entry: dict[str, Any] | None, quote: str, prefixes: tuple[str, .
     if str(entry.get("type") or "") != "attachment":
         t = str(entry.get("type") or "typeless")
         return "not_attachment", f"it is a {t} entry, not an attachment entry" + ("; a typed message of his is cited as his words (a tag, no kind)" if t == "user" else "")
-    att = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
+    att = a if isinstance(a := entry.get("attachment"), dict) else {}
     atype = str(att.get("type") or "")
     if atype != QUEUED:
         what = _ATTACHMENT_WHAT.get(atype, "")
         return "not_queued", (f"it is a{'n' if atype[:1] in 'aeiou' and atype else ''} {atype or 'typeless'} attachment" + (f" ({what})" if what else "")
                               + f", not a message he sent; only a {QUEUED} attachment with origin human counts")
-    origin = att.get("origin") if isinstance(att.get("origin"), dict) else {}
+    origin = o if isinstance(o := att.get("origin"), dict) else {}
     kind = str(origin.get("kind") or "")
     if kind != "human":
         return "not_human", (f"it is a {QUEUED} whose origin is {kind}, not human" if kind else f"it is a {QUEUED} with no origin, so nothing shows he sent it")
@@ -462,24 +498,6 @@ def verify_acted(session: str, msg: str, quote: str, root: Any, prefixes: tuple[
         return {"code": "unreadable", "detail": f"the transcript cannot be read ({e.__class__.__name__})", "checked": False, "ts": 0.0, "prompt_source": "", "path": str(path)}
     code, detail = check_acted(entry, quote, prefixes, phrases, marker)
     return {"code": code, "detail": detail, "checked": code == "ok", "ts": entry_ts(entry) if entry else 0.0, "prompt_source": "", "path": str(path)}
-
-
-def _list_of(value: Any, default: tuple[str, ...]) -> tuple[str, ...]:
-    if value is None:
-        return default
-    if isinstance(value, str):
-        value = [value]
-    return tuple(str(p) for p in value if str(p or "")) if isinstance(value, list) else default
-
-
-def prefixes_of(value: Any) -> tuple[str, ...]:
-    """[said] injected_prefixes as read from the config → the tuple to check with; the defaults when the key is absent."""
-    return _list_of(value, DEFAULT_PREFIXES)
-
-
-def phrases_of(value: Any) -> tuple[str, ...]:
-    """[said] injected_phrases as read from the config → the tuple to check with; the defaults when the key is absent."""
-    return _list_of(value, DEFAULT_PHRASES)
 
 
 # ----------------------------------------------------------------------------- the stored entries and the trailer lines
@@ -522,24 +540,6 @@ def trailer(tag: str, owner: str, url: str, checked: bool) -> str:
     return f"{tag}: {owner} <{url}>" + ("" if checked else " (unchecked)")
 
 
-def split_trailers(text: str) -> tuple[str, list[dict[str, Any]]]:
-    """A comment's text → (the text without its trailer block, the trailers parsed: [{tag, who, url, n, checked}]). The
-    trailers are the last lines of the text, one per line, after a blank line; a text with none is returned as it is."""
-    lines = str(text or "").rstrip().split("\n")
-    found: list[dict[str, Any]] = []
-    while lines:
-        m = TRAILER_RX.match(lines[-1].strip())
-        if not m:
-            break
-        a = _ANCHOR_RX.search(m.group("url"))
-        found.insert(0, {"tag": m.group("tag"), "who": m.group("who").strip(), "url": m.group("url"), "n": int(a.group(1)) if a else 0,
-                         "checked": not m.group("unchecked")})
-        lines.pop()
-    if not found:
-        return str(text or ""), []
-    return "\n".join(lines).rstrip("\n").rstrip(), found
-
-
 def recorded_words(entries: list[dict[str, Any]]) -> str:
     """The log line of a write that recorded his words and changed nothing else: "Acked-by recorded", "Acked-by and
     Reported-by recorded"."""
@@ -574,10 +574,10 @@ def _owner_words(item: dict[str, Any]) -> str:
     """What shows the owner's own words (the owner's) are on the item, in the order of how certain it is: "a said entry", "quoted in
     the text"; "" when none (see _owner_quoted). A board answer alone is not his words about the close: answering a decision is
     picking an option, not asking to hear of the close."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     if any(e["quote"] and e["tag"] in TAGS for e in entries_of(meta)):     # unchecked counts on purpose: a quote attached with Acked-by is still his words on record
         return "a said entry"
-    if item.get("status") == "completed" and str(meta.get("outcome_text") or "").strip():      # a close keeps the description (the item's background, which may quote him for any reason): what the close wrote is its outcome text and its reason
+    if is_completed(item) and str(meta.get("outcome_text") or "").strip():      # a close keeps the description (the item's background, which may quote him for any reason): what the close wrote is its outcome text and its reason
         text = f"{meta.get('outcome_text')}\n{meta.get('reason') or ''}"
     else:
         text = f"{item.get('description') or ''}\n{meta.get('reason') or ''}"

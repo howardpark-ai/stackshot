@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Container, Iterable
 
 from stackshot.model import merge_tie as _mtie
 from stackshot.model import steps as _steps
@@ -44,12 +44,12 @@ def word_re(name: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
 
 
-def names_pr(line: str, key: str, bare: bool, canon: Callable[[str], str] = str.lower) -> bool:
-    """Does `line` name the pull request `key` ("owner/repo#n", lower-case)? By its URL, as `owner/repo#n`, `repo#n` or `repo PR n`; by its number alone only when `bare`."""
+def names_pr(line: str, key: str, bare: bool, canon: Callable[[str], str] = str.lower, items: Container[int] = ()) -> bool:
+    """Does `line` name the pull request `key` ("owner/repo#n", lower-case)? By its URL, as `owner/repo#n`, `repo#n` or `repo PR n`; by its number alone only when `bare` (merge_tie.names, with `items`)."""
     full, _, n = key.rpartition("#")
     owner, _, repo = full.rpartition("/")
     written = rf"(?<![\w./#-])(?:{re.escape(owner)}/)?{re.escape(repo)}(?:#|[ \t]+(?:PR|pull request)[ \t]*#?){n}(?!\d)"
-    return bool(re.search(written, line, re.I)) or _mtie.names(line, key, [full] if bare else (), canon)
+    return bool(re.search(written, line, re.I)) or _mtie.names(line, key, [full] if bare else (), canon, items)
 
 
 def state_lines(compiled: str) -> list[str]:

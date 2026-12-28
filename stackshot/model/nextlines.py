@@ -1,23 +1,7 @@
 """nextlines.py — whose lines are in an item's next.
 
-An item's `next` is one text of lines, each naming who takes the step. Before per-writer lines every update(next=...) replaced the whole text, so when two
-sessions both had lines on one item each update wiped the other's. Now every line has a WRITER: the session whose update wrote it (the sender, or the
-item's creator when the call names none). That is not the name the line starts with: a line may name another session as the one taking the step.
-
-  * update(next=<text>) replaces only the lines whose writer is the sender. Other writers' lines stay where they are; the sender's new lines take the
-    place of its old ones (all of them at the position of the first old line), or go at the end when it had none.
-  * update(next="none") (or "clear", "-") removes only the sender's lines; update(clear_next=true) wipes every line, then sets the sender's when next is
-    also given.
-
-STORAGE. `metadata.next` stays the text it always was, so every reader of it (get, the board, the item page, the guards, the mirror) is unchanged. The writers
-sit beside it in `metadata.next_by`, a list of [writer, key] pairs in the order of the lines, where key is a short hash of the line's text and writer the
-writer's canonical session id (a /rename does not change it). A line is found by its text, not by its position, so a write that edits `next` without knowing
-about writers (a migration naming the lines, the ask lifted out of next) leaves the other lines' writers right; a line with no pair, which is every line
-stored before an earlier change, has no writer and is the item's creator's (metadata.owner). Nothing is migrated: the writers are resolved when read, and written for every line on
-the next save that touches `next`.
-
-A "line" here is a top-level line with whatever hangs under it: an indented line, a server note in parentheses, a blank line and a fenced block stay with the
-line above. Pure functions on the metadata dict; the identity comparison (`same`) is the server's."""
+The module note is in docs/model-modules.md. Warnings: a line's writer may differ from the name the line starts with, and a line is found by its text, not by its position.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -25,6 +9,7 @@ import re
 from typing import Any, Callable
 
 from stackshot.model import line_forms as _forms
+from stackshot.core.text import one_line
 
 NONE_WORDS = ("none", "clear", "-")      # next="none" removes the sender's lines, as it does for due, wake, needs and ask
 _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
@@ -32,7 +17,7 @@ _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
 
 def norm(text: Any) -> str:
     """A line as compared (steps.key is this): its text on one line, the list marker of its first line and the bold marks left out."""
-    return " ".join(_MARKER.sub("", str(text or "").strip(), count=1).replace("**", "").split())
+    return one_line(_MARKER.sub("", str(text or "").strip(), count=1).replace("**", ""))
 
 
 def key_of(entry: str) -> str:
@@ -173,7 +158,7 @@ def write(meta: dict[str, Any], text: str, writer: str, keeper: str, same: Calla
                 last = (j, 0)
             elif last is None:
                 last = (first_own, 0)
-            spots.append((*last, x, n, writer, None))
+            spots.append((last[0], last[1], x, n, writer, None))
         spots.sort(key=lambda s: s[:3])
         out = [(n, w) for _j, _s, _x, n, w, _f in spots]
         src = [f for *_r, f in spots]

@@ -67,8 +67,6 @@ item(14, owner=A, mover="Oliver")      # an item of his: a marked message must n
 item(12, owner=A, after=["a9"]); item(13, owner=A)
 (T / "store/next-id").write_text("100")
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 def settle(until=30):
     end = time.time() + until
     while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()):
@@ -96,7 +94,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import message as _wt_message
 from stackshot.service import telling
 from stackshot.service import handoff as handoff_svc
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); pushes = _env.push_log(T)
 # A marked pass or message starts a front agent's turn only while he is talking with it (or asked it about the item). That is staged as front_hold does: the CLI's registry row of the front agent's pane on this box,
 # and the prompt hook's stamp of his last message to it (`present(True)`); the gate's own function reads them. tests/front_turn_scenario.py covers the gate itself. Off by default: a marked pass or message is then not delivered to it (archived, sent to the builder, or refused), never held.
 handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
@@ -106,7 +104,7 @@ def present(on):
     stamp_ = T / "state/prompts" / A
     if on: stamp_.parent.mkdir(parents=True, exist_ok=True); stamp_.write_text(f"{time.time() - 60:.0f}\n")
     else: stamp_.unlink(missing_ok=True)
-_real_note = _web_page_debts._owing_note; _web_page_debts._owing_note = lambda debtor: ""
+_real_note = _web_page_debts._owing_note; _env.no_owing_note()
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"
 MACH = "home-test"

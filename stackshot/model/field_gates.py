@@ -39,7 +39,6 @@ from stackshot.model import ask_shape as _ask
 
 # ----------------------------------------------------------------------------- gates (all deterministic)
 SUBJECT_MAX_DEFAULT = 80          # a title is one short line (was 200 in code, 160 in the example config); the length of the whole subject as stored
-CLOSE_REASON_MAX_DEFAULT = 120    # a close's reason is one short line ([close] reason_max)
 
 
 def _subject_max() -> int:
@@ -49,7 +48,7 @@ def _subject_max() -> int:
 
 def _close_reason_max() -> int:
     """[close] reason_max (default 120): the longest reason a close (complete, or update with status=completed) takes; 0 = no limit."""
-    return int((_cfg.CFG.get("close") or {}).get("reason_max", CLOSE_REASON_MAX_DEFAULT) or 0)
+    return _cfg.CLOSE_REASON_MAX.value()
 
 
 def _fit(text: str, limit: int) -> str:

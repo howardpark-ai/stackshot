@@ -196,11 +196,11 @@ check("tables gone: each installed front door unit is said to stay", rc == 0 and
 # ---------------------------------------------------------------- 5. the unit files
 def lines(p, key): return [l[len(key) + 1:] for l in p.read_text().splitlines() if l.startswith(key + "=")]
 real_on = os.path.realpath(on)
-for n, module in (("stackshot-frontdoor.service", "stackshot.frontdoor"), ("stackshot-signin.service", "stackshot.frontdoor.signin")):
+for n, program in (("stackshot-frontdoor.service", "frontdoor"), ("stackshot-signin.service", "signin")):
     p = udir(H1) / n; rc, text, _ = render(on, n, home=H1); p.write_text(text)
     check(f"{n}: restarted and stopped with the board, and started with it once enabled", lines(p, "PartOf") == ["stackshot.service"] and lines(p, "WantedBy") == ["default.target stackshot.service"], (lines(p, "PartOf"), lines(p, "WantedBy")))
     ex = lines(p, "ExecStart")
-    check(f"{n}: runs the module in the checkout's locked environment with the server extra", len(ex) == 1 and re.fullmatch(r"\S+ run --project " + re.escape(STACK) + r" --locked --extra server python -m " + re.escape(module), ex[0])
+    check(f"{n}: runs the program in the checkout's locked environment with the server extra", len(ex) == 1 and re.fullmatch(r"\S+ run --project " + re.escape(STACK) + r" --locked --extra server stackshot " + re.escape(program), ex[0])
           and lines(p, "Environment")[0] == f"STACKSHOT_CONFIG={real_on}", (ex, lines(p, "Environment")))
     check(f"{n}: settings that allow no start end the unit and no restart loop", lines(p, "Restart") == ["on-failure"] and lines(p, "RestartPreventExitStatus") == ["2"], p.read_text())
 sp_unit = udir(H1) / "stackshot-splitter.service"; rc, text, _ = render(on, "stackshot-splitter.service", home=H1); sp_unit.write_text(text)
@@ -260,9 +260,10 @@ check("Caddyfile: a long body does not wait on /client and the MCP path, and sti
       and [waits(b) for m, up, b in proxies if m is None and up in ("127.0.0.1:18031", "127.0.0.1:18030")] == [False, False], proxies)
 check("Caddyfile: /client is taken before the pages' catch-all", "reverse_proxy @client 127.0.0.1:18010 {" in code and code.index("reverse_proxy @client 127.0.0.1:18010 {") < code.index("reverse_proxy 127.0.0.1:18010 {"), code)
 check("Caddyfile: no health check and no websocket setting was added", not [l for l in code if re.match(r"(health_|lb_policy|read_timeout|write_timeout|header_up Upgrade)", l)], code)
-named = re.search(r'(?m)^VERIFY_HEADER = "([a-z0-9-]+)"', pathlib.Path(STACK, "stackshot/core/behind_door.py").read_text(encoding="utf-8"))      # a rename there has to reach the Caddyfile
+sys.path.insert(0, STACK)
+from stackshot.core.behind_door import VERIFY_HEADER   # a rename there has to reach the Caddyfile
 check("Caddyfile: removes the header the board's token check is signed with, by the board's own name for it",
-      named is not None and f"request_header -{named.group(1)}" in [l.lower() for l in code], named and named.group(1))
+      f"request_header -{VERIFY_HEADER}" in [l.lower() for l in code], VERIFY_HEADER)
 other = conf("other-header.toml", ALL, header="X-Auth-Email")
 rc, ctext2, _ = render(other, CADDYUNIT)
 check("Caddyfile: the configured identity header is removed from clients and is what the check's answer is copied into", "request_header -x-auth-email" in ctext2 and "copy_headers X-Verified-User>x-auth-email" in ctext2, ctext2)

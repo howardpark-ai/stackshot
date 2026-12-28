@@ -29,6 +29,7 @@ from stackshot.model import progress as _progress
 from stackshot.model import states as _states
 from stackshot.model import timeline as _timeline
 from stackshot.waits import waiting as _wt
+from stackshot.model.item import is_completed, meta_of
 
 PAGE_HOURS = 24      # the CI runners page's window (`recent`); the record itself and its other readers keep --days
 GRAPH_DAYS = 14      # the days of the page's graph (`daily`), days in the board's zone, the last one the day of the count
@@ -39,7 +40,7 @@ LIVE_LINE = re.compile(r"PR (?:(\S+?)#|#)?\d+ live \d\d:\d\d \(")
 
 def _has_pr(item: dict[str, Any]) -> bool:
     """Did the server record a pull request on the item: a merge, a live line, or any event of a tied pull request."""
-    meta = item.get("metadata") or {}
+    meta = meta_of(item)
     return bool(_progress.merges(item) or meta.get("live_seen") or meta.get("last_pr_event"))
 
 
@@ -59,7 +60,7 @@ def _live(item: dict[str, Any], own: str) -> tuple[float | None, dict[str, float
 
 
 def _merged_repos(item: dict[str, Any]) -> list[str]:
-    seen = (item.get("metadata") or {}).get(_progress.SEEN)
+    seen = (meta_of(item)).get(_progress.SEEN)
     return sorted({_cfg.canon_repo(str(x).rpartition("#")[0].lower()) for x in (seen if isinstance(seen, list) else []) if "/" in str(x).rpartition("#")[0]})
 
 
@@ -71,13 +72,13 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
         stamps.append(max(t, stamps[-1]) if stamps else t)
     last = versions[-1][1]
     first_done = len(versions) - 1
-    while first_done > 0 and versions[first_done - 1][1].get("status") == "completed":
+    while first_done > 0 and is_completed(versions[first_done - 1][1]):
         first_done -= 1
     completed = stamps[first_done]
     live, live_repos = _live(last, own)
     end = completed if live is None else live
 
-    his = [_model.derive(v, t).owner_moves or v.get("status") != "completed" and _consent_step.asks(v.get("metadata")) for t, (_ct, v) in zip(stamps, versions)]
+    his = [_model.derive(v, t).owner_moves or not is_completed(v) and _consent_step.asks(v.get("metadata")) for t, (_ct, v) in zip(stamps, versions)]
     made = min(_lap._num(last.get("created")) or stamps[0], stamps[0])
     stamps[0] = made
     start_i = next(i for i, mine in enumerate(his) if not mine)      # the last version is completed, which is never on a member's move
@@ -104,9 +105,9 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
     flags = []
     if has_pr and live is None:
         flags.append("pr_without_live_line")
-    if versions[0][1].get("status") == "completed":
+    if is_completed(versions[0][1]):
         flags.append("no_open_history")
-    if isinstance((last.get("metadata") or {}).get("moved_from"), (str, dict)):
+    if isinstance((meta_of(last)).get("moved_from"), (str, dict)):
         flags.append("moved_in")            # its History here starts at the move
     if his[0] and start == completed:
         flags.append("closed_from_member_move")
@@ -119,6 +120,15 @@ def measure(versions: list[tuple[float, dict[str, Any]]], now: float, own: str =
             "parked_minutes": spent["parked"] / 60, "outside_minutes": spent["outside"] / 60, "has_pr": has_pr, "flags": flags}
 
 
+def _files(store: Path) -> list[tuple[str, Path, Any]]:
+    """(gid, path, value) of every item file of `store`, test items too, in the order of the sorted paths, through the store's cached reader: a file that was not written is not opened again. The value is None
+    where the file cannot be read or holds no object: the caller reads that one itself, and fails or skips in its own words."""
+    bad: list[Path] = []
+    held: dict[str, Any] = _cstore.read_items(store, test=True, skipped=bad)
+    rows = [(gid, store / gid[0] / f"{gid[1:]}.json", item) for gid, item in held.items()]
+    return sorted(rows + [(p.parent.name + p.stem, p, None) for p in bad], key=lambda r: r[1])
+
+
 def collect(store: Path, now: float, days: float, own: str = "", points: dict[str, list[float]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The rows of the items of `store` completed with outcome done in the last `days` days, oldest completion first, and the items left out because their History is not usable, each with why and `at`, its last write (0 when the file cannot be read)."""
     store = Path(store)
@@ -129,13 +139,12 @@ def collect(store: Path, now: float, days: float, own: str = "", points: dict[st
     since = now - days * 86400
     rows: list[dict[str, Any]] = []
     unread: list[dict[str, str]] = []
-    for p in sorted(store.glob("*/*.json")):
-        gid = p.parent.name + p.stem
+    for gid, p, held in _files(store):
         cur = {}
         try:
-            cur = json.loads(p.read_text(encoding="utf-8"))
-            meta = cur.get("metadata") or {}
-            if cur.get("status") != "completed" or meta.get("outcome") != "done" or meta.get("moved_to") or meta.get("superseded_by") or _cstore.is_test(cur):
+            cur = json.loads(p.read_text(encoding="utf-8")) if held is None else held
+            meta = meta_of(cur)
+            if not is_completed(cur) or meta.get("outcome") != "done" or meta.get("moved_to") or meta.get("superseded_by") or _cstore.is_test(cur):
                 continue
             if 0 < _lap.vtime(cur) < since:      # the last write is never before the completion, so an older one needs no History
                 continue
@@ -165,15 +174,15 @@ def open_ages(store: Path, now: float) -> tuple[list[float | None], list[str]]:
     """The age in seconds, from the day it was made (service/item_times.py), of each item of `store` that is not completed; None where it cannot be told. With them, the items whose file cannot be read."""
     out: list[float | None] = []
     bad: list[str] = []
-    for p in sorted(Path(store).glob("*/*.json")):
+    for gid, p, held in _files(Path(store)):
         try:
-            cur = json.loads(p.read_text(encoding="utf-8"))
-            if cur.get("status") == "completed" or _cstore.is_test(cur):
+            cur = json.loads(p.read_text(encoding="utf-8")) if held is None else held
+            if is_completed(cur) or _cstore.is_test(cur):
                 continue
         except (OSError, ValueError, AttributeError):
-            bad.append(_gh.shown(p.parent.name + p.stem))
+            bad.append(_gh.shown(gid))
             continue
-        made = _item_times.of(p.parent.name + p.stem, now, Path(store)).created
+        made = _item_times.of(gid, now, Path(store)).created
         out.append(None if made is None else max(0.0, now - made))
     return out, bad
 
@@ -232,12 +241,35 @@ def recent(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merge
     return {**got, "unrecorded": whole["unrecorded"]}
 
 
+def _dates(now: float) -> list[dt.date]:
+    """The last GRAPH_DAYS days of the board's zone ([instance] timezone), oldest first, the last one the day of `now`."""
+    today = dt.datetime.fromtimestamp(now, _cfg.tz()).date()
+    return [today - dt.timedelta(days=i) for i in range(GRAPH_DAYS - 1, -1, -1)]
+
+
+def day_counts(times: list[float], now: float) -> list[int]:
+    """How many of `times` fall on each of the days of `_dates`."""
+    zone = _cfg.tz()
+    days = [dt.datetime.fromtimestamp(t, zone).date() for t in times if t <= now]
+    return [days.count(d) for d in _dates(now)]
+
+
+def pace(boards: list[dict[str, Any]], unreadable: list[dict[str, str]], merged: dict[str, list[int] | None], now: float) -> dict[str, Any]:
+    """Per day of `_dates`: `merged`, the pull requests merged over the repositories that could be read (`merged` maps each repository to its `day_counts`, None where there is no checkout; None when none could be read),
+    and `items`, the items completed with outcome done on `boards` (None when no board could be read). Beside them the names counted and not counted."""
+    read = [c for c in merged.values() if c is not None]
+    return {"dates": [d.isoformat() for d in _dates(now)],
+            "merged": [sum(day) for day in zip(*read, strict=True)] if read else None,
+            "repos": [r for r, c in merged.items() if c is not None], "no_repos": [r for r, c in merged.items() if c is None],
+            "items": day_counts([x["completed"] for b in boards for x in b["items"]], now) if boards else None,
+            "boards": [b["board"] for b in boards], "unread": [u["board"] for u in unreadable], "left_out": sum(b["left_out"] for b in boards)}
+
+
 def daily(boards: list[dict[str, Any]], now: float) -> dict[str, dict[str, Any]]:
     """{repository: {days: [{date, n, median}] for the last GRAPH_DAYS days of the board's zone ([instance] timezone), oldest first, week: the median over the items completed in the last WEEK_DAYS × 24 hours}}, by each item's
     completion time. A day with no item has n 0 and median None, never 0."""
     zone = _cfg.tz()
-    today = dt.datetime.fromtimestamp(now, zone).date()
-    dates = [today - dt.timedelta(days=i) for i in range(GRAPH_DAYS - 1, -1, -1)]
+    dates = _dates(now)
     found: dict[str, list[tuple[float, float]]] = {}
     for b in boards:
         for r in b["items"]:

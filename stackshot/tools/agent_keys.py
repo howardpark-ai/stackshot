@@ -1,10 +1,15 @@
 """tools/agent_keys.py — issue, revoke and list the per-agent keys of the board whose config this process runs with. Run on the box that hosts the board (over ssh from the launcher); stdlib only, Python 3.11+.
 
-  python3 stackshot/tools/agent_keys.py issue AGENT      prints the new key on stdout, alone, and nothing else there; any earlier key of AGENT stops working
-  python3 stackshot/tools/agent_keys.py issue AGENT --member MEMBER
+  python3 stackshot/tools/agent_keys.py issue AGENT --mark ordinary|vm-held
+                                                         prints the new key on stdout, alone, and nothing else there; any earlier key of AGENT stops working
+  python3 stackshot/tools/agent_keys.py issue AGENT --mark ordinary --member MEMBER
                                                          the same, and marks the key as MEMBER's own agent: at the front door it also reads and writes pages of this board's personal brain while the members file lists MEMBER, and nobody else, for it
   python3 stackshot/tools/agent_keys.py revoke AGENT     removes AGENT's key (revoking an agent with none is fine)
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
+
+Every issue says what the key is, with `--mark` or in the environment variable `STACKSHOT_KEY_MARK` (the two may not differ); without it no key is issued, and nothing is taken from the earlier key. `ordinary` is a key of a session on a host.
+`vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, and nothing else (service/vm_held.py),
+and it reaches no personal brain. A mark is changed only by issuing again.
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
 members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays on the key until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
@@ -73,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     issue = sub.add_parser("issue", help="issue a key (printed once on stdout)")
     issue.add_argument("agent")
+    issue.add_argument("--mark", choices=_store.MARKS, help="required (or STACKSHOT_KEY_MARK): vm-held for a key held inside a VM, which never acts for a member (it reads, creates items, sends messages as itself, and changes only its own items with no member step or decision open); ordinary for any other")
     issue.add_argument("--member", help="mark the key as this member's own agent (an agent of theirs on this board): it is held to this member's own sessions and also reaches this board's personal brain, which must list this member alone. A later issue without it keeps the mark; only revoke drops it")
     sub.add_parser("revoke", help="remove an agent's key").add_argument("agent")
     sub.add_parser("list", help="the agents that hold a key")
@@ -82,6 +88,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if e.code else 0
     try:
         if a.cmd == "issue":
+            said = _os.environ.get("STACKSHOT_KEY_MARK", "").strip()
+            mark = a.mark or said
+            if mark not in _store.MARKS or (a.mark and said and said != a.mark):
+                why = "--mark and STACKSHOT_KEY_MARK differ" if a.mark and said else "say which kind of key this is"
+                print(f"agent_keys: no key issued: {why}: --mark {' or --mark '.join(_store.MARKS)}", file=sys.stderr)
+                return 2
             if a.member is not None and (why := _member_fault(a.member)):
                 print(f"agent_keys: no key issued: {why}", file=sys.stderr)
                 return 2
@@ -94,12 +106,17 @@ def main(argv: list[str] | None = None) -> int:
                         return 1
                     print(f"agent_keys: no key issued: {a.agent.strip()} is not an agent of {member}'s on this board: list it as theirs first", file=sys.stderr)
                     return 2
-            key = _store.issue(a.agent, session=_os.environ.get("STACKSHOT_KEY_SESSION"), member=a.member)
+            paired = bool((_store.live_entry(a.agent) or {}).get("side"))
+            key = _store.issue(a.agent, session=_os.environ.get("STACKSHOT_KEY_SESSION"), member=a.member, mark=mark)
             print(f"agent_keys: issued a key for {a.agent.strip()}; it replaces any earlier one (and ends its sign-in) and is shown only now; it signs in only with [agent_keys] mode = observe or enforce", file=sys.stderr)
-            if a.member is not None:
+            if mark == _store.VM_HELD:
+                print("agent_keys: the key is marked VM-held: it never acts for a member, and reaches no personal brain", file=sys.stderr)
+            elif a.member is not None:
                 print(f"agent_keys: the key is marked as {a.member}'s own agent: at the front door it also reaches this board's personal brain", file=sys.stderr)
-            elif kept:
+            if a.member is None and kept:
                 print("agent_keys: the new key keeps the member the earlier key recorded: it is that member's own agent still (`revoke` drops it)", file=sys.stderr)
+            if paired:
+                print("agent_keys: the earlier key was a VM's cos front or back; this one is not, so the two no longer write to each other (vm/keys.py issues the pair)", file=sys.stderr)
             print(key)
         elif a.cmd == "revoke":
             print(f"agent_keys: {'revoked the key of' if _store.revoke(a.agent) else 'no key to revoke for'} {a.agent.strip()}", file=sys.stderr)

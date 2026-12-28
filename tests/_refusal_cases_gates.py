@@ -249,7 +249,6 @@ def _dates(env) -> None:
         g.gate_repark(was, now, now["metadata"], "a1", [])
 
     case("gates/repark-wake", lambda: repark("parked", "wake"), near=True)
-    case("gates/repark-end", lambda: repark("verifying", "end"), near=True)
 
     def renewal(list_end="", clock=None, **before):
         was = env.item(env.new_id(), mover="home-front", wake=env.day(5), **before)

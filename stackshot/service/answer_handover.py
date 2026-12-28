@@ -37,6 +37,8 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.answer_code import AnswerKind
+from stackshot.core.text import one_line
 
 
 def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -> str:
@@ -54,14 +56,14 @@ def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -
     ans = _hooks().answers_of(item)
     if not ans:
         return ""
-    a = next((x for x in reversed(ans) if x.get("kind") != "comment" and not _mgates.partial(x)), ans[-1])
-    one = lambda v: " / ".join(" ".join(ln.split()) for ln in str(v or "").splitlines() if ln.strip())
+    a = next((x for x in reversed(ans) if x.get("kind") != AnswerKind.COMMENT and not _mgates.partial(x)), ans[-1])
+    one = lambda v: " / ".join(one_line(ln) for ln in str(v or "").splitlines() if ln.strip())
     try:
         when = dt.datetime.fromtimestamp(float(a["ts"]), _hooks().zone()).isoformat(timespec="seconds")
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         when = ""
     text, step, held = one(tr(a.get("text")) if tr else a.get("text")), one(tr(a.get("step")) if tr else a.get("step")), one(a.get("left_with"))
-    comment = a.get("kind") == "comment" or _mgates.partial(a)
+    comment = a.get("kind") == AnswerKind.COMMENT or _mgates.partial(a)
     if held:
         part = f"{_members.recorded_by(a)}, on the step “{step}” (after this answer the item was still on a step, with {held})"
         text = f"{part}: {text}" if text else part
@@ -241,7 +243,7 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
         rec["step"] = _steps.strip_owner(_steps.first_line(own["text"]))
     if not done:
         return asked
-    if member == asked and rec["kind"] == "step-reply":      # N4: their note on their own step is their answer, so the server's step shows the words
+    if member == asked and rec["kind"] == AnswerKind.STEPREPLY:      # N4: their note on their own step is their answer, so the server's step shows the words
         _hs.tick(meta, str(meta.get("owner") or ""), member, now, _hs.answer_words("", rec.get("text")), make=_holders._owner_want(meta), writer=NAME, add=False)
     _check_his_step(meta, str(meta.get("step") or ""), now, by=member, member=member)
     if member != asked:

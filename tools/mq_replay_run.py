@@ -33,7 +33,6 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 RUNID_RE = re.compile(r"(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z")
 ZONE = dt.timezone.utc
 EXIT_INTERRUPTED = 75
-EXIT_WAIT = {"skipped": 4, "tested": 3}
 LIVE_PHASES = ("building", "built", "pushed", "testing", "verdict", "merging", "cleaning")      # every phase of a group of the real queue but `done` (salamander lib/mq/mq_state.py PHASES): it uses, or is about to use, the CI pool or the branches
 RULE_KEYS = ("required", "pr_required", "suites", "inflight_max", "on_conflict", "conflict_paths", "flaky", "fast_allow", "queue_mode")
 CASE_STATES_UNFINISHED = ("pending", "running", "interrupted", "error")

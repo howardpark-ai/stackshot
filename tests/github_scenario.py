@@ -562,6 +562,14 @@ def part_app_token():
         check("poll: a failure that is no refusal (GitHub's 500) says nothing on the anchor", not anchor_u(hp5), anchor_u(hp5))
         DENY.clear(); hp6 = fresh([PERSON_ISSUE], "person"); DENY[PULL] = "gh: Resource not accessible by integration (HTTP 403)"; one_pass()
         check("poll: a refused CI read (the pull request's own path) leaves an anchor whose issue reads fine alone: the anchor is read, so it is not said unreadable", not anchor_u(hp6), anchor_u(hp6))
+        # what one look found is not carried into the next: two anchors in one pass, the first one's look finding something
+        ISS2 = f"{RP}/issues/27"
+        DENY.clear(); DENY[ISS] = "gh: Server Error (HTTP 500)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: a failed look is its own anchor's: the next anchor of the pass is counted as read", PERSON_ISSUE not in hn.gh_state["looked"] and BOT_ISSUE in hn.gh_state["looked"], hn.gh_state["looked"])
+        DENY.clear(); DENY[ISS] = "gh: Not Found (HTTP 404)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: …a 'not found' is said on its own anchor alone, not on the next one", bool(anchor_u(hn)) and not anchor_u(hn, BOT_ISSUE), hn.status["anchors"])
+        DENY.clear(); DENY[ISS] = "gh: Bad credentials (HTTP 401)"; DENY[ISS2] = "gh: Server Error (HTTP 500)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: …a refusal's text is its own anchor's: the next one, whose read fails for no refusal, is not said refused", bool(anchor_u(hn)) and not anchor_u(hn, BOT_ISSUE), hn.status["anchors"])
         DENY.clear()
 
         # ---- 4. the retry of a failed start check, through start_receiver (as the service starts it)
@@ -650,7 +658,7 @@ def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 class Fake:
     def __init__(self):
         self.issues = {}; self.next = 1; self.comments_next = 1
-        self.down = False; self.ratelimit = False; self.refuse_next = 0; self.not_modified = 0; self.secondary = False
+        self.down = False; self.ratelimit = False; self.reset_in = 60; self.other_room = False; self.refuse_next = 0; self.not_modified = 0; self.secondary = False
         self.moved = False; self.moved_write = 307; self.moved_only = ""   # the repo moved: the old path answers a redirect to /repositories/1/…, a GET with 301, a write with moved_write; moved_only narrows it to paths holding that text
         self.skew = 0.0                                 # seconds added to the fake's clock: a test moves GitHub's second-granular time on without sleeping
         self.log = []                                   # (method, path, monotonic)
@@ -715,10 +723,11 @@ class H(BaseHTTPRequestHandler):
                 loc = API + "/repositories/1" + path[len(REPO):] + (f"?{u.query}" if u.query else "")
                 return self._send(301 if method in ("GET", "HEAD") else F.moved_write, {"message": "Moved Permanently", "url": loc, "documentation_url": "https://docs.github.com/rest/overview/resources-in-the-rest-api#http-redirects"}, {"Location": loc})
             if path == "/rate_limit" and method == "GET":        # costs no call, answers while the limit holds
-                return self._send(200, {"resources": {"core": {"limit": 5000, "remaining": 0 if F.ratelimit else 4000, "reset": int(time.time()) + 60}}})
+                return self._send(200, {"resources": {"core": {"limit": 5000, "remaining": 0 if F.ratelimit and not F.other_room else 4000, "reset": int(time.time()) + 60}}},
+                                  {"x-ratelimit-reset": "4102444800"})      # the other counter's window: a reset of its own
             if F.down: return self._send(503, {"message": "down"})
             if F.secondary: return self._send(403, {"message": "You have exceeded a secondary rate limit"}, {"retry-after": "1"})   # a Retry-After answer with the core bucket full
-            if F.ratelimit: return self._send(403, {"message": "API rate limit exceeded"}, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 60)})
+            if F.ratelimit: return self._send(403, {"message": "API rate limit exceeded"}, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + F.reset_in)})
             if F.refuse_next and method in ("POST", "PATCH"):
                 code, F.refuse_next = F.refuse_next, 0
                 return self._send(code, {"message": "refused for the test"})
@@ -1243,7 +1252,7 @@ check("the worker thread drains a job as it arrives: the issue carries the new d
       qlen() == 0 and "- through the worker" in issue(1)["body"] and not comments(1), (qlen(), comments(1)[-1:]))
 stop.set(); G._EVENT.set(); th.join(timeout=2)
 
-# ---- 4b. the rate limit: record the headers, wait for the reset probing for room, read with ETags
+# ---- 4b. the rate limit: record the headers, wait for the refusing counter's reset, read with ETags
 check("a call's X-RateLimit headers are kept: the newest in memory and <state>/github/ratelimit.json",
       G.rate_seen().get("limit") == 5000 and G.rate_seen().get("resource") == "core" and json.loads(G._cfg.state("github", G.RATE_NAME).read_text())["core"]["limit"] == 5000, (G.rate_seen(), ))
 F.ratelimit = True
@@ -1252,26 +1261,16 @@ r = G.drain(GH, STORE, say=lambda s: None)
 check("a drain that meets the limit hands the reset back as retry_after (about 60 s), and the headers of the 403 are recorded",
       r["down"] and 30 < r.get("retry_after", 0) <= 61 and G.rate_seen().get("status") == 403 and G.rate_seen().get("remaining") == 0, (r, G.rate_seen()))
 F.ratelimit = False
-class _Room:                                     # a client whose bucket has room on the third look
-    def __init__(self): self.looks = 0
-    def core_left(self): self.looks += 1; return 100 if self.looks >= 3 else 0
-G.RATE_PROBE_S = 0.05
-rm = _Room(); t0 = time.monotonic(); waited = G.wait_rate_limit(rm, 600)
-check("wait_rate_limit: a reset 10 min away is not waited out when the bucket has room earlier: resumes at the third look", rm.looks == 3 and waited < 2, (rm.looks, waited))
-rm = _Room(); rm.core_left = lambda: 0; waited = G.wait_rate_limit(rm, 0.2)
-check("wait_rate_limit: with no room it waits to the reset and two seconds, then returns", 2.0 <= waited < 4.0, waited)
-ev = threading.Event(); ev.set(); rm = _Room(); waited = G.wait_rate_limit(rm, 600, ev)
-check("wait_rate_limit: a stop event ends the wait at once", waited < 1 and rm.looks == 0, (waited, rm.looks))
-check("a primary limit (remaining 0, no Retry-After, core) is marked primary in the drain's answer", r.get("primary") is True, r)
-# a secondary limit (Retry-After) is not a primary one: the full time is waited whatever the core bucket says
+ev = threading.Event(); ev.set(); waited = G.wait_rate_limit(600, ev)
+check("wait_rate_limit: a stop event ends the wait at once", waited < 1, waited)
 F.ratelimit = False; F.secondary = True
 sec = _update_svc._update("g1", description=D("meets a secondary limit"), sender="home-here")
 r2 = G.drain(GH, STORE, say=lambda s: None)
-check("a 403 with Retry-After is not primary: retry_after is GitHub's 1 s and primary False", r2.get("primary") is False and r2.get("retry_after") == 1.0, r2)
+check("a 403 with Retry-After: retry_after is GitHub's 1 s", r2.get("retry_after") == 1.0, r2)
 F.secondary = False
-rm = _Room(); rm.looks = 5; t0 = time.monotonic(); waited = G.wait_rate_limit(rm, 0.2, None, False)
-check("wait_rate_limit: not primary, plenty of core left (the probe would say 100): waits the full retry-after and two seconds and never probes", waited >= 2.2 and rm.looks == 5, (waited, rm.looks))
-# a resource other than core is not primary either, and one resource's record does not overwrite another's
+waited = G.wait_rate_limit(0.2)
+check("wait_rate_limit: waits the retry-after and two seconds", 2.2 <= waited < 4.0, waited)
+# one resource's record does not overwrite another's
 G._RATE["saved"] = 0.0
 G.note_rate({"x-ratelimit-limit": "30", "x-ratelimit-remaining": "29", "x-ratelimit-used": "1", "x-ratelimit-reset": "1", "x-ratelimit-resource": "search"}, 200)
 rf = json.loads(G._cfg.state("github", G.RATE_NAME).read_text())
@@ -1279,59 +1278,63 @@ check("ratelimit.json keeps a record per resource: search does not overwrite cor
       G.rate_seen("search").get("limit") == 30 and G.rate_seen("core").get("limit") == 5000 and rf["search"]["limit"] == 30 and rf["core"]["limit"] == 5000, (rf, G.rate_seen()))
 try: GH.request("GET", "/nothing-found-here"); gd = None
 except G.GitHubError as e: gd = e
-check("a plain 404 is a GitHubError, not a GitHubDown (no primary flag to read)", gd is not None and not isinstance(gd, G.GitHubDown), gd)
+check("a plain 404 is a GitHubError, not a GitHubDown ", gd is not None and not isinstance(gd, G.GitHubDown), gd)
 # the threads survive a failing wait: the worker and the reader fall back to their backoff and stay alive
 class _Boom(Exception): pass
 calls_w = []
-def boom_wait(*a, **k): calls_w.append((a[1], a[3] if len(a) > 3 else k.get("primary"))); raise _Boom("probe broke")
+def boom_wait(*a, **k): calls_w.append(a[0]); raise _Boom("wait broke")
 real_wait, real_drain, real_poll = G.wait_rate_limit, G.drain, G.poll_comments
 G.wait_rate_limit = boom_wait
-G.drain = lambda *a, **k: {"done": 0, "left": 1, "down": "403: limit", "retry_after": 5.0, "primary": True}
+G.drain = lambda *a, **k: {"done": 0, "left": 1, "down": "403: limit", "retry_after": 5.0}
 stop_w = threading.Event(); th_w = threading.Thread(target=G.worker_loop, args=(stop_w,), daemon=True); th_w.start(); G._EVENT.set()
 for _ in range(60):
     if calls_w: break
     time.sleep(0.05)
 time.sleep(0.2)
-check("the worker survives a wait that raises: the thread is alive, the wait was asked with the reset and the primary flag", th_w.is_alive() and calls_w[:1] == [(5.0, True)], (th_w.is_alive(), calls_w))
+check("the worker survives a wait that raises: the thread is alive, the wait was asked with the reset", th_w.is_alive() and calls_w[:1] == [5.0], (th_w.is_alive(), calls_w))
 stop_w.set(); G._EVENT.set(); G.drain = real_drain
-def limited_poll(*a, **k): raise G.GitHubDown(403, "API rate limit exceeded", 5.0, True)
+def limited_poll(*a, **k): raise G.GitHubDown(403, "API rate limit exceeded", 5.0)
 G.poll_comments = limited_poll; calls_w.clear()
 stop_r = threading.Event(); th_r = threading.Thread(target=G.comments_loop, args=(stop_r,), daemon=True); th_r.start()
 for _ in range(60):
     if calls_w: break
     time.sleep(0.05)
 time.sleep(0.2)
-check("the comments reader survives a wait that raises: the thread is alive and backs off", th_r.is_alive() and calls_w[:1] == [(5.0, True)], (th_r.is_alive(), calls_w))
+check("the comments reader survives a wait that raises: the thread is alive and backs off", th_r.is_alive() and calls_w[:1] == [5.0], (th_r.is_alive(), calls_w))
 stop_r.set(); th_r.join(timeout=3)
 check("…and ends when told to", not th_r.is_alive())
 G.wait_rate_limit, G.poll_comments = real_wait, real_poll
-# the probe itself failing (a GitHubError, or a garbled answer) is a look not made, not a dead thread
-class _BadProbe:
-    def __init__(self): self.n = 0
-    def core_left(self): self.n += 1; raise (G.GitHubError(500, "x") if self.n == 1 else ValueError("garbled"))
-bp = _BadProbe(); waited = G.wait_rate_limit(bp, 0.2)
-check("wait_rate_limit: a probe that raises (GitHubError, then ValueError) does not end the wait early or raise", bp.n >= 1 and 2.0 <= waited < 4.0, (bp.n, waited))
-# the worker: the limit lifts early (the reset says 60 s); it drains within a probe or two, not after the reset or a backoff
-G.RATE_PROBE_S = 0.2
-F.ratelimit = True
+# two counters answer under the one resource name `core`, told apart by their reset headers
+def _hdr(remaining, reset, resource="core"):
+    return {"x-ratelimit-limit": "5000", "x-ratelimit-remaining": str(remaining), "x-ratelimit-reset": str(reset), "x-ratelimit-resource": resource}
+def _rate_file(): return json.loads(G._cfg.state("github", G.RATE_NAME).read_text())
+def _kept(reset): return [v.get("remaining") for v in (_rate_file().get("counters") or {}).values() if v.get("reset") == reset]
+main_reset = int(time.time()) + 900; other_reset = main_reset + 700
+G._RATE["saved"] = 0.0; G.note_rate(_hdr(0, main_reset), 403); G._RATE["saved"] = 0.0; G.note_rate(_hdr(4990, other_reset), 200)
+check("ratelimit.json keeps the two core counters apart: the spent one stays beside the healthy one",
+      _kept(main_reset) == [0] and _kept(other_reset) == [4990], _rate_file())
+G._cfg.state("github", G.RATE_NAME).write_text(json.dumps({"graphql": _hdr(7, 0) | {"limit": 5000, "remaining": 7, "reset": main_reset, "resource": "graphql", "at": 1, "status": 200}}))
+G._RATE["saved"] = 0.0; G.note_rate(_hdr(4989, other_reset), 200)
+check("a ratelimit.json of the old shape (one record per resource) is read and its record kept",
+      _rate_file().get("graphql", {}).get("remaining") == 7 and _kept(main_reset).count(7) == 1 and _kept(other_reset) == [4989], _rate_file())
+G._RATE["saved"] = 0.0; GH.request("GET", "/rate_limit"); G._RATE["saved"] = 0.0; G.note_rate(_hdr(4988, other_reset), 200)
+check("the headers of a GET /rate_limit reply are not recorded", "4102444800" not in json.dumps(_rate_file()), _rate_file())
+# the main counter stays spent while GET /rate_limit, the other counter, reads full: the worker waits for the refusing counter's reset
+F.ratelimit, F.other_room, F.reset_in = True, True, 3
+_update_svc._update("g1", description=D("meets the main counter"), sender="home-here")
+seen_from = len(F.log)
 stop = threading.Event(); th = threading.Thread(target=G.worker_loop, args=(stop,), daemon=True); th.start()
 G._EVENT.set()
-def _tried():
-    # the worker rewrites the job in place (truncate, then write): a read between the two sees an empty file, so it is a look not made
-    try: return bool(json.loads(G.pending()[0].read_text()).get("tried"))
-    except (IndexError, ValueError, OSError): return False
-for _ in range(100):
-    if _tried(): break
+time.sleep(1.2)
+asked = [(m, p) for m, p, _t in F.log[seen_from:]]
+check("after a refusal the worker sends nothing before the refusing counter's reset, whatever GET /rate_limit reads",
+      len([1 for m, _p in asked if m in ("POST", "PATCH")]) == 1 and ("GET", "/rate_limit") not in asked, asked)
+F.ratelimit, F.other_room, F.reset_in = False, False, 60
+for _ in range(160):
+    if qlen() == 0 and "meets the main counter" in issue(1)["body"]: break
     time.sleep(0.05)
-tried = _tried()
-F.ratelimit = False
-for _ in range(100):
-    if qlen() == 0 and "meets a secondary limit" in issue(1)["body"]: break
-    time.sleep(0.05)
-check("the worker meets the limit, waits probing /rate_limit, and drains as soon as the bucket has room, well before the reset it was told",
-      tried and qlen() == 0 and "meets a secondary limit" in issue(1)["body"], (tried, qlen()))
+check("...and drains once that reset has passed", qlen() == 0 and "meets the main counter" in issue(1)["body"], (qlen(),))
 stop.set(); G._EVENT.set(); th.join(timeout=3)
-G.RATE_PROBE_S = 60.0
 # a read with an ETag: the second asks If-None-Match, GitHub answers 304 (not counted), the first answer comes back
 F.not_modified = 0
 rows1 = GH.list_comments_since(EPOCH_ISO); rows2 = GH.list_comments_since(EPOCH_ISO)
@@ -2164,7 +2167,7 @@ g_led = mk("[home] ledger"); n_led = G.issue_of(g_led, STORE)
 GR = G.GitHub("o/r", API, "test-token", pace=0.0, shared=True); r0, w0, nm0 = _gb.count("r"), _gb.count("w"), F.not_modified
 GR.get_issue(n_led); GR.get_issue(n_led)
 check("two plain reads are two in the ledger", _gb.count("r") == r0 + 2 and GR.reads == 2, (_gb.count("r"), r0))
-GR.request("GET", f"/repos/o/r/issues/{n_led}", etag=True); GR.request("GET", f"/repos/o/r/issues/{n_led}", etag=True); GR.rate_limit()
+GR.request("GET", f"/repos/o/r/issues/{n_led}", etag=True); GR.request("GET", f"/repos/o/r/issues/{n_led}", etag=True); GR.request("GET", "/rate_limit")
 check("a conditional read answered 304 is not counted (the first of two counts, the second is free), nor is GET /rate_limit",
       _gb.count("r") == r0 + 3 and GR.cached == 1 and F.not_modified == nm0 + 1, (_gb.count("r") - r0, GR.cached, F.not_modified - nm0))
 GR.edit_issue(n_led, body="a write on the ledger")
@@ -2612,6 +2615,22 @@ try:
     def pass_of(h):
         try: caught[0]()
         except _Stop: pass
+    # an anchor added late: what already happened on the pull request goes to the event log at its own time, and no session is told
+    set_reads(100000); AN5 = "github:example-owner/stackshot#31"; t_ci, t_v = iso(time.time() - 1800), iso(time.time() - 900)
+    GHD[f"{RP}/issues/31"] = {**GHD[f"{RP}/issues/26"], "html_url": "https://github.com/example-owner/stackshot/pull/31", "comments": 2, "updated_at": t_v, "pull_request": {"merged_at": None}}
+    GHD[f"{RP}/pulls/31"] = {"head": {"sha": "a1" * 20, "ref": "x/y", "repo": {"full_name": "example-owner/stackshot"}}, "user": {"login": "example-owner"}, "base": {"repo": {"id": 7, "full_name": "example-owner/stackshot"}}}
+    GHD[f"{RP}/commits/{'a1' * 20}/check-runs?per_page=100"] = {"check_runs": [{"name": "suites", "status": "completed", "conclusion": "failure", "completed_at": t_ci}]}
+    line1 = f"verify: PASS patch-id={'b' * 40} head={'a1' * 20}"
+    GHD[f"{RP}/issues/31/comments?per_page=100&page=1"] = [{"body": line1, "created_at": t_v, "user": {"login": "example-owner"}, "author_association": "OWNER", "html_url": "https://github.com/example-owner/stackshot/pull/31#issuecomment-1"},
+                                                           {"body": line1, "created_at": t_v, "user": {"login": "stranger"}, "author_association": "NONE", "html_url": "https://github.com/example-owner/stackshot/pull/31#issuecomment-2"}]
+    def rows31(): return sorted((r["kind"], round(r["ts"])) for r in ahc._events.read(0)[0] if r["n"] == 31 and r["kind"] != "opened")
+    ahc._events.path().unlink(missing_ok=True); h31 = fresh_hub([31]); h31.emit = type(h31).emit.__get__(h31); told31 = []; h31.emit_direct = lambda *a: told31.append(a); pass_of(h31)
+    want31 = [("ci_failed", round(ahc._ts(t_ci))), ("verdict", round(ahc._ts(t_v)))]
+    check("anchor-hub: the first read of a pull request records its finished CI result and its verdict at their own times (a stranger's verdict line is none)", rows31() == want31, (rows31(), want31))
+    check("anchor-hub: …and tells no session", not h31.pending and not told31, (h31.pending, told31))
+    h31b = fresh_hub([31]); pass_of(h31b)
+    check("anchor-hub: a hub that starts with nothing saved writes neither line a second time", rows31() == want31, rows31())
+
     ahc._merges.path().unlink(missing_ok=True); ahc._events.path().unlink(missing_ok=True)
     add_pr(60, 2 * LH); add_pr(61, 30 * LH); add_pr(62, None, state="closed"); add_pr(63, -3 * LH); add_pr(64, None, state="open"); add_pr(65, 30)
     h13 = fresh_hub([60, 61, 62, 63, 64, 65]); pass_of(h13)
@@ -2811,6 +2830,58 @@ r_ = read_once(err="error connecting to api.github.com " + "x" * 200, rc=1)
 check("read: a call that never reached GitHub is not counted; its error text is cut to 120 characters", r_[5] == 0 and len(r_[0]) == len("error: ") + 120, r_)
 own_ = {P_: '"mine"'}; r_ = read_once(out=OK_, kept={P_: '"poll"'}, conditional=True, **{"tags": own_})
 check("read: a caller's own ETags are the ones sent and updated; the poll's and its touched list stay", r_[1][-1] == 'If-None-Match: "mine"' and own_ == {P_: '"new"'} and r_[3] == {P_: '"poll"'} and r_[4] == [], (r_, own_))
+
+# [anchor_hub] github_http_reads: the HTTP transport answers as `gh` does, and only where stackshot holds a token of its own
+import http.server, threading as _threads
+from stackshot.anchors.anchorhub import github_read as _ghr
+SENT = []      # (path, Authorization, If-None-Match) of each request the stand-in got
+class Api(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        SENT.append((self.path, self.headers.get("Authorization"), self.headers.get("If-None-Match")))
+        code, hdr, body = {"/ok": (200, {"ETag": '"new"'}, '{"a": 1}'), "/same": (304, {}, ""), "/gone": (404, {"ETag": '"e"'}, '{"message": "Not Found"}'),
+                           "/limit": (403, {}, '{"message": "API rate limit exceeded for tok123"}'), "/bad": (502, {}, "<html>"),
+                           "/away": (302, {"Location": f"http://localhost:{self.server.server_port}/ok"}, ""), "/moved": (301, {"Location": "/ok"}, "")}[self.path]
+        self.send_response(code)
+        for k, v in {**hdr, "Content-Length": str(len(body))}.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body.encode())
+def direct(path, cfg, **kw):
+    """→ (answer or error text, the gh argvs run, the requests sent, the tags after, reads counted)"""
+    ran_, tags, n, at = [], {path: '"old"'}, _gb.count("r"), len(SENT)
+    def run(args, **k): ran_.append(args); return types.SimpleNamespace(returncode=0, stdout='{"by": "gh"}', stderr="")
+    real = _ghr._cfg.get
+    _ghr._cfg.get = lambda *a, **k: cfg[a] if a in cfg else real(*a, **k)
+    try: answer = _ghr.reader(run, tags, [])(path, **kw)
+    except RuntimeError as e_: answer = f"error: {e_}"
+    finally: _ghr._cfg.get = real
+    return answer, ran_, SENT[at:], tags, _gb.count("r") - n
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api); _threads.Thread(target=srv.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory() as held_:
+    tokfile = pathlib.Path(held_, "token"); tokfile.write_text("tok123\n")
+    BASE = {("github", "api_url"): f"http://127.0.0.1:{srv.server_port}", ("github", "token_file"): str(tokfile), ("anchor_hub", "github_http_reads"): True}
+    for why, cfg in (("the switch is off", {**BASE, ("anchor_hub", "github_http_reads"): False}), ("gh holds the only sign-in", {**BASE, ("github", "token_file"): ""}),
+                     ("the token file cannot be read", {**BASE, ("github", "token_file"): str(tokfile) + ".none"})):
+        r_ = direct("/ok", cfg)
+        check(f"read over HTTP: when {why}, the read is one `gh api`, nothing asks gh for its token and nothing is sent", r_[:3] == ({"by": "gh"}, [["gh", "api", "/ok"]], []), r_)
+    r_ = direct("/ok", BASE, conditional=True)
+    check("read over HTTP: signed with the token file, no gh, the kept ETag sent and the new one kept, counted once", r_ == ({"a": 1}, [], [("/ok", "Bearer tok123", '"old"')], {"/ok": '"new"'}, 1), r_)
+    r_ = direct("/ok", {**BASE, ("github", "token_file"): ""}, token="own456")
+    check("read over HTTP: a read with a token of its own is signed with it", r_[0] == {"a": 1} and r_[1] == [] and r_[2] == [("/ok", "Bearer own456", None)], r_)
+    r_ = direct("/same", BASE, conditional=True)
+    check("read over HTTP: a 304 is no answer, keeps the ETag and is not counted", (r_[0], r_[3], r_[4]) == (None, {"/same": '"old"'}, 0), r_)
+    r_ = direct("/gone", BASE, conditional=True)
+    check("read over HTTP: a 404 is said as gh says it, counted, and the ETag it carried is kept", (r_[0], r_[3], r_[4]) == ("error: gh: Not Found (HTTP 404)", {"/gone": '"e"'}, 1), r_)
+    r_ = direct("/limit", BASE)
+    check("read over HTTP: a refusal's text never carries the token", r_[0] == "error: gh: API rate limit exceeded for *** (HTTP 403)", r_)
+    r_ = direct("/bad", BASE)
+    check("read over HTTP: an error with no message says the status", r_[0] == "error: gh: HTTP 502", r_)
+    r_ = direct("/away", BASE)
+    check("read over HTTP: a redirect to another host is followed without the token", r_[0] == {"a": 1} and [a for _, a, _ in r_[2]] == ["Bearer tok123", None], r_)
+    r_ = direct("/moved", BASE)
+    check("read over HTTP: a redirect on the same host keeps it", r_[0] == {"a": 1} and [a for _, a, _ in r_[2]] == ["Bearer tok123"] * 2, r_)
+    srv.shutdown(); srv.server_close()
+    r_ = direct("/ok", BASE)
+    check("read over HTTP: no network reads as gh's words for it and is not counted", r_[0].startswith("error: error connecting to 127.0.0.1:") and r_[4] == 0, r_)
 
 check("over the whole run no label, issue-field, blocked-by, comment or comment-edit call reached GitHub", F.forbidden == [], F.forbidden[:5])
 print(f"{MARK} github {len(ran)} {len(fails)}"); sys.stdout.flush(); os._exit(0)      # the parent adds up the parts and exits 1 on a failure

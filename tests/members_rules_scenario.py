@@ -352,20 +352,11 @@ would read differently with the name in its place keeps the line and is listed.
     def mk_toml(root):
         """A config whose every path is inside `root`, with no GitHub mirror and no commit."""
         t = _instance.apply(_instance.base_toml(), owner=True)
-        t = t.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in t
-        for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
-                         ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
-            t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
-        t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
         t, n = re.subn(r'(?m)^git = true', 'git = false', t, count=1); assert n == 1
-        t, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{root}/no-such-root", "{root}/transcripts"]', t); assert n == 1
-        t, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", t); assert n == 1
         return t
 
 
-    (T / "stackshot.toml").write_text(mk_toml(tmp), encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, mk_toml(tmp), prefixes=True, transcripts=("no-such-root", "transcripts"), require_marks=False)
     for d in ("store/a", "store/g", "fleet/a", "state/anchors", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
     NAMES = ("home-owner", "home-stew", "team-back", "home-front", "home-other")
     U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
@@ -403,10 +394,9 @@ would read differently with the name in its place keeps the line and is listed.
     from stackshot.web.routes import client_api as _rt_client
     import stackshot.core.config as _cfg_
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     sent = []
     _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
     telling.front_sender = lambda who: False
@@ -1065,11 +1055,11 @@ sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.path.join(os.getcwd(), "t
 import _env
 from fastmcp.exceptions import ToolError
 from stackshot.core import members
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, server
+from stackshot.web import publish as _web_publish, server
 from stackshot.web.tools import anchors as _wa, route as _wr, update as _wu, create as _wc, text as _text
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
 OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]

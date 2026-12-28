@@ -118,7 +118,7 @@ def validate(raw: Any, base: dict[str, str] | None = None) -> tuple[dict[str, st
 
 
 def _folder() -> Path | None:
-    v = _cfg.get("ui", "locale_dir")
+    v = _cfg.UI_LOCALE_DIR.value()
     return Path(str(v)).expanduser() if v else None
 
 
