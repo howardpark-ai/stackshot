@@ -223,6 +223,15 @@ def _dates(env) -> None:
     case("gates/basis-short", lambda: g.gate_wait_basis({"status": "open"}, "soon", env.day(40)), near=True)
     case("gates/basis-no-date", lambda: g.gate_wait_basis({"status": "open"}, "the vendor ships the fix", env.day(40)), near=True)
     case("gates/basis-wrong-date", lambda: g.gate_wait_basis({"status": "open"}, "the vendor ships the fix 2020-01-01", env.day(40)), near=True)
+    case("gates/cap-past-wake", lambda: g.gate_cap({"metadata": {}}, [], "wake", env.day(45), time.time() + 45.4 * 86400), near=True)
+    case("gates/basis-held-too-far", lambda: g.gate_wait_basis({"status": "open"}, line, env.day(400), held=True), near=True)
+    case("gates/basis-long", lambda: g.gate_wait_basis({"status": "open"}, "x" * 301, env.day(40)), near=True)
+    case("gates/basis-no-date-long", lambda: g.gate_wait_basis({"status": "open"}, "the vendor ships " + "x" * 280, env.day(40)), near=True)
+    def cap_off():
+        with setting("waiting", "cap_needs_owner", False):
+            return g.gate_wait_basis({"status": "open"}, line, env.day(400))
+
+    case("gates/basis-not-needed-cap-off", cap_off, near=True)
 
     def repark(state, key):
         meta = {"state": state, "repark": 9, "mover": "home-front"}
