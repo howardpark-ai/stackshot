@@ -303,6 +303,18 @@ _own = _fl.own_hostname
 _fl.own_hostname = lambda: "host-b"
 check("renamed: this box answers to its former and current names", all(_fl.is_own_host(n) for n in ("box-b", "host-b", "lab-b")) and not _fl.is_own_host("box-a"), _fl.own_names())
 _fl.own_hostname = _own
+from stackshot.service import recycle as _recycle
+from stackshot.web.ui import state_shared as _shared
+_had = _recycle._fleetev.fleet_names, _recycle._sr._sessions_index
+_recycle._fleetev.fleet_names, _recycle._sr._sessions_index = (lambda: {"b": "lab-b"}), (lambda: {"s-b": {"machine": "b"}})
+check("renamed: a session of the machine is still on it for a client token minted under the former name", _recycle._on_machine("box-b")[1]("s-b") and not _recycle._on_machine("box-a")[1]("s-b"), None)
+_recycle._fleetev.fleet_names, _recycle._sr._sessions_index = _had
+_st = json.loads((T / "state/clients/state.json").read_text())
+_st["machines"]["host-b"].update(puller_version="1", puller=iso(time.time()))
+(T / "state/clients/state.json").write_text(json.dumps(_st))
+_lag = _shared.provision_lag(datetime.datetime.now(datetime.timezone.utc))
+check("renamed: a machine behind on its puller is listed under the current name, and as online", _lag == [("lab-b", True)], _lag)
+write_state()
 (T / "names.tsv").write_text("host-a\tbox-a\ta\nhost-b\tbox-b\tb\nhost-c\tbox-c\tc\n")
 check("renamed: a table with no id column renames nothing", _fl.names().get("b") == "box-b" and EW.parse("box_online host-b").machine == "host-b" and "lab-b" not in _clients.names_table(), _fl.names())
 
