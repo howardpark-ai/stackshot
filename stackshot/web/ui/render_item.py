@@ -669,15 +669,17 @@ class ItemMixin:
             gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
             until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
-            # what is being done now, and since when: the newest status line in progress, else (an item on an agent, or one with no wait to show) the first open step that is not his. Next is the step after it (`after_now`); `nline` stays for a box that asks, which draws no step under way.
+            # what is being done now, and since when: the newest status line in progress, else (an item on an agent, or one with no wait to show) the first open step that is not his. Only a status line says since when. Next is the first open step after it in list order, else another one (`after_now`); `nline` stays for a box that asks, which draws no step under way.
             steps_ = [x for x in opens if not _steps.is_his(x["text"])]      # a line that names nobody counts as his
             running = None if done else max(_work.in_progress(m), key=lambda l: l["ts"], default=None)
             first = steps_[0] if steps_ and not done and running is None and (kind_ == _ui.AGENT or not (until or wtext)) else None
             at = running.get("step") if running else _steps.first_line(first["text"]) if first else None
             moved = first and any(x and same_ref(_steps.opener(at), x) for x in (mod.mover, m.get("mover")))      # the line opens with the item's mover, which a board with no registry cannot tell is a session
             current = running["text"] if running else (_steps.strip_opener(at) if moved else _actors.text(at)) if first else ""      # the box names no session
-            current_since = running["ts"] if running else since if first else 0
-            nline, after_now = (next((_actors.text(_steps.first_line(x["text"])) for x in steps_ if _steps.first_line(x["text"]) != skip), "") for skip in (None, at))
+            current_since = running["ts"] if running else 0
+            cut = next((i for i, x in enumerate(opens) if _steps.first_line(x["text"]) == at), -1)
+            following = [x for x in opens[cut + 1:] + opens[:max(cut, 0)] if not _steps.is_his(x["text"]) and _steps.first_line(x["text"]) != at]
+            nline, after_now = (_actors.text(_steps.first_line(xs[0]["text"])) if xs else "" for xs in (steps_, following))
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             if sb_html:
                 with _words.as_written():      # the panel asks whether the step repeats the brief's question, both as written

@@ -1795,9 +1795,18 @@ def nowbox(br, errors):
     idle = fresh(ask=None, opts=None, subject="work with no step", next="")
     replied = fresh(ask=None, opts=None, subject="work with a reply", next="", brief="Answer: the export keeps its column order")
     asking = fresh(subject="a decision with work after it", next="home-here: ship the export after the answer")
+    order = "home-here: draft the schema\nhome-here: load the sample rows\nhome-here: review the numbers"
+    later = fresh(ask=None, opts=None, subject="work running out of order", next=order, steps=[{"text": "home-here: load the sample rows", "status": "open", "tag": {"text": "loading rows", "state": "in progress", "ts": time.time() - 600}}])
+    quiet = fresh(ask=None, opts=None, subject="work with no status line", next=plan)
     ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
-    home(pg, clean=True); open_(pg, busy)
+    home(pg, clean=True); open_(pg, later)
+    after = pg.inner_text("#brief .tl .nx")
+    check("Now box: Next is the first open step after the one under way", "review the numbers" in after and "draft the schema" not in after, after)
+    home(pg); open_(pg, quiet)
+    box = pg.inner_text("#brief .nbox")
+    check("Now box: a step with no status line says no since", "write the export test" in box and "since" not in box.lower(), box)
+    home(pg); open_(pg, busy)
     box, after = pg.inner_text("#brief .nbox"), pg.inner_text("#brief .tl")
     check("Now box: the step under way and since when", "writing the export test" in box and "since" in box.lower(), box)
     check("Now box: Next is the step after the one under way", "open the pull request" in after and "write the export test" not in after, after)
@@ -1816,7 +1825,7 @@ def nowbox(br, errors):
     after = pg.inner_text("#brief-page .tl .nx")
     check("Now box: on an item that asks, Next keeps the first step", "ship the export after the answer" in after, after)
     ctx.close()
-    for n in (busy, idle, replied, asking): (T / f"store/a/{n}.json").unlink()      # the later scenarios count the lists without them
+    for n in (busy, idle, replied, asking, later, quiet): (T / f"store/a/{n}.json").unlink()      # the later scenarios count the lists without them
     git("add", "-A"); git("commit", "-q", "-m", "now box fixtures gone"); board_home._board_home_drop()
 
 
