@@ -71,7 +71,9 @@ def header_match(q: str, hdr: dict) -> bool:
     """gmail:q:<terms> against a mail's lower-cased headers: the grammar (terms, AND, OR, parentheses, key:(a OR b)) is stackshot/anchors/gmail_query.py's."""
     return _gq.matches(q, hdr)
 
-def poll_gmail(hub, a, boxes):
+def read_history(a):
+    """The history of the mailbox since its cursor, at most HISTORY_PAGES pages of it: (records, the next page's token when more is left, the last page read).
+    None when Google says the history has expired: the cursor is set to now and what was waiting is dropped."""
     history, token = [], None
     try:
         for _page in range(HISTORY_PAGES):       # history.list is paged: the first page alone loses the mail of a busy mailbox, whose cursor then jumps past it
@@ -85,86 +87,99 @@ def poll_gmail(hub, a, boxes):
         a["hist"] = a["gmail"].users().getProfile(userId="me").execute()["historyId"]     # history expired → resync cursor
         a["retry"] = []     # from now: a failed get saved from before is not delivered either
         a["split"], a["threads"] = [], {}      # nor a mail waiting for the header lookup; the threads may have grown unseen
-        return
-    with hub.lock: bound = list(hub.bindings)
-    bx = boxes()
-    readers = [k for k in bound if _anc.gmail_query(k) is not None and _anc.gmail_reads(k, a["email"], bx)]     # the query anchors that read this mailbox: a mail in a mailbox nobody reads costs no get
-    keys = set(bound)
-    winfo = _sm.read_watch_full(CLOCK()); sent_on = winfo["mode"] != "off"       # the server's sent-mail watch (anchors/sent_mail.py): while on, the mail the user sends is read too and the ones that could fit a step are left in the spool for it; off reads none
-    own = {str(x).strip().lower() for x in [a["email"], *(_cfg.get("anchor_hub", "self_emails") or [])] if isinstance(x, str)}      # his own addresses: a mail to himself names nobody
-    sent = list(a["sent"]); known = set(sent)        # the mail already handled in this mailbox (an inclusive startHistoryId repeats the last record); a mail given up on counts as handled
-    seen, gets, stopped, failed, capped, now = set(), 0, None, [], False, CLOCK()     # failed: the gets that failed or wait, [mail id, thread id, tries so far, time of the last try], tried again at later polls
-    thread_anchors = [k for k in bound if k.startswith("gmail:") and _anc.gmail_query(k) is None]
-    for h in history:      # a thread that gained a mail has a Message-ID not read yet
-        for m in h.get("messagesAdded", []): a["threads"].pop(m["message"]["threadId"], None)
-    a["threads"] = {t: v for t, v in a["threads"].items() if f"gmail:{t}" in keys}
-    waiting = list(a["split"]); queued = {e[0] for e in waiting}; read = {}      # read: the mails this poll has got already, so the header lookup does not get them twice
-    def look_up(mid, tid):
+        return None
+    return history, token, r
+
+class GmailPoll:
+    """One poll of one mailbox: what its steps share. run() takes them in turn: the failed gets of earlier polls, the new mail, the header lookup and the backfill."""
+    def __init__(self, hub, a, bx, history):
+        self.hub, self.a, self.bx, self.history = hub, a, bx, history
+        with hub.lock: bound = list(hub.bindings)
+        self.readers = [k for k in bound if _anc.gmail_query(k) is not None and _anc.gmail_reads(k, a["email"], bx)]     # the query anchors that read this mailbox: a mail in a mailbox nobody reads costs no get
+        self.keys = set(bound)
+        self.winfo = _sm.read_watch_full(CLOCK()); self.sent_on = self.winfo["mode"] != "off"       # the server's sent-mail watch (anchors/sent_mail.py): while on, the mail the user sends is read too and the ones that could fit a step are left in the spool for it; off reads none
+        self.own = {str(x).strip().lower() for x in [a["email"], *(_cfg.get("anchor_hub", "self_emails") or [])] if isinstance(x, str)}      # his own addresses: a mail to himself names nobody
+        self.sent = list(a["sent"]); self.known = set(self.sent)        # the mail already handled in this mailbox (an inclusive startHistoryId repeats the last record); a mail given up on counts as handled
+        self.seen, self.gets, self.failed, self.capped, self.now = set(), 0, [], False, CLOCK()     # failed: the gets that failed or wait, [mail id, thread id, tries so far, time of the last try], tried again at later polls
+        self.thread_anchors = [k for k in bound if k.startswith("gmail:") and _anc.gmail_query(k) is None]
+        for h in history:      # a thread that gained a mail has a Message-ID not read yet
+            for m in h.get("messagesAdded", []): a["threads"].pop(m["message"]["threadId"], None)
+        a["threads"] = {t: v for t, v in a["threads"].items() if f"gmail:{t}" in self.keys}
+        self.waiting = list(a["split"]); self.queued = {e[0] for e in self.waiting}; self.read = {}      # read: the mails this poll has got already, so the header lookup does not get them twice
+        q = self.q = a["q"]
+        if q["known"] is None: q["known"] = list(self.readers)      # saved before the backfill existed: the anchors bound then were read from their binding on, and stay so
+        q["known"] = [x for x in q["known"] if x in self.keys]; q["seen"] = {k: v for k, v in q["seen"].items() if k in self.keys}      # an anchor taken off is new when it is added again
+
+    def look_up(self, mid, tid):
         """A new mail that may answer an anchored thread other than its own: left for split_replies()."""
-        if mid not in queued and any(k != f"gmail:{tid}" for k in thread_anchors): waiting.append([mid, tid, 0, 0]); queued.add(mid)
-    q = a["q"]
-    if q["known"] is None: q["known"] = list(readers)      # saved before the backfill existed: the anchors bound then were read from their binding on, and stay so
-    q["known"] = [x for x in q["known"] if x in keys]; q["seen"] = {k: v for k, v in q["seen"].items() if k in keys}      # an anchor taken off is new when it is added again
-    def seen_of(qa): return q["seen"].setdefault(qa, [])
-    def mark(qa, mid): s = seen_of(qa); s.append(mid); del s[:-SEEN_KEEP]
-    def summary_of(msg, hdr, tid):
+        if mid not in self.queued and any(k != f"gmail:{tid}" for k in self.thread_anchors): self.waiting.append([mid, tid, 0, 0]); self.queued.add(mid)
+    def seen_of(self, qa): return self.q["seen"].setdefault(qa, [])
+    def mark(self, qa, mid): s = self.seen_of(qa); s.append(mid); del s[:-SEEN_KEEP]
+    def summary_of(self, msg, hdr, tid):
         return {"title": f"\"{hdr.get('subject', '(no subject)')[:60]}\"", "who": hdr.get("from", "?").split("<")[0].strip(' "'),
                 "text": (msg.get("snippet") or "")[:140], "url": f"https://mail.google.com/mail/u/0/#all/{tid}", "ts": msg.get("internalDate")}
-    def wanted(tid, labels=()): return bool(readers) or f"gmail:{tid}" in keys or (sent_on and "SENT" in labels)
-    def fetch(mid, tid):
+    def wanted(self, tid, labels=()): return bool(self.readers) or f"gmail:{tid}" in self.keys or (self.sent_on and "SENT" in labels)
+    def fetch(self, mid, tid):
         """Get one mail and deliver it to the anchors that read it. False when the get failed: nothing was delivered, and the mail is not marked as handled."""
+        a = self.a
         try: msg = a["gmail"].users().messages().get(userId="me", id=mid, format="metadata", metadataHeaders=MAIL_HEADERS).execute()
         except Exception as e: log.warning("gmail %s: get of mail %s failed: %s", a["email"], mid, str(e)[:120]); return False
-        sent.append(mid); known.add(mid)
+        self.sent.append(mid); self.known.add(mid)
         labels = msg.get("labelIds", [])
         hdr = headers_of(msg)
-        if sent_on and "SENT" in labels and "DRAFT" not in labels and not _sm.is_auto(hdr):        # a mail he sent (not one a machine made): who it went to, its subject and first words, for the server's matching, left only when it could fit an open send step (the spool file is private, mode 0600, and deleted at its verdict)
+        if self.sent_on and "SENT" in labels and "DRAFT" not in labels and not _sm.is_auto(hdr):        # a mail he sent (not one a machine made): who it went to, its subject and first words, for the server's matching, left only when it could fit an open send step (the spool file is private, mode 0600, and deleted at its verdict)
             to, cc = _sm.parse_addrs(hdr.get("to")), _sm.parse_addrs(hdr.get("cc"))
-            if _sm.may_match(winfo, tid, [x[1] for x in to + cc], own):
+            if _sm.may_match(self.winfo, tid, [x[1] for x in to + cc], self.own):
                 try: ts = int(msg.get("internalDate")) / 1000.0
-                except (TypeError, ValueError): ts = now
+                except (TypeError, ValueError): ts = self.now
                 _sm.put({"mid": mid, "tid": tid, "box": a["email"], "ts": ts, "to": to, "cc": cc, "subject": hdr.get("subject", ""), "snip": msg.get("snippet") or ""})
         if "SENT" in labels or "DRAFT" in labels: return True   # self-suppression
-        summ = summary_of(msg, hdr, tid)
-        if f"gmail:{tid}" in keys: hub.event(f"gmail:{tid}", summ, kind="gmail")
-        for qa in query_hits(readers, a["email"], hdr, bx):
-            if mid not in seen_of(qa): mark(qa, mid); hub.event(qa, summ, kind="gmail")      # reported to this anchor once, whether the history or the backfill named the mail first
-        if reply_ids(hdr): read[mid] = msg; look_up(mid, tid)
+        summ = self.summary_of(msg, hdr, tid)
+        if f"gmail:{tid}" in self.keys: self.hub.event(f"gmail:{tid}", summ, kind="gmail")
+        for qa in query_hits(self.readers, a["email"], hdr, self.bx):
+            if mid not in self.seen_of(qa): self.mark(qa, mid); self.hub.event(qa, summ, kind="gmail")      # reported to this anchor once, whether the history or the backfill named the mail first
+        if reply_ids(hdr): self.read[mid] = msg; self.look_up(mid, tid)
         return True
-    def give_up(mid, why):
-        log.warning("gmail %s: gave up on mail %s (%s)", a["email"], mid, why)
-        sent.append(mid); known.add(mid)       # handled: a repeated history record must not start its tries over
-    for e in a["retry"]:      # the gets that failed at an earlier poll, before any new mail; they count against MESSAGE_GETS, and the ones the cap leaves stay saved as they are
-        mid, tid, tries = e[:3]; at = e[3] if len(e) > 3 else None
-        seen.add(mid)
-        if mid in known or not (wanted(tid) or sent_on): continue      # with the sent-mail watch on a failed get is tried again whatever it was (the get says whether it was a sent mail)
-        if at is not None and 0 <= now - at < RETRY_SPACING: failed.append(e); continue      # tried a moment ago: not before RETRY_SPACING s have passed (an entry with no time, or one from the future, is due)
-        if gets >= MESSAGE_GETS: failed.append(e); capped = True; continue
-        gets += 1
-        if fetch(mid, tid): continue
-        if tries + 1 >= GET_TRIES: give_up(mid, f"{GET_TRIES} gets failed")
-        else: failed.append([mid, tid, tries + 1, now])
-    for i, h in enumerate(history):
-        todo, fresh = [], set()
-        for m in h.get("messagesAdded", []):
-            mid = m["message"]["id"]; tid = m["message"]["threadId"]
-            if mid in seen or mid in known or mid in fresh: continue      # a mail is handled once: not again after an earlier record, an earlier poll, or twice in one record
-            fresh.add(mid)
-            labels = m["message"].get("labelIds") or ()
-            todo.append((mid, tid, wanted(tid, labels), labels))
-        need = sum(1 for _m, _t, want, _l in todo if want)
-        if gets and gets + need > MESSAGE_GETS: stopped = i; break      # the cap on gets in one poll: the records before this one were handled whole, the rest waits for the next poll
-        for mid, tid, want, labels in todo:
-            seen.add(mid)
-            if not want:
-                if not {"SENT", "DRAFT"} & set(labels): look_up(mid, tid)
-                continue
-            gets += 1
-            if not fetch(mid, tid): failed.append([mid, tid, 1, now])
-    if len(failed) > RETRY_KEEP:
-        for e in failed[:-RETRY_KEEP]: give_up(e[0], f"more than {RETRY_KEEP} failed gets waiting")
-    def thread_ids(tid) -> set:
+    def give_up(self, mid, why):
+        log.warning("gmail %s: gave up on mail %s (%s)", self.a["email"], mid, why)
+        self.sent.append(mid); self.known.add(mid)       # handled: a repeated history record must not start its tries over
+
+    def retry_failed(self):
+        """The gets that failed at an earlier poll, before any new mail; they count against MESSAGE_GETS, and the ones the cap leaves stay saved as they are."""
+        for e in self.a["retry"]:
+            mid, tid, tries = e[:3]; at = e[3] if len(e) > 3 else None
+            self.seen.add(mid)
+            if mid in self.known or not (self.wanted(tid) or self.sent_on): continue      # with the sent-mail watch on a failed get is tried again whatever it was (the get says whether it was a sent mail)
+            if at is not None and 0 <= self.now - at < RETRY_SPACING: self.failed.append(e); continue      # tried a moment ago: not before RETRY_SPACING s have passed (an entry with no time, or one from the future, is due)
+            if self.gets >= MESSAGE_GETS: self.failed.append(e); self.capped = True; continue
+            self.gets += 1
+            if self.fetch(mid, tid): continue
+            if tries + 1 >= GET_TRIES: self.give_up(mid, f"{GET_TRIES} gets failed")
+            else: self.failed.append([mid, tid, tries + 1, self.now])
+    def deliver(self) -> int | None:
+        """Get the mail the history records name. → the index of the first record the cap on gets left for the next poll, or None when all were handled."""
+        for i, h in enumerate(self.history):
+            todo, fresh = [], set()
+            for m in h.get("messagesAdded", []):
+                mid = m["message"]["id"]; tid = m["message"]["threadId"]
+                if mid in self.seen or mid in self.known or mid in fresh: continue      # a mail is handled once: not again after an earlier record, an earlier poll, or twice in one record
+                fresh.add(mid)
+                labels = m["message"].get("labelIds") or ()
+                todo.append((mid, tid, self.wanted(tid, labels), labels))
+            need = sum(1 for _m, _t, want, _l in todo if want)
+            if self.gets and self.gets + need > MESSAGE_GETS: return i      # the cap on gets in one poll: the records before this one were handled whole, the rest waits for the next poll
+            for mid, tid, want, labels in todo:
+                self.seen.add(mid)
+                if not want:
+                    if not {"SENT", "DRAFT"} & set(labels): self.look_up(mid, tid)
+                    continue
+                self.gets += 1
+                if not self.fetch(mid, tid): self.failed.append([mid, tid, 1, self.now])
+        return None
+
+    def thread_ids(self, tid) -> set:
         """The Message-IDs of the mails in an anchored thread; none when this mailbox does not hold it."""
+        a = self.a
         if tid not in a["threads"]:
             try: t = a["gmail"].users().threads().get(userId="me", id=tid, format="metadata", metadataHeaders=["Message-ID"]).execute()
             except Exception as e:
@@ -172,33 +187,33 @@ def poll_gmail(hub, a, boxes):
                 t = {}
             a["threads"][tid] = {i for m in t.get("messages", []) for i in message_ids(headers_of(m).get("message-id"))}
         return a["threads"][tid]
-    def split_replies() -> bool:
+    def split_replies(self) -> bool:
         """Gmail can file a reply as a new thread. A thread anchor also hears a new mail elsewhere in this mailbox whose In-Reply-To or References names a mail of its thread; the subject plays
         no part, and a mail in spam or trash is not announced. A poll makes at most one threads.get per thread anchor and SPLIT_GETS messages.get. A mail whose lookup fails is tried again at
         a later poll, GET_TRIES times in all; the other waiting mails are looked at meanwhile, until SPLIT_FAILS gets in a row have failed. A rate limit ends the poll's lookup and counts
         as no try. → whether to poll again at once: the cap left mail, some get succeeded, and neither of those two ended the lookup."""
-        nonlocal waiting
+        a, now = self.a, self.now
         def due(e): return not (e[2] and 0 <= now - e[3] < RETRY_SPACING)
-        if not any(due(e) for e in waiting): return False
+        if not any(due(e) for e in self.waiting): return False
         def stop_on_limit(what, ident):
             log.warning("gmail %s: header lookup: stopped on a rate limit at %s %s; no try is counted, a later poll goes on", a["email"], what, ident)
         mine, unread = {}, set()
-        for k in thread_anchors:
-            try: mine[k] = thread_ids(k[6:])
+        for k in self.thread_anchors:
+            try: mine[k] = self.thread_ids(k[6:])
             except Exception as e:
                 if rate_limited(e): stop_on_limit("thread", k[6:]); return False
                 unread.add(k); log.warning("gmail %s: header lookup: read of thread %s failed: %s", a["email"], k[6:], str(e)[:120])
-        if not unread and not any(mine.values()): waiting = []; return False      # no anchored thread is in this mailbox: no mail here is worth a get
+        if not unread and not any(mine.values()): self.waiting = []; return False      # no anchored thread is in this mailbox: no mail here is worth a get
         left, asked, answered, capped, in_row, halted = [], 0, False, False, 0, False      # halted: no more gets in this poll
         def done(mid):
-            if mid not in known: sent.append(mid); known.add(mid)
+            if mid not in self.known: self.sent.append(mid); self.known.add(mid)
         def again_later(mid, tid, tries):
             if tries + 1 < GET_TRIES: left.append([mid, tid, tries + 1, now])
             else: log.warning("gmail %s: header lookup: gave up on mail %s (%d tries failed)", a["email"], mid, GET_TRIES); done(mid)
-        for e in waiting:
+        for e in self.waiting:
             mid, tid, tries = e[:3]
             if not due(e): left.append(e); continue
-            msg = read.get(mid)
+            msg = self.read.get(mid)
             if msg is None:
                 if halted: left.append(e); continue
                 if asked >= SPLIT_GETS: left.append(e); capped = True; continue
@@ -219,25 +234,26 @@ def poll_gmail(hub, a, boxes):
                 log.info("gmail %s: header lookup: skipped mail %s in thread %s, labeled %s", a["email"], mid, tid, ", ".join(junk)); done(mid); continue
             hdr = headers_of(msg); refs = reply_ids(hdr)
             for k, ids in mine.items():
-                if k == f"gmail:{tid}" or not refs & ids or mid in seen_of(k): continue
-                mark(k, mid)
+                if k == f"gmail:{tid}" or not refs & ids or mid in self.seen_of(k): continue
+                self.mark(k, mid)
                 log.info("gmail %s: mail %s in thread %s matched by header to %s", a["email"], mid, tid, k)
-                hub.event(k, summary_of(msg, hdr, tid), kind="gmail")
+                self.hub.event(k, self.summary_of(msg, hdr, tid), kind="gmail")
             if refs and unread - {f"gmail:{tid}"}: again_later(mid, tid, tries)
             else: done(mid)
-        waiting = left
+        self.waiting = left
         return capped and answered and not halted
-    def backfill() -> bool:
+
+    def backfill(self) -> bool:
         """A query anchor that is not known yet (it was added after the mail it should report arrived, or the service began reading Gmail for it just now) reads the mail of the last BACK_DAYS days:
         messages.list with no label filter, so a mail that skipped the inbox is there, newest first. Each mail is matched against the new anchors only and reported to each once (the anchor's seen-set,
         which the history path writes too). A poll makes at most MESSAGE_GETS gets in all; the rest of the list waits for the next poll, and the examined ids are saved meanwhile. → whether more is left."""
-        nonlocal gets
+        a, q, readers = self.a, self.q, self.readers
         back = q["back"]
         if back is not None and not [x for x in back["anchors"] if x in readers]: back = q["back"] = None      # every anchor it was for is gone
         if back is None:
             new = [x for x in readers if x not in q["known"]]
             if not new: return False
-            back = q["back"] = {"anchors": new, "since": now - BACK_DAYS * 86400, "done": [], "fail": {}}
+            back = q["back"] = {"anchors": new, "since": self.now - BACK_DAYS * 86400, "done": [], "fail": {}}
         mine = [x for x in back["anchors"] if x in readers]
         ids, token = [], None
         while len(ids) < BACK_MAX:
@@ -248,8 +264,8 @@ def poll_gmail(hub, a, boxes):
         done = set(back["done"])
         for mid, tid in ids:
             if mid in done: continue
-            if gets >= MESSAGE_GETS: return True
-            gets += 1
+            if self.gets >= MESSAGE_GETS: return True
+            self.gets += 1
             msg = None
             try: msg = a["gmail"].users().messages().get(userId="me", id=mid, format="metadata", metadataHeaders=["From", "Subject", "To", "Cc"]).execute()
             except Exception as e:
@@ -259,28 +275,43 @@ def poll_gmail(hub, a, boxes):
                 log.warning("gmail %s: gave up on backfill mail %s", a["email"], mid)
             if msg and not {"SENT", "DRAFT"} & set(msg.get("labelIds", [])):
                 hdr = {x["name"].lower(): x["value"] for x in msg.get("payload", {}).get("headers", [])}
-                hits = [qa for qa in query_hits(mine, a["email"], hdr, bx) if mid not in seen_of(qa)]
-                summ = summary_of(msg, hdr, tid) if hits else None
-                for qa in hits: mark(qa, mid); hub.event(qa, summ, kind="gmail")
+                hits = [qa for qa in query_hits(mine, a["email"], hdr, self.bx) if mid not in self.seen_of(qa)]
+                summ = self.summary_of(msg, hdr, tid) if hits else None
+                for qa in hits: self.mark(qa, mid); self.hub.event(qa, summ, kind="gmail")
             back["done"].append(mid); done.add(mid)
         if any(m not in done for m, _t in ids): return False      # a get failed: the backfill stays as it is, and the next poll asks for those mails again (more than BACK_MAX mail in the window: the older are left, the window is a cap)
         q["known"] += [x for x in mine if x not in q["known"]]; q["back"] = None
         return False
-    a["sent"] = sent[-SENT_KEEP:]
-    a["retry"] = failed[-RETRY_KEEP:]
-    def last_id(upto):      # the id of the last record before `upto` that has one (Gmail gives every record one)
-        return next((x["id"] for x in reversed(history[:upto]) if x.get("id")), None)
-    again = capped      # the saved failed gets the cap left: tried at the next poll, at once
-    if stopped is not None:     # the get cap: go on from the last record handled whole, and read the rest at once
-        a["hist"] = last_id(stopped) or a["hist"]; again = True
-    elif token and history:      # more pages than one poll reads: go on from the last record read, and read the rest at once
-        a["hist"] = last_id(len(history)) or a["hist"]; again = True
-    else: a["hist"] = r.get("historyId", a["hist"])
-    a["split"] = list(waiting)      # saved with the cursor that has just passed them
-    try: again = split_replies() or again      # after the delivery above and apart from it: a failure here takes nothing from it
-    except Exception as e: log.warning("gmail %s: header lookup: %s", a["email"], str(e)[:120])
-    for e in waiting[:-SPLIT_KEEP]: log.warning("gmail %s: header lookup: gave up on mail %s (more than %d waiting)", a["email"], e[0], SPLIT_KEEP)
-    a["split"], a["sent"] = waiting[-SPLIT_KEEP:], sent[-SENT_KEEP:]
-    try: again = backfill() or again
-    except Exception as e: log.warning("gmail %s: backfill of a new query anchor: %s", a["email"], str(e)[:120])      # the history cursor is already moved; the backfill is tried again at the next poll
-    if again: hub.trigger("gmail", a["email"])
+
+    def run(self, token, r):
+        """`token` and `r`: the next page's token and the last page of the history read."""
+        a, history = self.a, self.history
+        self.retry_failed()
+        stopped = self.deliver()
+        if len(self.failed) > RETRY_KEEP:
+            for e in self.failed[:-RETRY_KEEP]: self.give_up(e[0], f"more than {RETRY_KEEP} failed gets waiting")
+        a["sent"] = self.sent[-SENT_KEEP:]
+        a["retry"] = self.failed[-RETRY_KEEP:]
+        def last_id(upto):      # the id of the last record before `upto` that has one (Gmail gives every record one)
+            return next((x["id"] for x in reversed(history[:upto]) if x.get("id")), None)
+        again = self.capped      # the saved failed gets the cap left: tried at the next poll, at once
+        if stopped is not None:     # the get cap: go on from the last record handled whole, and read the rest at once
+            a["hist"] = last_id(stopped) or a["hist"]; again = True
+        elif token and history:      # more pages than one poll reads: go on from the last record read, and read the rest at once
+            a["hist"] = last_id(len(history)) or a["hist"]; again = True
+        else: a["hist"] = r.get("historyId", a["hist"])
+        a["split"] = list(self.waiting)      # saved with the cursor that has just passed them
+        try: again = self.split_replies() or again      # after the delivery above and apart from it: a failure here takes nothing from it
+        except Exception as e: log.warning("gmail %s: header lookup: %s", a["email"], str(e)[:120])
+        for e in self.waiting[:-SPLIT_KEEP]: log.warning("gmail %s: header lookup: gave up on mail %s (more than %d waiting)", a["email"], e[0], SPLIT_KEEP)
+        a["split"], a["sent"] = self.waiting[-SPLIT_KEEP:], self.sent[-SENT_KEEP:]
+        try: again = self.backfill() or again
+        except Exception as e: log.warning("gmail %s: backfill of a new query anchor: %s", a["email"], str(e)[:120])      # the history cursor is already moved; the backfill is tried again at the next poll
+        if again: self.hub.trigger("gmail", a["email"])
+
+def poll_gmail(hub, a, boxes):
+    """One poll of the mailbox of account `a`; `boxes()` gives {label: address} of the mailboxes read."""
+    read = read_history(a)
+    if read is None: return
+    history, token, r = read
+    GmailPoll(hub, a, boxes(), history).run(token, r)
