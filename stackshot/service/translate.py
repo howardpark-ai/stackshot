@@ -814,7 +814,7 @@ class Prepared:
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
-            counted = _MONTH.sub(lambda m: " " if _MONTHS[int(m[1]) - 1] in out else m[0], text) if self.to == EN else text
+            counted = _MONTH.sub(lambda m, said=out: " " if _MONTHS[int(m[1]) - 1] in said else m[0], text) if self.to == EN else text
             if Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", counted)))) - Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", out)))):      # a sentence's tag marks are checked by `faithful`, line by line
                 raise Rejected("a digit is lost")
             if self.to == EN:
