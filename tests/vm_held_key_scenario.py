@@ -23,14 +23,15 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets")
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({"00000000-0000-4000-8000-000000000001": {"name": "home-agent", "machine": "a", "seen": 4102444800}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-agent", "status": "active"}}}))
+(T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\nstatus: active\n---\n\n# Alpha\n")      # a registry rebuild reads the pages again
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="scratch", FASTMCP_HOME=str(T / "fastmcp"))
 import fastmcp.server.dependencies as _dep
 from stackshot.core import config as _cfg, access_log as _access, frontdoor_identity as ident
-from stackshot.service import agent_keys as ak, agent_key_store as ks, vm_held
+from stackshot.service import agent_keys as ak, agent_key_store as ks, vm_held, tool_access as _acc
 from stackshot.tools import agent_keys as agent_keys_tool
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web import server as _server
+from stackshot.web import server as _server, middleware as _mw
 
 ran, fails = [], []
 def check(name, cond, got=None):
@@ -115,6 +116,42 @@ text = call("update", {"item_id": "a1", "done": [1]})
 check("the refusal says what to do instead", "outside the VM" in text and "board" in text, text)
 check("no key is in the log", KEY not in raw_log() and KEY[4:14] not in raw_log() and ks.hash_key(KEY) not in raw_log())
 
+# ---- 1b anchors, by name: add and remove, on another agent's item and on one with something of a member's open
+URL = "https://github.com/o/r/pull/1"
+def store(): return {str(f.relative_to(T / "store")): f.read_bytes() for f in sorted((T / "store").rglob("*")) if f.is_file()}
+for why, gid in (("another agent's item", "a4"), ("an item with a member's step open", "a1"), ("an item with a decision open", "a2")):
+    for verb in ("add", "remove"):
+        before = store()
+        e = call("anchors", {"project": "projects/alpha", "items": [gid], verb: [URL]})
+        check(f"anchors: {verb} on {why} is refused", "Refused" in e and "VM-held" in e and store() == before, e)
+    e = call("update", {"item_id": gid, "anchors": [URL]})
+    check(f"anchors: the update tool's anchors on {why} is refused", "Refused" in e and "VM-held" in e and store() == before, e)
+
+# ---- 1c no write under another name, on every write tool that takes a sender
+listed = {t.name: t for t in asyncio.run(mcp.list_tools(run_middleware=False))}
+TAKES = sorted(n for n, t in listed.items() if "sender" in (t.parameters.get("properties") or {}) and _acc.TOOL_CLASS.get(n, _acc.WRITE) != _acc.READ)
+ARGS = {"create": {"subject": "A thing made under another name works", "project": "projects/alpha", "description": GOAL}, "update": {"item_id": "a3", "description": GOAL}, "complete": {"item_id": "a3"},
+        "message": {"to": THEM, "text": "is it built?", "question": True}, "confirm": {"item_id": "a3"}, "route": {"to": THEM, "text": "hello"}, "canvas": {"action": "add"}}
+check("sender: every write tool that takes one has a call here", set(TAKES) == set(ARGS), (TAKES, sorted(ARGS)))
+for who in (THEM, MEMBER):
+    for name in TAKES:
+        before = store()
+        e = call(name, {**ARGS[name], "sender": who})
+        check(f"sender: {name} as {who} is refused", "Refused" in e and store() == before, e)
+for name, args in (("create", {"owner": THEM}), ("update", {"work": {"text": "looking", "state": "doing", "agent": THEM}})):
+    before = store(); e = call(name, {**ARGS[name], **args}); check(f"sender: {name} naming another in {sorted(args)} is refused", "signed in as the agent" in e and store() == before, e)
+# the same key in the header of another sign-in (a member's here)
+real_headers = _mw.get_http_headers
+_mw.get_http_headers = lambda include=None: {ak.HEADER: KEY}
+_dep.get_access_token = lambda: types.SimpleNamespace(claims={"email": "pat@example.org", "via": "google"}, client_id="test", scopes=[])
+try:
+    for name in TAKES:
+        before = store(); e = call(name, {**ARGS[name], "sender": THEM}); check(f"sender, header key: {name} as {THEM} is refused", "Refused" in e and store() == before, e)
+    before = store(); e = call("update", {"item_id": "a4", "description": GOAL, "sender": ME}); check("header key: the limit holds for it too", "VM-held" in e and store() == before, e)
+finally:
+    _mw.get_http_headers = real_headers
+as_key(KEY)
+
 # ---- 2 allowed
 DONE = {"outcome": "done", "reason": "it works and nothing is left", "outcome_text": "- It works", "sender": ME}
 def allowed(label, name, args):
@@ -129,7 +166,7 @@ e = call("update", {"item_id": "a4", "sender": THEM}); check("it still writes un
 
 # ---- 4 an ordinary key, and one from before the marks
 def unlimited(label, key):
-    as_key(key); put(6, mover=THEM, next=f"{THEM}: build it"); put(7, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")
+    as_key(key); put(6, mover=THEM, next=f"{ME}: build it"); put(7, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")
     e = call("update", {"item_id": "a6", "description": GOAL + "\n- checked for both"}); check(f"{label}: edits another agent's item as before", e == "", e)
     e = call("complete", {"item_id": "a6", **DONE}); check(f"{label}: completes it as before", e == "", e)
     for tool, args in (("update", {"item_id": "a7", "done": [1]}), ("update", {"item_id": "a7", "said": SAID}), ("bump_versions", {}), ("route", {"to": THEM})):
