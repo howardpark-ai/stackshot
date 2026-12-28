@@ -75,7 +75,9 @@ from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
 from stackshot.service import step_settle as _settle
 from stackshot.service import telling as _telling
+from stackshot.service import update_ask_checks as _ask_checks
 from stackshot.service import update_attached as _attached
+from stackshot.service import vm_held as _vm
 from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import wake_event as _wake_event
@@ -84,6 +86,7 @@ from stackshot.service import writes as _writes
 from stackshot.service import row_text as _row_text
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
+from stackshot.service.complete_args import CompleteArgs
 from stackshot.service.update_args import UpdateArgs
 from stackshot.service import update_hooks as _update_hooks
 from stackshot.service import update_input as _update_input
@@ -92,7 +95,7 @@ from stackshot.service.update_close import _close_default
 from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (install: web/wiring.py fills the hooks through this module)
 from stackshot.service.update_notes import (_retired_note, _server_step_reworded, _with_lines, _left_out, _mark_next_stale,
                                             _handoff_to, _contact_after_move, _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note)
-from stackshot.service.update_waits import (_wait_is_bare, _parked, _wait_as_stored, _parked_with_end, _old_holder_goes, _list_end_words, _list_plan, _list_note,
+from stackshot.service.update_waits import (_wait_is_bare, _wait_as_stored, _parked_with_end, _old_holder_goes, _list_end_words, _list_plan, _list_note,
                                             _doing_wait_note, _wait_tells, _fix_loose_reason, _basis_frame, _basis_end_day)
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
@@ -118,18 +121,6 @@ def __getattr__(name: str) -> Any:      # the holder of the hooks is update_hook
     if name == "_hooks_":
         return _update_hooks._hooks_
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-_STATE_GIVEN = frozenset({"needs", "clear_needs", "agent", "status", "mover", "then", "clear_mover", "clear_then", "wake", "clear_wake", "hold", "clear_hold", "ask_by",
-                          "wait_kind", "wait_anchor", "wait_event", "after", "clear_after", "waits", "wait_mode", "clear_wait", "wait_basis", "clear_wait_basis", "step", "supplies",
-                          "recycle", "clear_recycle", "clear_ask", "clear_options", "done", "dropped", "reword", "work", "clear_next"})
-
-
-def _asks_alone(item: dict[str, Any], meta: dict[str, Any], was_needs: list[str], ask: str, opts: Any, given: dict[str, Any]) -> bool:
-    """Is this a question for the owner written with no state of its own: an ask or options (the item then holds an ask) on an open item that is not on his call and not in his hands,
-    and a call that gives no needs, mover, wait, status or step? The server then adds the decision need, as needs=decision beside the ask would."""
-    return bool(is_open(item) and (ask or opts) and (ask or meta.get("ask")) and "decision" not in [str(x).lower() for x in was_needs]
-                and not (_STATE_GIVEN & (set(given) - ({"status"} if str(given.get("status") or "").strip().lower() == "open" else set()))) and not _members.is_member(_model.norm_who(meta.get("mover"))))
 
 
 def _hands_on(gid: str, was: dict[str, Any], now_item: dict[str, Any], handed: Any, writer: str, failed: list[bool] | None = None) -> bool:
@@ -238,14 +229,9 @@ def update_unlocked(call: UpdateArgs) -> str:
             fc.add(f"Refused: {_gh.shown(gid)} is completed and keeps the contact it had as its record; reopen it (status=open with a next) before changing the contact")
         else:
             contact_new = fc.call(_gates.gate_contact, call.contact, proj_for, (str(meta.get("owner") or ""), str(meta.get("contact") or "")), default="")
-    ask_note = ""        # what the server did with a question written alone: the decision need it added, or why it did not
-    if _asks_alone(item, meta, was_needs, ask, opts, given):      # a question for the owner, written with no state of its own: the same write as needs=decision beside it, so the mover, the owner's step and the page follow the one path
-        if _parked(meta):
-            ask_note = (f"\n(the ask and its options are stored, but {_mgates.asked_member(meta)} does not have the question: {_gh.shown(gid)} is parked, so no decision need was added and it does not reach his move while it is parked;"
-                        f" unpark it with clear_wait=true (and clear_hold=true if it holds) and needs=decision in one write)")
-        else:
-            needs, needs_set = [*was_needs, "decision"], True
-            ask_note = "\n(added the decision need; the question is on his move now)"
+    decision_needs, ask_note = _ask_checks.lone_ask(gid, item, meta, was_needs, ask, opts, given)
+    if decision_needs is not None:
+        needs, needs_set = decision_needs, True
     if needs_set:
         if (got_needs := fc.call(_gates.gate_needs, needs, proj_for, own_for, _model.norm_who(meta.get("then")), _needs_sessions(meta))) is not None:
             _needs_store(meta, got_needs)
@@ -1104,32 +1090,8 @@ def update_unlocked(call: UpdateArgs) -> str:
             fc.call(_gates.gate_step_gap, meta, steps_new, steps_old)         # a step that delivers a pull request, followed by another session's step, needs its proof
     elif call.step_proof is not None:
         fc.add(f"Refused: {_gh.shown(gid)} is closed and its checklist is the record of what was done; reopen it (status=open with a next) before giving a step a proof")
-    asked = lifted + ("" if is_completed(item) or ask_bad else _asks._ask_owed(meta)) + ask_note   # a needs=decision item left without an ask (a completion never needs one; an ask that was sent but is not in the form is that fault already); then what the server did with a question written alone
-    read_meta = {**meta, "ask": ask_sent.strip()} if ask_bad else meta      # what the checks that read the ask's words see: the ask as sent when it is not in the form (it is stored by no write: the call is refused), else the item as it would be stored
-    asking = bool(ask) or ask_bad
-    if not is_completed(item) and not closing and (asking or meta.get("ask") != ask_was):   # only a call that writes or changes the ask
-        if ask_bad:       # the checks that read the ask's parts (one decision, an open question, the Recommend part, his own action) cannot be judged on an ask that is not in the form: the alternatives, the design link and the mockup read its words and still run
-            fc.skip("the checks of the ask's parts (one decision, an open question, the Recommend part, his own action)", "they read the parts of the ask, which is not in the form (above)")
-        else:
-            fc.call_family(*_faults.DECISION, _dg._gate_one_decision, meta, item.get("description") or "", bool(lifted) and not ask)
-    if not is_completed(item) and (asking or (description and not reformat) or needs_set or opts is not None):   # only a call that writes what it reads
-        if opts_bad:      # the checks that read the options cannot be judged: the list they would read is refused above (the ones that read the ask and the text still run)
-            fc.skip("the checks that the decision's wording fits its options (alternatives named, an open question, the Recommend part)", "they read the options, which are refused above")
-        else:
-            fc.call_family(*_faults.DECISION, _dg._gate_alternatives, read_meta, item.get("description") or "")
-    if not is_completed(item) and not closing and (asking or meta.get("ask") != ask_was or opts is not None
-                                                               or (needs_set and "decision" not in [str(x).lower() for x in was_needs])):   # a write that sets the ask or the options, or puts the item on his call: an open question needs options
-        if not opts_bad and not ask_bad:
-            fc.call_family(*_faults.DECISION, _dg._gate_open_question, meta)
-            fc.call_family(*_faults.DECISION, _dg._gate_recommend_stance, meta)       # the same writes: no options and a Recommend that is no yes or no
-        fc.call(_dg._gate_design_link, read_meta)                                # the same writes: a design, plan or proposal asked about is linked in the ask (its own fault)
-    if not is_completed(item) and not closing and (asking or (description and not reformat) or next_touch or needs_set or opts is not None):   # a write that sets the ask or the text it is read against
-        fc.call(_dg._gate_mockup, read_meta, item.get("description") or "")      # a mockup named or linked in the text rides on the ask too (its own fault, like the design link: no other fix of the wording changes it, so it is not held back by theirs)
-    if not is_completed(item) and not closing and (ask or needs_set or opts is not None or next_touch):   # his own action asked as a decision: only a call that writes what it reads
-        if not ask_bad:
-            fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, next_only=not (ask or needs_set or opts is not None))
-    if not is_completed(item) and (ask or opts):
-        asked += _dg._options_note(meta) + _dg._actor_note(meta, options=bool(opts), ask=bool(ask))
+    asked = _ask_checks.ask_checks(fc, item, meta, lifted=lifted, ask_note=ask_note, ask=ask, ask_sent=ask_sent, ask_bad=ask_bad, ask_was=ask_was, opts=opts, opts_bad=opts_bad,
+                                   description=description, reformat=reformat, closing=closing, needs_set=needs_set, was_needs=was_needs, next_touch=next_touch)
     hold_note = ""
     if ((hold and (meta.get("hold") or server_hold) and meta.get("state") in _states.STATES and meta["state"] != "parked")
             or (relay_hold and meta.get("state") in _model.ALIVE_STATES)) and not state_st:     # a hold makes the item read parked: a state of another kind cannot stand beside it; a relay or event wait stores no flag, so the hold ends only the alive states the model's conflict line names (a waiting state stands beside the wait and keeps its fields)
@@ -1458,6 +1420,10 @@ def update_item(*args: Any, **kwargs: Any) -> str:
     with _ab.lookaside(), _said.kept_scans():
         said_preread(call)          # …and the said gate's lookups: the transcripts are read, and the agents' box asked, before the item lock is taken
         with _writes.ITEM_LOCK:
+            if _vm.HELD.get():      # a VM-held key's call: whose item it is and what is open on it, read under the lock the write takes
+                gid = _norm_id(str(call.item_id or ""), bare=True)
+                stored = _load(gid)
+                _vm.check_item(gid, _gh.shown(gid), stored, _item_read._model_of(stored))
             try:
                 try:
                     return update_unlocked(call)
@@ -1475,14 +1441,14 @@ def _update(*args: Any, **kwargs: Any) -> str:
 _update.__signature__ = inspect.signature(UpdateArgs)      # the write's parameters stay visible to anything that reads them
 
 
-def complete_item(item_id: str, outcome: str = "", reason: str = "", description: str = "", superseded_by: str = "", sender: str = "", said: list[dict[str, Any]] | str | None = None,
-                  outcome_text: str = "", happened: str = "", dropped: list[int] | None = None) -> str:
+@CompleteArgs.flat      # the complete tool and every close the server makes itself come through here, with a CompleteArgs or the flat call that makes one
+def complete_item(call: CompleteArgs) -> str:
     """Close an item with how it ended: the complete tool without its identity and sender checks (the tool's own). It makes the update with status=completed, through `_update` in service/update.py (looked up when it runs, so a suite
     that replaces it there still reaches the close). The close ends the anchors it left with no open item in their scope and says so in the reply (update_unlocked, through anchor_sweep.on_close). The fields default to empty so that a pane with an older cached schema gets the refusal
-    that says what is missing and how to close through the portal, not a schema error."""
-    _load(_norm_id(item_id, bare=True))          # an item that does not exist is refused here, before anything is written
+    that says what is missing and how to close through the portal, not a schema error. It takes the one object of the call (service/complete_args.py), or the same arguments by position and name as that object's fields."""
+    _load(_norm_id(call.item_id, bare=True))          # an item that does not exist is refused here, before anything is written
     with _writes.close_write():      # the complete tool's own call: the close ticks the sender's own steps only (update_unlocked reads it, as it reads session_next for the update tool's)
-        return _update(item_id, description=description, status="completed", sender=sender, outcome=outcome, reason=reason, superseded_by=superseded_by, said=said, outcome_text=outcome_text, happened=happened, dropped=dropped)
+        return _update(call.item_id, description=call.description, status="completed", sender=call.sender, outcome=call.outcome, reason=call.reason, superseded_by=call.superseded_by, said=call.said, outcome_text=call.outcome_text, happened=call.happened, dropped=call.dropped)
 
 
 def confirm_item(item_id: str, sender: str = "") -> str:

@@ -6,7 +6,8 @@ What this page covers: the module notes of the scripts under `tools/` named belo
 
 tools/clean_text.py: commit messages, branch names, PR titles and PR bodies carry none of the instance owner's data.
 
-Standard library only (Python 3.12+). CI runs it on every pull request (.github/workflows/clean-text.yml); a person or a
+Standard library only (Python 3.12+). CI runs it on every pull request (.github/workflows/clean-text.yml, which runs the base branch's copy, so a change to
+it takes effect there once merged; so does tools/title_check.py); a person or a
 commit-msg hook can run it on a message file or a branch name. CONTRIBUTING.md ("Commit and PR text") states the rule.
 
 What is checked, line by line:
@@ -353,7 +354,7 @@ while live entries wait. A run is dead when its event is merge_group, it is not 
 branch is no longer a ref under heads/gh-readonly-queue/. This tool cancels exactly those, one line each (`cancel <run id> <branch>`), then a summary.
 
 --repo defaults to the origin remote of this checkout. --dry-run prints what would be cancelled and cancels nothing.
-release.sh calls it while a release waits on the merge queue (once at the enqueue, then at most every 3 minutes); it is also safe to run by hand.
+release.sh calls it while a release waits on the merge queue at most every 3 minutes on a box, however many releases wait there (a release that cannot write the shared stamp or its lock keeps the 3 minutes itself); it is also safe to run by hand.
 
 Safety. The runs are listed FIRST and the refs AFTER: an entry created in between has its branch in the ref list, so its run is never taken for a dead one
 (the other order would call a brand-new entry dead). A ref list that cannot be read, or is not a list, cancels nothing and exits 1: an API

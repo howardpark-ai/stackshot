@@ -22,6 +22,7 @@ from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACT
 from stackshot.web import live as _live
 from stackshot.web.ui import asset, explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
+from stackshot.web.ui import slots as _slots        # the test hosts' slots, their own table under the runners' (ui/slots.py)
 from stackshot.web.ui.hosted import _ref_name
 
 # ----------------------------------------------------------------------------- the page
@@ -315,7 +316,7 @@ def _plot(points: list[tuple[float | None, str, str]], first: str, top: str, las
             f'<div class="dgp"><svg viewBox="0 0 {len(points) * 10} 100" preserveAspectRatio="none" aria-hidden="true"><path d="{"".join(path)}"/></svg><div class="dgc">{"".join(cols)}</div></div></div>')
 
 
-def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) -> str:
+def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date, note: str = "") -> str:
     """One count per day for the days ending `today`, which is not over: its dot is hollow and the figure says "so far". `dates` and `counts` are the last hourly count's and can end before `today` (just after
     midnight): a day it did not reach is a gap, "—", never another day's figure."""
     known = dict(zip(dates, counts, strict=True))
@@ -330,7 +331,8 @@ def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) 
     figures = (f'<div class="dnum"><b>{counts[-1]}</b><em class="dvs">{_e(_i18n.t("runners.pace.today"))}</em></div>'
                f'<span>{_e(_i18n.t("runners.pace.yesterday", n=counts[-2]))}</span>')
     graph = _plot(points, _day(dates[0]), _i18n.t("runners.decision.graph_top", top=top), _i18n.t("runners.pace.today_end", date=_day(dates[-1])))
-    return f'<div class="rcard"><span>{_e(label)}</span>{figures}{graph}</div>'
+    said = f'<span>{_e(note)}</span>' if note else ""      # under the graph, so the two cards' graphs stay level
+    return f'<div class="rcard"><span>{_e(label)}</span>{figures}{graph}{said}</div>'
 
 
 def pace_html(viewer: str, now: float) -> str:
@@ -358,7 +360,8 @@ def pace_html(viewer: str, now: float) -> str:
     if _figure.stale(d, now):
         head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")))}</p>'
     today = dt.datetime.fromtimestamp(now, _cfg.tz()).date()
-    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k], today) for k in ("merged", "items") if p[k] is not None]
+    notes = {"items": _i18n.t("runners.pace.items_rule", time=_when(d["generated"], now))}      # the board's brief lists every completed item as of now: said on the card, so the two are not read as one number
+    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k], today, notes.get(k, "")) for k in ("merged", "items") if p[k] is not None]
     return head + f'<div class="dcards dpace">{"".join(cards)}</div>'
 
 
@@ -454,6 +457,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
         body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{"" if retired(snap["runners"], b) else _buttons(b, sw, token)}</th><td>{cell}</td></tr>')
     body.append(_hosted.hosted_rows(snap, now))
     out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
+    out.append(_slots.panel_html())
     return "".join(out)
 
 

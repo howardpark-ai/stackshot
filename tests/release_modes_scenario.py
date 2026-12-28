@@ -341,6 +341,9 @@ done"""
     check("rewritten: the release ends as it does with the checkout left alone", (new_code["rc"], new_code["msg"].split(" · ")[0]) == (kept["rc"], kept["msg"].split(" · ")[0]) and kept["rc"] == 0, (kept["rc"], new_code["rc"], new_code["out"], new_code["log"]))
     for key in ("trace", "trace_warm"):
         check(f"rewritten: the {key} is unchanged", plain(new_code, key) == plain(kept, key) and plain(kept, key), (plain(kept, key), plain(new_code, key)))
+    # the index build runs beside the release: a line of it in the release's trace would land at a place of its own on every run
+    s = scenario("own-warm-unit", raw=["--warm", MERGE], units="", warm="warmcmd")
+    check("warm unit: every line it traces is in its own file, none in the release's", s["rc"] == 0 and not s["trace"] and "call warm" in s["trace_warm"], (s["rc"], s["trace"], s["trace_warm"], s["out"]))
 
     # ---------------------------------------------------------------- what stops it
     for name, toml in (("no file", ""), ("not TOML", "[deploy\n"), ("an unknown key", TOML + "\nnope = 1\n")):

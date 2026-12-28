@@ -902,12 +902,12 @@ def new_page(key: str, title: str, scope: str, now: float | None = None) -> str:
     local = datetime.datetime.fromtimestamp(now, _cfg.tz())
     iso, pretty = local.strftime("%Y-%m-%d"), _pretty_date(local)
     mirror = str(_cfg.get("gbrain", "mirror_url") or "https://github.com/example/brain/blob/main/{key}.md")
-    tpage = str(_cfg.get("pages", "template_page") or "").strip().strip("/")              # [pages] template_page: the page holding the project template ("" = none named)
+    tpage = str(_cfg.PAGES_TEMPLATE_PAGE.raw() or "").strip().strip("/")              # [pages] template_page: the page holding the project template ("" = none named)
     from stackshot.projects import brains as _brains                                                               # the template page may sit in a second brain ([[brains]]): its own mirror
     tb = _brains.for_key(tpage) if tpage else None
     tlink = mirror.format(key=tpage) if tb is not None and tb.default else (_brains.mirror(tpage) if tb is not None else "")   # a second brain with no mirror: no link, never the default brain's
     stack = ("[[" + tpage + "]]" + (" ([GitHub](" + tlink + "))" if tlink else "")) if tpage else ""
-    rules = str(_cfg.get("pages", "rules_line") or "").strip()                           # [pages] rules_line: the bullet that links the rules ("" = none)
+    rules = str(_cfg.PAGES_RULES_LINE.raw() or "").strip()                           # [pages] rules_line: the bullet that links the rules ("" = none)
     where = "\n".join(x for x in [rules, ("- Page template: Part 2 of " + stack + ".") if stack else ""] if x) or "- Not written yet."
     made_from = f"from the project template of {stack}" if stack else "from the project template"
     y = lambda v: json.dumps(v, ensure_ascii=False)       # a JSON string is a valid double-quoted YAML scalar

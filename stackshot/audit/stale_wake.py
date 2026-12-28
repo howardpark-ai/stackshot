@@ -1,23 +1,7 @@
 """stale_wake.py: wake the mover of an open item once when the item has had no visible activity for an hour. Part 1 of the stale-item rule. Pure reads and one record builder: no server import, no file, no clock read.
 
-Until now an item with no visible activity past `last_activity.BAND_BAD_S` (60 minutes, strictly more) only read "idle over 1 h" on the board. Nobody was woken, so items sat stale for hours. This pass wakes the
-item's mover once, naming the item and quoting the last line of its activity record (`metadata.last_activity.what`), and records on the item that it did.
-
-  stale_wake_rows(items, now, queue, front)   [(gid, row)] of the items to wake now, in id order; reads only. row: {"mover", "project", "last_at", "what"}
-  message(lead, what)                         the words sent to the mover
-  mark(meta, now, last_at)                    the record `metadata.stale_wake = {"at": when it woke, "for": the last_activity time it woke for}`
-  timeline_line(who, now_text)                the History line, "woke <mover> at <time>", written whether or not the mover was online (a message to an offline session waits in its queue)
-
-An item is picked when all of these hold:
-
-  - it is open and on an agent as the board shows it (`silence.reading`): a session is its mover (not a member, not the owner, not an outside party), its state is not the owner's move, and the board does not
-    show it waiting. A park, a dated wake (`until`), an item it waits after, a stored wait and an item queued behind its mover's other item are left alone, as the hourly audit line leaves them. A completed
-    item is never read. A front agent's item and an untaken hand-off are left alone (the front gate and the hand-off audit have them);
-  - it has a last-activity record and the record is older than an hour (`BAND_BAD_S`, strictly: exactly an hour is still amber, as the row reads it);
-  - it was not woken for this record: `stale_wake.for` is older than the record's time. Any later visible activity moves the record on, so the same item woken for its first stale spell wakes again in a
-    second one, and one spell wakes once however many ticks it lasts. The wake itself is no activity (a History line and the record are the server's own writes: model/last_activity.py).
-
-Part 2 (moving the item to the least-loaded engineer 30 minutes after the wake) reads `woke_at` here and nothing else of this file; it is not built."""
+The module note is in docs/audit-modules.md. Pure reads and one record builder: no server import, no file, no clock read.
+"""
 from __future__ import annotations
 
 from typing import Any

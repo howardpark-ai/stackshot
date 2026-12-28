@@ -60,6 +60,7 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 from stackshot.model.item import is_open, meta_of
 
 
@@ -249,11 +250,7 @@ _NOSNAP: Any = object()
 
 def _stale_marker() -> "dict[str, Any] | None":
     """The marker of the outage told, None when there is none or the file cannot be read (then the next quiet tick tells again, once, and writes the marker whole)."""
-    try:
-        d = json.loads(_cfg.state(STALE_FEED).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return d if isinstance(d, dict) else None
+    return _statefile.read_object(_cfg.state(STALE_FEED))
 
 
 def _stale_words(why: str, snap: Any, now: float) -> str:

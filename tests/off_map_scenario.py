@@ -46,12 +46,11 @@ from stackshot.core import members as _own_members
 from stackshot.projects import projects as _prj
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import message as _wt_message
 from stackshot.web.tools import update as _wt_update
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 OWNER = _own_members.first_name()
 NOTE = "(note: "

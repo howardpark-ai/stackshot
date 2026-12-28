@@ -14,7 +14,7 @@ import os, re, sys
 
 COMMON = ("stackshot.example.toml", "tests/_*.py", "tests/run-suite", "pyproject.toml", "uv.lock")
 FILTERS = {
-    "account_pages": ("stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py", "tests/runners_graph_check.py") + COMMON,      # Runners and Audits at 1280 and 390 px, light and dark: the account title, no board counts or chips, no sideways scroll
+    "account_pages": ("stackshot/web/**", "tests/account_pages_check.py", "tests/runners_hold_check.py", "tests/runners_graph_check.py", "tests/runners_slots_check.py") + COMMON,      # Runners and Audits at 1280 and 390 px, light and dark: the account title, no board counts or chips, no sideways scroll
     "all_boards": ("stackshot/web/**", "shared/**", "tests/all_boards_check.py", "tests/down_board_check.py", "tests/item_address_check.py", "tests/header_search_check.py") + COMMON,
     "answer_frame": ("stackshot/**", "tests/answer_frame_check.py", "tests/answer_frame_stub.py") + COMMON,
     "brief": ("stackshot/**", "tests/brief_check.py", "tests/brief_perf_check.py") + COMMON,

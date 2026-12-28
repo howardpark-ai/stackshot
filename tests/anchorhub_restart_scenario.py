@@ -41,7 +41,7 @@ counts the anchors with ETags as read. After a login change an anchor that is me
 a 410 is an answer like a 404; an anchor whose look keeps failing (not a failure of everything) goes behind the others and is tried less often, and is said apart in the note; a failure of every look
 is an outage, not any anchor's, and starts no back-off; a read budget of 1 does not break the pacing.
 
-The parts set up different instances (an example config with only the state and secrets folders in the scratch folder, for part `idle`; a base config with the store, the board, the brain and a fleet of sessions in it, for part `restart`; a base config with only those two folders, for part `catchup`) and
+The parts set up different instances (an example config for part `idle`; a base config with work and home prefixes and a fleet of sessions for part `restart`; a base config for part `catchup`) and
 each replaces module state of the code under test (the GitHub receiver's subprocess, threading and time, the watchdog classes) that the other would find changed: so each part runs in a process of its own (this file started again with
 `--part <name>`), exactly as the three suites did, and the parent adds their check counts. (A check against a real watchdog observer in part `idle` runs only where watchdog is installed; the others do not depend on it.)
 
@@ -50,18 +50,6 @@ import json, os, re, sys, pathlib, logging, types, subprocess, hashlib, time, th
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("idle", "restart", "catchup")
 
-def _setup(prefix, toml, paths, extra=()):
-    """The scratch folder of a part and its instance config: the host's store of sessions switched off, each key of `paths` set (every path inside the scratch folder, and any other value), the (pattern, replacement) pairs
-    of `extra` applied once each, stackshot.toml written and named in STACKSHOT_CONFIG. Returns (tmp, T)."""
-    import _scratch
-    tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's store of sessions
-    for key, val in paths:
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val.replace("TMP", tmp)}"', toml); assert n == 1, key
-    for pat, rep in extra:
-        toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
-    return tmp, T
 
 def _checker(chatty):
     """check(name, cond, got) for a part: counts every check, prints a failing one with what it got; `chatty` also prints a passing one."""
@@ -75,8 +63,9 @@ def _checker(chatty):
 
 # ================================================================ part idle: the CPU the receivers service uses between requests (formerly anchorhub_idle)
 def part_idle():
-    import _instance
-    tmp, T = _setup("ahidle-", _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")), (("state", "TMP/state"), ("secrets", "TMP/secrets")))
+    import _scratch, _instance, _env
+    tmp = _scratch.mkdtemp(prefix="ahidle-")
+    _env.write(tmp, _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")))
     for v in ("ANCHOR_HUB_ALLOW_SELF", "ANCHOR_PUSH_FORCE", "ANCHOR_PUSH_SOURCE"): os.environ.pop(v, None)
     sys.path.insert(0, STACK)
 
@@ -267,11 +256,9 @@ def part_idle():
 
 # ================================================================ part restart: anchor-hub's GitHub reads across a restart (formerly anchorhub_restart)
 def part_restart():
-    import _instance
-    tmp, T = _setup("ah-restart-", _instance.apply(_instance.base_toml()),
-                    (("repo", "TMP"), ("store", "TMP/store"), ("markdown", "TMP/board.md"), ("brain", "TMP/brain"), ("state", "TMP/state"), ("secrets", "TMP/secrets"), ("project_touch", "TMP/touch"), ("timezone", "Asia/Dubai")),
-                    ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'),))
-    os.environ.update(STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    import _scratch, _instance, _env
+    tmp = _scratch.mkdtemp(prefix="ah-restart-"); T = pathlib.Path(tmp)
+    _env.write(tmp, _instance.apply(_instance.base_toml()), prefixes=True)
     sys.path.insert(0, STACK); logging.disable(logging.WARNING)
     check, fails, ran = _checker(chatty=False)
     S, A = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
@@ -602,13 +589,9 @@ def part_restart():
 # ================================================================ part catchup: a catch-up of the GitHub receiver (formerly anchorhub_catchup)
 def part_catchup():
     import sys, os, re, json, time, types, pathlib, threading, logging, subprocess, hashlib
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="ah-catchup-")
-    toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's store of sessions
-    toml, n1 = re.subn(r'(?m)^state = "[^"]*"', f'state = "{tmp}/state"', toml); toml, n2 = re.subn(r'(?m)^secrets = "[^"]*"', f'secrets = "{tmp}/secrets"', toml)
-    assert (n1, n2) == (1, 1), (n1, n2)
-    pathlib.Path(tmp, "stackshot.toml").write_text(toml, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
+    _env.write(tmp, _instance.apply(_instance.base_toml()))
     os.environ.pop("ANCHOR_HUB_ALLOW_SELF", None)
     sys.path.insert(0, STACK); logging.disable(logging.WARNING)
 
