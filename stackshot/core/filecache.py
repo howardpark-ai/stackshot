@@ -89,6 +89,25 @@ def read_json_dir(folder: "str | os.PathLike[str]", skip_status: str = "", faile
     return out
 
 
+def read_json_copy(path: "str | os.PathLike[str]") -> Any:
+    """The parsed JSON of one file, the caller's own to change. What is kept and when it is used are as in `read_json_dir` of the file's folder (the two share it). Raises as `open` and `json.load` do."""
+    p = os.fspath(path)
+    folder = os.path.dirname(p)
+    st = os.stat(p)
+    now = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+    with _LOCK:
+        hit = _DIRS.get(folder, {}).get(p)
+    if hit is not None and hit[0] == now:
+        return marshal.loads(hit[1])
+    with open(p, encoding="utf-8") as f:
+        val = json.load(f)
+    st = os.stat(p)
+    if (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == now and time.time_ns() - max(now[0], now[1]) > FRESH_NS:
+        with _LOCK:
+            _DIRS.setdefault(folder, {})[p] = (now, marshal.dumps(val), val.get("status") if isinstance(val, dict) else None)
+    return val
+
+
 def derived(name: Hashable, files: "Iterable[str | os.PathLike[str]]", token: Hashable, build: Callable[[], Any]) -> Any:
     """What `build()` gives, kept under `name` while `token` (what else it reads: a path, a setting) and the stamps of `files` (an absent file has the stamp None) are as they were when it was built. A
     stamp is taken before the build and again after it, and a value is kept only when the two agree, no file is younger than FRESH_NS (the rule of `read_json`: its one assumption about the clock) and no

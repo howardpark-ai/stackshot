@@ -16,7 +16,6 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
@@ -26,12 +25,13 @@ from stackshot.service import admission as _admission
 from stackshot.service import create as _create_svc
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import open_items
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
-from stackshot.model.item import is_open, meta_of
+from stackshot.model.item import meta_of
 
 
 # ----------------------------------------------------------------------------- a gap in a scheduled job (client.py post job-gap)
@@ -73,18 +73,8 @@ def _jobgap_mark(timer: str, code: str) -> str:
 
 
 def _jobgap_open_items(mark: str) -> list[str]:
-    """The ids of the open items marked as this (timer, code)'s gap (the mark is read as text first, so a store of thousands is cheap to scan)."""
-    out = []
-    for gid, p in _item_files():
-        try:
-            if '"job_gap"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
-        if is_open(it) and str((meta_of(it)).get("job_gap") or "") == mark:
-            out.append(gid)
-    return out
+    """The ids of the open items marked as this (timer, code)'s gap."""
+    return [gid for gid, _path, it in open_items() if str(meta_of(it).get("job_gap") or "") == mark]
 
 
 def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

@@ -1,26 +1,8 @@
 """steps.py — the checklist behind `next` (it retains all actions already taken or to be taken on the item, as a checkbox list, taken ones checked and slightly dimmed;
 open items start the list now; a dropped step stays, struck through).
 
-THE STORAGE (the one decision of this module). `metadata.next` stays what it always was: the text of the OPEN lines, one step per top-level line. Every reader of next (the brief, the notices, the home
-rows, the GitHub mirror, `get`, the write guards, the router, search) reads that text and is untouched. Beside it `metadata.steps` is the checklist: a list, in the order the steps were written, of
-
-    {"text": <the step as written, its sub-lines included>, "status": "open" | "done" | "dropped", "by": <who marked it>, "at": <epoch seconds it was marked>,
-     "tag": {"text": <a few words>, "state": <in progress | done | …>, "ts": <epoch seconds>},
-     "of": <a member's name, or "">}
-
-`of` is written only on a board of several members, on a bare step (a line that names no one): the line its writer wrote it under, as that line's member's name, "-" when the line opens with anyone else,
-or "" under no line that names anyone. It is stored at the step's first save there and never changed after it, whoever joins the item (settle_members). A reader that does not know it ignores it.
-
-`tag` is the step's status line (optional): where the step's session is with it ("PR 83 up", "review, scan running"). A `work` write of the update tool changes the tag of the sender's first open step in
-place, so a step that takes a night keeps one line, not one line per status; it follows the step's text (the key) through a reorder and stays on the step when it is marked.
-
-(The item page draws the finished steps first, then the open ones: `drawn_order`; the stored order is unchanged.) `next` is derived from it: the open steps' text joined by newlines (an update that writes `next` keeps the text exactly as written, and the steps follow it). A step is a line of next as
-nextlines.split groups it (the one rule for what a line is), and the writer of each open line is the one nextlines keeps in `metadata.next_by`, so a step is the sender's own or another
-session's. A write path that knows nothing
-of steps (a test, the migration, an old client) only changes `next`: `view` lines the stored steps up with the text it finds, so a step whose line is gone reads as dropped and a line that
-is new reads as an open step at the end. An item with no `steps` yet has the checklist its `next` lines give (all open): the list starts from now, no backfill from History.
-
-Pure functions of an item's metadata and strings: no server import (it reads nextlines and model_guards for the one copy of what a line of next is), so the server, the renderer and the tests share them."""
+The module note is in docs/model-modules.md. Warnings: `metadata.next` stays the text of the open steps; the checklist in `metadata.steps` sits beside it.
+"""
 from __future__ import annotations
 
 import json
