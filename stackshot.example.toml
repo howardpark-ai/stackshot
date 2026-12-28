@@ -1218,6 +1218,8 @@ shared_path = ""                                    # a path, `~` expanded: anot
 # [agents_box.boards.example-board]                 # in the instance config only: one board's OWN agents' machine, keyed by its [behind_frontdoor] board_name. The entry is the whole [agents_box] on
 # ssh = "example-board-box"                         # that board (no key above is inherited), and the board uses nothing of the owner's machine or sign-in (docs/agents-box.md, "A board's own machine")
 # ssh_options = ["-i", "~/.ssh/example-board"]
+# client = "example-board-box"                      # the name of that machine's token on the board's server (`client.py mint <name>`): only its `post agent-state` is stored on this board, a member's token included.
+                                                    # Another token's push is not stored, so the owner's push to every board does not replace it. Unset (the default): a member's token is refused, any other replaces the board's snapshot
 
 [server]
 host = "127.0.0.1"
@@ -1247,6 +1249,7 @@ enabled = false                                     # true = the server sends th
 # model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
 # daily_cap_usd = 0.10                              # the most spent in one day (KST). Unset, or not a number above zero, means no call
 # settle_minutes = 30                               # how long after the event the lines are read, so a keeper can fix them first
+# queue_days = 7                                    # how long a line there was no room for waits to be judged on a later day before it is let go
 
 [keywords]                                          # extra words for the matchers that read free text. They ship with English words only; a language the instance writes in adds its own here.
 # Each list ADDS to the English words (it never replaces them), and a missing section or key is an empty list: the English behavior, exactly. A "words" list holds literal words or

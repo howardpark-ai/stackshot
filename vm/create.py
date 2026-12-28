@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it (keeping the data disk), or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--restore-from DIR] [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--no-keys | --restore-from DIR] [--apply]
     vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
     vm/create.py remove  NAME [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
@@ -54,9 +54,16 @@ def deaf():
         signal.signal(number, signal.SIG_IGN)
 
 
+HELD = None          # a list while `call` has a command: a kill is put in it, and `call` raises it once the command has ended
+
+
 def killed(number, frame):
+    """Never raise into Popen: between taking its wait lock and the `try` that gives it back, that leaves the lock taken for good"""
     deaf()
-    raise Killed(f"killed by {signal.Signals(number).name}")
+    told = Killed(f"killed by {signal.Signals(number).name}")
+    if HELD is None:
+        raise told
+    HELD.append(told)
 
 
 def catch_kills():
@@ -89,6 +96,7 @@ class Spec:
     forward_port: int
     dns: list
     account: str
+    keys: bool = True      # False: the guest and the VM's folder get no certificate, TLS key or relay key; a record without it has them
 
     @property
     def subnet(self): return ipaddress.ip_network(f"10.231.{self.index}.0/24")
@@ -144,15 +152,38 @@ DISK_TOOLS = ("qemu-img", "genisoimage", "mkfs.ext4")
 TOOL_WAIT = float(os.environ.get("STACKSHOT_VM_TOOL_WAIT") or 0)     # the tests' one wait for all three
 
 
-def call(argv, wait, **how):
+def call(argv, wait, capture_output=False):
     """the one place a command is started. One that is not installed, or has not ended in time, is refused; the exit code is the caller's to read"""
+    global HELD
     argv = [str(a) for a in argv]
+    wait = TOOL_WAIT or wait
+    pipe = subprocess.PIPE if capture_output else None
+    HELD = told = []
+    out = err = None
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=TOOL_WAIT or wait, **how)
-    except subprocess.TimeoutExpired as e:
-        raise Refused(f"no answer in {e.timeout:g} s: {' '.join(argv)}") from None
+        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe, text=True, errors="replace") as child:
+            try:
+                end = time.monotonic() + wait
+                while not told:                  # in short waits, so that a kill is seen while the command runs
+                    try:
+                        out, err = child.communicate(timeout=max(0, min(0.1, end - time.monotonic())))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= end:
+                            raise
+            finally:
+                if child.returncode is None:
+                    child.kill()
+        child.stdout, child.stderr = out, err       # read by callers as subprocess.run's answer is
+        return child
+    except subprocess.TimeoutExpired:
+        raise Refused(f"no answer in {wait:g} s: {' '.join(argv)}") from None
     except OSError as e:
         raise Refused(f"cannot run {' '.join(argv)}: {e.strerror}") from None
+    finally:
+        HELD = None
+        if told:
+            raise told[0]
 
 
 def ask(argv):
@@ -234,7 +265,7 @@ def user_data(spec, cert, key, relay_key):
     def secret(path, content, mode):
         return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"root:{spec.account}", "permissions": mode, "defer": True}
 
-    files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")]
+    files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")] if spec.keys else []
     if spec.server_name:
         files.append({"path": "/etc/hosts", "content": f"{spec.server} {spec.server_name}\n", "append": True})
     data = {
@@ -345,8 +376,9 @@ WantedBy=multi-user.target
 
 
 def dropin(spec):
-    # fail closed: a host whose rules did not load starts no libvirt, so no guest runs without them
-    return f"[Unit]\nRequires={spec.unit}\nAfter={spec.unit}\n"
+    # ordering only: the rules are loaded before libvirt starts its guests. Not Requires=, which would make one VM's failed unit stop libvirt
+    # and every other guest with it; the VM's own hook is what keeps it off without its rules
+    return f"[Unit]\nWants={spec.unit}\nAfter={spec.unit}\n"
 
 
 # While a guest runs, libvirt gives its disks to the hypervisor's user. When it stops, libvirt gives back only what it noted, and it notes no
@@ -358,7 +390,14 @@ def release_hook(spec, folder):
     """libvirt runs it for every guest of the host, and waits for it: it calls nothing of libvirt's, and its paths are written here, not given to it"""
     return f"""#!/bin/sh
 # vm/create.py made this for the VM {spec.name}, and removes it with the VM
-[ "$1" = {spec.name} ] && [ "$2" = release ] || exit 0
+[ "$1" = {spec.name} ] || exit 0
+# fail closed, for this VM alone: it does not start without its own rules
+if [ "$2" = prepare ]; then
+    systemctl is-active --quiet {spec.unit} && nft list table inet {spec.table} >/dev/null 2>&1 && exit 0
+    echo "{spec.name} does not start: its firewall rules are not loaded ({spec.unit})" >&2
+    exit 1
+fi
+[ "$2" = release ] || exit 0
 if said=$(chown -h root:root {' '.join(str(folder / disk) for disk in DISKS)} 2>&1); then
     logger -t stackshot-vm "{spec.name} is off: its disks are root's"
 else
@@ -486,7 +525,7 @@ def run_step(step, spec, host):
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
     elif step.kind == "seed":
-        read = lambda f: (path / f).read_text()
+        read = lambda f: (path / f).read_text() if spec.keys else ""
         write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key")), 0o600)
     elif step.kind == "keep":
         keep_disks(host, path, Path(step.content), spec)
@@ -712,6 +751,11 @@ def data_disk_steps(spec, directory):
     ]
 
 
+def record_of(spec):
+    """vm.json: `keys` is written only when it is False, so a VM with keys has the record it always had"""
+    return {name: value for name, value in asdict(spec).items() if name != "keys" or not value}
+
+
 def restored_disk_steps(directory, copy, manifest):
     """the data disk from a checked copy, in place of a blank one. The copy stays as it is"""
     source, disk = copy / "data.qcow2", directory / "data.qcow2"
@@ -730,8 +774,8 @@ def create_plan(host, spec, image, linked, restored=None):
     return [
         Step("dir", host.state, mode=0o755),                        # set outright: a root shell's umask could shut the hypervisor out
         Step("dir", d, mode=0o711),                                  # the hypervisor's user walks through it, and lists nothing
-        Step("write", host.record(spec.name), json.dumps(asdict(spec), indent=1) + "\n", 0o600),
-        Step("keys", d),
+        Step("write", host.record(spec.name), json.dumps(record_of(spec), indent=1) + "\n", 0o600),
+        *([Step("keys", d)] if spec.keys else []),
         *disk_steps(spec, d, image),
         *(restored_disk_steps(d, *restored) if restored else data_disk_steps(spec, d)),
         *host_plan(host, spec, linked),
@@ -802,7 +846,7 @@ def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl"), keep
     asked = [s.when for s in guest] + [on] * systemd
     steps = [Step("ask", asked)] * bool(asked) + guest
     steps += [Step("delete", host.hook(spec.name)), Step("prune", host.hook(spec.name).parent), Step("delete", host.boot_rule(spec.name))]
-    # the drop-ins go first: while libvirt requires the unit, stopping the unit would stop libvirt
+    # the drop-ins go first: a host set up before may still say libvirt requires the unit, and stopping the unit would stop libvirt
     for f in host.dropins(spec.unit):
         steps += [Step("delete", f), Step("prune", f.parent)]
     if systemd:
@@ -893,7 +937,7 @@ def new_spec(host, a):
     forward = a.port or FORWARD_BASE + index
     if forward in {s.forward_port for s in others}:
         raise Refused(f"port {forward} is forwarded to another VM")
-    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account)
+    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account, not a.no_keys)
     linked = linked_subnets()
     if any(n.overlaps(spec.subnet) for n in linked):
         raise Refused(f"the host is already on a network that overlaps {spec.subnet}; choose another --index")
@@ -963,7 +1007,8 @@ def moved_spec(host, name):
     if here:
         raise Refused(f"{name} is on this host already: {here}")
     not_written_over(host, name)
-    missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.crt", "tls.key", "relay.key") if not (host.vm(name) / f).is_file()]
+    keys = ("tls.crt", "tls.key", "relay.key") if spec.keys else ()
+    missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", *keys) if not (host.vm(name) / f).is_file()]
     if missing:
         raise Refused(f"not in {host.vm(name)}: {', '.join(missing)}")
     for f, kind in (("os.qcow2", "qcow2"), ("data.qcow2", "qcow2"), ("seed.iso", "raw")):
@@ -1000,6 +1045,7 @@ def parser():
     c.add_argument("--server-name", help="a host name the guest resolves to the server's address")
     c.add_argument("--maint-key", required=True, help="the operator's SSH public key, for the maintenance account")
     c.add_argument("--account", default=ACCOUNT, help=f"the guest's user that runs everything ({ACCOUNT}); rebuild and adopt keep it")
+    c.add_argument("--no-keys", action="store_true", help="make no certificate, TLS key or relay key, for a VM that serves no listener; rebuild and adopt keep it")
     c.add_argument("--cpus", type=int, default=2)
     c.add_argument("--memory", type=int, default=4096, help="MiB")
     c.add_argument("--os-disk", type=int, default=20, help="GiB")
@@ -1055,6 +1101,8 @@ def command(host, a):
     if a.verb == "rebuild":
         tools += ["nft"]
     if a.verb == "create":
+        if a.no_keys and a.restore_from:     # a copy can hold credential files (what remove kept does), and a VM without keys takes none
+            raise Refused("--no-keys cannot be combined with --restore-from")
         spec, linked = new_spec(host, a)
         restored = None
         if a.restore_from:
