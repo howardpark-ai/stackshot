@@ -38,6 +38,7 @@ from stackshot.model.needs import _after_of
 from stackshot.projects import pages as _pages
 from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import member_scope as _scope
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
@@ -316,6 +317,7 @@ def wake_tell(sid: str, rows: list[tuple[str, dict[str, Any], str, str, bool]], 
     each item that is not the session's own, the lines of one message sharing a `batch` id. A row whose project the router is live for,
     and whose recipient is that project's keeper, is not told: it is recorded for the router to rule (router_live.holds). The one exception is a front agent's place in the queue (a wake that only leaves the item
     after an open item): it asks nothing, so it is filed as an fyi for the agent's next turn before the router is asked (`_front_queue_row`; a background agent's is `_hold_queue_row`'s)."""
+    rows = [r for r in rows if not _owner_ok.held(r[0])]      # no queue line or router row for an item that waits for the owner's OK
     xtext, xmark, xgids = extra or ("", "", [])         # the watchers' rows for this session in the same pass, appended: one message
     keep = []
     for row in rows:

@@ -184,6 +184,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     filing_only = bool(given) and set(given) <= (_FILING_ONLY | ({"said"} if "tell_him" in given else set()))      # a bookkeeping write (a page rename's update(project=<new key>)): no work was done, so no agent is named for it
     gid = _norm_id(call.item_id, bare=True)
     item = _load(gid)
+    _writes.held_guard(gid, item)
     _writes.key_item_guard(gid, item)      # on its own, before any other refusal: no correction of the call makes it go through
     if status == "completed":
         _name_read(gid, item)          # a close read from a bare number or #N says which item it is: its group and title's first words
@@ -1457,6 +1458,7 @@ def confirm_item(item_id: str, sender: str = "") -> str:
     gid = _norm_id(item_id, bare=True)
     with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands between (an update, a pass in another process) is kept
         item = _load(gid)
+        _writes.held_guard(gid, item)
         _writes.key_item_guard(gid, item)
         item["confirmed"] = time.time()
         # a bare confirm moves `confirmed` only, never `activity`

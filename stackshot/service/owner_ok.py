@@ -1,0 +1,122 @@
+"""owner_ok.py: a member's new or edited item waits for the owner's OK before any agent acts on it.
+
+`metadata.owner_ok` on an item is the hold: who changed it, whether the item is new, the title, description and next steps as they stood before the first waiting change, and the question the item had then.
+It is written by the save itself (`hold`, called by writes.save), so every way a write reaches an item goes through it: a tool call, the client API, a key pass. A write is a member's when its caller is
+held as one (member_scope.held_member: a signed-in member, their connector, an agent signed in by a key listed as theirs, their machine token or key pass), never the instance's admin. Edit means title,
+description or next steps: comments, answers and done marks are not held. While it stands the item is the owner's decision, no session's write reaches it (writes.held_guard) and no notice about it is
+pushed (telling.tell_woken, pilot_relay). The owner's OK or Reject on the card ends it (service/answer.py)."""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from fastmcp.exceptions import ToolError
+
+from stackshot.model import steps as _steps
+from stackshot.model import key_card as _key_card
+from stackshot.model.item import meta_of
+from stackshot.service import member_scope as _scope
+from stackshot.service import store as _svcstore
+
+MARK = "owner_ok"
+OK, REJECT = "OK", "Reject"
+_PRIOR = ("needs", "ask", "options", "links", "draft", "draft_head", "brief", "mover", "then")      # the question and whose move it was: given back when the hold ends
+_WAS = ("next", "next_by", "steps")
+_SHOWN = 300      # characters of one side of a change on the card
+
+
+def record(item: Any) -> dict[str, Any] | None:
+    rec = meta_of(item).get(MARK) if isinstance(item, dict) else None
+    return rec if isinstance(rec, dict) else None
+
+
+def held(gids: str) -> bool:
+    """Whether every item named (one id, or several joined by commas) waits for the owner's OK."""
+    ids = [g.strip() for g in str(gids or "").split(",") if g.strip()]
+    for gid in ids:
+        try:
+            if record(_svcstore._load(gid)) is None:
+                return False
+        except (ToolError, OSError, ValueError):
+            return False
+    return bool(ids)
+
+
+def by_member() -> bool:
+    return _scope.held_member(_scope.CALLER.get())
+
+
+def _lines(meta: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """(the steps the checklist has ever had, the ones dropped)."""
+    rows = _steps.view(meta)
+    return {_steps.key(s["text"]) for s in rows}, {_steps.key(s["text"]) for s in rows if s["status"] == _steps.DROPPED}
+
+
+def _cut(v: Any) -> str:
+    text = " ".join(str(v or "").split())
+    return text if len(text) <= _SHOWN else text[:_SHOWN].rstrip() + " …"
+
+
+def _changes(before: dict[str, Any], item: dict[str, Any]) -> list[str]:
+    """What the card says changed, one line each; [] when the title, description and next steps stand."""
+    out = [f"{name}: \"{_cut(before.get(f))}\" → \"{_cut(item.get(f))}\""
+           for f, name in (("subject", "title"), ("description", "description")) if str(before.get(f) or "").strip() != str(item.get(f) or "").strip()]
+    (had, dropped), (has, drops) = _lines(meta_of(before)), _lines(meta_of(item))
+    out += [f"new next step: \"{_cut(k)}\"" for k in sorted(has - had)]
+    out += [f"next step removed: \"{_cut(k)}\"" for k in sorted(drops - dropped)]
+    return out
+
+
+def hold(before: dict[str, Any] | None, item: dict[str, Any], who: str, new: bool) -> None:
+    """Put `item`, about to be saved by the member `who`, on the owner's OK when the write adds it or changes what an agent would act on. A second change while one waits keeps the first "before"."""
+    if _key_card.asks_about(item):      # the server's card about a caller's key keeps its own Approve and Reject
+        return
+    meta = dict(meta_of(item))
+    rec = record(before) if before is not None else None
+    if rec is None:
+        if not new and (before is None or item.get("status") == "completed" or not _changes(before, item)):      # a close is a done mark
+            return
+        was_meta = meta_of(before) if before is not None else {}
+        rec = {"new": new, "prior": {k: was_meta[k] for k in _PRIOR if k in was_meta} if before is not None else {k: meta[k] for k in _PRIOR if k in meta}}
+        if before is not None:
+            rec["was"] = {"subject": before.get("subject"), "description": before.get("description"), **{k: was_meta[k] for k in _WAS if k in was_meta}}
+    else:
+        rec = dict(rec)
+    rec.update(by=who, at=time.time())
+    meta[MARK] = rec
+    if rec["new"]:
+        what = f"{who} added this item. OK to let agents act on it?"
+    else:
+        was = rec["was"]
+        lines = _changes({"subject": was.get("subject"), "description": was.get("description"), "metadata": {k: was[k] for k in _WAS if k in was}}, item)
+        what = f"{who} edited this item; it waits for your OK.\n" + "\n".join(f"- {x}" for x in lines)
+    for k in _PRIOR:
+        meta.pop(k, None)
+    meta["needs"] = ["decision"]
+    meta["ask"] = what
+    meta["options"] = [{"label": OK, "line": "Agents may act on the item as it now reads"},
+                       {"label": REJECT, "line": "Close the new item" if rec["new"] else "Put the item back as it was"}]
+    item["metadata"] = meta
+
+
+def end(item: dict[str, Any], ok: bool) -> bool:
+    """Take the hold off `item` as the owner ruled: the prior question and move come back; Reject puts an edit back and closes a new item. → whether the item was new."""
+    meta = dict(meta_of(item))
+    rec = meta.pop(MARK)
+    for k in (*_PRIOR, "step", "step_lines"):
+        meta.pop(k, None)
+    meta.update(rec.get("prior") or {})
+    if not ok and not rec.get("new"):
+        was = rec.get("was") or {}
+        item["subject"], item["description"] = was.get("subject"), was.get("description")
+        for k in _WAS:
+            meta.pop(k, None)
+        meta.update({k: was[k] for k in _WAS if k in was})
+    item["metadata"] = meta
+    if not ok and rec.get("new"):
+        item["status"] = "completed"
+        meta.update(outcome="dropped", reason="the owner rejected it", needs=[])
+        meta.pop("ask", None)
+        meta.pop("options", None)
+        meta.pop("next", None)
+    return bool(rec.get("new"))

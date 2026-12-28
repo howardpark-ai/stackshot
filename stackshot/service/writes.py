@@ -42,6 +42,8 @@ from stackshot.model import activity as _activity
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import key_card as _key_card
+from stackshot.service import member_scope as _scope
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.model import last_activity as _lastact
 from stackshot.model import migration as _mig
 from stackshot.model import model as _model
@@ -159,6 +161,12 @@ def row_write():
 def reformat_write():
     """Marks the re-bullet update."""
     return _marked(reformat=True)
+
+
+def held_guard(gid: str, item: dict[str, Any] | None) -> None:
+    """Refuse a session's write to an item that waits for the owner's OK (service/owner_ok.py). The member whose change waits may write on: the next save keeps the hold."""
+    if _owner_ok.record(item) is not None and not _owner_ok.by_member():
+        raise ToolError(f"Refused: {_gh.shown(gid)} waits for {_members.first_name()} to OK a member's change, and no session acts on it until then. The answer is on the item.")
 
 
 def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
@@ -415,6 +423,10 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
             before = None
     if writer or (author and author[1] == "board" and author[0] != _members.first_name()):      # a session's or a script's write, or another member's answer; the server's own passes and the owner's answer go through
         key_item_guard(gid, before)
+    if writer:
+        held_guard(gid, before)
+    if _owner_ok.by_member() and not _cstore.is_test(item):      # before the save settles whose move it is: a held item is the owner's decision
+        _owner_ok.hold(before, item, writer or _scope.CALLER.get(), before is None and not p.exists())
     _settle_stored(gid, item, before, writer, author, ctx, written)
     _vm.check_save(gid, _gh.shown(gid), before, item)      # a VM-held key's write of its item leaves what is a member's as it was
     _job_stage(item)

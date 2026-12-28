@@ -18,6 +18,7 @@ import sys
 import time
 from typing import Any, Callable
 
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
@@ -103,7 +104,7 @@ def run(deliver: "Callable[[str, str], tuple[bool, str]]", now: float | None = N
         try:
             if marker() == day:
                 return None
-            stored = _stored()
+            stored = [(g, it) for g, it in _stored() if _owner_ok.record(it) is None]      # one that waits for the owner's OK is told to no agent
             items = dict(stored)
             old = told()
             fresh = [(a, b, sc) for a, b, sc in _sim.twin_pairs(stored, _wt.is_parked) if f"{a}-{b}" not in old]

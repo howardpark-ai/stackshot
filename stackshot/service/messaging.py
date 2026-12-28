@@ -47,6 +47,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
 from stackshot.model import key_card as _key_card
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
 from stackshot.projects import projects as _prj
@@ -395,7 +396,7 @@ def _note_onto(target: str, gids: list[str], text: str, kind: str) -> list[str]:
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                if not is_open(it) or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
+                if not is_open(it) or _key_card.asks_about(it) or _owner_ok.record(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
                     continue
                 meta = dict(meta_of(it))
                 if _quiet.note(meta, time.time(), text):

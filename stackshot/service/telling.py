@@ -53,6 +53,7 @@ from stackshot.model.needs import _needs_kinds, _NEEDS_KINDS, _needs_list, _need
 from stackshot.model.said import _owner_words
 from stackshot.projects import keeper as _kp
 from stackshot.router import router_live as _router_live, routing as _routing
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import agents as _agents, item_read as _item_read, foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, wake_route as _wake_route, writes as _writes
 from stackshot.service.store import _load, _path
 from stackshot.waits import builderless as _bl, handoff as _ho, held as _held, quiet as _frontq
@@ -1488,6 +1489,8 @@ def live_pass(project: str, nid: str, to: str) -> None:
 def pilot_relay(project: str, gid: str, item: dict[str, Any], what: str, writer: str, keeper: str, role: str = "name", tail: str = "") -> str:
     """Tell the page's keeper what another session changed on the board (one routing-log line, one notice). → a line for the writer's reply.
     tail replaces "the page update is yours" (the fallback after the writer left it undone, or a close told for its anchors)."""
+    if _owner_ok.held(gid):      # waits for the owner's OK: no keeper or router acts on it yet
+        return ""
     if front_keeper(keeper, project)[0] and not _router_live.holds(project, keeper):      # a front agent gets no page-owed notice; the charge already passed it by (pilot_charge); one that is only the address of a nameless page's notices is the router's
         return ""
     who = _session_label(writer) or "a session"
@@ -1565,6 +1568,9 @@ def pilot_relay_many(keeper: str, rows: list[tuple[str, str, dict[str, Any], str
     the message once. `head` = another first line (the page-debt call's fallback to the -main agent, page_debt_fallback in service/page_debt.py)."""
     h = _hooks()
     batch = os.urandom(3).hex(); nids: list[str] = []
+    rows = [r for r in rows if not _owner_ok.held(r[1])]
+    if not rows:
+        return nids
     held = [] if head else [r for r in rows if _router_live.holds(r[0], keeper, stand_in_too=True)]       # a live project: the router rules these, the keeper (or its stand-in) is not told; a caller that names its recipient (head: the page-debt fallback to the page's agent or -main) is delivered to
     if held:
         for project, gid, item, what, writer in held:
@@ -1911,6 +1917,8 @@ def hold_notice(target: str, text: str, kind: str, *, gid: str = "", project: st
     ends), `owner_words` (the notice carries his words); held.decide answers, and anything unsure is delivered. A front agent, a kind the code does not know, a
     notice marked for the owner and a failure here all deliver as before. `whole`: the text is a session's message (the message tool's fyi), held with all its words and line breaks
     (held.add whole=True); False is a status notice, one line cut at held.LINE_MAX. → True when the notice was held (the caller sends nothing). Never raises."""
+    if gid and _owner_ok.held(gid):      # not kept for a later turn either
+        return True
     h = _hooks()
     try:
         if not kind or not target or not _held.decide(kind, is_background=bool(h.back_agent(target)), text=text, owner_words=owner_words, asks=asks, target=target):
@@ -1977,6 +1985,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
     or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
     with none awake the item records it undelivered and nobody is pushed (a front agent is never on the order). A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
+    if _owner_ok.held(gid):      # no agent hears of an item that waits for the owner's OK
+        return None
     if NOTICE_STAND_IN is not None:
         return NOTICE_STAND_IN(gid, owner, note, tag=tag, **({} if result is None else {"result": result}))
     h = _hooks()

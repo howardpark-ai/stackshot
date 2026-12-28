@@ -12,6 +12,7 @@ import json, os, sys, datetime, re, hashlib, html as H
 from pathlib import Path
 from urllib.parse import quote
 from stackshot import paths as _paths
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
 from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
@@ -1255,6 +1256,8 @@ class Board:
         out = []
         base = _inst.BOARD_URL.rstrip("/")
         for r, _m in self.home_pairs()[_home.YOUR_MOVE]:
+            if _owner_ok.record(r) is not None:      # sala rings for every new ask this read carries; a held change is a card on the board alone
+                continue
             try: upd = float(r.get("updated") or 0) or r["_updated"].timestamp()
             except (TypeError, ValueError): upd = r["_updated"].timestamp()
             out.append({"shown": rid_full(r), "subject": _tl.bare(r.get("subject")), "url": _gh.item_link(base, r["gid"]) or id_href(r["gid"]), "ask": open_ask(r), "updated": upd, "scope": self.item_scope(r)})
