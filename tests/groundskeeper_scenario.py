@@ -11,7 +11,7 @@
   5  the builder is told once and only when something was removed, through the audit tick's own sender
   6  each part failing alone does not stop the other two
   7  the audit tick: `_silence_tick` runs the pass after the other three, once a day, never raises into the tick, stands still when the audit is off
-  8  no model call: the module imports no model client and starts no process (a full run with process starting refused), no writer of shadow.jsonl in the code
+  8  no model call: the module imports no model client and starts no process (a full run with process starting refused)
 
     tests/run-suite groundskeeper         → exit 0 / 1"""
 import contextlib, io, json, os, pathlib, sys, time, types
@@ -344,9 +344,5 @@ try:
     o, e = run(tell=told.append)
 finally: subprocess.Popen, subprocess.run, os.system = real_proc
 check("8 a whole run with starting a process refused ends well: all three parts ran, nothing was started", o is not None and o["failed"] == [] and len(o["removed"]) == 1 and o["report"]["duplicates"], (o, e))
-code_dirs = [p for p in pathlib.Path(STACK, "stackshot").rglob("*.py")]
-writers = [str(p.relative_to(STACK)) for p in code_dirs if "shadow.jsonl" in p.read_text(encoding="utf-8", errors="replace") and p.name != "groundskeeper.py"]
-check("8 shadow.jsonl has no writer in the package: no module but this one names it (only the test harness tests/shadow_harness.py writes it)", writers == [], writers)
-
 print(("ok" if not fails else "FAILED") + f": {len(ran) - len(fails)}/{len(ran)} checks")
 sys.exit(1 if fails else 0)

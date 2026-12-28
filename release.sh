@@ -53,8 +53,9 @@ engine_py() { (cd "$CODE" && python3 "$@"); }   # `python3 -c` imports stackshot
 # RELEASE_TRACE=<file>: the decision trace. One line is appended per branch taken (a function entered, a line the release says) and per outside call (gh, git, the client, deploy, tell, notice, recycle, warm,
 # ssh, systemd-run, salamander). A line holds words only: no time, no number, no commit id, so the same scenario gives the same lines on every run (tests/_release_harness.py reads the file back as s["trace"]).
 # Unset (the default) it costs one test of the variable and nothing else; it never changes a status, an output or a decision: nothing in this script reads it back. A `--warm` unit writes <file>.warm, a file of its own
-# (it runs beside the release, and two writers would interleave).
+# (it runs beside the release, and two writers would interleave), switched to before the script's first traced call.
 trace() { [ -z "${RELEASE_TRACE:-}" ] || printf '%s\n' "$*" 2>/dev/null >> "$RELEASE_TRACE"; return 0; }
+[ "${1:-}" != --warm ] || RELEASE_TRACE="${RELEASE_TRACE:+$RELEASE_TRACE.warm}"
 git_words() {   # the words that name a git call: `git -C dir fetch origin main` -> fetch
     while [ $# -gt 0 ]; do case "$1" in -C|-c) shift; [ $# -eq 0 ] || shift ;; -*) shift ;; *) printf '%s' "$1"; return 0 ;; esac; done
 }
@@ -3421,7 +3422,7 @@ elif [ "${1:-}" = --run ] && [ "${2:-}" = --merged ]; then MERGED_ONLY=1; set --
 case "${1:-}" in
     --after) after_run; exit 0 ;;   # the unit after_deploy_start starts
     --run)[ -n "${2:-}" ] && [[ "${3:-}" =~ ^(|--recycle|--no-recycle)$ ]] || { echo "usage: release.sh --run <pr> [--recycle | --no-recycle]" >&2; exit 2; }; run "$2" "${3:-}"; exit $? ;;
-    --warm) [[ "${2:-}" =~ ^[0-9a-f]{7,64}$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --warm <commit>" >&2; exit 2; }; RELEASE_TRACE="${RELEASE_TRACE:+$RELEASE_TRACE.warm}"; warm_run "$2"; exit 0 ;;   # the unit suitemap_warm_start starts
+    --warm) [[ "${2:-}" =~ ^[0-9a-f]{7,64}$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --warm <commit>" >&2; exit 2; }; warm_run "$2"; exit 0 ;;   # the unit suitemap_warm_start starts
     --pick|--pick-files)   # dry run: the session pick and each file's need, nothing else (no unit, no merge, no message)
         if [ "$1" = --pick ]; then
             [[ "${2:-}" =~ ^[0-9]+$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --pick <pr> | --pick-files <file>..." >&2; exit 2; }

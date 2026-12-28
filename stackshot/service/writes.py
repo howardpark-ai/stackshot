@@ -52,6 +52,7 @@ from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import measure_stamps as _measures
 from stackshot.service import recheck as _recheck
+from stackshot.service import vm_held as _vm
 from stackshot.service.store import _path
 from stackshot.model.item import is_completed, is_open, meta_of
 
@@ -406,6 +407,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     if writer or (author and author[1] == "board" and author[0] != _members.first_name()):      # a session's or a script's write, or another member's answer; the server's own passes and the owner's answer go through
         key_item_guard(gid, before)
     _settle_stored(gid, item, before, writer, author, ctx, written)
+    _vm.check_save(gid, _gh.shown(gid), before, item)      # a VM-held key's write of its item leaves what is a member's as it was
     _job_stage(item)
     quiet = ctx.settle == SETTLE_QUIET
     record_writer(item, writer, author)     # every revision names who wrote it (the hand-off clock reads it)

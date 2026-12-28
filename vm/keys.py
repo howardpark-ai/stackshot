@@ -6,9 +6,10 @@
         client.token, client.url      the VM's machine token, recorded with the member (`client mint --member`), and the address the guest calls
         agent-keys/<agent>.key        one key per agent (`stackshot/tools/agent_keys.py issue`), recorded with the member: it reaches that member's own sessions alone (service/member_scope.py)
                                       and says whether it is the member's cos front or cos back: by their keys, the two write to each other (`member_scope.vm_pair`)
-      Nothing copies DIR into the guest yet (`vm/create.py` does not): whoever runs this does it once and deletes DIR. The host then holds hashes only.
+      VM is the VM's name. Carry DIR to the VM's host as the secret it is: `vm/create.py create|rebuild VM --signins DIR` puts it into the guest and deletes it there.
+      This box then holds hashes only; delete any copy of DIR left here.
   python3 vm/keys.py revoke --machine VM
-      ends the machine token and both keys. It works from the server's records, so it needs no bundle.
+      ends the machine token and both keys. It works from the server's records, so it needs no bundle. The keys also stop working when the token leaves the record any other way.
 
 No token or key is printed. Exit 0, 1 for a refusal or a failure (nothing issued is left signed in), 2 for a bad call."""
 from __future__ import annotations
@@ -74,7 +75,7 @@ def issue(machine: str, member: str, front: str, back: str, url: str, bundle: Pa
             raise Refused(f"{member!r} runs this instance: the token would reach every board")
         _client._write_private(str(bundle / "client.url"), url.rstrip("/") + "\n")
         for side, a in zip(_store.SIDES, agents, strict=True):
-            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member, side=side) + "\n")
+            _client._write_private(str(bundle / "agent-keys" / f"{a}.key"), _store.issue(a, machine=machine, member=member, side=side, mark=_store.VM_HELD, vm_token=records[machine]["sha256"]) + "\n")
     except BaseException:
         shutil.rmtree(bundle, ignore_errors=True)
         if minted:
@@ -93,6 +94,10 @@ def revoke(machine: str) -> list[str] | None:
     for a in agents:
         _store.revoke(a)
     _client.command_revoke(machine)
+    try:      # `_clients` reads a record it cannot read as an empty one, and then nothing was revoked
+        json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise Refused(f"the keys of {', '.join(agents)} are ended, but the token record cannot be read, so the token of {machine} is not confirmed ended: fix the record, then run this again") from None
     return agents
 
 

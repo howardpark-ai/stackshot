@@ -132,6 +132,16 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     return hit
 
 
+def _token_gone(authorization: str) -> bool:
+    """Whether the token record was read and holds no such token. A record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    import hashlib
+    h = hashlib.sha256(authorization[7:].strip().encode()).hexdigest()
+    try:
+        return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
     """Who a /client call is from -> (the machine a token proves, else "pass:<fingerprint>" for a live pass of an approved key, else ""; why a pass was refused: "pass" for the verb, "sign_in" for the sign-in key on
     anything but its question). `verb_ok` False: a pass is not taken here. `sign_in` True: this is the sign-in question, the one call the sign-in key's pass opens (caller_pass.sign_in_only)."""
@@ -910,6 +920,9 @@ async def client_canvas(request: Request):
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
+        # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
+        if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
+            return PlainTextResponse("not accepted: the token record cannot be read, or still holds this token", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down

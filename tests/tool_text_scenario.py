@@ -257,12 +257,13 @@ def _other(a):
     check("the command: exit 0 with the reason read from --body-file, exit 1 with no body (a missing file is an empty body)", r.returncode == 0 and "from a file" in r.stdout and r2.returncode == 1 and "stackshot/web/tools/get.py:_fmt" in r2.stdout, (r.returncode, r.stdout, r2.returncode, r2.stdout))
     wf = (pathlib.Path(STACK) / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     body_refs = [l for l in wf.splitlines() if "github.event.pull_request.body" in l and not l.lstrip().startswith("#")]
+    HOSTED_VM = "needs.route.outputs.self_hosted != 'true' && '[\"ubuntu-latest\"]' || "   # a VM builder's run is hosted (tests/vm_runner_scenario.py)
     MERGE = "github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || "   # a merge-queue entry runs where QUEUE_RUNNER says, else hosted
     FORK = "github.event.pull_request.head.repo.fork && '[\"ubuntu-latest\"]' || "   # a fork's pull request is always hosted
-    HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
-    LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
+    HEAVY_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
+    LIGHT_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
     LIGHT_JOBS = ("shards", "start-set", "tool-text", "single-writer")
-    GATE_RUNS_ON = "${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
+    GATE_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + "(github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
     GATE_JOBS = ("changes", "fast-check", "proof", "suites")
     PROBE_RUNS_ON = LIGHT_RUNS_ON.replace("fromJSON(", "fromJSON(matrix.os == 'windows-latest' && '[\"windows-latest\"]' || ", 1)   # `client-probe`: the light shape, its Windows leg always hosted
     runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the four shapes above
@@ -274,13 +275,13 @@ def _other(a):
     sw = {}
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
-        sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
+        sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items() if n != "route"]   # `route` calls route.yml, which is hosted
     check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER), its light jobs and `client-probe` (LIGHT_RUNNER; the probe's Windows leg always windows-latest), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
           all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else PROBE_RUNS_ON if (f, n) == ("tests.yml", "client-probe") else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 15, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), start-set, client-probe, suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
     y = yaml.safe_load((pathlib.Path(STACK) / ".github/workflows/second-user.yml").read_text(encoding="utf-8"))
-    on, runs = y[True], [j["runs-on"] for j in y["jobs"].values()]   # YAML reads the key `on` as true
-    SECOND_RUNS_ON = "${{ fromJSON(matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
+    on, runs = y[True], [j["runs-on"] for n, j in y["jobs"].items() if n != "route"]   # YAML reads the key `on` as true
+    SECOND_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + "matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
     check("second-user.yml cannot hold a release: no push or merge_group run, and every runner it names falls back to a hosted one",
           set(on) == {"pull_request", "workflow_dispatch"} and runs == [SECOND_RUNS_ON], (on, runs))
 

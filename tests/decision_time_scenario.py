@@ -67,6 +67,7 @@ def done(i, minute, outcome="done", **meta):
 
 
 git("init", "-q")
+git("config", "maintenance.auto", "false")      # a commit otherwise starts maintenance that outlives it and writes in .git (maintenance.lock, packs) between the two snapshots of check 8
 ver(1, 0); done(1, 100)
 ver(2, 0, HIS); ver(2, 30); ver(2, 90, status="completed", commit=False, outcome="done")      # the newest version not committed yet
 ver(3, 0); ver(3, 10, HIS); ver(3, 40); done(3, 100)

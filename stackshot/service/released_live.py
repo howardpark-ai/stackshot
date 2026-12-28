@@ -307,7 +307,7 @@ def git_ancestor(a: str, b: str, cwd: "Path | _cfg.RemoteCheckout | None" = None
 
 def last_good_path() -> Path:
     """The record last_good reads: [released] last_good (an absolute path, `~` expanded) when set, else this board's <state>/releases/last-good."""
-    v = _cfg.get("released", "last_good")
+    v = _cfg.RELEASED_LAST_GOOD.raw()
     return Path(os.path.expanduser(v.strip())) if isinstance(v, str) and v.strip() else _cfg.state("releases", "last-good")
 
 
