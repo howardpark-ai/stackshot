@@ -26,11 +26,7 @@ and the guard pass (model_guards.report) read an anchor held by another page, th
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="anchcnt-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    toml = _env.write(tmp, toml, rulebook=False, rules=False)
     sys.path.insert(0, STACK)
 
     fails = []; ran = []

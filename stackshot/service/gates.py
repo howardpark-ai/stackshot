@@ -101,6 +101,7 @@ from stackshot.waits import wait_list_write as _wlw
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 
 @dataclass(frozen=True)
@@ -1023,7 +1024,7 @@ def owner_waiting(meta: Any) -> bool:
         opts = m.get("options")
         if isinstance(opts, list) and opts:
             shown = _option_labels(opts)
-            if not any(isinstance(a, dict) and a.get("kind") == "decision" and isinstance(a.get("options"), list) and _option_labels(a["options"]) == shown
+            if not any(isinstance(a, dict) and a.get("kind") == AnswerKind.DECISION and isinstance(a.get("options"), list) and _option_labels(a["options"]) == shown
                        for a in (m.get("answers") if isinstance(m.get("answers"), list) else [])):
                 return True
         return any(s["status"] == _steps.OPEN and his_step(s["text"]) for s in _steps.view(m))

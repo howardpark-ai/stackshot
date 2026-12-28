@@ -10,7 +10,7 @@
 import asyncio, contextlib, hashlib, inspect, io, json, logging, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="member-reach-"); T = pathlib.Path(tmp)
 toml = _instance.set_person(_instance.base_toml(), "Alder")
@@ -211,8 +211,9 @@ check("a member's request opens none, on a read or a write", not _asked_by(MEMBE
 drawn = []
 from stackshot.web.routes import search_json as _search_route
 
-real = _app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed
-_signin._ui_open, _signin._auth_mode = (lambda: False), (lambda: "google")
+real = _app_root.owner_of, _signin._ui_open, _search_route._own, _search_route._members.listed
+_signin._ui_open = lambda: False
+signin_back = _env.sign_in("google")
 _search_route._own = lambda q, limit, viewer="": drawn.append(_board_home.links_open()) or {"total": 0, "results": [], "building": False}
 _search_route._members.listed = lambda who: True
 for who, want in ((ADMIN, True), (MEMBER, False)):
@@ -223,7 +224,8 @@ for who, want in ((ADMIN, True), (MEMBER, False)):
     signed[0] = ""
     asyncio.run(_search_route.search_json(Request({"type": "http", "method": "GET", "path": "/search.json", "headers": [], "query_string": b"q=build"})))
     check(f"/search.json by the app's cookie for {who}: links {want}", drawn == [want], drawn)
-_app_root.owner_of, _signin._ui_open, _signin._auth_mode, _search_route._own, _search_route._members.listed = real
+_app_root.owner_of, _signin._ui_open, _search_route._own, _search_route._members.listed = real
+signin_back()
 
 # the front door's home rows: the admin's are drawn with links, a member's without
 from stackshot.web import home_rows as _rows

@@ -10,15 +10,14 @@ The file is `<paths.state>/owners.json` (mode 0600), written whole and renamed i
 it is never taken for an empty one."""
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 import logging
 import os
 import time
-from typing import Any, Collection, Iterator
+from typing import Any, Collection
 
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 
 VERB = "owner"          # POST /client/owner
 READ = "owners"         # GET /client/owners
@@ -69,12 +68,8 @@ def _save(owners: dict[str, dict[str, Any]]) -> None:
         os.close(folder)
 
 
-@contextlib.contextmanager
-def _locked() -> Iterator[None]:
-    _cfg.state().mkdir(parents=True, exist_ok=True)
-    with open(_cfg.state("owners.lock"), "a", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        yield
+def _locked():
+    return _flock.held(_cfg.state("owners.lock"), mode="a")
 
 
 def _name(value: Any) -> str:
