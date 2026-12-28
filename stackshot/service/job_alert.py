@@ -544,7 +544,7 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                     news = not meta.get("job_alert_recovered")      # the first success since the item opened, or since its latest failed run
                     history = f"{unit} on {host} succeeded at {_jobalert_when(when)}; the item stays open for its other open steps"
                     step = _jobalert_step_of(gid, unit, host)
-                    if _terminal._script_recovered(gid, lambda t: _terminal._is_line(t, step), history, by, news):
+                    if _terminal._script_recovered(gid, lambda t, s=step: _terminal._is_line(t, s), history, by, news):
                         with _writes.ITEM_LOCK:
                             item = _svcstore._load(gid)
                             meta = item.setdefault("metadata", {})
@@ -634,8 +634,8 @@ def _jobalert_found(where: str, b: "_boards.Board", text: str) -> list[str]:
                 continue
             item = json.loads(raw)
             meta = item["metadata"]
-            unit, host, mark = str(meta["job_alert_unit"]), str(meta["job_alert_host"]), str(meta["job_alert"])
-            if not item_is_open(item) or not _jobalert_names(unit, text):
+            unit, host = str(meta["job_alert_unit"]), str(meta["job_alert_host"])
+            if "job_alert" not in meta or not item_is_open(item) or not _jobalert_names(unit, text):
                 continue
             gid = p.parent.name + p.stem
             ref = _gh.shown(gid) if b.main else _jobalert_shown_there(b, where.removeprefix("board "), gid)
