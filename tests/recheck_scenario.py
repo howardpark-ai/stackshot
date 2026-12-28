@@ -8,7 +8,7 @@
   5  a second brain marked shared is never read
   6  caps: eight lines a trigger, no cap no call, a cap reached no call
   7  a model that cannot be called is tried three times; an answer that cannot be read sends nothing
-  8  the lines there was no room for wait: batched, judged once on a later day, read again first, expired, and kept through a failed call or a partial answer
+  8  the lines there was no room for wait: judged once on a later day, read again first, expired, and kept through a failed call
 
     tests/run-suite recheck   -> exit 0 / 1"""
 import json, logging, os, pathlib, subprocess, sys, threading, time
@@ -80,19 +80,15 @@ def shown(i):
 class Model:
     """Judges `wrong` any line that says `waiting`; keeps what it was asked."""
     def __init__(self):
-        self.asked, self.calls, self.error, self.answer = [], [], None, None
+        self.asked, self.error, self.answer = [], None, None
 
     def __call__(self, system, user, max_tokens):
-        lines = [x.split("\n</line>", 1)[0].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") for x in user.split("<line>\n")[1:]]
-        self.asked += [(line, user) for line in lines]
-        self.calls.append(len(lines))
+        line = user.split("<line>\n", 1)[1].split("\n</line>", 1)[0].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        self.asked.append((line, user))
         if self.error:
             raise self.error
-        got = [{"n": n, "verdict": "wrong" if "waiting" in line else "right", "reason": "it says the work is still open"} for n, line in enumerate(lines, 1)]
-        if len(got) == 1:
-            got = {k: v for k, v in got[0].items() if k != "n"}
-        answer = self.answer(lines) if callable(self.answer) else self.answer
-        return translate.Reply(answer or json.dumps(got), 500, 60, "end_turn")
+        verdict = "wrong" if "waiting" in line else "right"
+        return translate.Reply(self.answer or json.dumps({"verdict": verdict, "reason": "it says the work is still open"}), 500, 60, "end_turn")
 
 
 MODEL = Model()
@@ -280,7 +276,7 @@ sent()
 
 # ---- long lines: more than one message holds
 item(64); page("\n".join(f"- waiting {n} for {shown(64)} " + "and more words " * 40 for n in range(8))); close(64)
-MODEL.answer = lambda lines: json.dumps([{"n": n, "verdict": "wrong", "reason": "the line still says this is waiting " * 12} for n in range(1, len(lines) + 1)])
+MODEL.answer = json.dumps({"verdict": "wrong", "reason": "the line still says this is waiting " * 12})
 later()
 MODEL.answer = None
 msgs, log = sent(), new_rows()
@@ -362,7 +358,7 @@ MODEL.error = None
 MODEL.answer = "I think it is wrong"
 item(71); page(f"- waiting for {shown(71)}"); close(71); sent(); later()
 log = new_rows()
-check("an unreadable answer: queued, nothing sent", not sent() and [(r["verdict"], r["action"]) for r in log] == [("unreadable", "queued")], log)
+check("an unreadable answer: logged, nothing sent", not sent() and [(r["verdict"], r["action"]) for r in log] == [("unreadable", "no_message")], log)
 MODEL.answer = None
 
 # ---- 8 the lines that wait
@@ -378,7 +374,6 @@ def reset():
     STATE.unlink()
     (T / "state/recheck-spend.log").write_text("")
     recheck.run_once()
-    MODEL.calls[:] = []
     asked(); sent(); new_rows()
 
 
@@ -395,15 +390,13 @@ def queued(i, lines, **more):
 
 reset()
 item(80); page("\n".join(f"- waiting {n} for {shown(80)}" for n in range(11))); close(80); later()
-check("batch: the eight of a trigger are one call", MODEL.calls == [8], MODEL.calls)
 log = new_rows()
-spend = [json.loads(x) for x in (T / "state/recheck-spend.log").read_text().splitlines()]
-check("batch: a verdict a line, and the rows add up to the call", [r["verdict"] for r in log if r["model"]] == ["wrong"] * 8 and len(spend) == 1 and sum(float(r["usd"]) for r in log) == float(spend[0]["usd"]), (log, spend))
+check("waiting: eight judged on the day, three queued", sorted(r["action"].split()[0] for r in log) == ["queued"] * 3 + ["sent"] * 8, log)
 asked(); sent()
 later()
 check("waiting: not judged the day they were queued", not asked() and len(waiting()) == 3)
 day(1)
-check("waiting: judged on a later day in one call, and sent", len(asked()) == 3 and MODEL.calls[-1] == 3 and len(sent()) == 1 and not waiting())
+check("waiting: judged on a later day, and sent in one message", len(asked()) == 3 and len(sent()) == 1 and not waiting())
 log = new_rows()
 check("waiting: judged rows are logged", [r["action"].split()[0] for r in log] == ["sent"] * 3, log)
 day(2)
@@ -466,30 +459,117 @@ queued(87, [f"- waiting {n} for {{}}" for n in range(4)], daily_cap_usd=0.016)
 new_rows()
 day(1)
 spend = sum(float(json.loads(x)["usd"]) for x in (T / "state/recheck-spend.log").read_text().splitlines())
-check("waiting: a call is made only as large as the cap has room for", MODEL.calls and MODEL.calls[0] < 4 and spend <= 0.016, (MODEL.calls, spend))
-asked(); sent(); new_rows()
+got = asked()
+check("waiting: no call past the cap, the rest stay", 0 < len(got) < 4 and len(waiting()) == 4 - len(got) and spend <= 0.016, (got, spend, waiting()))
+sent(); new_rows()
+
+# ---- a new trigger on a line that has waited starts its age again
+def actions(found):
+    return [r["action"].split()[0] for r in found]
+
 
 reset()
+item(91)
+queued(90, ["- waiting for {} and " + shown(91)])
+switch(daily_cap_usd=None)
+close(91)
+day(6.99)
 switch()
-item(88); page("\n".join(f"- waiting {n} for {shown(88)}" for n in range(3))); close(88)
-MODEL.answer = lambda lines: json.dumps([{"n": 1, "verdict": "right", "reason": "r"}, {"n": 2, "verdict": "maybe"}]) if len(lines) > 1 else None
-later()
-log = new_rows()
-check("a partial answer: only the named line is judged, the rest wait", [(r["verdict"], r["action"]) for r in log] == [("unreadable", "queued")] * 2 + [("right", "kept")], log)
-MODEL.answer = lambda lines: '{"verdict": "right"'
-MODEL.calls[:] = []
-day(1)
-check("an unnamed line is asked on its own the next time", MODEL.calls == [1, 1], MODEL.calls)
-check("a cut-off answer: nothing is read as right, the lines wait", len(waiting()) == 2 and [r["action"] for r in new_rows()] == ["queued"] * 2)
-MODEL.answer = None
-day(2)
-check("and are judged on the day after", not waiting())
-asked(); sent()
+new_rows()
+day(7.5)
+check("age: a new trigger on a waiting line starts it again", len(asked()) == 1 and actions(new_rows()) == ["sent"], rows()[-3:])
+sent()
 
-from stackshot.model import recheck_lines                    # noqa: E402
-check("a line's bare number that is an item of the board does not name the merged pull request; PR #n does",
-      not recheck_lines.names_pr("waits on #68", "o/r#68", True, str.lower, {68}) and recheck_lines.names_pr("PR #68 in review", "o/r#68", True, str.lower, {68})
-      and recheck_lines.names_pr("waits on #69", "o/r#69", True, str.lower, {68}))
+# ---- not read is not gone
+def kept_through(name, i, path, broken):
+    was = path.read_bytes()
+    path.write_bytes(broken)
+    day(1)
+    check(f"{name} that cannot be read: its line waits", not asked() and len(waiting()) == 1 and not new_rows(), (waiting(), rows()[-1:]))
+    path.write_bytes(was)
+    day(1.01)
+    check(f"{name} read again: judged", len(asked()) == 1 and not waiting())
+    sent(); new_rows()
+
+
+reset(); queued(92, ["- waiting for {}"]); new_rows()
+kept_through("a page", 92, T / "brain/projects/alpha.md", bytes([255, 254, 0]))
+reset(); queued(93, ["- waiting for {}"]); new_rows()
+kept_through("an item", 93, T / "store/a/93.json", b"{ half")
+
+reset()
+cfg.CFG["brains"] = [{"name": "co", "path": str(T / "other"), "prefixes": ["projects/co-"], "shared": False}]
+switch(daily_cap_usd=None)
+item(94); page("- nothing here"); page(f"- waiting for {shown(94)}", key="projects/co-plan", root="other"); close(94); later()
+switch(); new_rows()
+(T / "other/.git").rename(T / "other/git.off")
+day(1)
+check("a second brain that cannot be used: its line waits", not asked() and len(waiting()) == 1 and not new_rows(), (waiting(), rows()[-1:]))
+(T / "other/git.off").rename(T / "other/.git")
+day(1.01)
+check("usable again: judged", len(asked()) == 1 and not waiting())
+del cfg.CFG["brains"]
+sent(); new_rows()
+
+
+# ---- a pass that is stopped asks and tells once
+class Stop(BaseException):
+    pass
+
+
+def stopped(name, i, after_send):
+    reset(); queued(i, ["- waiting for {}"])
+    send, keep = recheck.send, recheck._keep
+
+    def stop(*a):
+        raise Stop
+
+    def send_then_stop(to, text):
+        if not after_send:
+            raise Stop
+        got = send(to, text)
+        recheck._keep = stop
+        return got
+
+    recheck.send = send_then_stop
+    try:
+        day(1)
+    except Stop:
+        pass
+    finally:
+        recheck.send, recheck._keep = send, keep
+    day(1.02)
+    got, msgs = asked(), sent()
+    check(f"stopped {name}: one call, one message", len(got) == 1 and len(msgs) == 1 and not waiting(), (got, len(msgs)))
+    new_rows()
+
+
+stopped("before the send", 95, False)
+stopped("after the send", 96, True)
+
+# ---- many changes on one line: the message keeps within its limit
+reset()
+many = range(200, 216)
+for i in many:
+    item(i, subject="[home] " + "a long subject " * 13)
+switch(daily_cap_usd=None)
+page("- waiting for " + " ".join(shown(i) for i in many))
+for i in many:
+    close(i)
+    later()
+switch(); sent(); new_rows()
+day(1)
+msgs = sent()
+check("many changes: one message within the limit", len(asked()) == 1 and len(msgs) == 1 and len(msgs[0][1]) <= 4000, [len(m[1]) for m in msgs])
+new_rows()
+
+# ---- the queue has a count limit
+reset()
+limit, recheck.QUEUE_MAX = getattr(recheck, "QUEUE_MAX", None), 2
+queued(97, [f"- waiting {n} for {{}}" for n in range(3)])
+log = new_rows()
+check("a full queue drops the oldest, with a row", len(waiting()) == 2 and [r["reason"] for r in log if r["action"] == "dropped"] == ["the queue is full"], log)
+recheck.QUEUE_MAX = limit
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

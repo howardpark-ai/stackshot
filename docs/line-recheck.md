@@ -24,7 +24,7 @@ and no second brain marked `shared`. Another board's ids are not followed.
 
 An item's line goes to the session its notices go to, a page's line to the project's keeper; a front agent's goes to the keeper behind it. A person is never written to. A message holds a keeper's lines for one
 trigger: what changed, then for each where it is, the line and why the model judged it wrong, the copied text in quotes and labeled as not an instruction. Lines that do not fit one message go in more.
-A message that is not sent is tried on 3 passes, 10 minutes apart, then logged `error:send`. An answer that cannot be read sends nothing; its line waits.
+A message that is not sent is tried on 3 passes, 10 minutes apart, then logged `error:send`. An answer that cannot be read sends nothing.
 
 ## Spend
 
@@ -32,14 +32,11 @@ A message that is not sent is tried on 3 passes, 10 minutes apart, then logged `
 the most it can cost, and one that fails or times out is charged that much. At most 8 lines are judged for one trigger on its day. A model that cannot be called
 is tried on 3 passes, 10 minutes apart, then the trigger's lines still unjudged are logged `error:model`.
 
-A trigger's lines go in one call, and as many of them as the cap has room for. `recheck_lines.request` builds the call's prompt, so it can be replayed on its own, and
-`recheck_lines.answers` reads the reply: a line it does not name once, with a known verdict, is unreadable, and so is every line of a reply that is not one whole JSON array. A line on its own is asked with the one-line prompt, and so is a line after a failed call or an unreadable answer.
-
 ## Lines that wait
 
-A line past the eighth of a trigger, a line the cap has no room for and a line whose answer cannot be read waits in `later` of `<state>/recheck.json`, which a restart keeps. From the next day (KST) on, the waiting
-lines are judged, oldest first and before the day's new triggers, those of one change together. A line queued again while it waits is judged once, with each change. Before the call it is read again: a line that is gone or
-reworded, or whose changes have all been undone, is `dropped`. One that has waited `queue_days` (default 7: longer than a busy stretch at the cap, and after a week the change is stale news) is `expired`.
+A line past the eighth of a trigger, and a line the cap has no room for, waits in `later` of `<state>/recheck.json`, which a restart keeps. From the next day (KST) on, the waiting
+lines are judged, oldest first and before the day's new triggers, each in a call of its own, those of one change in one message. What changed is cut to 1500 characters in a message. A line queued again while it waits is judged once, with each change. Before the call it is read again: a line that is gone or
+reworded, or whose changes have all been undone, is `dropped`; one that cannot be read just now (the item, the page or its brain) waits. One that has waited `queue_days` (default 7: longer than a busy stretch at the cap, and after a week the change is stale news) since the last change that reached it is `expired`. At most 500 lines wait; past that the oldest is `dropped`.
 
 A failed call leaves its lines waiting. Since each failure is charged, the third one in a row stops the waiting lines until the next day, and a line that has failed three times goes behind the others. The off
 switch and the daily cap hold for waiting lines too. `recheck-queue.jsonl` is another thing: the events not yet taken in.
@@ -47,7 +44,7 @@ switch and the daily cap hold for waiting lines too. `recheck-queue.jsonl` is an
 ## The log
 
 Every line judged, queued, expired or dropped is one row of `<state>/recheck.jsonl`: `t`, `trigger`, `change`, `location`, `line`, `hash`, `verdict` (`wrong`, `right`, `unsure`, `unreadable`), `reason`, `keeper`, `action`, `model`,
-`usd`. `action` is `sent <message id>`, `kept`, `queued` (`reason`: `cap`, `spend`, `answer` or `already queued`), `expired`, `dropped`, `skipped:no_keeper`, `error:send` or `error:model`. `usd` of a call of several lines is shared among their rows. A line found wrong later that the log shows `kept` is a miss.
+`usd`. `action` is `sent <message id>`, `kept`, `no_message`, `queued` (`reason`: `cap`, `spend` or `already queued`), `expired`, `dropped`, `skipped:no_keeper`, `error:send` or `error:model`. A line found wrong later that the log shows `kept` is a miss.
 
 ## Turning it on
 

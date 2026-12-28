@@ -5,7 +5,7 @@ A write only appends one line to `<state>/recheck-queue.jsonl` (`on_save`, `on_s
 (anchors/merge_log.py), waits `settle_minutes` so a keeper can fix the line themselves, then reads the lines as they are then. It reads this board's own store and pages alone, never a second brain marked
 `shared`. It never edits a line, and it never writes to a person.
 
-A line there is no room for (more than eight on a trigger, or no room under the daily cap), and a line the model's answer says nothing readable about, waits in `later` of `<state>/recheck.json` for a later
+A line there is no room for (more than eight on a trigger, or no room under the daily cap) waits in `later` of `<state>/recheck.json` for a later
 day. Every line judged, queued, expired or dropped is one row of `<state>/recheck.jsonl`."""
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from stackshot.anchors import merge_log as _mlog
@@ -39,8 +40,10 @@ from stackshot.model.item import is_completed, meta_of
 DEFAULT_MODEL = "global.anthropic.claude-sonnet-5-6"
 SENDER = "stackshot line check"
 SETTLE_MINUTES = 30
-PER_TRIGGER = 8         # lines judged for one trigger on its own day, and the most one call holds; the rest wait for a later day
+PER_TRIGGER = 8         # lines judged for one trigger on its own day; the rest wait for a later day
 QUEUE_DAYS = 7          # how long a waiting line is worth judging: a week is more than a busy stretch at the cap takes, and an older change is stale news to its keeper
+QUEUE_MAX = 500         # waiting lines kept; past it the oldest is dropped. Days of judging at the example cap, so only a flood reaches it
+CHANGE_CHARS = 1500     # of what changed in a keeper's message: a line that waited through several changes names them all, and the message has a limit
 TRIES = 3               # passes a model that cannot be called, or a message that is not sent, is given before it is given up
 RETRY_S = 600
 PASS_S = 60
@@ -232,13 +235,13 @@ def _loaded(gid: str) -> dict[str, Any] | None:
         return None
 
 
-def _change(p: dict[str, Any]) -> str:
-    """What changed, in words, for one trigger, read now; "" when the change has been undone."""
+def _change(p: dict[str, Any], load: Any = None) -> str:
+    """What changed, in words, for one trigger, read now; "" when the change has been undone. `load` reads the item: by default one that cannot be read counts as undone."""
     from stackshot.github import ghsync as _gh  # noqa: PLC0415
     kind = p["kind"]
     if kind in ("close", "renamed"):
         gid = str(p.get("gid") or "")
-        item = _loaded(gid)
+        item = (load or _loaded)(gid)
         if item is None or (is_completed(item)) != (kind == "close"):
             return ""
         meta, shown, subject = meta_of(item), _gh.shown(gid), _lines.cut(item.get("subject"), 200)
@@ -351,7 +354,7 @@ def _done(trigger: str) -> set[tuple[str, str]]:
 
 def _judged(trigger: str) -> int:
     """The lines of this trigger that already had their turn under the cap: a later pass of it has only the room left over."""
-    return sum(bool(r.get("model")) or r.get("action") not in ("queued", "expired", "dropped", "skipped:cap") for r in _logged(trigger))
+    return sum(r.get("action") not in ("queued", "expired", "dropped", "skipped:cap") for r in _logged(trigger))
 
 
 def _hash(line: str) -> str:
@@ -369,55 +372,44 @@ def make_model(s: Settings) -> Any:
     return _translate.bedrock_model(_translate.Settings(s.aws_profile, s.region, s.model, s.daily_cap), retries=0)
 
 
-def _judge(model: Any, s: Settings, rows: list[dict[str, Any]]) -> int:
-    """Judge the first of `rows`, which share one change, in one call: into as many of them as the daily cap has room for at the call's worst. How many that was, 0 for none. A call that raises is charged the most
-    it can have cost."""
+def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
+    """Judge one line into `row`. False when the spend cap has no room for the call. A call that raises is charged the most it can have cost."""
     log = _cfg.state("recheck-spend.log")
+    asked = _lines.question(row["change"], row["where"], row["line"])
+    worst = _spend.price(s.model, len((_lines.SYSTEM + asked).encode()), _lines.MAX_TOKENS)       # a token is a byte at least
     with _spend.turn(log, _spend.DAILY):
         why = _spend.reason(log, _spend.DAILY, s.daily_cap)
-        n = 0
-        if not why:
-            spent = _spend.spent(log, _spend.DAILY)
-            for n in range(min(len(rows), PER_TRIGGER), 0, -1):
-                system, asked, most = _lines.request(rows[0]["change"], [(r["where"], r["line"]) for r in rows[:n]])
-                worst = _spend.price(s.model, len((system + asked).encode()), most)       # a token is a byte at least
-                if spent + worst <= s.daily_cap:
-                    break
-            else:
-                n, why = 0, f"the daily cap of ${s.daily_cap} has no room for another call"
+        if not why and _spend.spent(log, _spend.DAILY) + worst > s.daily_cap:
+            why = f"the daily cap of ${s.daily_cap} has no room for another call"
         if why:
             _say(why)
-            return 0
+            return False
         try:
-            reply = model(system, asked, most)
+            reply = model(_lines.SYSTEM, asked, _lines.MAX_TOKENS)
         except BaseException:
             _spend.record(log, _spend.DAILY, worst)
             raise
         usd = _spend.price(s.model, reply.input_tokens, reply.output_tokens)
         _spend.record(log, _spend.DAILY, usd)
-    share = (usd / n).quantize(Decimal("1e-9"))
-    for i, (row, (verdict, reason)) in enumerate(zip(rows[:n], _lines.answers(reply.text, n), strict=True)):
-        row.update(verdict=verdict, reason=reason, model=s.model, usd=str(usd - share * (n - 1) if i == 0 else share))       # the rows of a call add up to what it cost
-    return n
+    verdict, reason = _lines.parse(reply.text)
+    row.update(verdict=verdict, reason=reason, model=s.model, usd=str(usd))
+    return True
 
 
 # ---------------------------------------------------------------- the lines that wait
-
-def _spent_on(row: dict[str, Any]) -> dict[str, Any]:
-    return {**{k: row.get(k, "") for k in ("verdict", "reason", "model")}, "usd": row.get("usd", "0")}
-
 
 def _defer(state: dict[str, Any], p: dict[str, Any], row: dict[str, Any], why: str, now: float) -> None:
     """Put a line of the trigger `p` among those that wait, once however often it is put there, and log it. The state is on disk before the log says so: a line logged here is never looked for again."""
     later = state.setdefault("later", {})
     key = f"{row['location']} {row['hash']}"
-    entry = later.setdefault(key, {"at": now, "after": now, "tries": 0, "location": row["location"], "hash": row["hash"], "line": row["line"], "triggers": {}, "change": ""})
+    entry = later.setdefault(key, {"at": now, "tries": 0, "location": row["location"], "hash": row["hash"], "line": row["line"], "triggers": {}, "change": ""})
     entry["triggers"][p["id"]] = {k: p[k] for k in ("kind", "gid", "old", "new", "pr") if k in p}
-    entry["change"] = row["change"]
-    if row.get("model"):        # it had a call today, and the answer said nothing readable about it: next time it is asked on its own
-        entry["after"], entry["tries"] = now, max(1, entry["tries"])
+    entry["change"], entry["fresh"] = row["change"], now       # its age counts from the newest change that reached it; its place in line from the first
+    full = [later.pop(k) for k in sorted(later, key=lambda k: later[k]["at"])[:max(0, len(later) - QUEUE_MAX)]]
     _keep(state)
-    _write(row, **{**_spent_on(row), "reason": why}, action="queued")
+    _write(row, reason=why, action="queued")
+    for old in full:
+        _write(_waiting_row(old), action="dropped", reason="the queue is full")
 
 
 def _waiting_row(entry: dict[str, Any]) -> dict[str, Any]:
@@ -428,14 +420,36 @@ def _day(t: float) -> Any:
     return datetime.fromtimestamp(t, _spend.KST).date()
 
 
-def _reread(entry: dict[str, Any], keys: set[str], changes: dict[str, str]) -> tuple[dict[str, Any] | None, str]:
+def _waiting_page(key: str) -> list[str]:
+    """The Current state lines of a waiting line's page; none when the page is no longer there or no longer read. OSError or ValueError when it cannot be read now: that is not the same."""
+    from stackshot.projects import brains as _brains  # noqa: PLC0415
+    from stackshot.projects import pages as _pages  # noqa: PLC0415
+    brain = _brains.for_key(key)
+    if not brain.default:
+        if brain.shared:
+            return []
+        if why := _brains.unusable(brain):
+            raise OSError(why)
+    base = Path(_pages._base(key))
+    if not _brains._has_pages(base):      # the copy is missing or empty (not mounted): it says nothing about one page
+        raise OSError(f"no pages in {base}")
+    try:
+        text = (base / f"{key}.md").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    if str(_pages.frontmatter_text(text).get("type") or "").strip().lower() in ("redirect", "archive"):
+        return []
+    return _lines.state_lines(_pages.compiled_truth(text))
+
+
+def _reread(entry: dict[str, Any], changes: dict[str, str]) -> tuple[dict[str, Any] | None, str]:
     """(the row to judge, "") for a waiting line, read now; (None, why) when it is gone, its text changed or every change that reached it has been undone. Raises when it cannot be read."""
     from stackshot.github import ghsync as _gh  # noqa: PLC0415
     from stackshot.service import store as _svcstore  # noqa: PLC0415
     kind, _, rest = entry["location"].partition(":")
     if kind == "page":
         where, project, gid = f"page {rest}, Current state", rest, ""
-        lines = _page_lines(rest) if rest in keys else []
+        lines = _waiting_page(rest)
     else:
         gid, _, field = rest.rpartition(":")
         item = _svcstore._load_open(gid)
@@ -448,7 +462,7 @@ def _reread(entry: dict[str, Any], keys: set[str], changes: dict[str, str]) -> t
     said = []
     for tid, p in entry["triggers"].items():
         if tid not in changes:
-            changes[tid] = _change(p)
+            changes[tid] = _change(p, _svcstore._load)
         if changes[tid]:
             said.append((tid, changes[tid]))
     if not said:
@@ -457,25 +471,23 @@ def _reread(entry: dict[str, Any], keys: set[str], changes: dict[str, str]) -> t
 
 
 def _work_later(state: dict[str, Any], s: Settings, now: float) -> None:
-    """The lines that wait: expire the old, then judge those queued on an earlier day (KST), oldest first, while the cap has room. A line leaves `later` only with a readable verdict, or expired or dropped."""
+    """The lines that wait: expire the old, then judge those queued on an earlier day (KST), oldest first, while the cap has room. A line leaves `later` only with a verdict, or expired or dropped."""
     later = state.setdefault("later", {})
     for key, e in list(later.items()):
-        if now - e["at"] > s.queue_s:
+        if now - e.get("fresh", e["at"]) > s.queue_s:
             del later[key]
             _keep(state)
             _write(_waiting_row(e), action="expired")
-    if state.get("outbox") and now >= state.get("outbox_at", 0):
-        state["outbox"], state["outbox_at"] = _deliver(state["outbox"]), now + RETRY_S
-        _keep(state)
+    _tell(state, now)          # first: what an earlier pass, or one that was stopped, judged and did not tell
     if now < state.get("hold", 0) or _spend.reason(_cfg.state("recheck-spend.log"), _spend.DAILY, s.daily_cap):
         return
-    due = sorted((k for k, e in later.items() if _day(e["after"]) < _day(now)), key=lambda k: (later[k]["tries"] >= TRIES, later[k]["at"]))     # one that keeps failing goes behind the rest
+    due = sorted((k for k, e in later.items() if _day(e["at"]) < _day(now)), key=lambda k: (later[k]["tries"] >= TRIES, later[k]["at"]))     # one that keeps failing goes behind the rest
     if not due:
         return
-    keys, changes, rows = set(_page_keys()), {}, []
+    changes, rows = {}, []
     for key in due:
         try:
-            row, gone = _reread(later[key], keys, changes)
+            row, gone = _reread(later[key], changes)
         except Exception as e:  # noqa: BLE001  — not read is not gone: it waits
             _say(f"{later[key]['location']} not read: {e.__class__.__name__}: {e}")
             continue
@@ -486,39 +498,52 @@ def _work_later(state: dict[str, Any], s: Settings, now: float) -> None:
         else:
             rows.append((key, row))
     model = None
-    while rows:
-        head = rows[0][1]["change"]
-        size = 1 if later[rows[0][0]]["tries"] else PER_TRIGGER       # one that failed, or got no readable answer, is asked on its own, with the one-line prompt
-        batch = [(k, r) for k, r in rows if r["change"] == head and (size == 1 or not later[k]["tries"])][:size]
+    place = {change: n for n, change in enumerate(dict.fromkeys(row["change"] for _, row in rows))}
+    rows.sort(key=lambda kr: place[kr[1]["change"]])       # the lines of one change together, so a keeper gets one message for them
+    for key, row in rows:
         try:
             model = model or make_model(s)
-            n = _judge(model, s, [r for _, r in batch])
+            if not _judge(model, s, row):
+                state["hold"] = now + RETRY_S
+                break
         except Exception as e:  # noqa: BLE001
             _say(f"a waiting line could not be judged: {e.__class__.__name__}: {e}")
-            for k, _ in batch:
-                later[k]["tries"] += 1
+            later[key]["tries"] += 1
             state["fails"] = state.get("fails", 0) + 1
             midnight = datetime.combine(_day(now) + timedelta(days=1), datetime.min.time(), _spend.KST).timestamp()
-            state["hold"] = now + RETRY_S if state["fails"] < TRIES else midnight     # each failure is charged, so a model that is down does not get the day's cap
-            break
-        if not n:
-            state["hold"] = now + RETRY_S
+            state["hold"] = now + RETRY_S if state["fails"] < TRIES else midnight      # each failure is charged, so a model that is down does not get the day's cap
             break
         state["fails"] = 0
-        judged = []
-        for k, row in batch[:n]:
-            if row["verdict"] == _lines.UNREADABLE:
-                later[k]["after"], later[k]["tries"] = now, max(1, later[k]["tries"])
-                _write(row, **{**_spent_on(row), "reason": "answer"}, action="queued")
-            else:
-                judged.append(row)
-                del later[k]
-        out = _outgoing(head, judged)
-        state["outbox"] = state.get("outbox", []) + _deliver(out)
-        state["outbox_at"] = now + RETRY_S
-        _keep(state)
-        rows = [(k, r) for k, r in rows if k not in {key for key, _ in batch[:n]}]
+        del later[key]
+        state.setdefault("judged", []).append(row)
+        _keep(state)        # before anything is told: a pass stopped from here on does not ask about this line again
     _keep(state)
+    _tell(state, now)
+
+
+def _told(message: dict[str, Any]) -> bool:
+    """Does the log already say this message went out? A pass stopped between the send and the state write leaves it in the outbox."""
+    keys = {(r["trigger"], r["location"], r["hash"]) for r in message["rows"]}
+    return any(str(r.get("action")).startswith("sent") and r.get("t", 0) >= message["since"] and (r.get("trigger"), r.get("location"), r.get("hash")) in keys for r in _appended(_log_path(), 0)[0])
+
+
+def _tell(state: dict[str, Any], now: float) -> None:
+    """Turn the judged waiting lines into messages, and send what is due. Each step is on disk before the next."""
+    judged = state.get("judged") or []
+    if judged:
+        since = round(time.time(), 3) - 0.001
+        for change in dict.fromkeys(r["change"] for r in judged):
+            state.setdefault("outbox", []).extend({**m, "since": since} for m in _outgoing(change, [r for r in judged if r["change"] == change]))
+        state["judged"] = []
+        _keep(state)
+    for message in list(state.get("outbox") or []):
+        if now < message.get("after", 0):
+            continue
+        if _told(message) or not _deliver([message]):
+            state["outbox"].remove(message)
+        else:
+            message["after"] = now + RETRY_S
+        _keep(state)
 
 
 def _process(state: dict[str, Any], p: dict[str, Any], s: Settings, now: float) -> bool:
@@ -541,24 +566,18 @@ def _process(state: dict[str, Any], p: dict[str, Any], s: Settings, now: float) 
     for row in todo[room:]:
         _defer(state, p, row, "cap", now)
     todo = todo[:room]
-    judged, left, model, down, i = [], [], None, "", 0
-    while i < len(todo):
+    judged, left, model, down = [], [], None, ""
+    for i, row in enumerate(todo):
         try:
             model = model or make_model(s)
-            n = _judge(model, s, todo[i:i + 1] if p.get("tries") else todo[i:])       # after a failure, one at a time: a line the model refuses takes no other down with it
+            if not _judge(model, s, row):
+                for over in todo[i:]:
+                    _defer(state, p, over, "spend", now)
+                break
         except Exception as e:  # noqa: BLE001  — Unavailable, a refused input, a timeout, a spend log that cannot be written
             down, left = f"{e.__class__.__name__}: {e}", todo[i:]
             break
-        if not n:
-            for over in todo[i:]:
-                _defer(state, p, over, "spend", now)
-            break
-        for row in todo[i:i + n]:
-            if row["verdict"] == _lines.UNREADABLE:
-                _defer(state, p, row, "answer", now)
-            else:
-                judged.append(row)
-        i += n
+        judged.append(row)
     p["unsent"] += _deliver(_outgoing(change, judged))
     if down:
         _say(f"a line could not be judged: {down}")
@@ -580,7 +599,7 @@ def _outgoing(change: str, judged: list[dict[str, Any]]) -> list[dict[str, Any]]
     wrong: dict[str, list[dict[str, Any]]] = {}
     for row in judged:
         if row["verdict"] != "wrong":
-            _close_rows([row], "kept")
+            _close_rows([row], "no_message" if row["verdict"] == _lines.UNREADABLE else "kept")
             continue
         try:
             row["keeper"] = keeper_of(row)
@@ -590,7 +609,7 @@ def _outgoing(change: str, judged: list[dict[str, Any]]) -> list[dict[str, Any]]
             wrong.setdefault(row["keeper"], []).append(row)
         else:
             _close_rows([row], "skipped:no_keeper")
-    return [{"keeper": keeper, "text": text, "rows": carried, "tries": 0} for keeper, rows in wrong.items() for text, carried in _lines.messages(change, rows, MSG_MAX)]
+    return [{"keeper": keeper, "text": text, "rows": carried, "tries": 0} for keeper, rows in wrong.items() for text, carried in _lines.messages(_lines.cut(change, CHANGE_CHARS), rows, MSG_MAX)]
 
 
 def _deliver(out: list[dict[str, Any]]) -> list[dict[str, Any]]:
