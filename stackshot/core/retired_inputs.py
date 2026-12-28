@@ -1,17 +1,7 @@
 """retired_inputs.py — the old item-state inputs of the create and update tools and of the client API, and the refusal a caller that still passes one gets.
 
-An item stores alive or waiting directly now (the item model: docs/design), so the inputs that moved an item between the seven old state words no longer exist:
-
-  state, clear_state   the word an item stood in, and its removal
-  party, chase, end    what a state carried: who is waited on, the day to chase, the end day of a check
-  proof                what proves a checked item works
-  chase_note           one logged follow-up on a relay or anchor wait
-
-They are gone from the tools' signatures, so a client's cached schema could still send one; the server's middleware (web/middleware.py _RetiredInputs) reads the call's arguments before the tool does and refuses
-one with a ToolError that names what to pass instead. A call is never silently let through and never reaches the tool's own argument check (which would answer with a bare "unexpected argument").
-`step` and `supplies` are not here: they have no home in the new model yet and stay as they were.
-
-Pure: no server import, so the middleware, the client API's route, client.py and the tests share one copy of the words."""
+See docs/core-modules.md, "retired_inputs.py": each retired input and how it is refused.
+"""
 from __future__ import annotations
 
 from typing import Any

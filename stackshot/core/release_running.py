@@ -1,34 +1,13 @@
 """release_running.py: a release that runs on one box, told to the box the server runs on ([release] deploy_ssh).
 
-The server reads a running release in two places: audit/busy_hold.py (a hold on an item is refused while a release tied to it runs) and web/ui/releasing.py (the board's Queued for release label). release.sh's own signs of
-one, its user unit and its log, are on the box release.sh runs on. With [release] deploy_ssh set that is not the server's box, so the release says it runs, over the same ssh:
+See docs/core-modules.md, "release_running.py": the entry, its expiry and the feeder's list.
 
-    release.sh --run    `beat`, in the background: one entry now and one every --every s, `ssh <host> '... release_running.py put <n>'` with the entry on standard input
-    release.sh's exit   `end`: the same call once, the entry marked ended
+Run by path from release.sh, standard library only:
 
-An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log, "events": the end of the events file beside it (pr-<n>.events.jsonl, "" with none)}. On the server box it is the file
-<state>/releases/running/pr-<n>, with one more key the server box adds as it stores it, "first": when this box first saw the release (epoch seconds, its clock; started() lists them):
-  - one file a release, so no release writes over another's;
-  - it counts for EXPIRE_S after it was written there, by that box's clock, so a release that died without a word holds nothing for long;
-  - it replaces an entry that still counts only with a newer stamp: a beat that arrives after the release said it ended (a connection given up and finished late) changes nothing;
-  - the log's age travels instead of its time, so the two boxes' clocks are never compared: the log was written `age` before the file was;
-  - "first" is kept from entry to entry while the release runs (a file is replaced by each beat, so its own times say only the last one), and starts again for an entry that follows an ended one or an expired one.
-A box whose config leaves deploy_ssh unset is sent nothing and has no such folder: its readers see its own units and logs only.
-
-Run by path from release.sh (standard library only):
-    release_running.py beat <pr> <log> <host> --parent PID --every S --limit S    send for as long as the process PID is this one's parent
-    release_running.py end <pr> <log> <host> --limit S                            send the ended entry once; exit 1 and one line when it was not stored
-    release_running.py put <pr>                                                   on the server box: store the entry on standard input
-
-An entry also carries release.sh's queue (the numbers running or waiting for a slot), so the server box reads a pull request queued there by hand or by the feeder as queued (`queue_told`).
-
-The release feeder (the job that runs `release.sh queue` for the pull requests that are ready) uses the same channel to say which ones it will queue by itself, so the green pull request pass
-(service/green_tick.py) and the hourly audit do not ask a person to. After each run of a repository it pipes {"<pr number>": "<head sha>"} into
-
-    release_running.py waiting <owner/repo> --limit S                             replace that repository's list (over ssh when [release] deploy_ssh is set, else here)
-
-The list holds every pull request the feeder will queue with nobody's help (eligible, or waiting for a scan or a slot) and no other: one it holds, or any while the queue is paused, is left out. It is the
-file <state>/releases/feeder/<owner>__<repo> on the server box, {"stamp": nanoseconds, "waiting": {...}}, and it counts for FEEDER_EXPIRE_S after it was written there, so a feeder that stopped silences nothing for long.
+    release_running.py beat <pr> <log> <host> --parent PID --every S --limit S
+    release_running.py end <pr> <log> <host> --limit S          exit 1 when the entry was not stored
+    release_running.py put <pr>                                 on the server box, entry on standard input
+    release_running.py waiting <owner/repo> --limit S           the feeder's list on standard input
 """
 from __future__ import annotations
 import os as _os, sys as _sys
