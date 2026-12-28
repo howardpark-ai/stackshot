@@ -1389,7 +1389,7 @@ try:
         swap(ghsync, "_xlock", types.SimpleNamespace(XLock=lambda name: HookLock2(xlock.XLock(name)) if name == "item" else xlock.XLock(name)))
         if on_scan_end:
             (store / "a/6.json").unlink()       # not there for the first scan
-            swap(ghsync, "json", JsonProxy())
+            swap(ghsync._statefile, "json", JsonProxy())
         elif hasattr(ghsync, "_REKEY_SCANS"): swap(ghsync, "_REKEY_SCANS", 1)      # one scan only: the id lookup alone has to find the item
         try: new = ghsync.rekey(store, "a8", 99); err = None
         except Exception as e: new, err = None, f"{type(e).__name__}: {e}"

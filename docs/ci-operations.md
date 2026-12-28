@@ -62,9 +62,9 @@ Everything on the host that uses `gh` or the server's `ghsync.token()` spends on
 - **A wait polls slowly and shares.** release.sh's main wait looks every `RELEASE_POLL_MAIN` (60 s) and reuses a read another release made in the last `RELEASE_GH_TTL` (45 s) from `<state>/releases/gh-cache`. A new wait on a GitHub state does the same, or uses a conditional request.
 - **A wait asks sala's CI-run poller first**: `salamander ci-runs howardpark-ai/stackshot --sha <sha> --max-age 120` reads a file the poller keeps, no GitHub call. Fresh and the commit's run still queued or in progress: keep waiting with no call. Completed, not listed (a 30-run window: a missing sha proves nothing), exit 3/4/5 or no `salamander`: the GitHub read, which alone decides pass or fail. release.sh does this in both its CI waits (`ci_going`: the PR's checks and main's run); its wait for the merge queue reads GraphQL every `RELEASE_POLL_QUEUE` (60 s) and shares nothing, since the merge group's runs are not main's push runs.
 - **A read repeated on a timer sends its ETag** (`GitHub.request(..., etag=True)`, `runners._get`): a 304 is not counted. anchor-hub's polls already do, and it keeps its ETags across a restart (a read position that does not, spends the hour's cap on every start).
-- **A 403 or 429 is a wait for the reset, not a retry.** ghsync probes `GET /rate_limit` (it costs no call) and resumes when 50 calls are left.
+- **A 403 or 429 is a wait for the reset, not a retry.** ghsync waits to the reset header of the refusal (or its Retry-After). It does not ask `GET /rate_limit`: one App installation has two REST counters, both named `core`, and that call reports only one of them.
 - **A session waiting on a CI run uses `gh run watch <id> --interval 60`**: the default interval is 3 s, thousands of calls an hour for one watch.
-- The newest X-RateLimit headers any ghsync or runners call saw are in `<state>/github/ratelimit.json`.
+- The X-RateLimit headers ghsync and runners calls saw are in `<state>/github/ratelimit.json`: the newest per resource, and under `counters` one record per resource and reset time, which is what tells two counters of one name apart (kept an hour past its reset). Read `counters`; the newest `core` record may be either counter.
 
 ## The merge queue's replay cases
 

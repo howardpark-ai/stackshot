@@ -67,6 +67,7 @@ from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402,F401  — the message tool's cap
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
+from stackshot.core import flock as _flock
 from stackshot.core.datewords import ordinal as _ordinal
 from stackshot.core.text import one_line as _one_line
 
@@ -697,12 +698,10 @@ def this_week(now=None) -> str:
 def run_weekly(cfg: dict[str, Any] | None = None, *, week: str = "", wfile: Path | None = None, **kw: Any) -> dict[str, Any] | None:
     """run(), but only when no scan has finished in this week; → None when this week's scan is already done. A lock on the week file's folder makes two
     runs started together scan once (the second waits, then sees the week recorded). A scan with a note held does not record the week; nor does one blind to a sala that exists, but a machine with no sala command does record it."""
-    import fcntl  # noqa: PLC0415
     wf = wfile or week_file()
     wk = week or this_week()
     wf.parent.mkdir(parents=True, exist_ok=True)
-    with open(wf.parent / ".weekly.lock", "a+") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with _flock.held(wf.parent / ".weekly.lock", mode="a+"):
         try:
             done = json.loads(wf.read_text(encoding="utf-8")).get("week", "") if wf.is_file() else ""
         except Exception:  # noqa: BLE001

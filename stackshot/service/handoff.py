@@ -53,6 +53,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import writes as _writes
 from stackshot.service.handoff_hooks import hooks as _hooks
 from stackshot.service.items import item_rows
+from stackshot.service.items import open_items as _open_items, readable_rows as _readable_rows
 from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import builderless as _bl
 from stackshot.waits import handoff as _ho
@@ -600,14 +601,8 @@ def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" =
         return []
     now = time.time() if now is None else now
     items: dict[str, dict[str, Any]] = {}
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(it, dict) and is_open(it) and (only is None or gid in only):
-            _legacy_needs(it); _ip.read_through(it)
+    for gid, _p, it in _open_items():
+        if only is None or gid in only:
             it["gid"] = gid
             items[gid] = it
     env = handoff_env(now)            # one env for the plan and for the steps' re-check: the anchors and the role map are read once a tick
@@ -641,13 +636,8 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
     unread = {L for L in letters if not _fleet.read(L, "machine")}          # a machine whose machine.json cannot be read: its panes cannot be told gone from unseen
     partial = unread | {L for L in letters if not _fleet.read(L, "sessions")}      # …and one whose session list is empty or unreadable: a mover on it has no row, which proves nothing
     items: dict[str, dict[str, Any]] = {}
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(it, dict) and is_open(it):
+    for gid, _p, it in _readable_rows(open_only=True):
+        if is_open(it):
             _legacy_needs(it)
             it["gid"] = gid
             items[gid] = it

@@ -1,33 +1,8 @@
 """behind_door.py: a board that sits behind a front door: what it reads from its own config and what it does with it.
 
-A front door (`stackshot/frontdoor/`, docs/front-door.md) calls a board with its own credential and adds the caller's identity as a signed header
-(`frontdoor_identity.HEADER`). A board that is told so by its config does two things with what the door holds, and nothing when it is not told:
+See docs/core-modules.md, "behind_door.py": the `[behind_frontdoor]` table and the module's parts.
 
-  * it checks the signed identity of every call to its MCP endpoint: `check(value)` says who the call is for, or why it is refused; a call with no identity, or one that
-    does not verify under the shared secret inside the replay window, is refused (`web/door_guard.py` is the ASGI wrapper that asks, `web/auth/oauth.py: _who` asks again
-    where a tool needs the caller);
-  * it reads its members from the front door's members file (one source): `members(cfg)` is the identities the file lists for this board, read at each call,
-    which `core/members.py` turns into the board's people (that part is `core/behind_door_members.py`).
-
-The `[behind_frontdoor]` table of the config:
-
-    identity_secret_file      the secret the front door signs with. Set: the board takes calls to /mcp through the front door only. Unset: no call is checked (the board as it was)
-    identity_max_age_seconds  the replay window: how old a signed identity may be (1 to 3600, default 300)
-    members_file              the front door's members file ({"alice": ["main", "side"]}, member -> the backends the member is on). Set: this file is the board's list of members
-    brains                    the front door's brain backends (a list of names): a name in the members file listed here is no board of the menu, the / list or the all-boards view (a board has no backend list to say so), and neither is any name ending in `-brain`
-    board_name                the name this board has in the front door's [[frontdoor.backends]] and in that file (required with members_file; it must pass core/board_names.py: lower-case letters, digits and hyphens, a letter first, not a reserved word)
-    verify_secret_file        the secret the sign-in service signs a token check with. Set: the board answers `GET /frontdoor/verify` (web/routes/door_verify.py) for a request that carries that signed
-                              header and a bearer token: who the board's own sign-in says the token is for. Unset: the route does not exist. Independent of the other keys (a board can offer the check before it
-                              takes calls through the door only). Its value must differ from identity_secret_file's: a board whose two files hold the same value answers no check
-
-Absent table: `settings()` is all off and every function here answers "not behind a front door". A key that is present but wrong is not read as absent: a board that was told to check
-identities and cannot read its secret refuses every call, and a board that was told to read its members and cannot refuses everyone (never the other way: an unreadable file lets nobody in).
-`notes` says what is wrong, as every other table's notes do.
-
-The parts: this module is the identity check and its refusal texts; the table read into settings is `core/behind_door_settings.py`, the log line and the serving flag are `core/behind_door_log.py`, the members file is
-`core/behind_door_members.py`. The names of the first two are re-exported at the foot, so `behind_door.settings` still answers; code that reads one part names that part.
-
-The module reads files and the config and imports nothing of fastmcp or the web layer (the board server does not import `stackshot/frontdoor/`; the shared code is in core/).
+A key that is present but wrong is not read as absent: it refuses every call or every member, never the other way.
 """
 from __future__ import annotations
 

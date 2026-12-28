@@ -45,14 +45,13 @@ from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import agents as _agents
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import create as _wt_create
 from stackshot.service import telling
 from stackshot.web import snapshot_dir
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 

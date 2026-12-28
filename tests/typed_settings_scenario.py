@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot], [machines_panel], [portal], [close], [invites], [android_app_links], [health], [agent_state], [ui], [job_gap], [vm_github], [crossing_report], [refusal_report], [rulebook_scan], [standby_copy], [page_rule], [page_gate], [project_scopes], [audit], [catch_report], [registry_database] and [released].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot], [machines_panel], [portal], [close], [invites], [android_app_links], [health], [agent_state], [ui], [job_gap], [vm_github], [released], [front], [web], [pages], [crossing_report], [refusal_report], [rulebook_scan], [standby_copy], [page_rule], [page_gate], [project_scopes], [audit], [catch_report] and [registry_database].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -23,13 +23,13 @@ from stackshot.service import anchor_offers as AO, pane_recovery as PR, stale_wa
 from stackshot.service import autospawn as AU, canvas as CV, canvas_write as CW, checks as CK, terminal_prompt as TP  # noqa: E402
 from stackshot.core import drive_open as DO  # noqa: E402
 from stackshot.service import job_gap as JG, vm_github as VM  # noqa: E402
+from stackshot.service import front_turn as FT, released_live as RL, request_item as RI  # noqa: E402
 from stackshot.web import i18n as I18N  # noqa: E402
 from stackshot.tools import crossing_report as CR, refusal_report as RR, rulebook_scan as RB, standby_push as SP  # noqa: E402
 from stackshot.projects import pages as PG, projects as PRJ  # noqa: E402
 from stackshot.web import page_debts as PD  # noqa: E402
 from stackshot.model import title_label as TI  # noqa: E402
 from stackshot.tools import catch_report as CA  # noqa: E402
-from stackshot.service import released_live as RL  # noqa: E402
 from stackshot.registry import connect as RC  # noqa: E402
 
 fails = []; n = [0]
@@ -144,6 +144,26 @@ for written, want in (("box-vm", "box-vm"), (" box-vm ", "box-vm"), ("host:prima
 C.CFG.pop("vm_github")
 reads("vm_github", "write", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/site"], ["site"]), ([], [])])
 reads("vm_github", "read", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/docs"], ["docs"])])
+# The tables below also hold keys this scenario's own setup reads, so each is put back afterwards.
+kept = {table: C.CFG.get(table) for table in ("released", "front", "web", "pages")}
+reads("web", "legacy_redirects", C.web_legacy_redirects, [(UNSET, True), (False, False), ("no", False), ("", True), (1, True)])
+reads("web", "client_api_under_name", C.web_client_api_under_name, [(UNSET, False), (True, True), (1, False), ("true", False)])
+reads("web", "path_prefix", C.path_prefix, [(UNSET, ""), (" /team-a/ ", "/team-a"), (5, "")])
+reads("pages", "dirs", C.page_dirs, [(UNSET, ["projects"]), ("infra", ["infra"]), (["/areas/", " "], ["areas"]), ([], ["projects"])])
+reads("pages", "flavor", C.page_flavor, [(UNSET, "plain"), (" GBrain ", "gbrain"), ("x", "plain"), (0, "plain")])
+reads("pages", "copy_project_lines", C.copy_project_lines, [(UNSET, True), (False, False), (0, True), ("false", True)])
+for key, at in (("mirror_source", 0), ("mirror_checkout", 1)):
+    reads("pages", key, lambda at=at: C.pages_mirror()[at], [(UNSET, ""), (" /srv/m ", "/srv/m"), (5, "")])
+reads("pages", "mirror_branch", lambda: C.pages_mirror()[2], [(UNSET, "main"), (" up ", "up"), (" ", "main"), (5, "main")])
+reads("released", "last_good", RL.last_good_path, [(UNSET, C.state("releases", "last-good")), (" /srv/last ", pathlib.Path("/srv/last")), (5, C.state("releases", "last-good"))])
+reads("released", "repos", lambda: sorted(C.released_repos()), [(UNSET, []), ("x", [])])
+for key, accessor in (("to_background_senders", FT.to_background_senders), ("request_item_senders", FT.request_item_senders), ("result_turn_agents", FT.result_turn_agents), ("turn_senders", FT.turn_senders)):
+    reads("front", key, accessor, [(UNSET, []), ("me", []), ([" Me ", 5, ""], ["me"])])
+reads("front", "result_turn_hours", FT.result_turn_hours, [(UNSET, 24.0), (2, 2.0), (0, 24.0), (True, 24.0), ("2", 24.0), (float("nan"), 24.0)])
+for key, accessor in (("result_turn_cap_per_hour", FT.result_turn_cap_per_hour), ("turn_sender_cap_per_hour", FT.turn_sender_cap_per_hour)):
+    reads("front", key, accessor, [(UNSET, 6), (0, 0), (9, 9), (-1, 6), (True, 6), (2.5, 6)])
+reads("front", "request_stand_in_page", RI.stand_in_page, [(UNSET, ""), ("  projects/a ", "projects/a")])
+C.CFG.update({table: value for table, value in kept.items() if value is not None})
 
 def tool(mod, name):
     return lambda: mod.settings()[name]
@@ -248,11 +268,6 @@ check("[registry_database] unset reads its defaults", (got.port, got.dbname, got
 for bad in ({"port": 0}, {"port": True}, {"dbname": " "}, {"user": 5}, {"host": ""}):
     check(f"[registry_database] {bad} is no database", RC.settings({"registry_database": {**reg, **bad}}) is None)
 
-reads("released", "last_good", lambda: str(RL.last_good_path()), [(" /a/last-good ", "/a/last-good")])
-C.CFG["released"] = {"repos": {"A/B": {"checkout": "/x"}}}
-check("[released] repos reads its entries, the name lower-cased", C.released_repos() == {"a/b": pathlib.Path("/x")}, C.released_repos())
-C.CFG.pop("released")
-
 
 def presence_notes(value):
     return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
@@ -284,7 +299,8 @@ COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios 
              *(("audit", k) for k in ("agent", "project", "at", "builder", "main")),   # set to an instance's values there
              *(("catch_report", k) for k in ("to", "top", "sender")),   # commented there
              *(("registry_database", k) for k in ("host", "password_file", "port", "dbname", "user", "connect_timeout_seconds", "cache_seconds")),   # the whole table is commented: a table there is the registry
-             ("released", "repos"), ("released", "last_good")}   # commented there
+             ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"),   # optional, commented there
+             ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch")}
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
         check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))
@@ -313,10 +329,14 @@ slice8 = ["health", "agent_state", "ui", "job_gap", "vm_github"]
 got = unused({table: {"no_such_key": 1} for table in slice8})
 check("notes: a misspelt key of the health check, agent state, pages, job gap and VM token tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice8), got)
 check("notes: the removed [ui] answer_frame_origins stays unsaid", unused({"ui": {"answer_frame_origins": []}}) == [], unused({"ui": {"answer_frame_origins": []}}))
-slice9 = ["crossing_report", "refusal_report", "rulebook_scan", "standby_copy", "page_rule", "page_gate", "project_scopes",
-          "audit", "catch_report", "registry_database", "released"]
+slice9 = ["released", "front", "web", "pages"]
 got = unused({table: {"no_such_key": 1} for table in slice9})
-check("notes: a misspelt key of the report, standby copy, page, project scope, audit, registry database and released tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice9), got)
+check("notes: a misspelt key of the released, front, web and project page tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice9), got)
+check("notes: the retired [front] back and idle_peers_to_background get no unread-key line", unused({"front": {"back": "x", "idle_peers_to_background": True}}) == [], unused({"front": {"back": "x", "idle_peers_to_background": True}}))
+slice10 = ["crossing_report", "refusal_report", "rulebook_scan", "standby_copy", "page_rule", "page_gate", "project_scopes",
+          "audit", "catch_report", "registry_database"]
+got = unused({table: {"no_such_key": 1} for table in slice10})
+check("notes: a misspelt key of the report, standby copy, page, project scope, audit and registry database tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice10), got)
 retired = {"registry_database": {"read_from_database": True, "write_to_database": True}, "page_rule": {"mode": "x"}, "page_gate": {"mode": "x", "block_after": 1, "steward_currency": "all"}}
 check("notes: the retired [page_rule], [page_gate] and [registry_database] keys get no second line", unused(retired) == [], unused(retired))
 got = C.notes({"runner": {"enabled": True}})
