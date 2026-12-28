@@ -1089,7 +1089,7 @@ def part_fix_and_tell_more():
     check("10 find_by_quote: a line with no escape and without the word is still skipped, and the plain one is found", SAID.find_by_quote(tp, "Quasar Nebula is the plan") == uid(31) and SAID.find_by_quote(tp, "Zephyrine Quokka go") == "", None)
     tp.unlink()
     doc = (pathlib.Path(STACK) / "docs/item-model.md").read_text(encoding="utf-8")
-    check("10 the doc and the module say the server does not compare the quote with the step's words, and that it is the accepted trade-off", all("does not compare the quote with the step's words" in t and "accepted trade-off" in t for t in (doc, (pathlib.Path(STACK) / "stackshot/service/step_settle.py").read_text(encoding="utf-8"))), None)
+    check("10 the doc and the module say the server does not compare the quote with the step's words, and that it is the accepted trade-off", all("does not compare the quote with the step's words" in t and "accepted trade-off" in t for t in (doc, SS.__doc__)), None)
 
     # ---- the plumbing
     def _unfix_probe():
