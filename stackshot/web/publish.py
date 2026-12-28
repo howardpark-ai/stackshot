@@ -53,6 +53,7 @@ from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby cop
 from stackshot.fleet import versions as _ver  # noqa: E402
 from stackshot.web.render import render, render_all  # noqa: E402
 from stackshot.core import atomic as _atomic  # noqa: E402
+from stackshot.core.text import one_line
 
 REPO = _cfg.path("paths", "repo")
 DATA = _cfg.path("paths", "store")
@@ -337,7 +338,7 @@ _PATHS_BYTES = 64 * 1024                                             # stays far
 def _clean_name(text: object) -> str:
     """A name as git will write it: every control character, angle bracket and lone surrogate a space, white space runs one space, cut to
     _NAME_LIMIT and stripped at both ends of what git strips there itself. "" when nothing usable is left (".", "...", a DEL, white space)."""
-    s = " ".join(_CTRL.sub(" ", text if isinstance(text, str) else "").split())
+    s = one_line(_CTRL.sub(" ", text if isinstance(text, str) else ""))
     return s[:_NAME_LIMIT].strip(_CRUD)
 
 
