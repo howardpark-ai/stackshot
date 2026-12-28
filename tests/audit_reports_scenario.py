@@ -36,7 +36,7 @@ open items on a key no project owns (a key a project owns as a sub-page or a for
 cannot be read (sala, the page store, the items) skips only its checks and says so. The CLI in a subprocess, `--line`, `--json` and the listing agree. The audit's run has its section in tests/audit_run_scenario.py.
 
     tests/run-suite audit_reports        -> exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
+import hashlib, os, pathlib, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
