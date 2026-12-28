@@ -28,6 +28,7 @@ from stackshot.core.frontdoor_config import MemberRule, Settings, agent_backends
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, NotMember, log
+from stackshot.frontdoor.infer import board_required, not_your_board
 from stackshot.frontdoor.skills_area import SkillsArea
 
 LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused by the calls that follow a listing
@@ -49,14 +50,6 @@ AGENT_REFUSED_ARGS = ("force", "allow_empty", "allow_shrink", "drop_timeline", "
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
-def board_required(mine: list[str]) -> str:
-    return f"board required: you are on {len(mine)} boards ({', '.join(mine)}); pass board={_infer.quoted(mine)} on this call."
-
-
-def not_your_board(board: str, mine: list[str]) -> str:
-    return f"board '{board}' is not one of your boards. You are on: {', '.join(mine)}."
-
-
 def no_brain_here(board: str, mine: list[str]) -> str:
     """The refusal of a brain tool that names a board of the caller's for which the caller has no brain. It says nothing of whether that board has one for somebody else."""
     return (f"board '{board}' has no brain here for you. For its brain, use that brain's own connector, if you have one. "
@@ -212,7 +205,7 @@ class Door:
             boards, brains = agent_backends(self.settings, agent[0], self.name_of)
             on = [b.name for b in boards]
             member = _ident.agent_member(user)
-            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
+            if member and on and brains and not _ident.agent_vm_held(user):      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
                 members = self.members()
                 if set(on) & set(members.get(member, [])) and _invites.agent_member_in(self.settings.members_file, member, int(agent[2]) / 1000):
                     on += [b.name for b in brains if self._sole(b.name, member, members)]

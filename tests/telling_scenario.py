@@ -386,7 +386,7 @@ try:
 finally: telling._hooks_ = saved
 check("5 a notice that needs the hooks and finds none says so, and names the install (a telling that was never installed is a start-up fault, never a notice that goes missing)", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
 fields = [f.name for f in dataclasses.fields(telling.Hooks)]
-check("5 the table the server installed has every hook of the dataclass", telling._hooks_ is not None and [f for f in fields if not hasattr(telling._hooks_, f)] == [] and len(fields) >= 20, fields)
+check("5 the table the server installed has every hook of the dataclass", telling._hooks_ is not None and [f for f in fields if not hasattr(telling._hooks_, f)] == [] and len(fields) >= 19, fields)
 try: telling.Hooks(**{f: None for f in fields[:-1]}); built = True
 except TypeError: built = False
 check("5 a table with a hook missing cannot be built", not built)

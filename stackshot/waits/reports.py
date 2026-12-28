@@ -1,30 +1,10 @@
 """reports.py — does a background agent's message to a front agent clearly only report?
 
-the owner's rule: a front agent (a session he talks to) is woken by a message only when it has something to do or to tell him. A builder's
-`[for <owner>]` message that only reports done work on a board item wakes the pane for nothing: the item already carries the state. So
-the message tool (service/messaging.py `_builder_report`) writes such a message onto the item it names and delivers it to nobody.
+How it works: docs/wait-modules.md, "waits/reports.py".
 
-A list of ask words always misses some ("awaits your merge", "Take X", a fact he must know that has no ask word in it), so the test
-is turned around: **only what clearly reads as a status report is held back; everything else is delivered.** A text is a
-report only when ALL of these hold, and `report_doubt` names the first that does not:
-
-  1. no `?` anywhere (a URL's included) and no fenced block; a code span only when it is an id, sha, path or short command;
-  2. no word of trouble, waiting, asking, deciding or negation (TROUBLE: fail, broke, rolled back, cost, $, blocked, wait*, await*, pending, need*, must,
-     should, require*, review*, ready, approve*, decid*, confirm*, please, option, not, -n't, no longer, yet, still, never, nothing (but not "nothing changed", "nothing else to say"),
-     no (but not "no change", "no changes", "no unit changed", and "no change(s) merged" is trouble), none, no one, zero, without, except, partly, partial*, half, in use, red, only, "3 of 5", "3/5", minus,
-     "other than", "apart from", "in part", mostly, "for now", omitted, skipped, "timed out", errored, aborted, unreachable, degraded, unmerged, abandoned, superseded (a status that says what is missing:
-     "nothing merged", "done except the docs"; the clean bills in CLEAN are no trouble: "no issues", "no conflicts", "no errors", "nothing to report", "closed without merging" ...), plus the configured
-     [keywords.reports] ask_words …); a sentence that opens with an answer word ("yes, finished", "no, merged") is not a report either (see ANSWER);
-  3. no word that puts the action on someone: the owner or one of his aliases, you, your, owner, keeper, a front agent's name (`avoid`);
-  4. no future or conditional (will, once, when, if, then, until …): a plan is not a status;
-  5. every sentence, once the mark, the `For <agent>,` address and the ids (items, PRs, shas, numbers) are taken out, is short and says one
-     of the status shapes (STATUS): done, live, merged, released, deployed, closed, opened, fixed, passes, green, recorded, written, pushed,
-     landed, unchanged, complete, finished, removed, retired, "is up", "no change". A sentence holds one of them anywhere ("the item is complete", "Done (<sha>)").
-     Two words are status only in one form, because in another they are trouble: "taken" only as a sentence of its own ("Taken." is the claim of an
-     item; "the port is taken" is a problem) and "stopped" only in the passive ("the watch is stopped"; "the runner stopped" is a crash). The words of
-     trouble, negation, asking and planning above still stop it.
-
-Anything else is delivered, and so is a failure in the check (the caller's). Stdlib only."""
+Only what clearly reads as a status report is held back; everything else is delivered, and so is a failure
+in the check (the caller's). Stdlib only.
+"""
 from __future__ import annotations
 
 import re

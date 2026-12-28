@@ -97,8 +97,10 @@ def seen_by(record: dict[str, Any], viewer: str) -> dict[str, Any] | None:
     unreadable = [u for u in record["unreadable"] if _member_of(u["config"], viewer)]
     if not boards and not unreadable:
         return None
+    merged = record.get("daily_merged")      # none in a record kept by an earlier version
     return {"generated": record["generated"], **_decision_time.recent(boards, unreadable, record["merged"], record["generated"] - _decision_time.PAGE_HOURS * 3600),
-            "series": _decision_time.daily(boards, record["generated"])}
+            "series": _decision_time.daily(boards, record["generated"]),
+            "pace": None if merged is None else _decision_time.pace(boards, unreadable, merged, record["generated"])}
 
 
 def _site_admins() -> list[_members.Person]:
@@ -114,7 +116,7 @@ def loop() -> None:
     """The server's schedule. A record younger than EVERY_S (one a restart finds) is left to its age."""
     while True:
         kept = read()
-        wait = EVERY_S - (time.time() - kept["generated"]) if kept else 0
+        wait = EVERY_S - (time.time() - kept["generated"]) if kept and "daily_merged" in kept else 0      # a record with no daily counts is from an earlier version: counted again at once
         if wait > 0:
             time.sleep(min(wait, EVERY_S))
         if not refresh():

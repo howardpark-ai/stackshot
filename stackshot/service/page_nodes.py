@@ -15,6 +15,7 @@ import html as _html
 import re
 import unicodedata
 from typing import Callable, Iterator, NamedTuple
+from stackshot.core.text import one_line
 
 _NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
 _LETTER = re.compile(r"[A-Za-z]")
@@ -454,7 +455,7 @@ def _unit(text: str, run: list[tuple[str, int, int, str]], lo: int, hi: int) -> 
         if size > MAX_UNIT and hi - lo > 1:
             return None
         pieces.append(piece)
-    source = " ".join("".join(pieces).split())
+    source = one_line("".join(pieces))
     if not parts or (tags and any(chr(0x27E6) in p for p in parts)):
         return None
     return Unit(source, run[lo][1], run[hi - 1][2], tags, tuple(parts))

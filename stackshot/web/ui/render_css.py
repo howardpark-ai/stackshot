@@ -1,7 +1,6 @@
 """The page CSS of ui/render.py: the stylesheet pieces that are plain text (the main sheet, built in Board._css, and the pieces it appends), each read from a file in ui/static/.
 render.py imports every name below back, so `render._BTN_CSS` and the rest keep working."""
 from stackshot.web.ui import asset
-from stackshot.web.ui import canvas as _ui_canvas   # CARRIED_CSS, the canvases' own rules, closes _CARDS_CSS
 
 _ISTRIP_CSS = asset("item-strip.css")
 
@@ -32,7 +31,8 @@ _MFILES_CSS = asset("note-files.css")      # the files under a note in the Histo
 # "B · <label>" (the server keeps the letter beside the label); two options carry no letters. The signals have a channel each: selection = filled circle + 2 px accent border + tint;
 # recommendation = the "recommended" badge only. One Send is the only way to send; the script (_CARDS_JS) greys it, with the hint beside it, until a card is picked or the note has text,
 # and lets a second tap on the picked card clear it.
-_CARDS_CSS = asset("answer-cards.css") + _ui_canvas.CARRIED_CSS + "\n"
+CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}"      # a canvas whose script adopted the block draws the options, so the form's own cards are not drawn again; its note box, Send and notices stay as on every decision
+_CARDS_CSS = asset("answer-cards.css") + CARRIED_CSS + "\n"
 
 _MACH_CSS = asset("machines.css")   # the Machines panel's machine cards, appended after the main sheet so that its #machines .matrix wins over the old 128px columns; the panel's own one-column rule is more specific and still applies
 

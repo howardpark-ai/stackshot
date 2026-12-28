@@ -164,6 +164,7 @@ class _Tee:
 
 sys.stderr = _Tee(sys.stderr)
 
+from starlette.requests import Request
 from starlette.responses import Response
 from stackshot.core import config as _cfg
 from stackshot.web import server
@@ -249,7 +250,7 @@ def payload(setcookie):
 
 
 # the control: what a normal sign-in's cookie looks like
-ref = Response(); _signin._ui_set_session(ref, ADA)
+ref = Response(); _signin._ui_set_session(ref, ADA, request=Request({"type": "http", "method": "GET", "path": "/", "headers": []}))
 REF_VALUE, REF_ATTRS = parts(ref.headers["set-cookie"])
 NORMAL_ATTRS = {k: v for k, v in REF_ATTRS.items() if k != "max-age"}
 check("the control: a normal sign-in's cookie is HttpOnly, Secure, SameSite=lax, Path=/", NORMAL_ATTRS.get("httponly") and NORMAL_ATTRS.get("secure") and NORMAL_ATTRS.get("samesite") == "lax" and NORMAL_ATTRS.get("path") == "/", REF_ATTRS)
@@ -284,6 +285,11 @@ if "an end an hour away" in issued:
     check("the issued session alone opens the board, with no verify call and no new cookie", st == 200 and not ver and not all_cookies(rh), (st, ver, all_cookies(rh)))
     st, rh, bd, ver = call("GET", "/items/a1", CK_1H, mine)
     check("a valid stackshot_ui of the request wins: nothing is set and sala is not asked", st == 200 and not ver and not all_cookies(rh), (st, ver, all_cookies(rh)))
+
+    # a person of another board of this host: no member here, and still a sign-in that nothing but a sign-out or another sign-in ends
+    other = _signin._ui_sign(json.dumps({"email": "carol@example.invalid", "exp": NOW + HOUR, "iat": NOW}))
+    st, rh, bd, ver = call("GET", "/", CK_1H, other)
+    check("a valid stackshot_ui of a person who is no member of this board wins too", not ver and not ui_cookies(rh), (st, ver, all_cookies(rh)))
 
     # never renewed
     plain = REF_VALUE      # a normal sign-in's cookie, made at the start

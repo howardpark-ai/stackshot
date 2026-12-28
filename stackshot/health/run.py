@@ -22,11 +22,11 @@ import datetime as dt
 import json
 import sys
 import time
-from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.core import store as _cstore
+from stackshot.health import notice as _notice
 from stackshot.health import parked as _parked
 from stackshot.health import route as _route
 from stackshot.health import seams as _seams
@@ -109,17 +109,6 @@ def _times(now: float) -> str:
     return dt.datetime.fromtimestamp(now, _cfg.tz()).strftime("%H:%M")
 
 
-def _lead(gid: str, item: dict[str, Any]) -> str:
-    from stackshot.anchors import anchors as _anc
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    return f"{_seams.shown(gid)} \"{_anc.notice_title(item)}\" ({meta.get('project') or ''})"
-
-
-def _link(gid: str) -> str:
-    from stackshot.service import telling as _telling
-    return _telling.notice_link(gid)
-
-
 def _history(meta: dict[str, Any]) -> list[str]:
     from stackshot.waits import stall as _stall
     try:
@@ -152,16 +141,6 @@ def _episode(st: dict[str, Any], gid: str, trig: str, mover: str, why: str, now:
         ep = {"trigger": trig, "mover": mover, "since": now, "progress_at": progress, "acts": [], "raised_at": 0.0, "why": why}
     st[gid] = ep
     return ep
-
-
-def _message(kind: str, lead: str, gid: str, mover: str, why: str, extra: str) -> str:
-    if kind == "reroute":
-        body = f"{lead} was handed to you: {mover} has not taken it ({why}). Take it: write where it stands, or do its next step."
-    elif extra:
-        body = f"{lead}: {extra}"
-    else:
-        body = f"{lead} has had no progress for a while ({why}). Write where it really stands (an update, a step done), or do its next step."
-    return f"[stackshot] {body} (no reply is owed) -> {_link(gid)}"
 
 
 def _decide(gid: str, item: dict[str, Any], trig: str, why: str, now: float, calls: Calls, st: dict[str, Any], mover: str, mover_pane: str,
@@ -234,8 +213,8 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
         _say(f"health: {gid} left alone: {dec['why']}")
         return "wait"
     to, rung, kind = dec["to"], dec["rung"], dec["action"]
-    lead = _lead(gid, it)
-    text = _message(kind, lead, gid, mover, why, dec.get("text", ""))
+    lead = _notice.lead(gid, it)
+    text = _notice.message(kind, lead, gid, mover, why, dec.get("text", ""))
     _state.add_act(ep, now, kind, to)
     ep["checked_at"] = now
     _save(st)      # the mark is written before anything is sent
@@ -380,22 +359,6 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
     return raised
 
 
-def skip_reason(now: float, mode: str) -> str:
-    """"" when the check may act on this board now, else why not: the gates of a run (`[health] mode` off, a read-only copy, a paused board, the stall pass off or paused). The stale-wait wake (health/stale_wait_wake.py) asks the same."""
-    from stackshot.core import readonly as _ro
-    from stackshot.service import handoff as _handoff
-    from stackshot.service import stall as _stallsvc
-    if mode == "off":
-        return "[health] mode is off"
-    if _ro.is_read_only():
-        return "a read-only copy"
-    if _handoff.handoff_paused():
-        return "the board is paused"
-    if not _stallsvc.stall_on(now):
-        return "the stall pass is off or paused"
-    return ""
-
-
 def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = None, opts: Opts | None = None) -> dict[str, Any]:
     """One run on this board (see the module text) → {"items", "A", "B", "calls", "woke", "rerouted", "raised", "skipped": why the run did nothing, "first": the first run}."""
     from stackshot.service import audit_ticks as _audit_ticks
@@ -404,7 +367,7 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
     now = time.time() if now is None else now
     opts = opts or Opts()
     out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "parked": [], "skipped": "", "first": False, "plan": []}
-    out["skipped"] = skip_reason(now, opts.mode)
+    out["skipped"] = _notice.skip_reason(now, opts.mode)
     if out["skipped"]:
         return out
     if not _run_lock.acquire(blocking=False):

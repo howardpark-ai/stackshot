@@ -20,6 +20,7 @@ from stackshot.web import canvas_bar as _bar
 from stackshot.web import i18n as _i18n
 from stackshot.web.ui import item_words as _iw
 from stackshot.web.ui import asset, under
+from stackshot.model.answer_code import AnswerKind
 
 _CSS = asset("canvas.css")
 _CLOCK = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -124,9 +125,6 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
     return out, before
 
 
-CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}"      # a canvas whose script adopted the block draws the options, so the form's own cards are not drawn again; its note box, Send and notices stay as on every decision
-
-
 def _newest_page(gid: str) -> str | None:
     """The current page's text of the newest canvas that names the item `gid`; None when there is none or it cannot be read."""
     meta, text = _read(gid)
@@ -158,7 +156,7 @@ def carries(gid: str, labels: list[str]) -> bool:
 def _answered(item: dict[str, Any]) -> str:
     """The label of the item's newest recorded decision, "" when it has none."""
     for a in reversed((item.get("metadata") or {}).get("answers") or []):
-        if isinstance(a, dict) and a.get("kind") == "decision" and a.get("choice"):
+        if isinstance(a, dict) and a.get("kind") == AnswerKind.DECISION and a.get("choice"):
             return _decision.chosen_label(str(a["choice"]))
     return ""
 

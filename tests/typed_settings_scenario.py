@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot] and [machines_panel].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot], [machines_panel], [portal], [close], [invites], [android_app_links], [health], [agent_state], [ui], [job_gap], [vm_github], [released], [front], [web] and [pages].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -21,6 +21,10 @@ from stackshot.audit import stale_waits as SA, stale_waits_judge as SJ  # noqa: 
 from stackshot.core import registry_snapshot as RS  # noqa: E402
 from stackshot.service import anchor_offers as AO, pane_recovery as PR, stale_wait_close as SW  # noqa: E402
 from stackshot.service import autospawn as AU, canvas as CV, canvas_write as CW, checks as CK, terminal_prompt as TP  # noqa: E402
+from stackshot.core import drive_open as DO  # noqa: E402
+from stackshot.service import job_gap as JG, vm_github as VM  # noqa: E402
+from stackshot.service import front_turn as FT, released_live as RL, request_item as RI  # noqa: E402
+from stackshot.web import i18n as I18N  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -112,6 +116,49 @@ reads("idle", "park_days", PR._idle_park_days, [(UNSET, 3), ("", 3), (7, 7), ("5
 reads("registry_snapshot", "max_age_seconds", RS.max_age, [(UNSET, 259200.0), (0, 0.0), (60, 60.0), (-1, 259200.0), ("60", 259200.0), (True, 259200.0), (float("nan"), 259200.0)])
 reads("machines_panel", "latest_lookups", C.MACHINES_PANEL_LATEST_LOOKUPS.value, [(UNSET, True), (True, True), (False, False), (0, 0), ("", "")])
 reads("machines_panel", "packages", C.MACHINES_PANEL_PACKAGES.value, [(UNSET, []), ([], []), ([{"name": "x"}], [{"name": "x"}])])
+for raw, want in ((UNSET, 120), (0, 0), ("", 0), (80, 80), ("7", 7)):
+    reads("close", "reason_max", C.CLOSE_REASON_MAX.value, [(raw, want)])
+for s in (C.PORTAL_ACCOUNT_ID, C.PORTAL_SERVER_ID):
+    reads("portal", s.key, s.value, [(UNSET, ""), ("", ""), (0, ""), (" a ", " a "), (5, "5")])
+reads("portal", "catalog_commit", C.PORTAL_CATALOG_COMMIT.value, [(UNSET, False), (True, True), (False, False), ("false", True), (0, False)])
+reads("health", "mode", C.health_mode, [(UNSET, "on"), ("", "on"), (" Shadow ", "shadow"), ("off", "off"), ("of", "on"), (False, "on")])
+reads("health", "judge", C.health_judge, [(UNSET, "model"), ("", "model"), (" Code ", "code"), ("x", "model"), (0, "model")])
+for key, default in (("progress_minutes", 60), ("unanswered_minutes", 30), ("raise_after_minutes", 60), ("max_calls", 10), ("max_minutes", 20), ("max_calls_per_day", 60), ("max_raises_per_day", 5)):
+    reads("health", key, getattr(C, f"health_{key}"), [(UNSET, default), (7, 7), ("8", 8), (1, 1), (0, default), (-1, default), (True, default), (2.5, default), (float("inf"), default), ("x", default), ([1], default)])
+reads("health", "lane", C.health_lane, [(UNSET, ""), (" cheap-1 ", "cheap-1"), ("No", ""), (0, ""), (5, "")])
+reads("health", "model", C.health_model, [(UNSET, ""), (" m ", "m"), (0, ""), (5, "5")])
+reads("health", "skip_test_items", C.health_skip_test_items, [(UNSET, True), (True, True), (False, False), (0, True), ("false", True)])
+reads("agent_state", "shared_path", C.agent_state_shared_path, [(UNSET, ""), ("", ""), (" /x/a.json ", "/x/a.json"), (5, ""), (True, "")])
+reads("ui", "drive_scheme", DO.scheme, [(UNSET, ""), (" Drive-Open ", "drive-open"), ("https", ""), (5, "")])
+reads("ui", "locale_dir", I18N._folder, [(UNSET, None), ("", None), ("/x/locale", pathlib.Path("/x/locale"))])
+reads("job_gap", "repos", JG._jobgap_repos, [(UNSET, {}), ("x", {}), ({"Acme/Alpha": " projects/alpha ", "acme/odd": 7, "acme/none": " "}, {"acme/alpha": "projects/alpha"})])
+for written, want in (("box-vm", "box-vm"), (" box-vm ", "box-vm"), ("host:primary", "host:primary"), (0, "")):
+    C.CFG["vm_github"] = {"machine": written, "app_dir": "/x", "write": ["acme/site"]}
+    check(f"[vm_github] machine = {written!r} reads {want!r} beside an app folder and a repository", VM.machine() == want, VM.machine())
+C.CFG.pop("vm_github")
+reads("vm_github", "write", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/site"], ["site"]), ([], [])])
+reads("vm_github", "read", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/docs"], ["docs"])])
+# The tables below also hold keys this scenario's own setup reads, so each is put back afterwards.
+kept = {table: C.CFG.get(table) for table in ("released", "front", "web", "pages")}
+reads("web", "legacy_redirects", C.web_legacy_redirects, [(UNSET, True), (False, False), ("no", False), ("", True), (1, True)])
+reads("web", "client_api_under_name", C.web_client_api_under_name, [(UNSET, False), (True, True), (1, False), ("true", False)])
+reads("web", "path_prefix", C.path_prefix, [(UNSET, ""), (" /team-a/ ", "/team-a"), (5, "")])
+reads("pages", "dirs", C.page_dirs, [(UNSET, ["projects"]), ("infra", ["infra"]), (["/areas/", " "], ["areas"]), ([], ["projects"])])
+reads("pages", "flavor", C.page_flavor, [(UNSET, "plain"), (" GBrain ", "gbrain"), ("x", "plain"), (0, "plain")])
+reads("pages", "copy_project_lines", C.copy_project_lines, [(UNSET, True), (False, False), (0, True), ("false", True)])
+for key, at in (("mirror_source", 0), ("mirror_checkout", 1)):
+    reads("pages", key, lambda at=at: C.pages_mirror()[at], [(UNSET, ""), (" /srv/m ", "/srv/m"), (5, "")])
+reads("pages", "mirror_branch", lambda: C.pages_mirror()[2], [(UNSET, "main"), (" up ", "up"), (" ", "main"), (5, "main")])
+reads("released", "last_good", RL.last_good_path, [(UNSET, C.state("releases", "last-good")), (" /srv/last ", pathlib.Path("/srv/last")), (5, C.state("releases", "last-good"))])
+reads("released", "repos", lambda: sorted(C.released_repos()), [(UNSET, []), ("x", [])])
+for key, accessor in (("to_background_senders", FT.to_background_senders), ("request_item_senders", FT.request_item_senders), ("result_turn_agents", FT.result_turn_agents), ("turn_senders", FT.turn_senders)):
+    reads("front", key, accessor, [(UNSET, []), ("me", []), ([" Me ", 5, ""], ["me"])])
+reads("front", "result_turn_hours", FT.result_turn_hours, [(UNSET, 24.0), (2, 2.0), (0, 24.0), (True, 24.0), ("2", 24.0), (float("nan"), 24.0)])
+for key, accessor in (("result_turn_cap_per_hour", FT.result_turn_cap_per_hour), ("turn_sender_cap_per_hour", FT.turn_sender_cap_per_hour)):
+    reads("front", key, accessor, [(UNSET, 6), (0, 0), (9, 9), (-1, 6), (True, 6), (2.5, 6)])
+reads("front", "request_stand_in_page", RI.stand_in_page, [(UNSET, ""), ("  projects/a ", "projects/a")])
+C.CFG.update({table: value for table, value in kept.items() if value is not None})
+
 def presence_notes(value):
     return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
 check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
@@ -131,7 +178,12 @@ check("notes: the example config holds no unknown key", unused(example) == [], u
 COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios patch [runners] repos by its `repos = []` line, which must stay the only one
              *(("job_alert", k) for k in ("projects", "intervals", "fallback_project", "grace_minutes")), ("step_proof", "live"),   # optional there, so a copied example sets none of them
              *(("stale_waits", k) for k in ("mode", "keeper", "never_close", "max_calls", "model")), ("registry_snapshot", "max_age_seconds"),   # not set there
-             ("machines_panel", "packages")}   # an array of tables there, not the default
+             ("machines_panel", "packages"),   # an array of tables there, not the default
+             ("invites", "admins"), ("invites", "mcp_url"), ("android_app_links", "package_name"), ("android_app_links", "sha256_cert_fingerprints"),   # optional tables, commented there
+             ("ui", "locale_dir"), ("ui", "drive_scheme"), ("job_gap", "repos"),   # optional, commented there
+             ("portal", "server_id"), ("portal", "token_file"),   # set to this instance's values there
+             ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"),   # optional, commented there
+             ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch")}
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
         check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))
@@ -153,6 +205,17 @@ slice6 = ["stale_waits", "anchors", "caller_keys", "glossary", "idle", "registry
 got = unused({table: {"no_such_key": 1} for table in slice6})
 check("notes: a misspelt key of the stale waits, offers, caller key, glossary, park, last-good copy and machines panel tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice6), got)
 check("notes: the retired [idle] hours and stuck_to and [machines_panel] ssh_hosts get no second line", unused({"idle": {"hours": 2, "stuck_to": "x"}, "machines_panel": {"ssh_hosts": {}}}) == [], unused({"idle": {"hours": 2, "stuck_to": "x"}, "machines_panel": {"ssh_hosts": {}}}))
+slice7 = ["portal", "close", "invites", "android_app_links"]
+got = unused({table: {"no_such_key": 1} for table in slice7})
+check("notes: a misspelt key of the portal, close, invites and app links tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice7), got)
+slice8 = ["health", "agent_state", "ui", "job_gap", "vm_github"]
+got = unused({table: {"no_such_key": 1} for table in slice8})
+check("notes: a misspelt key of the health check, agent state, pages, job gap and VM token tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice8), got)
+check("notes: the removed [ui] answer_frame_origins stays unsaid", unused({"ui": {"answer_frame_origins": []}}) == [], unused({"ui": {"answer_frame_origins": []}}))
+slice9 = ["released", "front", "web", "pages"]
+got = unused({table: {"no_such_key": 1} for table in slice9})
+check("notes: a misspelt key of the released, front, web and project page tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice9), got)
+check("notes: the retired [front] back and idle_peers_to_background get no unread-key line", unused({"front": {"back": "x", "idle_peers_to_background": True}}) == [], unused({"front": {"back": "x", "idle_peers_to_background": True}}))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))

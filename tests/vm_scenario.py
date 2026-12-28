@@ -282,7 +282,10 @@ check("the printed plan holds no key", (vm / "relay.key").read_text().strip() no
 rules = (vm / "firewall.nft").read_text()
 check("a network the host is on is blocked too", "11.77.0.0/24" in rules, rules)
 dropin = h / "etc/systemd/system/libvirtd.service.d/stackshot-vm-alice-firewall.conf"
-check("libvirt requires the rules' unit", "Requires=stackshot-vm-alice-firewall.service" in dropin.read_text())
+said_to = dropin.read_text().splitlines()
+check("libvirt is ordered after the rules' unit and does not require it, so one VM's failed rules stop no other",
+      "After=stackshot-vm-alice-firewall.service" in said_to and "Wants=stackshot-vm-alice-firewall.service" in said_to
+      and not any(line.startswith(("Requires=", "BindsTo=", "Requisite=")) for line in said_to), said_to)
 
 check("both disks are the host user's alone", [mode(vm / f) for f in ("os.qcow2", "data.qcow2")] == [0o600, 0o600], [oct(mode(vm / f)) for f in ("os.qcow2", "data.qcow2")])
 check("... and so is the raw data disk while it is formatted", (tmp / "life-fake/rawmode").read_text() == "0o600", (tmp / "life-fake/rawmode").read_text())
@@ -385,6 +388,37 @@ rc, out = run(h, "remove", "alice", "--apply")
 check("remove succeeds", rc == 0, out)
 check("remove leaves the host as before", tree(h) == before and not known(h), (tree(h), known(h)))
 
+# a VM made with --no-keys gets no key or certificate, on the host or in its seed, through create, rebuild and adopt
+h = host("keyless")
+rc, out = run(h, *create("alice"), "--no-keys", "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+
+
+def keyless(when):
+    there = sorted(p.name for p in vm.iterdir() if p.name in ("tls.crt", "tls.key", "relay.key"))
+    given = [f["path"] for f in json.loads((vm / "user-data").read_text().split("\n", 1)[1])["write_files"]]
+    check(f"--no-keys, after {when}: no key file in the VM's folder and none written into the guest",
+          not there and not [p for p in given if p.startswith("/etc/stackshot-vm/")], (there, given))
+
+
+check("create --no-keys succeeds and makes no key with openssl", rc == 0 and not [c for c in calls(h) if c.startswith("openssl")], out)
+keyless("create")
+check("... and records it", json.loads((vm / "vm.json").read_text())["keys"] is False)
+rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+check("--no-keys: rebuild succeeds", rc == 0, out)
+keyless("rebuild")
+moved = host("keyless-moved")
+shutil.copytree(vm, moved / "var/lib/stackshot-vm/alice")
+(moved / "var/lib/stackshot-vm").chmod(0o755); (moved / "var/lib/stackshot-vm/alice").chmod(0o711)
+rc, out = run(moved, "adopt", "alice", "--apply")
+check("--no-keys: a folder with no key files is adopted", rc == 0, out)
+h = host("keyed")
+rc, out = run(h, *create("alice"), "--apply")
+vm = h / "var/lib/stackshot-vm/alice"
+given = [f["path"] for f in json.loads((vm / "user-data").read_text().split("\n", 1)[1])["write_files"]]
+check("without --no-keys the guest gets its certificate and both keys, and the record is as it always was",
+      rc == 0 and given[:3] == [f"/etc/stackshot-vm/{f}" for f in ("tls.crt", "tls.key", "relay.key")] and "keys" not in json.loads((vm / "vm.json").read_text()), (out, given))
+
 # the folders that hold several VMs' files, and the state folder, go only if this command made them
 theirs = host("theirs")
 for d in ("var/lib/stackshot-vm", "etc/libvirt/hooks/qemu.d", "etc/systemd/system/libvirtd.service.d", "etc/systemd/system/virtqemud.service.d"):
@@ -424,7 +458,7 @@ for folder, how, says in (("stackshot-vm", "refused", "no attributes here"), ("q
 # The command runs with its syncs, renames and started commands logged, in order; FAIL_SYNC names a file whose sync fails
 SYNC_PROBE = r'''
 import os, runpy, subprocess, sys
-log, fsync, replace, fchmod, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, os.fchmod, subprocess.run
+log, fsync, replace, fchmod, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, os.fchmod, subprocess.Popen
 def say(*words): print(*words, sep="\t", file=log, flush=True)
 def synced(fd):
     path = os.readlink(f"/proc/self/fd/{fd}")
@@ -437,10 +471,11 @@ def renamed(a, b):
 def moded(fd, mode):
     say("mode", os.readlink(f"/proc/self/fd/{fd}"), os.fstat(fd).st_size, oct(os.fstat(fd).st_mode & 0o777), oct(mode))
     fchmod(fd, mode)
-def started(argv, **how):
-    say("run", argv[0], *argv[1:])
-    return start(argv, **how)
-os.fsync, os.replace, os.fchmod, subprocess.run = synced, renamed, moded, started
+class started(start):
+    def __init__(self, argv, **how):
+        say("run", argv[0], *argv[1:])
+        super().__init__(argv, **how)
+os.fsync, os.replace, os.fchmod, subprocess.Popen = synced, renamed, moded, started
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
@@ -657,13 +692,14 @@ h = host("release")
 run(h, *create("alice"), "--apply")
 vm, hook, said = h / "var/lib/stackshot-vm/alice", h / "etc/libvirt/hooks/qemu.d/stackshot-vm-alice", tmp / "hook-said"
 (tmp / "hookbin").mkdir()
-for tool, end in (("chown", 'echo "$REFUSED" >&2; [ -z "$REFUSED" ]'), ("logger", ":"), ("virsh", ":")):
+for tool, end in (("chown", 'echo "$REFUSED" >&2; [ -z "$REFUSED" ]'), ("logger", ":"), ("virsh", ":"),
+                  ("systemctl", '[ "$DOWN" != unit ]'), ("nft", '[ "$DOWN" != table ]')):
     (tmp / "hookbin" / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>"$SAID"\n{end}\n'); (tmp / "hookbin" / tool).chmod(0o755)
 
 
-def hook_runs(*args, refused=""):
+def hook_runs(*args, refused="", down=""):
     said.write_text("")
-    r = subprocess.run([str(hook), *args], env={"PATH": f"{tmp / 'hookbin'}{os.pathsep}{os.environ['PATH']}", "SAID": str(said), "REFUSED": refused}, cwd="/",
+    r = subprocess.run([str(hook), *args], env={"PATH": f"{tmp / 'hookbin'}{os.pathsep}{os.environ['PATH']}", "SAID": str(said), "REFUSED": refused, "DOWN": down}, cwd="/",
                        input="<domain/>", capture_output=True, text=True, timeout=60)
     return r.returncode, said.read_text().splitlines()
 
@@ -671,10 +707,15 @@ def hook_runs(*args, refused=""):
 rc, did = hook_runs("alice", "release", "end", "shutdown")
 check("once the guest is off, the hook makes its three disks root's, follows no link, and leaves one line",
       rc == 0 and did[0] == f"chown -h root:root {vm / 'os.qcow2'} {vm / 'data.qcow2'} {vm / 'seed.iso'}" and len(did) == 2 and did[1].startswith("logger -t stackshot-vm alice is off"), (rc, did))
-for args in (("alice", "started", "begin", "-"), ("alice", "stopped", "end", "-"), ("alice", "prepare", "begin", "-"), ("bob", "release", "end", "-"), ("alice release", "release", "end", "-"),
+for args in (("alice", "started", "begin", "-"), ("alice", "stopped", "end", "-"), ("bob", "prepare", "begin", "-"), ("bob", "release", "end", "-"), ("alice release", "release", "end", "-"),
              ("alice2", "release", "end", "-"), ("../alice", "release", "end", "-"), ()):
     rc, did = hook_runs(*args)
     check(f"the hook lets {args} pass and does nothing", rc == 0 and did == [], (rc, did))
+rc, did = hook_runs("alice", "prepare", "begin", "-")
+check("with its rules loaded the VM may start", rc == 0 and did == ["systemctl is-active --quiet stackshot-vm-alice-firewall.service", "nft list table inet ssvm_alice"], (rc, did))
+for down in ("unit", "table"):
+    rc, did = hook_runs("alice", "prepare", "begin", "-", down=down)
+    check(f"with its rules' {down} missing the VM does not start", rc == 1, (rc, did))
 rc, did = hook_runs("alice", "release", "end", "-", refused="cannot change seed.iso")
 check("a disk that cannot be made root's is said, as an error", rc == 1 and len(did) == 2 and "daemon.err" in did[1] and "NOT" in did[1] and "cannot change seed.iso" in did[1], (rc, did))
 rules = [line.split() for line in (h / "etc/tmpfiles.d/stackshot-vm-alice.conf").read_text().splitlines() if not line.startswith("#")]
@@ -1284,7 +1325,7 @@ def stopped_at_the_address(call, *a):
 
 
 folder = both("cut-keep")
-stopped_at_the_address(cut.run_step, cut.Step("signins", folder), None)
+stopped_at_the_address(cut.run_step, cut.Step("signins", folder), None, None)
 check("sign-ins: what is cut off while removing the two files has removed the token", not (folder / "client.token").exists(), list(folder.iterdir()))
 folder = both("cut-remove")
 stopped_at_the_address(cut.remove_folder, folder)
@@ -1303,6 +1344,19 @@ for f in (".client.token.new", ".client.url.new"):
 rc2, out2 = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("sign-ins: a rebuild after the token was deleted by hand leaves no address and no half-written file",
       (rc, rc2) == (0, 0) and not [p.name for p in vm.iterdir() if "client." in p.name], (out, out2, sorted(p.name for p in vm.iterdir())))
+
+# a VM made with --no-keys takes no sign-ins: they are credential files the account reads
+folder, files = bundle("keyless-signins")
+h = host("signins-keyless")
+before = tree(h)
+rc, out = run(h, *create("alice"), "--no-keys", "--signins", str(folder), "--apply")
+check("sign-ins: create --no-keys refuses --signins, makes nothing and keeps the bundle",
+      rc != 0 and "--no-keys cannot be combined with --signins" in out and tree(h) == before and (folder / "client.token").is_file(), (rc, out))
+rc, out = run(h, *create("alice"), "--no-keys", "--apply")
+rc2, out2 = run(h, "rebuild", "alice", "--image", str(image), "--signins", str(folder), "--apply")
+check("sign-ins: a rebuild of a --no-keys VM refuses --signins and keeps the bundle",
+      rc == 0 and rc2 != 0 and "takes no --signins" in out2 and (folder / "client.token").is_file()
+      and not (h / "var/lib/stackshot-vm/alice/client.token").exists(), (out, out2))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 _scratch.cleanup()

@@ -197,15 +197,6 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
     return None if got is None else tuple((shown, shown) for _i, shown in got)
 
 
-def primary_email_of(address: str, cfg: dict[str, Any] | None = None) -> str:
-    """The first sign-in address of the member of the front door's file who has `address` (a member is listed on every board of theirs, this one or not); "" when the file has no such member, cannot be read,
-    or this board reads no file."""
-    s = _door.settings(cfg)
-    if not s.members or not s.members_file or not address:
-        return ""
-    return next((rec.emails[0] for rec in _read_members(s.members_file).values() if address in rec.emails and rec.emails), "")
-
-
 def display_name_of(address: str, cfg: dict[str, Any] | None = None) -> str:
     """The name to show for the member of the front door's file who has `address`: the entry's `display_name`, else the member's key when it is a name (a key with an `@` is an address and is never shown);
     "" when the file has no such member, cannot be read, or holds no name for them. The caller says what to show then."""
@@ -239,6 +230,19 @@ def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple
             continue
         out.append((name, _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))))
     return tuple(out)
+
+
+def rights_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[Any, ...]:
+    """What the members say of the member who signs in as `address` that decides what may be shown to them (() for none): the key, the boards, the addresses and the admin mark. web/kept_rows.py serves a copy only while this is as it was."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file:
+        return ()
+    records = _read_members(s.members_file)
+    who = _files.member_of_address(records, address)
+    if not who:
+        return ()
+    r = records[who]
+    return who, r.boards, r.emails, r.admin, r.unhosted
 
 
 def member_key_of(address: str, cfg: dict[str, Any] | None = None) -> str:

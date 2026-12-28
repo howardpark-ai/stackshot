@@ -402,6 +402,23 @@ def retry_call(positions: list[int]) -> str:
     return f"done=[{pos}], dropped=[{pos}] or reword={{{words}}}"
 
 
+def relisted(steps: list[dict[str, Any]], written: str, marked: set[int]) -> tuple[list[str], list[str]]:
+    """(the lines of `written`, a next a call sends, that may stay; the text of those that list a step the call marks done or dropped). `steps` is the checklist, `marked` the positions the call marks. A copy of the same
+    text that stays open (a duplicate step) may stay in next; the marked step's own line may not."""
+    keys = {key(steps[i]["text"]) for i in marked}
+    left = {k: sum(1 for i, s in enumerate(steps) if i not in marked and s["status"] == OPEN and key(s["text"]) == k) for k in keys}
+    seen: dict[str, int] = {}
+    kept, clash = [], []
+    for c in split(written):
+        k = key(c)
+        seen[k] = seen.get(k, 0) + 1
+        if k in keys and seen[k] > left[k]:
+            clash.append(quoted(c))
+        else:
+            kept.append(c)
+    return kept, clash
+
+
 def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], dropped: list[int], by: str, at: float, *, written: str = "",
           own: Callable[[str], bool] | None = None, wipe: bool = False, strict: bool = True, reworded: dict[int, str] | None = None, lined: dict[int, int] | None = None) -> list[dict[str, Any]]:
     """The checklist after a write: `old` is view() of the item before it, `new_next` the item's next text as the write leaves it (None when the call leaves next alone), `done` and `dropped` the indexes
@@ -423,16 +440,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     for idx, st in ((done, DONE), (dropped, DROPPED)):
         for i in idx:
             steps[i] = _with_of(_with_tag(_step(steps[i]["text"], st, by, at), _done_tag(tag_of(steps[i]), st)), steps[i])
-    marked = {key(old[i]["text"]) for i in (*done, *dropped)}
-    left = {k: sum(1 for s in steps if s["status"] == OPEN and key(s["text"]) == k) for k in marked}      # the open steps still reading k once this call's marks are in
-    listed: dict[str, int] = {}
-    clash = []
-    for c in split(written):
-        k = key(c)
-        if k in marked:
-            listed[k] = listed.get(k, 0) + 1
-            if listed[k] > left[k]:           # a copy of the same text that stays open (a duplicate step) may stay in next; the marked step's own line may not
-                clash.append(quoted(c))
+    clash = relisted(steps, written, {*done, *dropped})[1]
     if clash:
         raise StepError(f"next still lists {clash[0][:90]!r}, which this call marks done or dropped; next holds the open steps only: take the line out of next")
     if new_next is None:

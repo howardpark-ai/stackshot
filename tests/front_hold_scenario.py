@@ -94,7 +94,6 @@ from stackshot.service import store as _service_store
 from stackshot.fleet import clients as _clients
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import wakes as wakes_svc
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
@@ -109,7 +108,7 @@ def pane(who, uuid):
 def stamp(uuid, minutes_ago):
     p = T / "state/prompts" / uuid; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
 _env.no_publish(); pushes = _env.push_log(T)
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"
 MACH = "home-test"

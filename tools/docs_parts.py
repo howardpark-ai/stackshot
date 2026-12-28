@@ -1,25 +1,14 @@
 #!/usr/bin/env python3
 """tools/docs_parts.py: the docs that many pull requests edit are written in parts, and the page at the old path is generated from them.
 
-docs/<name>/NN-<slug>.md are the parts of docs/<name>.md: the header part (number 0, `00-header.md`, or `000-header.md` where the numbers are three digits) holds the H1 and
-the intro, every other part is one unit (one bullet of a list page, one section of a headed page). The page is the parts joined in file-name order with nothing added or
-removed, so each part keeps its own trailing blank line, and a part ends with a newline. Two pull requests that change two units change two files and no longer conflict.
-
-The number of a part is its place in the page, and it is the only thing two pull requests that each add a part could share. The rule for a new part's number:
-- Take a free number between the two parts the unit goes between, never "the next number": two pull requests that both take the next one collide. `front-door/` is
-  numbered in steps of 10 (`010`, `020`, ...), so a unit between `120` and `130` is `125-<slug>.md`, and a second one `127-<slug>.md`.
-- A number is 2 or 3 digits, the same width for every part of a doc, optionally followed by one letter (`NNa-<slug>.md`, which sorts after `NN-` and before `NN+1`: `-`
-  sorts before a letter). The slug is lowercase letters, digits and hyphens.
-- Every doc has its header part (number 0, `00-header.md` or `000-header.md`): this tool refuses a doc with none (the check below, and `--check`).
-- No two parts of a doc have the same number: this tool refuses a doc where they do (the check below, and `--check`), and so does the build.
-The page's text and headings are the parts' text: a link, an anchor or a test that reads docs/<name>.md reads the generated page.
-
     python3 tools/docs_parts.py [NAME ...]               write docs/<name>.md for each NAME (default: every split doc)
-    python3 tools/docs_parts.py --check [NAME ...]       exit 1 when a page is not what its parts make (a part changed without regenerating, or the page edited by hand)
-    python3 tools/docs_parts.py --out DIR [NAME ...]     write the pages into DIR instead of docs/ (a scenario compares them with the committed ones)
+    python3 tools/docs_parts.py --check [NAME ...]       exit 1 when a page is not what its parts make
+    python3 tools/docs_parts.py --out DIR [NAME ...]     write the pages into DIR instead of docs/
 
-The pages are listed in `.github/single-writer-files`, so a pull request that edits one passes only when it is what this command writes (tools/single_writer.py).
-Standard library only."""
+A new part takes a free number between its two neighbors, never "the next number".
+
+Full notes: docs/tool-notes.md, "tools/docs_parts.py".
+"""
 from __future__ import annotations
 
 import argparse

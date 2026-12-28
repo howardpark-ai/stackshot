@@ -20,8 +20,8 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 try:
@@ -30,6 +30,8 @@ except ModuleNotFoundError:      # Windows: no flock, and the server does not ru
     fcntl = None  # type: ignore[assignment]
 
 from stackshot.tools.standby_copy import _seconds
+from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 STATE_FILE = "standby-push.json"
 LOCK_FILE = "standby-push.lock"
@@ -99,29 +101,14 @@ def write_state(directory: str, ok: bool, started: float, seconds: float, error:
     final = os.path.join(directory, STATE_FILE)
     last_ok = 0
     try:
-        with open(final, encoding="utf-8") as f:
-            old = json.load(f)
-        if isinstance(old, dict) and isinstance(old.get("last_ok_at"), (int, float)) and not isinstance(old.get("last_ok_at"), bool):
+        old = _statefile.read_object(Path(final))
+        if old is not None and isinstance(old.get("last_ok_at"), (int, float)) and not isinstance(old.get("last_ok_at"), bool):
             last_ok = int(old["last_ok_at"])
-    except (OSError, ValueError):
+    except ValueError:      # int() of a NaN
         pass
     at = int(started + seconds)
     doc = {"at": at, "ok": ok, "seconds": round(seconds, 3), "error": error, "last_ok_at": at if ok else last_ok}
-    fd, tmp = tempfile.mkstemp(prefix=".standby-push-", suffix=".tmp", dir=directory)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            os.fchmod(f.fileno(), 0o600)
-            json.dump(doc, f)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, final)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _atomic.write_fresh(Path(final), json.dumps(doc) + "\n", prefix=".standby-push-", suffix=".tmp", fsync=True, mode=0o600)
 
 
 def _describe(code: int | None) -> str:

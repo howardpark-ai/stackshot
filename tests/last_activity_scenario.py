@@ -85,7 +85,6 @@ from stackshot.waits import watchers as _watch
 from stackshot.waits import stall as _stall
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import fleet_events as fleetev
 from stackshot.service import migrations as migsvc
 from stackshot.service import stamp as stamp_svc
@@ -100,14 +99,13 @@ from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.model import last_activity as LA, progress as PG, activity as ACT
 from stackshot.anchors import event_log as EL, merge_log as ML
 from stackshot.anchors.anchorhub import core as HUB
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_owing_note()
+_env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the clocks are stamped from the server's own clock, which a scenario with a fake `now` must be able to set."""
     t = None
@@ -179,7 +177,12 @@ check("1 record: the newest candidate wins whatever the order they come in; none
 held_ = {"metadata": {"last_activity": {"at": 250, "kind": "state_change", "what": "state: waiting"}}}
 check("1 record: a candidate replaces the stored record only when strictly later: an older one and one at the same time leave it, a later one replaces it",
       LA.record(held_, [{"at": 200, "kind": "comment", "what": "x"}])["what"] == "state: waiting" and LA.record(held_, [{"at": 250, "kind": "comment", "what": "x"}])["what"] == "state: waiting" and LA.record(held_, [{"at": 251, "kind": "comment", "what": "x"}]) == {"at": 251.0, "kind": "comment", "what": "x"}, None)
-check("1 record: of candidates at the same time the last given wins", LA.record({"metadata": {}}, [{"at": 5, "kind": "comment", "what": "first"}, {"at": 5, "kind": "review", "what": "second"}])["what"] == "second", None)
+bare = [None, {}, {"metadata": None}, {"metadata": "torn"}, {"metadata": ["steps"]}, {"metadata": 7}]
+check("1 stored item with no metadata, or one that is no dict: no record, no marks, no merges, an empty state, and no error",
+      all(LA.read(it) is None and LA.at(it) == 0 and LA.pr_event(it) is None and LA.progress(it) is None and LA.record(it) is None and PG.marks(it) == frozenset() and PG.merges(it) == frozenset() and PG.state_of(it) == ("", "", "", "", "", "") for it in bare), None)
+torn_item = {"status": "open", "metadata": "torn"}
+check("1 a save of an open item whose metadata is no dict stores nothing and leaves it as it was", LA.stamp(torn_item, None, 100.0) is False and torn_item == {"status": "open", "metadata": "torn"} and PG.moved({"metadata": "torn"}, {"metadata": 7}) == [], torn_item)
+check("1 record: of candidates at the same time the last given wins",LA.record({"metadata": {}}, [{"at": 5, "kind": "comment", "what": "first"}, {"at": 5, "kind": "review", "what": "second"}])["what"] == "second", None)
 torn = [None, "x", 5, {}, {"at": None, "kind": "comment", "what": "x"}, {"at": "soon", "kind": "comment", "what": "x"}, {"at": float("nan"), "kind": "comment", "what": "x"}, {"at": float("inf"), "kind": "comment", "what": "x"}, {"at": -3, "kind": "comment", "what": "x"}, {"at": 0, "kind": "comment", "what": "x"}, {"at": 9, "kind": "comment", "what": ""}, {"at": 9, "kind": "comment", "what": "   "}, {"at": 9, "kind": "comment"}, {"at": 9, "what": "no kind"}, {"at": 9, "kind": "push", "what": "an unknown kind"}]
 check("1 record: a torn candidate (not a dict, no time, a time that is no number or not finite or not positive, no words) is skipped, and does not stop the good one after it",
       LA.record({"metadata": {}}, torn) is None and LA.record({"metadata": {}}, [*torn, {"at": 7, "kind": "review", "what": "review on PR 1"}]) == {"at": 7.0, "kind": "review", "what": "review on PR 1"} and LA.read({"metadata": {"last_activity": "garbage"}}) is None and LA.at({"metadata": {"last_activity": {"at": "x", "kind": "comment", "what": "y"}}}) == 0 and LA.read({"metadata": {"last_activity": {"at": 5, "what": "no kind"}}}) is None, None)

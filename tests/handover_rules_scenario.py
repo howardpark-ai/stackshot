@@ -208,14 +208,13 @@ same path as the project they belong to; the refusals of a front-only project na
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag)))
     OWNER = _own_members.first_name()
@@ -555,7 +554,6 @@ no model call.
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import handoff as handoff_svc
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
@@ -573,10 +571,8 @@ no model call.
         if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
         return out
     writes.save = _save_inv
-    _web_page_debts._owing_note = lambda debtor: ""
-    PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_owing_note()
+    pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
@@ -590,7 +586,6 @@ no model call.
         while THREADS: THREADS.pop(0).join(30)
         while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
         while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
     def set_stall(**kw):
@@ -925,9 +920,6 @@ Covers:
                                                   "metadata": {"owner": ID["other-builder"], "project": "projects/beta", "next": "other-builder: the next step", "mover": "other-builder"}}))
     (T / "store/next-id").write_text("100")
     push_log = T / "push.log"
-    (T / "fakepush.py").write_text("import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\n"
-                                   f"open({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
     def settle(until=30):
         end = time.time() + until
         while time.time() < end and any(t is not threading.main_thread() and t.is_alive() and not t.daemon for t in threading.enumerate()):
@@ -944,12 +936,10 @@ Covers:
     from stackshot.service import front_turn as _front_turn
     from stackshot.service import client_reads as _client_reads
     from stackshot.service import handoff as handoff_svc
-    from stackshot.service import telling
     from stackshot.fleet import clients as _clients
     from stackshot.projects import roster_read as _roster_read
     from stackshot.waits import held
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from fastmcp.exceptions import ToolError
 
     handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
@@ -958,8 +948,8 @@ Covers:
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": ID[who], "name": who, "status": "idle",
                                                                       "startedAt": int((time.time() - 7200) * 1000), "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
         held.mark_client(ID[who], who)
-    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_publish(); pushes = _env.push_log(T)
+    _env.no_owing_note()
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 
     TYPED = int(time.time()) - 90          # when the person last typed to my-front

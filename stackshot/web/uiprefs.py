@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -38,6 +37,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
+from stackshot.core import atomic as _atomic
 
 # The side panel's sections, in their default order, by the ids the page gives them (Machines, Runners, Anchor hub, Audit, Projects).
 PANEL_SECTIONS: tuple[str, ...] = ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")
@@ -123,19 +123,7 @@ def _save(d: dict[str, Any]) -> None:
     one; the temporary file is removed when anything fails."""
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(d, ensure_ascii=False, indent=1) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _atomic.write_fresh(p, json.dumps(d, ensure_ascii=False, indent=1) + "\n", prefix=f".{p.name}.", suffix=".tmp", fsync=True)
 
 
 def _tidy(d: dict[str, Any], email: str) -> None:

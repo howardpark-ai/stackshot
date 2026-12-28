@@ -1,17 +1,7 @@
 """pr_ended.py: the audit's pr-ended check: an open item whose pull request ended (merged, or closed without a merge) ten or more minutes ago.
 
-The item's mover or a member (or, on an item a member moves, the project's -main agent, who gets its findings) who has written it since the pull request ended has answered (`mover_wrote_at`, writes.record_mover_write): that end is no finding, and a later end of another named pull
-request is one. A script's write, the server's own, another session's and a write with no sender answer nothing.
-
-The board must not trail the code. A pull request an item names (an anchor of the item that is a GitHub pull request) ends, and the item still reads open: its mover missed the news. The server writes the
-merge to the item itself; this check is the net under that write, for a merge the write did not reach and for a pull request closed without one.
-
-No new read of GitHub: the end time comes from two records the server already keeps. `pr_state.known` is the process-wide record of the pull requests the done checks, step proofs and event waits read
-(`merged_at`, and `closed_at` for one closed unmerged); `merge_log` is the hub's line for each merge it saw (`ts`, when it saw it). A pull request in neither is no finding: unread is not ended.
-
-Pure apart from the merge log's file read (once per pass, lazily) and the in-memory record; the caller passes `now`.
-
-    tests/run-suite filing        → exit 0 / 1"""
+The module note is in docs/audit-modules.md. Warning: it makes no new read of GitHub. A pull request the server has no record of is no finding: unread is not ended.
+"""
 from __future__ import annotations
 
 from typing import Any, Callable

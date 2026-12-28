@@ -8,7 +8,7 @@ summary; an entry past its expiry is no quarantine (its failure fails the run) a
 suite, an expiry over 30 days away, ...) is refused by `run` and by `quarantine-check`; `complete` passes with a flaky suite and a quarantined failure and still fails on a missing suite.
 
     tests/run-suite suitemap_flaky        → exit 0 / 1"""
-import datetime, json, os, pathlib, subprocess, sys, textwrap
+import datetime, json, os, pathlib, re, subprocess, sys, textwrap
 SCR = os.path.dirname(os.path.abspath(__file__))
 import _scratch
 tmp = _scratch.mkdtemp(prefix="suitemapflaky-"); T = pathlib.Path(tmp)   # removed, and locked while it is there, by _scratch
@@ -140,6 +140,18 @@ check("complete: a failure that is not quarantined fails it", r.returncode == 1 
 plans(late="1 1"); quarantine(("late", "dev-z", day(-2)))
 tool("run", "--report", REP, *SUITES)
 check("complete: a failure of an expired entry fails it", tool("complete", REP).returncode == 1 and "failed: late" in tool("complete", REP).stdout)
+
+# ---- 8 which jobs can write the "flaky suite" warning. A reader of a run's annotations asks only these jobs (one request each), so a job added to tests.yml that runs suites
+# must be added both to this list and to that reader, or its flaky suites are never counted
+NOTE_JOBS = {"fast-lane checks", "main shard ${{ matrix.shard }}", "start set, real registry", "suites"}
+yml = (pathlib.Path(SCR).parent / ".github/workflows/tests.yml").read_text().split("\njobs:\n", 1)[1]
+emit = set()
+for block in re.split(r"(?m)^(?=  [\w-]+:\s*$)", yml):
+    code = "\n".join(l for l in block.splitlines() if not l.lstrip().startswith("#"))
+    if re.search(r"suitemap\.py (run|shard)\b", code):
+        named = re.search(r"(?m)^    name: (.+?)\s*$", code)
+        emit.add(named.group(1) if named else block.split(":", 1)[0].strip())
+check("the jobs of tests.yml that run suites, so can write the flaky warning, are the listed ones", emit == NOTE_JOBS, sorted(emit ^ NOTE_JOBS))
 
 # [final]
 print(("ok" if not fails else "FAILED") + f": suitemap flaky scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()

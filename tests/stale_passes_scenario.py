@@ -74,7 +74,6 @@ injected clock, snapshot and sender; no network, no message really sent.
     from stackshot.core import config as _cfg
     from stackshot.model import model as _model
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import retire_passes as retire_svc
@@ -91,14 +90,13 @@ injected clock, snapshot and sender; no network, no message really sent.
     from stackshot.web.tools import sessions as _wt_sessions
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
-    from stackshot.service import telling
     from stackshot.audit import hourly as HR, silence as SL
     from stackshot.waits import stall as ST, handoff as HO
     from stackshot.audit import hourly_log as HL
     from stackshot.model import last_activity as LA, activity as ACT
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_owing_note()
+    _env.no_push()
     class _Clock:
         """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
         t = None
@@ -370,7 +368,6 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.web import server
     from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.github import ghsync as _gh
     from stackshot.core import config as _cfg
     from stackshot.audit import stale_waits as sw
@@ -378,7 +375,7 @@ The records are copies of real shapes with generic names: a calendar wait to del
     from stackshot.audit import stale_waits_boards as swb
     from stackshot.service import stale_wait_close as swc
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
 
     fails = []; ran = []
@@ -716,7 +713,7 @@ fake clock, no live store, no network, no message really sent.
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
     from stackshot.web import server, wiring
     from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
-    from stackshot.service import handoff as handoff_svc, telling
+    from stackshot.service import handoff as handoff_svc
     from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -729,7 +726,7 @@ fake clock, no live store, no network, no message really sent.
     except ImportError:
         SW = None
     _env.no_publish()
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_push()
     class _Clock:
         t = None
         def __getattr__(self, n): return getattr(time, n)

@@ -37,6 +37,7 @@ from stackshot.service import client_reads as _client_reads
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import item_read as _item_read
+from stackshot.service import items as _items
 from stackshot.service import member_scope as _scope
 from stackshot.service import released as _relsvc
 from stackshot.service import store as _svcstore
@@ -105,11 +106,7 @@ def _recycle_wanted_rows(machine: str) -> list[tuple[str, dict[str, Any]]]:
     session that will not relaunch cannot start a recycle loop."""
     nm, on_machine = _on_machine(machine)
     last, out = _last_recycle(machine), []
-    for gid, p in _item_files():
-        try:
-            it = _svcstore._load(gid)
-        except Exception:
-            continue
+    for gid, _p, it in _items.open_items():      # only an open item can be due (render.recycle_due), and a poll writes nothing: _recycled reads each file again under the item lock
         if not _hooks().rmod_waits_recycle(it) or not _hooks().rmod_recycle_due(it, _item_read._after_open(meta_of(it))):   # the board's status line uses the same test
             continue
         at = (meta_of(it)).get("recycle_at")      # (an event wait for a recycle sets no recycle flag, so it never gets here; one that also carries the flag asks for the recycle like any other item)

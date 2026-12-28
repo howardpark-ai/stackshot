@@ -351,6 +351,10 @@ if a[:2] == ["pr", "merge"]:   # the plain merge call (the ruleset is off, RT_MQ
     if env("RT_MERGE") == "fail":
         print("Merging pull request...", file=sys.stderr); print("HTTP 504: We couldn't respond to your request in time.", file=sys.stderr); sys.exit(1)
     sys.exit(0)
+if a[:1] == ["api"] and "/actions/runs/" in a[1] and "/jobs?" in a[1]:   # a cancelled main run's jobs (release.sh failed_runs): steps when it was cancelled after it started (RT_MAIN<id> or RT_MAIN, as for run view), no job when replaced while queued
+    rid = a[1].split("/actions/runs/")[1].split("/")[0]
+    v = env(f"RT_MAIN{rid}", env("RT_MAIN", "pass")).split(",")[0]
+    print(json.dumps({"jobs": [] if v == "replaced" else [{"id": 900 + int(rid), "steps": [{"name": "the suite map", "conclusion": "success"}]}]})); sys.exit(0)
 if a[:1] == ["api"] and "/check-runs/" in a[1]:   # a job's annotations (main_green: a suite that failed only when measured)
     print(env("RT_ANN", "[]")); sys.exit(0)
 if a[:1] == ["api"] and "/actions/workflows/" in a[1]:   # main's runs, newest first, 100 a page (the fast path's (b)): RT_RUNS in the shape gh run list uses
@@ -782,6 +786,8 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     (d / "bin/ssh").write_text(SSH); (d / "bin/ssh").chmod(0o755)   # what [release] deploy_ssh runs (RT_DEPLOY_SSH)
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
     (d / "bin/warmcmd").write_text(WARMCMD); (d / "bin/warmcmd").chmod(0o755)   # what [release] suitemap_warm_cmd names (RT_WARM)
+    if env.pop("flock_log", False):   # every flock call's arguments go to flock_args and its parent's name to flock_parents (a `timeout` around flock shows only there), then the real flock runs on the same file descriptors
+        (d / "bin/flock").write_text(f'#!/bin/sh\necho "$*" >> "$RT_DIR/flock_args"\nread -r parent < /proc/$PPID/comm; echo "$parent" >> "$RT_DIR/flock_parents"\nexec {shutil.which("flock")} "$@"\n'); (d / "bin/flock").chmod(0o755)
     real = env.pop("real_config", False)   # the real core/config.py and what it reads (see REAL_CONFIG_FILES), with a TOML file of this scenario's: [release] deploy_ssh = the deploy_ssh value, [hosts] lookup = where-is (a role's host)
     release_toml = env.pop("release_toml", "")   # real_config only: more lines of that file's [release] table
     no_agentbox = env.pop("no_agentbox", False)   # real_config only: core/agentbox.py is not in the checkout, so `from stackshot.core import agentbox` fails
@@ -813,7 +819,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if hold is not None:
         (d / "releases").mkdir(exist_ok=True); held = open(d / "releases/deploy.lock", "w"); fcntl.flock(held, fcntl.LOCK_EX)
         if hold == "until-waiting":   # never a fixed time: a slow start (a measured run under strace) would reach the lock after it was let go
-            def unhold(logs=(d / "releases" / f"pr-{pr}.log",), end=time.time() + 60):
+            def unhold(logs=(d / "releases" / f"pr-{pr}.log", d / "releases" / f"group-{pr}.log"), end=time.time() + 60):   # a group release writes its wait to the lead's group log
                 while time.time() < end and not any("another release holds the deploy lock; waiting" in (l.read_text() if l.exists() else "") for l in logs): time.sleep(0.05)
                 time.sleep(0.3)
                 if lockhook: lockhook(d)
@@ -936,9 +942,9 @@ def _dump(name, s):
     with open(stem + ".trace", "w") as f: f.write("".join(_norm(l, s["dir"]) + "\n" for l in [*s["trace"], *(["warm unit:"] + s["trace_warm"] if s["trace_warm"] else [])]))
 
 def _warm_gone(d):
-    """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone and the command's process has ended, so what a scenario reads is the end state, never a moment before it"""
+    """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone, the command's process has ended and the unit let go of its lock (it prunes after the removal), so what a scenario reads is the end state, never a moment before it"""
     pid = (d / "warm.pid").read_text().strip() if (d / "warm.pid").exists() else ""
-    return not any(x.is_dir() for x in (d / "releases").glob("suitemap-warm.*")) and not (pid and os.path.exists(f"/proc/{pid}"))
+    return not any(x.is_dir() for x in (d / "releases").glob("suitemap-warm.*")) and file_free(d / "releases/suitemap-warm.lock") and not (pid and os.path.exists(f"/proc/{pid}"))
 
 def warm_finish(s, secs=30):
     """a scenario with RT_WARMMODE=hang: let the command end (warm.release), wait for the unit's log to say how and for its checkout and the command to be gone, and read the build's files again: (the unit's log, the command's lines, the scratch folders left)"""
