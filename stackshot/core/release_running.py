@@ -50,6 +50,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import IO
 
 from stackshot.core import config as _cfg
 
@@ -124,12 +125,45 @@ def send_waiting(repo: str, raw: str, *, limit: float) -> str:
     return _ssh(host, _there(limit, f"put-waiting {repo}"), record, limit, limit) if host else put_waiting(repo, record)
 
 
+_sending = False                         # a send is under way: _stop raises nothing, as a raise between the spawn of ssh and the `with` that owns it would leave that ssh running
+_child: "subprocess.Popen | None" = None  # the ssh of that send, once it is owned
+_stopped = False                         # SIGTERM came during that send: it ends the process once the ssh is gone
+
+
+def _stop(signum: int, frame: object) -> None:
+    global _stopped
+    if not _sending:
+        raise SystemExit(0)
+    _stopped = True
+    if _child is not None:
+        _child.kill()
+
+
+def _run(argv: "list[str]", data: bytes, said: "IO[bytes]", left: float) -> int:
+    """The exit status of `argv`, given `data`, its output in `said`. It is killed after `left` seconds, and on SIGTERM where _stop handles it: then SystemExit."""
+    global _sending, _child, _stopped
+    _sending, _child, _stopped = True, None, False
+    try:
+        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=said, stderr=said) as child:
+            _child = child
+            try:
+                if not _stopped:       # a SIGTERM during the spawn found no ssh to kill
+                    child.communicate(data, timeout=left)
+            finally:
+                child.kill()           # nothing to do once it has ended and been waited for
+        return child.returncode
+    finally:
+        _sending, _child = False, None
+        if _stopped:
+            raise SystemExit(0)
+
+
 def _ssh(host: str, run: str, data: str, limit: float, left: float) -> str:
     """`run` on `host` with `data` on standard input, given up after `left` seconds of the caller's `limit`."""
     argv = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={CONNECT_S}", host, run]
     with tempfile.TemporaryFile() as said:      # a file, not a pipe: a process ssh leaves behind that holds the output open (a connection master) never makes a send that was answered look unanswered
         try:
-            rc = subprocess.run(argv, input=data.encode("utf-8"), stdout=said, stderr=said, timeout=left).returncode
+            rc = _run(argv, data.encode("utf-8"), said, left)
         except subprocess.TimeoutExpired:
             return f"no answer within {limit:g} s"
         except OSError as e:
@@ -139,10 +173,6 @@ def _ssh(host: str, run: str, data: str, limit: float, left: float) -> str:
         said.seek(0)
         lines = said.read()[-2000:].decode("utf-8", errors="replace").strip().splitlines()
     return f"exit status {rc}" + (f": {lines[-1]}" if lines else "")
-
-
-def _stop(signum: int, frame: object) -> None:
-    raise SystemExit(0)      # raised inside a send too, so the ssh in flight is stopped with this process (subprocess.run kills its child on the way out)
 
 
 def beat(host: str, n: int, log: str, *, parent: int, every: float, limit: float) -> None:
