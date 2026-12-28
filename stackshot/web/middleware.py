@@ -32,6 +32,7 @@ from stackshot.service.store import _path
 from stackshot.web import member_reach as _reach
 from stackshot.web.auth import oauth as _oauth
 from stackshot.service import tool_access as _tool_access
+from stackshot.service import vm_held as _vm
 
 REFUSAL_LOG_MAX = 300      # characters of a refusal's reason kept in the log line
 
@@ -330,11 +331,18 @@ class _AgentKeys(_MW):
             agent = signed or _agent_keys.verify(name, args, get_http_headers(include={_agent_keys.HEADER}))
         _agent_keys.check(name, args, signed=signed, proven=agent)
         _agent_keys.log_bridged(name, written, signed=signed, proven=agent)
+        held = None      # set for a key the issuing side marked VM-held (service/vm_held.py): refused here, or limited by what the write finds
+        if agent and agent is not _agent_keys.UNCHECKED and _agent_keys.vm_held(agent):
+            held = _vm.limit(agent, name, written)
+            if not signed:
+                msg.arguments = _agent_keys.sign(name, args, agent)      # and it writes as itself
         token = _agent_keys.VERIFIED.set(agent)
         try:
             return await call_next(context)
         finally:
             _agent_keys.VERIFIED.reset(token)
+            if held is not None:
+                _vm.HELD.reset(held)
 
 
 class _MemberSources(_MW):
