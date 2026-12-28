@@ -1,6 +1,6 @@
 """Scenario test for the GitHub-hosted row of the CI runners page (web/hosted.py, web/ui/hosted.py) — a fake GitHub, a fixed clock; no network, no ssh, no live store.
 
-Covers: the hosted jobs running (the pull request linked, the job's own name with its shard, how long it has run) and queued (how long each has waited) in one machines-table row per account, a self-hosted job left out;
+Covers: the hosted jobs running (the pull request linked, the job's own name with its shard, how long it has run) and the queued ones as a count with the longest wait, in one machines-table row per account, a self-hosted job left out;
 "N of limit" from the account's plan (the count over every listed repo of the owner), the limit "not readable" when the plan cannot be read, [runners] hosted_plan naming it; the month's
 minutes, free for a public repository and against the plan's included minutes for a private one, "not readable" quietly when the billing read is refused; one dropped call asked once more (a
 refusal is not); a part that fails keeps its last good answer with when it is from, and the page stays up when every call fails; a job that finished leaves the list although its run's updated_at did
@@ -90,7 +90,7 @@ fresh(); v = H.refresh(); h = html_of(v); s, p = block(h, "stackshot"), block(h,
 check("the running hosted jobs: the PR linked, the job's own name with its shard, the minutes running",
       'href="https://github.com/example-owner/stackshot/pull/1455"' in s and "stackshot · PR 1455" in s and all(w in text(s) for w in ("web-shard 7 of 8 Running stackshot · PR 1455 · 4m", "web-shard 8 of 8 Running stackshot · PR 1455 · 1m")), s)
 check("…the longest-running first; a completed job and a self-hosted job are left out", s.index("web-shard 7 of 8") < s.index("web-shard 8 of 8") and "local-only" not in s and "lint" not in s and "heavy-local" not in s, s)
-check("a queued hosted job: the merge queue's PR and how long it has waited", "unit Queued stackshot · PR 1460 merge queue · waiting 2m" in text(s), text(s))
+check("a queued hosted job is a count with the longest wait, not a row", "1 queued (longest 2m)" in text(h) and "PR 1460" not in h and "unit" not in s and h.count('<li class="rn ') == h.count('<li class="rn rhj running">') > 0, text(h))
 check("N of limit: the free plan's 20, over the running jobs of the owner's listed repos (2 of 20)", h.count("2 of 20 hosted jobs running") == 1 and h.count('<tr class="rhrow">') == 1, text(h))
 check("a repo with no hosted job says so in one quiet line", "No hosted job is running or queued." in p, p)
 check("public repo: the month's minutes, free", "98,813 minutes this month, free (public repository)" in text(s), text(s))
@@ -189,7 +189,7 @@ for ro in (False, True):
             check("…every GitHub call it made was a read (the reader has no other verb) of the paths above", paths_ok(), CALLS)
     finally:
         _ro._reload_for_test(False)
-check("the row's CSS is in the page", ".rn.queued .rdot" in live_page and ".rhj a" in live_page, None)
+check("the row's CSS is in the page", ".rhj .rst" in live_page and ".rhj a" in live_page, None)
 
 # ---- a restarting runner's time offline, in the request's language (the snapshot's stored reason stays English)
 real_t = _i18n.t

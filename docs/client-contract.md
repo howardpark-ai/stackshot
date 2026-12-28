@@ -67,7 +67,7 @@ the latest attempt listed for a `what` has `"ok": false`, the machine's column s
 reported commit (`stackshot`) and it is the server's commit, the failed attempt is not drawn (the box is where it should be).
 
 **Test slots.** `facts` may also carry `test_slots`, from a machine whose config names the test runner's slot record (`[runners] test_slots_dir`):
-`{"at": <epoch>, "ok", "bad", "hosts": {"<host>": {"total", "running": [{"session", "label", "since"}], "waiting": [...]}}}`. The server cuts the words down
+`{"at": <epoch>, "ok", "bad", "hosts": {"<host>": {"total", "running": [{"session", "label", "since"}], "waiting": [...], "kind", "on"}}}` (`kind` and `on`, the host it runs on, only where the record says what a host is). The server cuts the words down
 again, keeps each machine's last reading in memory for the CI runners page, and takes none from a token held to its member's own.
 
 ## Permanent session ids

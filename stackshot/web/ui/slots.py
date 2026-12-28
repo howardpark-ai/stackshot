@@ -1,5 +1,5 @@
 """ui/slots.py — the test slots on the CI runners page (web/slots.py holds them): a table of its own under the runners', one row a test host, in the runners'
-table and list styles. It draws the readings that arrived and reads nothing."""
+table and list styles: the runs that hold a slot, and the ones that wait as a count. It draws the readings that arrived and reads nothing."""
 from __future__ import annotations
 
 import html as _html
@@ -14,12 +14,20 @@ def _t(key: str, **fields: Any) -> str:
     return _html.escape(_i18n.t("runners.slots." + key, **fields), quote=True)
 
 
-def _li(r: dict[str, Any], waiting: bool) -> str:
+def _li(r: dict[str, Any]) -> str:
     who = f'<b class="rname">{_html.escape(r["session"])}</b>' if r["session"] else f'<span class="rnone">{_t("no_session")}</span>'
     what = _html.escape(r["label"]) if r["label"] else f'<span class="rnone">{_t("no_label")}</span>'
     age = f' · {since(r["since"], _slots.clock())}' if r["since"] else ""
-    cls, word = ("off", "waiting") if waiting else ("running", "running")
-    return f'<li class="rn {cls}"><span class="rdot" aria-hidden="true"></span>{who} · {what} <span class="rst">{_t(word)}</span>{age}</li>'
+    return f'<li class="rn running"><span class="rdot" aria-hidden="true"></span>{who} · {what} <span class="rst">{_t("running")}</span>{age}</li>'
+
+
+def _about(host: str, h: dict[str, Any]) -> str:
+    """The host's click-only "?", from what the record says the host is (its `kind`, and the host it runs `on`); "" for a host the record says nothing about."""
+    if not h.get("kind"):
+        return ""
+    key = "runners.slots.kind." + h["kind"]
+    text = _i18n.t(key + "_on", on=h["on"]) if h.get("on") else _i18n.t(key)
+    return " " + _xp.explain("runners-slots-host-" + host, text, host, click_only=True)
 
 
 def _row(host: str, h: dict[str, Any], bad: int) -> str:
@@ -31,10 +39,11 @@ def _row(host: str, h: dict[str, Any], bad: int) -> str:
         if bad:
             used = _i18n.t("runners.slots.at_least", used=used)
     used = _html.escape(used)
-    wait = _t("waiting_n", n=len(h["waiting"]))
-    lis = [_li(r, False) for r in h["running"]] + [_li(r, True) for r in h["waiting"]]
+    since_first = next((r["since"] for r in h["waiting"] if r["since"]), 0)      # the lists are oldest first
+    wait = with_since("runners.slots.waiting_longest", since_first, _slots.clock(), n=len(h["waiting"])) if since_first else _t("waiting_n", n=len(h["waiting"]))
+    lis = [_li(r) for r in h["running"]]
     cell = f'<ul class="rl">{"".join(lis)}</ul>' if lis else f'<span class="rnone">{_t("none" if not bad else "used_unread")}</span>'
-    return f'<tr><th scope="row"><div class="mname">{_html.escape(host)}</div><div class="mstate">{used} · {wait}</div></th><td>{cell}</td></tr>'
+    return f'<tr><th scope="row"><div class="mname">{_html.escape(host)}{_about(host, h)}</div><div class="mstate">{used} · {wait}</div></th><td>{cell}</td></tr>'
 
 
 def panel_html() -> str:

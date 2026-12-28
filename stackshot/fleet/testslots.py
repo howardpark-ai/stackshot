@@ -2,7 +2,8 @@
 poll (facts.test_slots) and the server shows it (web/slots.py). In that folder:
   <name>.json     one per run, the name starting with its time: session, label ("<repository>: <tool>"), host, state ("waiting" or "running"), queued_at, started_at (epoch seconds
                   or ISO 8601), pid (the runner's process on this machine)
-  *total*         the number of slots of a host, in the folder or beside it: {h: {"slots": n}} or {h: n}, {"host": h, "total": n}, or a bare number (the host is in the file's name)
+  *total*         the number of slots of a host, in the folder or beside it: {h: {"slots": n}} or {h: n}, {"host": h, "total": n}, or a bare number (the host is in the file's name).
+                  A host's object may also say what the host is: "kind" (one of KINDS) and "on", the host it runs on. The page tells it behind the host's "?"
 A field may be missing and an extra one is ignored; a record whose pid is gone is left over from a run that died and is not counted.
 
 Every word of a record is untrusted: only what safe_label(), _session() and _host() let through leaves this machine, so a command's arguments never do. The server takes what arrives through
@@ -36,6 +37,7 @@ _SUITE = re.compile(rf"{_PART}(?:[_-]{_PART}){{0,7}}")
 _TEST_FILE = re.compile(rf"(?:test_{_PART}(?:_{_PART}){{0,9}}\.py|{_PART}(?:[_-]{_PART}){{0,9}}(?:_(?:test|check|scenario)\.(?:py|sh|go|rs)|\.(?:test|spec)\.(?:ts|tsx|js|mjs)))")
 _SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _SECRET_START = re.compile(r"(?i)gh[pousr]_|github_pat_|sk-|xox|akia|eyj")
+KINDS = frozenset({"test_vm"})        # what a totals file may say a host is; each has its words in the page's catalog (runners.slots.kind.*)
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,39}")
 _OF_REPO = re.compile(r"([^\s:]{1,40}): (\S{1,40})")          # "<repository>: <tool>", as the test runner writes a label
 
@@ -97,7 +99,14 @@ def _count(v: Any) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v <= MAX_SLOTS else 0
 
 
-def _totals(p: pathlib.Path) -> dict[str, int]:
+def _meaning(v: Any) -> dict[str, str]:
+    """The `kind` and `on` of one host's object, cut down; {} with no known kind."""
+    if not isinstance(v, dict) or not isinstance(kind := v.get("kind"), str) or kind not in KINDS:
+        return {}
+    return {"kind": kind, "on": _host(v.get("on"))}
+
+
+def _totals(p: pathlib.Path) -> dict[str, tuple[int, dict[str, str]]]:
     d = json.loads(_text(p)[0])
     named = _host(re.sub(r"(?i)[._-]?totals?[._-]?", "", p.name.removesuffix(".json")))
     if not isinstance(d, dict):
@@ -106,7 +115,7 @@ def _totals(p: pathlib.Path) -> dict[str, int]:
         d = {_host(d.get("host")) or named: d.get("total", d.get("slots"))}
     elif isinstance(d.get("totals"), dict):
         d = d["totals"]
-    return {h: n for k, v in d.items() if (h := _host(k)) and (n := _count(v.get("slots", v.get("total")) if isinstance(v, dict) else v))}
+    return {h: (n, _meaning(v)) for k, v in d.items() if (h := _host(k)) and (n := _count(v.get("slots", v.get("total")) if isinstance(v, dict) else v))}
 
 
 def _alive(pid: int) -> bool:
@@ -139,8 +148,8 @@ def read(path: str, now: float) -> dict[str, Any]:
         beside = []
     for p in beside + [p for p in files if "total" in p.name.lower()][:20]:
         try:
-            for h, n in _totals(p).items():
-                _row(hosts, h)["total"] = n
+            for h, (n, meaning) in _totals(p).items():
+                _row(hosts, h).update(total=n, **meaning)
         except (OSError, ValueError, RecursionError):
             pass                                  # the host's total is then "not readable"
     records = sorted((p for p in files if p.name.endswith(".json") and "total" not in p.name.lower() and not p.name.startswith(".")), key=lambda p: p.name, reverse=True)
@@ -203,6 +212,7 @@ def clean(payload: Any, now: float) -> dict[str, Any] | None:
             continue
         row = _row(hosts, host)
         row["total"] = _count(h.get("total"))
+        row.update(_meaning(h))
         for k in ("running", "waiting"):
             rows = h.get(k) if isinstance(h.get(k), list) else []
             bad += max(0, len(rows) - MAX_ROWS)

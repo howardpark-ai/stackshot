@@ -57,6 +57,7 @@ def latest() -> dict[str, Any] | None:
         for name, h in r["hosts"].items():
             row = hosts.setdefault(name, {"total": 0, "running": [], "waiting": []})
             row["total"] = h["total"] or row["total"]
+            row.update({k: h[k] for k in ("kind", "on") if k in h})
             row["running"] += h["running"]
             row["waiting"] += h["waiting"]
     for row in hosts.values():

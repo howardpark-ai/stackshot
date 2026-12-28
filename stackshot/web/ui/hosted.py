@@ -1,6 +1,6 @@
 """ui/hosted.py — the GitHub-hosted row of the CI runners page's machines table, from the snapshot's `hosted` (hosted.py): one row per account, with a click-only "?", "N of limit" for
-the account's concurrent hosted jobs and each repo's minutes this month under the name; the running hosted jobs (the job's own name with its shard, the pull request, how long it
-has run) and the queued ones (how long each has waited) in the cell. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
+the account's concurrent hosted jobs and each repo's minutes this month under the name; the queued jobs as a count with the longest wait; the running hosted jobs (the job's own name with its shard, the pull
+request, how long it has run) in the cell. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
 from. Escapes everything it draws."""
 from __future__ import annotations
 
@@ -51,17 +51,16 @@ def _at(t: float, now: float) -> str:
     return f"{d.strftime(fmt)} {_cfg.tz_abbr()}"
 
 
-def _job(j: dict[str, Any], row: dict[str, Any], repo: str, now: float, queued: bool) -> str:
-    """One job in a runner's two-line form: the job's own name (it carries the shard: "web-shard 7 of 8") and its state word, then the repo and what the ref is (linked to the pull
+def _job(j: dict[str, Any], row: dict[str, Any], repo: str, now: float) -> str:
+    """One running job in a runner's two-line form: the job's own name (it carries the shard: "web-shard 7 of 8") and its state word, then the repo and what the ref is (linked to the pull
     request, else the run) and the time."""
     full = j.get("full") or (f"{row['owner']}/{repo}" if row.get("owner") else repo)
     name = " · ".join(p for p in (repo, _ref_name(j)) if p)
     href = f"https://github.com/{full}/pull/{int(j['pr'])}" if j.get("pr") else j.get("url") or (f"https://github.com/{full}/tree/{urllib.parse.quote(j['branch'], safe='/')}" if j.get("branch") else "")
     what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(name)}</a>' if href else _e(name)
-    since = j.get("created") if queued else j.get("started")
-    tail = f'<span class="rtail"> · {_with_since("runners.hosted.waiting", since, now) if queued else _since(since, now)}</span>' if since else ""
-    word = _i18n.t("runners.hosted.queued" if queued else "runners.hosted.running")
-    return (f'<li class="rn rhj {"queued" if queued else "running"}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(j.get("job") or repo)}</b> '
+    tail = f'<span class="rtail"> · {_since(j["started"], now)}</span>' if j.get("started") else ""
+    word = _i18n.t("runners.hosted.running")
+    return (f'<li class="rn rhj running"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(j.get("job") or repo)}</b> '
             f'<span class="rst">{_e(word)}</span> <span class="rjob"><span class="rwhat">{what}</span>{tail}</span></li>')
 
 
@@ -104,7 +103,7 @@ def _plan_minutes(plan: str) -> int:
 
 
 def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool) -> str:
-    """One account's row of the machines' table: the name with its "?", running of the limit and each repo's minutes; then every repo's running jobs, its queued ones, and per repo
+    """One account's row of the machines' table: the name with its "?", running of the limit, each repo's minutes and the queued count; then every repo's running jobs, and per repo
     the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at)."""
     read = {repo: r for repo, r in rows.items() if r.get("jobs") is not None}
     first = next(iter(read.values()), next(iter(rows.values())))
@@ -112,10 +111,12 @@ def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool
     key = "runners-hosted" + ("-" + "".join(c if c.isalnum() else "-" for c in owner) if many else "")
     lines = [_e(_limit(first))] if read else []
     lines += [_e(f"{repo}: {_minutes(r, now)}") for repo, r in read.items()]
-    lis = []
-    for kind, field, queued in (("running", "started", False), ("queued", "created", True)):
-        jobs = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"][kind]), key=lambda x: x[0].get(field) or 1e18)
-        lis += [_job(j, r, repo, now, queued) for j, repo, r in jobs]
+    running = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"]["running"]), key=lambda x: x[0].get("started") or 1e18)
+    lis = [_job(j, r, repo, now) for j, repo, r in running]
+    queued = [j for r in read.values() for j in r["jobs"]["queued"]]
+    if queued:      # waiting jobs are a count, not rows
+        first = min((j["created"] for j in queued if j.get("created")), default=0)
+        lines.append(_with_since("runners.hosted.queued_longest", first, now, n=len(queued)) if first else _e(_i18n.t("runners.hosted.queued_n", n=len(queued))))
     notes = []
     for repo, r in rows.items():
         jobs = r.get("jobs")
@@ -147,5 +148,5 @@ def hosted_rows(snap: dict[str, Any], now: float | None = None) -> str:
 
 
 CSS = """
-.rhj a{color:var(--acc)}.rn.queued .rdot{background:var(--warn)}.rn.queued .rst{color:var(--warn)}.rhj .rst{text-transform:lowercase}.rhnote{margin:2px 0;overflow-wrap:anywhere}
+.rhj a{color:var(--acc)}.rhj .rst{text-transform:lowercase}.rhnote{margin:2px 0;overflow-wrap:anywhere}
 """

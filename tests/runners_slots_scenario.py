@@ -102,8 +102,12 @@ check("the reading carries its time and only the fields the panel shows", set(js
 check("no argument value leaves the machine or reaches the cache or the page", SECRET not in cache and SECRET not in html and SECRET.lower() not in cache and SECRET.lower() not in html, cache)
 h = view_hosts().get("test-host-a", {})
 check("one run holds a slot, two wait; the dead and the finished are left out", len(h.get("running", [])) == 1 and len(h.get("waiting", [])) == 2, h)
-check("slots in use out of the total read from the record", "1 of 7 slots in use" in html and "2 waiting" in html, html)
+plain = re.sub(r'<span class="since" data-since="\d+">([^<]*)</span>', r"\1", html)
+check("slots in use out of the total read from the record; the waiting runs are a count with the longest wait", "1 of 7 slots in use" in html and "2 waiting (longest 55s)" in plain, html)
+check("only the running run has a row: no waiting run is listed", html.count('<li class="rn ') == 1 and '<li class="rn running">' in html and "uv run pytest" not in html and "test_demo" not in html, html)
+check("a host the record says nothing about has no \"?\"", 'data-xp="runners-slots-host-' not in html, html)
 check("the session, the cut-down command and its length are shown", "made-up-builder" in html and "run-suite board_demo" in html and f'data-since="{int(T0 - 125)}">2m' in html, html)
+put("r7.json", host="test-host-a", state="running", pid=os.getpid()); html = reread()
 check("missing fields are said", "session not recorded" in html and "command not shown" in html, html)
 check("the explanation opens on a click alone", 'data-xp="runners-slots" data-xp-click' in html, html)
 
@@ -123,8 +127,18 @@ put("20260101T000000Z-0a1b2c3d.json", session="made-up-builder", label="made-up-
 put("20260101T000001Z-0a1b2c3e.json", session="made-up-builder", label="made-up-repo: command", host="test-host-a", state="waiting", queued_at=iso, started_at=None, pid=os.getpid())
 (D / "tmp1234.tmp").write_text("{")
 html = reread()
-check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting" in html and "made-up-repo: pytest" in html and "made-up-repo: command" in html, html)
+check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting (longest" in html and "made-up-repo: pytest" in html and "made-up-repo: command" not in html, html)
 check("the times with a Z are read", [r["since"] for r in S.latest()["hosts"]["test-host-a"]["running"]] == [T0 - 90], S.latest())
+
+# ---- what a host is, from the totals record --------------------------------------------------------------------------
+fresh(); put("totals.json", **{"test-host-a": {"slots": 7}, "test-host-b": {"slots": 2, "kind": "test_vm", "on": "test-host-a"}, "test-host-c": {"slots": 1, "kind": "test_vm"},
+                              "test-host-d": {"slots": 1, "kind": SECRET, "on": SECRET}, "test-host-e": {"slots": 1, "kind": "test_vm", "on": "bad host!"}})
+html = reread()
+tips = dict(re.findall(r'id="xp-runners-slots-host-([a-z-]+)" role="tooltip" tabindex="-1" hidden>([^<]*)<', html))
+check("a host's \"?\" says what the record says it is, and on which host", tips == {"test-host-b": "A virtual machine used only for test runs, on test-host-a.",
+      "test-host-c": "A virtual machine used only for test runs.", "test-host-e": "A virtual machine used only for test runs."}, tips)
+check("...opening on a click alone", 'data-xp="runners-slots-host-test-host-b" data-xp-click' in html, html)
+check("an unknown kind and its words are dropped on the machine", SECRET not in repr(S._READINGS) and view_hosts()["test-host-d"] == {"total": 1, "running": [], "waiting": []}, S._READINGS)
 
 # ---- never 0 when it cannot be read ---------------------------------------------------------------------------------
 fresh(); put("test-host-a.total", total=7, host="test-host-a"); (D / "r1.json").write_text("{half", encoding="utf-8")
