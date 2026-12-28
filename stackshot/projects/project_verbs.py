@@ -458,12 +458,6 @@ def switch_off() -> str:
     return ""
 
 
-def copy_off(key: str) -> str:
-    """"" when the copy of the record onto the page `key` is written; else why it is retired: a brain marked `shared` never gets it, and `[pages] copy_project_lines = false`
-    retires it on every brain. The record is the one place the fields live then, and `projects.fields` is how a script reads them."""
-    return shared_off(key) or switch_off()
-
-
 def _mirror_page(pid: str, io: Any = None, *, entry: dict | None = None, make_page: bool = False, dry: bool = False, tries: int = MIRROR_TRIES, now: float | None = None, exclusive: bool = False,
            ) -> dict:
     """Write the project's page mirror from its entry → {"state", "key", "note"}. States: "none" (the project has no page in this instance's page store: a project with no page, or a pointer
