@@ -391,21 +391,21 @@ def _refused(reason: str, agent: str = "?", board: str = "") -> None:
     _access.event(REFUSED_EVENT, "refused", actor=agent, board=board, reason=reason)
 
 
-def _mark(member: Any, agent: str) -> str:
-    """The member a sign-in carries for the front door: the one the key records, only while `agent` is still that member's on this board (`member_scope.owns_agent`), asked at each sign-in. "" otherwise,
-    when that cannot be judged, and for a name an identity cannot hold: the agent then signs in as an unmarked one and reaches no personal brain."""
-    if not (isinstance(member, str) and _ident.member_shaped(member)):
+def _mark(member: Any, agent: str, owns: Callable[[str, str], bool] | None) -> str:
+    """The member a sign-in carries for the front door: the one the key records, only while `owns(member, agent)` says `agent` is still that member's on this board, asked at each sign-in. "" otherwise,
+    with no `owns`, when that cannot be judged, and for a name an identity cannot hold: the agent then signs in as an unmarked one and reaches no personal brain."""
+    if owns is None or not (isinstance(member, str) and _ident.member_shaped(member)):
         return ""
     try:
-        from stackshot.service import member_scope      # at the call: it imports this module
-        return member if member_scope.owns_agent(member, agent) else ""
+        return member if owns(member, agent) else ""
     except Exception as e:  # noqa: BLE001 — a mark that cannot be judged is no mark
         print(f"agent keys: the key's member not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return ""
 
 
-def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
+def sign_in(token: Any, *, owns: Callable[[str, str], bool] | None = None, others: bool = False) -> SignedIn | None:
     """The agent a bearer key signs in on this board, or None; one access-log line either way. Never raises. Modes `observe` and `enforce` sign an agent in; with `off` the store is not read.
+    `owns` answers whether a named agent is a member's (`member_scope.owns_agent`, which this module cannot import: that module imports this one); a caller that passes none gets an unmarked agent.
     `others` is the sign-in service saying it has other boards to ask: the two answers that only mean "not a key of this board" (`key-unknown`, `mode-off`) then write no line, and the service asks again
     without it when no board takes the key. A stopped key of this board is held here, so its line, which names the agent, is written either way."""
     try:
@@ -433,7 +433,7 @@ def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
             _refused(BOARD_NAME, _name(agent))
             return None
         _access.event(SIGNIN_EVENT, "ok", actor=_name(agent), board=board)
-        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent))
+        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent, owns))
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked signs nobody in
         print(f"agent keys: key not checked for a sign-in: {e.__class__.__name__}", file=sys.stderr, flush=True)
         _refused(CHECK_FAILED)
