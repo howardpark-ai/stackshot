@@ -102,6 +102,10 @@ case("one/mockup off the ask", {"ask": ASK}, desc="- Goal: see https://claude.ai
 case("one/mockup in the text, description written", {"description": "- Goal: see canvas 12\n- Done when done"}, needs=["decision"], ask=ASK)
 case("one/own action asked as a decision", {"ask": ask(f"did {OWNER} already sign the form at the bank")}, needs=["decision"])
 case("one/own action in next only", {"next": f"{OWNER}: decide whether to sign the form"}, needs=["decision"], ask=ASK)
+OWN = ask(f"did {OWNER} already sign the form at the bank")
+case("one/own action stored, next alone written", {"next": f"{FRONT}: do the next thing"}, needs=["decision"], ask=OWN)
+case("one/own action stored, needs written", {"needs": "decision"}, ask=OWN)
+case("one/own action stored, options written", {"options": [{"label": "Yes", "line": "It is signed.", "recommended": True}, {"label": "No", "line": "It is not signed.", "recommended": False}]}, needs=["decision"], ask=OWN)
 case("one/a write that reads none of it", {"priority": "p1"}, needs=["decision"], ask=ask("which vendor do we use"))
 case("one/needs put on a stored open question", {"needs": "decision"}, ask=ask("which vendor do we use"))
 # ---- the notes of an ask that stands
